@@ -10,8 +10,16 @@
   min-height: 0;
 }
 
+/* A diagram board asks for enough height on a wide screen that the tray and composer leave the
+ * drawing area the space its labels need; the stage scrolls when that is taller than the board
+ * cell rather than squeezing the diagram into a thumbnail. */
+.template-surface:not(.axis-surface):not(.column-view):has(.board-frame) {
+  min-height: 44rem;
+}
+
 /* The cell a diagram fits. Its height bounds it, so the diagram keeps its aspect and centres. */
 .template-frame {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -19,6 +27,22 @@
   width: 100%;
   min-height: 0;
   container-type: size;
+}
+
+/* A step that draws a diagram but takes no cards (the Spiral Journal's first step): the art sits
+ * in the frame's own flow, stays inside the board frame on a phone, and its caption follows. */
+.template-frame.no-notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.template-frame.no-notes .template-board-art {
+  position: relative;
+  inset: auto;
+  width: min(100%, 52rem);
+  aspect-ratio: var(--board-aspect, 8 / 5);
+  margin: auto;
 }
 /* The note board fills the frame under the zoom row, so its diagram-scroll sizes the board
    to the room left after the tray and composer. */
@@ -80,23 +104,35 @@
   margin: 0;
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--color-warning);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: var(--color-base-100);
   color: var(--color-base-content);
   font-size: 0.75rem;
   line-height: 1.35;
   list-style: none;
 }
-/* Keyboard placement on an SVG board: a card's declared zones, by their definition labels. */
+/* Keyboard placement on an SVG board: a card's declared zones, by their definition labels.
+ * "Move to…" is a standard field: at least 24px tall on desktop and a 44px touch target on a
+ * coarse pointer, in the step's strip under the face. */
 .zone-menu {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  min-height: 2.25rem;
   margin-top: 0.25rem;
-  padding: 0.1rem 0.25rem;
-  border: 1px solid color-mix(in oklab, var(--color-ink-text) 35%, transparent);
-  border-radius: 0.35rem;
-  background: color-mix(in oklab, var(--color-base-200) 75%, transparent);
-  color: var(--color-ink-text);
-  font-size: 0.7rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  border-radius: 0.625rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+@media (pointer: coarse) {
+  .zone-menu {
+    min-height: 2.75rem;
+    padding-block: 0.55rem;
+  }
 }
 /* Zone capacities (WIP limits, ADR 0044): "n / cap" per capped zone, and why a full zone
    refused a drop. */
@@ -133,7 +169,7 @@
   margin: 0;
   padding: 0.25rem 1rem 0;
   color: var(--color-warning);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 /* The network map's rings: a plain decorative SVG in the map square. */
@@ -163,7 +199,7 @@
   padding-inline: 0.5rem;
 }
 .zoom-cue {
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 @media (min-width: 40rem) {
@@ -179,7 +215,7 @@
   width: calc(100% + 0.7rem);
   height: calc(100% + 0.7rem);
   fill: none;
-  stroke: var(--color-base-content);
+  stroke: var(--color-ink-text);
   stroke-width: 2.5;
   pointer-events: none;
 }
@@ -189,7 +225,7 @@
   animation: draw-on 500ms var(--ease-out-expo) forwards;
 }
 [data-testid='note-card']:has(.circle-mark) {
-  box-shadow: 0 0 0 2px var(--color-base-content);
+  box-shadow: 0 0 0 2px var(--color-ink-text);
 }
 
 .template-caption {
@@ -228,7 +264,7 @@
 }
 .journal-page-title {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--color-base-content);
   overflow-wrap: anywhere;
@@ -278,8 +314,18 @@
 }
 .journal-quarter-empty {
   margin: 0;
-  font-size: 0.85rem;
-  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+/* The Share step's empty state: nothing was circled, so the pages would otherwise be blank. */
+.journal-empty {
+  max-width: 40rem;
+  margin: auto;
+  padding: 1.25rem 1rem;
+  text-align: center;
+  font-size: 1rem;
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
 }
 .journal-loose {
   margin: 0.5rem 0 0;
@@ -294,24 +340,15 @@
   }
 }
 
-.card-circle {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-}
-.card-circle[aria-pressed='true'] .circle-mark {
-  stroke: var(--color-ink-text);
-}
-
+/* The card kind label sits in the strip outside the note face, on the page's field: it uses the
+ * page ink so it stays AA in both themes (ink text is only for the pastel card face). */
 .card-kind {
   display: inline-block;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
 }
 
 /* First steps: an action attached to a card. Outlined, not coloured, so it reads apart from a
@@ -374,28 +411,36 @@
 }
 .axis-notes .note-board {
   flex: none;
-  min-height: 7rem;
+  min-height: var(--note-min-h);
 }
-/* On a phone the compass keeps its square and fits the board width, capped to a share of the
-   screen height so the note rows below are only a short scroll away. */
+/* On a phone and a tablet the diagram takes its own aspect: the field's height is the frame's
+   height, capped so a square compass leaves the note rows a short scroll away and a wide line
+   does not sit in empty bands. */
 .axis-field {
   display: flex;
   flex: none;
   flex-direction: column;
   justify-content: center;
   width: 100%;
-  height: min(100vw, 55dvh);
+  height: auto;
   min-height: 0;
-  container-type: size;
+  container-type: inline-size;
+}
+/* Below the wide layout the scroller takes its height from the frame's aspect, so size
+   containment would collapse it; it only scrolls sideways when zoomed. */
+.axis-field .diagram-scroll {
+  flex: none;
+  min-height: 0;
+  container-type: inline-size;
 }
 .axis-frame {
   position: relative;
-  width: min(100cqw, calc(100cqh * var(--board-aspect)));
+  width: min(100%, calc(55dvh * var(--board-aspect)));
   margin-inline: auto;
   aspect-ratio: var(--board-aspect);
 }
 .axis-field.zoomed .axis-frame {
-  width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
+  width: max(36rem, min(100%, calc(55dvh * var(--board-aspect))));
 }
 
 @media (min-width: 64rem) {
@@ -413,27 +458,39 @@
     flex: 1 1 0;
     height: auto;
     min-height: 0;
+    container-type: size;
+  }
+  .axis-field .diagram-scroll {
+    flex: 1 1 0;
+    min-height: min(18rem, 60cqh);
+    container-type: size;
+  }
+  .axis-frame {
+    width: min(100cqw, calc(100cqh * var(--board-aspect)));
+  }
+  .axis-field.zoomed .axis-frame {
+    width: max(36rem, min(100cqw, calc(100cqh * var(--board-aspect))));
   }
   .axis-notes-column {
     min-height: 0;
     overflow-y: auto;
   }
   .axis-notes {
-    flex: 1 1 0;
-    min-height: 10rem;
+    flex: 1 0 auto;
+    min-height: 0;
   }
   .axis-notes > .board-frame {
-    flex: 1 1 0;
+    flex: 1 0 auto;
     height: auto;
     min-height: 0;
   }
   .axis-notes .board-wrap {
-    flex: 1 1 0;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: var(--note-min-h);
   }
   .axis-notes .note-board {
-    flex: 1 1 0;
-    min-height: 0;
+    flex: 1 0 auto;
+    min-height: var(--note-min-h);
   }
 }
 .axis-dot {
@@ -460,28 +517,47 @@
 }
 .axis-dot.mine.unset {
   background: transparent !important;
-  border-style: dashed;
-  border-color: var(--color-base-content);
-  opacity: 0.7;
+  border: 2px dashed var(--color-base-content);
+  opacity: 1;
+}
+/* An unplaced dot reads as an empty slot to fill, not as a neutral score on the fold. */
+.axis-dot.mine.unset::after {
+  content: '+';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-base-content);
 }
 .axis-dot.mine:focus-visible {
   outline: 3px solid var(--color-base-content);
   outline-offset: 3px;
 }
+/* An other's dot sits a touch lighter than mine, but its name is opaque: the Ink Rule keeps
+ * dark ink text on the author's ink in both themes. */
 .axis-dot.other {
   width: 1rem;
   height: 1rem;
   z-index: 4;
-  opacity: 0.85;
+  background: color-mix(in oklab, var(--dot-ink) 85%, transparent);
+  border-color: color-mix(in oklab, var(--color-base-100) 85%, transparent);
 }
+/* The name is a sibling of the dot (positioned inline by AxisBoard) and paints above every
+ * dot, so a neighbouring lane never crosses a name. */
 .axis-dot-name {
   position: absolute;
-  top: 130%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.7rem;
+  z-index: 7;
+  padding: 0 0.35rem;
+  border-radius: 9999px;
+  background: var(--dot-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
   white-space: nowrap;
-  color: var(--color-base-content);
+  color: var(--color-ink-text);
 }
 .axis-shape {
   fill: none;
@@ -511,6 +587,11 @@
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
+/* Only the statement form and cards span the column; the Edit statement button keeps its
+   own width instead of stretching into a bar. */
+.axis-statement > .btn {
+  justify-self: start;
+}
 .axis-statement-form,
 .axis-statement-actions {
   display: flex;
@@ -523,7 +604,7 @@
 }
 .axis-statement-text {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: 1.125rem;
   font-weight: 600;
 }
 .axis-notes {
@@ -536,7 +617,7 @@
 /* ---- Symbol cards: a note of only 1–3 emoji renders large, readable at a glance. ---- */
 .note-symbol {
   display: inline-block;
-  font-size: 2.25rem;
+  font-size: 2rem;
   line-height: 1.15;
   letter-spacing: 0.04em;
   overflow-wrap: anywhere;
@@ -597,7 +678,7 @@
 .axis-slider {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 .axis-slider input[type='range'] {
   width: 100%;
@@ -610,7 +691,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
 }
 .axis-other {
   display: flex;
@@ -633,6 +714,11 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+@media (pointer: coarse) {
+  .axis-unplaced-list .btn {
+    min-height: 2.75rem;
+  }
 }
 .column-view .axis-layout {
   display: flex;

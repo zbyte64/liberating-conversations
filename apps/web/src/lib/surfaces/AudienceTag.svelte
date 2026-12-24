@@ -48,9 +48,14 @@
     align-items: center;
     gap: 0.25rem;
   }
+  /* Inside the dark pill the eye glyph takes the pill's own text colour: the Fitzgerald hue
+     would sit dark blue on dark ink and disappear. */
+  .audience-tag.note-tag :global(svg) {
+    color: inherit;
+  }
   .plain {
     gap: 0.35rem;
-    font-size: 0.8125rem;
-    opacity: 0.8;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
   }
 </style>

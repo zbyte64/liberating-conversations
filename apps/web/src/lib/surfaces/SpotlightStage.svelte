@@ -47,6 +47,11 @@
   const column = $derived(viewPrefs.column);
   const labelFor = (artifactId: string): string =>
     view.artifacts.find((value) => value.artifactId === artifactId)?.label ?? artifactId;
+  const challengePlaceholder = $derived(
+    column
+      ? 'My challenge, in a sentence or two…'
+      : 'My challenge, in a sentence or two… Enter to save',
+  );
   const stage = $derived(stageOf(view.stepId));
   const rounds = $derived(roundCount(view.structureSteps.map((step) => step.id)));
   const nameOf = (peer: string): string =>
@@ -104,6 +109,14 @@
   );
   /** My own challenge, shown when it is not the one on the stage for this round. */
   const ownChallenge = $derived(volunteers.find((card) => card.owner === ownPeerId));
+  /** The stage table carries the client's challenge on these steps; elsewhere it is not shown. */
+  const clientChallengeOnStage = $derived(
+    clientChallenge !== undefined &&
+      (stage.kind === 'pick' ||
+        stage.kind === 'share' ||
+        stage.kind === 'consult' ||
+        stage.kind === 'takeaways'),
+  );
   const invitable = $derived(
     view.roster.filter((entry) => !entry.agent && entry.peer !== client).map((entry) => entry.peer),
   );
@@ -340,6 +353,7 @@
         groupId={artifactId}
         label={labelFor(artifactId)}
         count={cards.length}
+        noun="card"
         answers={!readOnly}
       />
       <NoteBoard
@@ -425,7 +439,9 @@
           data-testid="spotlight-empty-chair"
           style:left="{seat.x * 100}%"
           style:top="{seat.y * 100}%"
-        ></span>
+        >
+          Open seat
+        </span>
       {/if}
     {/each}
     {#if clientChallenge !== undefined}
@@ -433,6 +449,8 @@
       <div
         class="spot-challenge note-face placed"
         data-testid="spotlight-challenge"
+        data-note={clientChallenge.noteId}
+        data-note-id={clientChallenge.noteId}
         style:background={inkOfCard(clientChallenge, view.roster)}
         style:--tilt="{tiltOf(clientChallenge.noteId)}deg"
         {@attach paper(false)}
@@ -470,6 +488,8 @@
         <div
           class="seat-question note-face"
           data-testid="seat-question"
+          data-note={currentQuestion.noteId}
+          data-note-id={currentQuestion.noteId}
           style:background={inkOfCard(currentQuestion, view.roster)}
           style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
         >
@@ -521,7 +541,7 @@
               {#if seatState.canFree && !chair.mine}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs"
+                  class="btn btn-xs"
                   data-testid="free-seat"
                   data-peer={chair.peer}
                   onclick={() => onLeaveSeat(chair.peer)}
@@ -547,7 +567,7 @@
       {:else if seatState.mine}
         <button
           type="button"
-          class="btn btn-sm self-center"
+          class="btn btn-sm min-h-[2.75rem] self-center"
           data-testid="leave-seat"
           onclick={() => onLeaveSeat()}
         >
@@ -556,7 +576,7 @@
       {:else}
         <button
           type="button"
-          class="btn btn-primary btn-sm self-center"
+          class="btn btn-primary btn-sm min-h-[2.75rem] self-center"
           data-testid="take-seat"
           disabled={!seatState.canTake}
           onclick={() => onTakeSeat()}
@@ -585,7 +605,7 @@
             data-testid="spotlight-challenge-input"
             data-note-composer={own?.noteId === undefined ? 'challenge' : undefined}
             data-note-edit={own?.noteId === undefined ? undefined : ''}
-            placeholder="My challenge, in a sentence or two… Enter to save"
+            placeholder={challengePlaceholder}
             value={draft ?? own?.text ?? ''}
             oninput={(event) => (draft = event.currentTarget.value)}
             onkeydown={(event) => {
@@ -625,6 +645,8 @@
             <article
               class="spot-carried-card note-face"
               data-testid="spotlight-carried-challenge"
+              data-note={card.noteId}
+              data-note-id={card.noteId}
               style:background={inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId)}deg"
             >
@@ -702,6 +724,8 @@
               class="spot-note note-face"
               data-testid="spotlight-card"
               data-owner={card.owner}
+              data-note={card.noteId}
+              data-note-id={card.noteId}
               aria-pressed={picked === card.owner}
               disabled={!facilitating}
               style:background={inkOfCard(card, view.roster)}
@@ -762,9 +786,13 @@
         {nameOf(client)} is choosing consultants.
       </p>
     {/if}
-    {@render table()}
+    {#if client !== undefined || consultants.length > 0}
+      {@render table()}
+    {/if}
   {:else if stage.kind === 'share' || stage.kind === 'consult' || stage.kind === 'takeaways'}
-    {@render table()}
+    {#if client !== undefined || consultants.length > 0}
+      {@render table()}
+    {/if}
     {#if client === undefined}
       {#if facilitating}
         {@render clientPicker(stage.round)}
@@ -867,6 +895,8 @@
         <div
           class="seat-question note-face"
           data-testid="spotlight-question"
+          data-note={currentQuestion.noteId}
+          data-note-id={currentQuestion.noteId}
           style:background={inkOfCard(currentQuestion, view.roster)}
           style:--tilt="{tiltOf(currentQuestion.noteId)}deg"
         >
@@ -918,7 +948,7 @@
   {/if}
 
   {#if stage.round > 0 || stage.kind === 'reflect'}
-    {#if ownChallenge !== undefined && ownChallenge.owner !== clientChallenge?.owner}
+    {#if ownChallenge !== undefined && !(clientChallengeOnStage && ownChallenge.owner === clientChallenge?.owner)}
       {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
       <section class="spot-pad" data-testid="spotlight-your-challenge">
         <div class="prompt-stack">
@@ -927,11 +957,14 @@
             groupId="challenge:mine"
             label="Your challenge"
             count={1}
+            noun="card"
             answers={false}
           />
           <article
             class="note-face panel-note spot-mine"
             data-testid="spotlight-challenge-card"
+            data-note={ownChallenge.noteId}
+            data-note-id={ownChallenge.noteId}
             style:background={inkOfCard(ownChallenge, view.roster)}
             style:--tilt="{tiltOf(ownChallenge.noteId)}deg"
           >
@@ -962,6 +995,7 @@
             groupId="advice:mine"
             label="Your earlier advice"
             count={earlierAdvice.length}
+            noun="card"
             answers={false}
           />
           <NoteBoard
@@ -983,6 +1017,7 @@
             groupId="takeaways:mine"
             label="Your earlier takeaways"
             count={earlierTakeaways.length}
+            noun="card"
             answers={false}
           />
           <NoteBoard
@@ -1004,6 +1039,7 @@
             groupId="observations:mine"
             label="Your earlier observations"
             count={earlierObservations.length}
+            noun="card"
             answers={false}
           />
           <NoteBoard
@@ -1025,10 +1061,11 @@
     display: flex;
     flex-direction: column;
     gap: clamp(0.6rem, 2cqh, 1rem);
-    height: 100%;
+    /* Size to content so a pad or the ring never spills out of the frame; the stage scrolls. */
+    height: auto;
+    min-height: 100%;
     width: 100%;
     min-width: 0;
-    min-height: 0;
     color: var(--color-base-content);
   }
   .spot-line {
@@ -1067,7 +1104,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .spot-carried p {
     margin: 0;
@@ -1101,7 +1138,7 @@
     min-height: 2.75rem;
     padding: 0.4rem 0.9rem;
     border: 1.5px solid var(--color-base-content);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-field, 0.625rem);
     background: var(--color-base-200);
     color: var(--color-base-content);
     font-weight: 600;
@@ -1117,7 +1154,7 @@
   }
   .spot-slot-number {
     font-family: var(--font-display);
-    font-size: 1.1rem;
+    font-size: 1.125rem;
   }
   .spot-cards {
     display: flex;
@@ -1128,9 +1165,14 @@
     padding: 0;
     list-style: none;
   }
+  /* The list item owns the note's width, so the button's 100% never collapses to its text. */
+  .spot-cards > li {
+    width: min(100%, var(--note-w));
+    max-width: 100%;
+  }
   /* A volunteer's challenge as a shared paper note. */
   .spot-note {
-    width: min(100%, var(--note-w));
+    width: 100%;
     max-width: none;
     min-height: var(--note-min-h);
     border: 0;
@@ -1169,10 +1211,16 @@
   .spot-empty-chair {
     position: absolute;
     translate: -50% -50%;
-    width: 4.5rem;
-    height: 2.2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 4.5rem;
+    padding: 0.35rem 0.6rem;
     border: 1.5px dashed color-mix(in oklab, var(--color-base-content) 45%, transparent);
-    border-radius: 0.6rem;
+    border-radius: var(--radius-field, 0.625rem);
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
   .spot-challenge {
     position: absolute;
@@ -1187,18 +1235,40 @@
   }
   .spot-pad {
     display: flex;
-    flex: 1 1 auto;
+    flex: none;
     flex-direction: column;
-    min-height: 12rem;
+    min-height: 0;
     min-width: 0;
+  }
+  /* A pad's board holds at least one note plus its composer; a pad never collapses or spills. */
+  .spot-pad :global(.board-frame) {
+    flex: none;
+    height: auto;
+    min-height: var(--note-min-h);
+  }
+  .spot-pad :global(.board-frame) :global(.board-wrap) {
+    flex: none;
+  }
+  .spot-pad :global(.board-frame) :global(.note-board) {
+    flex: none;
+    min-height: var(--note-min-h);
+    overflow: visible;
+  }
+  .spot-pad > .prompt-stack {
+    flex: none;
+    min-height: 0;
   }
   .spot[data-column] {
     height: auto;
   }
+  .spot[data-column] .spot-cards > li,
   .spot[data-column] .spot-note,
   .spot[data-column] .spot-mine {
     width: min(100%, var(--note-col-w));
     min-height: var(--note-col-min-h);
+  }
+  .spot[data-column] .spot-note {
+    width: 100%;
   }
   .spot[data-column] .spot-pad {
     flex: none;
@@ -1230,12 +1300,12 @@
   .seat-brought {
     align-self: center;
     width: min(100%, 34rem);
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .seat-brought summary {
     cursor: pointer;
     padding: 0.35rem 0.65rem;
-    border-radius: 0.6rem;
+    border-radius: var(--radius-field, 0.625rem);
     background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
     color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
   }
@@ -1255,10 +1325,10 @@
     align-self: center;
     max-width: 42rem;
     padding: 0.4rem 0.8rem;
-    border-radius: 0.7rem;
+    border-radius: var(--radius-field, 0.625rem);
     background: color-mix(in oklab, var(--color-accent) 18%, var(--color-base-200));
     text-align: center;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .seat-ring {
     position: relative;
@@ -1277,9 +1347,9 @@
     gap: 0.15rem;
     max-width: 11rem;
     padding: 0.45rem 0.7rem;
-    border-radius: 0.8rem;
+    border-radius: var(--radius-field, 0.625rem);
     text-align: center;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 600;
   }
   .seat-chair {
@@ -1302,7 +1372,7 @@
     overflow-wrap: anywhere;
   }
   .seat-you {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     font-weight: 700;
     letter-spacing: 0.05em;
     text-transform: uppercase;

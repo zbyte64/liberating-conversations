@@ -39,6 +39,12 @@
  *   artifact the person can write with no composer is a coverage failure;
  * - a structure sweep collects those note failures and walks on to the summary, throwing them
  *   together at the end and writing sweep/<structureId>.json for the sweep report;
+ * - every settled state's pages pass the visual invariants in `probes.ts` (occluded text,
+ *   clipped or overflowing notes and containers, low contrast and placeholders, undersized or
+ *   boundary-less targets, step widgets inside a note face, raw/placeholder content, repeated
+ *   note ids, empty boards, stale composer drafts, contradictory privacy cues, and board
+ *   iframes without Archivo); a sweep collects them beside the note failures and a random run
+ *   throws the first one;
  * - no page throws an uncaught error, and no page shows the room's error, removal or
  *   degraded-host panels.
  */
@@ -56,19 +62,13 @@ import {
   type TestInfo,
 } from '@playwright/test';
 
-import {
-  closeSheet,
-  consoleClick,
-  finishStructure,
-  knocker,
-  openHostRoom,
-  openSheet,
-} from '../helpers';
+import { closeSheet, consoleClick, finishStructure, openHostRoom, openSheet } from '../helpers';
 import {
   findStructure,
   STRUCTURES,
   summarizeStructure,
 } from '../../packages/structures/src/index.js';
+import { visualProbe, type IssueRect, type VisualCheck, type VisualIssue } from './probes';
 import { Rng, randomName, randomText } from './random';
 
 // --- The case file -------------------------------------------------------------------------
@@ -267,9 +267,12 @@ async function readView(page: Page): Promise<View> {
       };
     }
     if (shown('string-over')) return { kind: 'over' as const, alarms };
-    // The position line is screen-reader text: present, never "visible".
+    // The position line is screen-reader text: present, never "visible". A folded prompt
+    // hides the visible round label, so fall back to the position line's round spans.
     if (find('flow') && find('flow-step') && find('step-title')) {
       const round = /(\d+)\D+(\d+)/.exec(shown('round') ? text('round') : '');
+      const roundIndex = round ? Number(round[1]) : Number(text('round-index')) || 1;
+      const roundCount = round ? Number(round[2]) : Number(text('round-count')) || 1;
       return {
         kind: 'step' as const,
         si: Number(text('structure-index')),
@@ -278,8 +281,8 @@ async function readView(page: Page): Promise<View> {
         stepCount: Number(text('step-count')),
         structure: text('flow-structure'),
         title: text('step-title'),
-        round: round ? Number(round[1]) : 1,
-        rounds: round ? Number(round[2]) : 1,
+        round: roundIndex,
+        rounds: roundCount,
         ...(shown('next-hold') ? { hold: text('next-hold') } : {}),
         ...(shown('flow-refusal') ? { refusal: text('flow-refusal') } : {}),
         alarms,
@@ -329,7 +332,7 @@ async function enumerate(page: Page, markers: readonly string[] = []): Promise<C
   return page.evaluate(
     ({ roots, markers }) => {
       const DENY =
-        /^(next-structure|advance-step|finish-|end-structure|start-session|export-|copy-|session-export|history-|save-history|console-toggle|time-left|rail-|builder-)/;
+        /^(next-structure|advance-step|finish-|end-structure|start-session|export-|copy-|session-export|history-|save-history|console-toggle|time-left|rail-|builder-|change-next|start-next-run)/;
       const INTERACTIVE = [
         'button',
         'input',
@@ -430,10 +433,24 @@ async function enumerate(page: Page, markers: readonly string[] = []): Promise<C
           if (DENY.test(testid)) continue;
           const tag = element.tagName.toLowerCase();
           const type = (element.getAttribute('type') ?? '').toLowerCase();
-          const card = element.closest('.sticky-note, .note-face');
+          // A marker card is the harness's protected note: its face and the strip under it
+          // (its own edit/tear controls moved there by the Face Rule) are never a random
+          // gesture's target, so the owner cannot tear down the note the run is tracking.
+          const face = ((): Element | null => {
+            const own = element.closest('.sticky-note, .note-face');
+            if (own !== null) return own;
+            const strip = element.closest('.note-strip');
+            if (strip === null) return null;
+            let scope = strip.parentElement;
+            for (let up = 0; scope !== null && up < 2; up += 1, scope = scope.parentElement) {
+              const found = scope.querySelector('.sticky-note, .note-face');
+              if (found !== null) return found;
+            }
+            return null;
+          })();
           if (
-            card !== null &&
-            markers.some((marker) => (card.textContent ?? '').includes(marker))
+            face !== null &&
+            markers.some((marker) => (face.textContent ?? '').includes(marker))
           ) {
             continue;
           }
@@ -499,6 +516,9 @@ async function enumerate(page: Page, markers: readonly string[] = []): Promise<C
   );
 }
 
+/** How long a builder interaction may wait before the harness calls it a failure. */
+const BUILDER_MS = 10_000;
+
 const WEIGHTS: Record<Kind, number> = {
   fill: 5,
   number: 1,
@@ -543,6 +563,14 @@ interface PlanStep {
     readonly sameAs?: string;
   };
   readonly skipWhenWhole?: boolean;
+  readonly loop?: {
+    readonly while: 'consent-unresolved';
+    readonly proposals: string;
+    readonly questions?: string;
+    readonly resolve?: string;
+    readonly onlyUnresolved?: boolean;
+    readonly max?: number;
+  };
   readonly artifacts?: readonly PlanArtifact[];
 }
 
@@ -578,6 +606,14 @@ function libraryPlan(structureId: string): Plan | undefined {
   return summarizeStructure(structure);
 }
 
+/** The join name field and the wire schema cap a display name at 64 characters. */
+const DISPLAY_NAME_MAX = 64;
+
+/** The display name the room actually holds: trimmed and capped as the join form caps it. */
+function displayNameOf(name: string): string {
+  return name.trim().slice(0, DISPLAY_NAME_MAX);
+}
+
 // --- One run -------------------------------------------------------------------------------
 
 interface Seat {
@@ -608,6 +644,8 @@ type CardContext = 'placed' | 'column' | 'flow';
 type NoteCheck =
   'persistence' | 'size-own' | 'size-others' | 'content' | 'card-contract' | 'coverage';
 
+type FailureCheck = NoteCheck | VisualCheck | 'navigation/other';
+
 interface StepVisit {
   readonly sx: number;
   readonly title: string;
@@ -624,7 +662,7 @@ interface StructureCoverage {
 /** One collected invariant failure of a structure sweep, as written to sweep/<id>.json. */
 interface SweepFailure {
   readonly at: string;
-  readonly check: NoteCheck | 'navigation/other';
+  readonly check: FailureCheck;
   readonly who: number | null;
   readonly message: string;
   readonly fromSurface: string | null;
@@ -633,6 +671,15 @@ interface SweepFailure {
   readonly toContext: CardContext | null;
   readonly dw: number | null;
   readonly dh: number | null;
+  /** Which persona/page saw it, as a human label (e.g. "Ada (phone, dark)"). */
+  readonly page?: string | null;
+  /** The element a visual check pointed at, and the visible text it carried. */
+  readonly selector?: string | null;
+  readonly text?: string | null;
+  /** The element's client rects (and any relevant second rect) at the failure. */
+  readonly rects?: readonly IssueRect[] | null;
+  /** Repeated sightings of the same distinct visual issue in a sweep. */
+  readonly count?: number;
 }
 
 /** One measured card, and the conditions under which it may be compared to the next. */
@@ -659,6 +706,8 @@ interface CardInfo {
   readonly height: number;
   readonly context: CardContext;
   readonly ink: string;
+  /** A card scored blind is neutral paper until revealed; its ink is not the author's. */
+  readonly blind: boolean;
   readonly text: string;
   readonly author: string | null;
 }
@@ -777,8 +826,24 @@ class Run {
   #states = 0;
   /** Each present person's current socket id, so a rejoin's new id is still the same person. */
   readonly #peerToWho = new Map<string, number>();
-  /** Each person's recorded author ink, by persona index (stable across reloads). */
+  /** Each person's roster ink, from their name chip, by persona index (stable across reloads). */
   readonly #inks = new Map<number, string>();
+  /**
+   * Each note card's ink, by note id, with the card's author. A card carries its author's
+   * roster ink unless a chosen ink was put on it (InkMenu); that ink belongs to the card and
+   * must stay with it, so the walker re-baselines it when its own palette gesture picks one.
+   */
+  readonly #noteInks = new Map<string, { readonly who: number; readonly color: string }>();
+  /** Fuzzer-authored strings (builder title/invitation), stripped before content-sanity scans. */
+  readonly #authored: string[] = [];
+  /** Visual issues already recorded in this sweep run, keyed for repetition counts. */
+  readonly #visualSeen = new Map<string, number>();
+  /** Contrast checks skipped because the text sits over a gradient/image. */
+  #contrastSkipped = 0;
+  /** Failure screenshots already taken in a sweep run, once per check per persona. */
+  readonly #failureShots = new Set<string>();
+  /** True when the current state's gestures/markers changed the DOM since the last check. */
+  #visualDirty = false;
   /** The structure a deterministic sweep builds, when the run is one. */
   readonly #structureId: string | undefined;
   /** Marker notes posted in the running structure, and their last measured card size. */
@@ -797,6 +862,8 @@ class Run {
   readonly #coverage = new Map<number, StructureCoverage>();
   /** Which persona took a seat, keyed by `structureIndex:seatKey` (roles and their sameAs steps). */
   readonly #seatTakers = new Map<string, number>();
+  /** Consent loop returns taken per `structureIndex:leavingStepId`, bounded by the step's max. */
+  readonly #loopPasses = new Map<string, number>();
 
   constructor(browser: Browser, testInfo: TestInfo, mode: FuzzMode, settings: FuzzSettings) {
     this.#browser = browser;
@@ -816,6 +883,18 @@ class Run {
       this.#seats = mode.fuzzCase.personas.map((persona) => ({ persona, logs: [], checked: 0 }));
       this.#replay = mode.fuzzCase.actions;
       this.#builder = [...mode.fuzzCase.builder];
+      // The builder log names the strings the fuzzer authored (title, entry invitations): the
+      // content-sanity probe must ignore them in a replay just as the live run did.
+      for (const line of mode.fuzzCase.builder) {
+        const match = /^(?:title|invitation \d+) (".*")$/.exec(line);
+        if (match?.[1] === undefined) continue;
+        try {
+          const text: unknown = JSON.parse(match[1]);
+          if (typeof text === 'string') this.#authored.push(text);
+        } catch {
+          // A log line that is not a JSON string is not a fuzzer-authored string.
+        }
+      }
       this.#stringFile = mode.fuzzCase.stringFile;
     } else {
       this.#seed = seedOf(mode.structureId);
@@ -828,7 +907,12 @@ class Run {
           checked: 0,
         },
         {
-          persona: { name: 'Ada', device: 'phone', colorScheme: 'light', late: false },
+          persona: { name: 'Ada', device: 'phone', colorScheme: 'dark', late: false },
+          logs: [],
+          checked: 0,
+        },
+        {
+          persona: { name: 'Ben', device: 'tablet', colorScheme: 'light', late: false },
           logs: [],
           checked: 0,
         },
@@ -889,12 +973,14 @@ class Run {
     this.#invite = (await host.page.getByTestId('invite-url').textContent()) ?? '';
     const early = this.#seats.flatMap((seat, who) => (who > 0 && !seat.persona.late ? [who] : []));
     for (const who of early) await this.#knock(who);
-    for (const _ of early) await host.page.getByTestId('admit').first().click();
+    for (const _ of early) {
+      await host.page.getByTestId('admit').first().click({ timeout: ROOM_MS });
+    }
     for (const who of early) {
       await expect(this.#page(who).getByTestId('own-name')).not.toBeEmpty({ timeout: ROOM_MS });
     }
-    await expect(host.page.getByTestId('flow-not-started')).toBeVisible();
-    await host.page.getByTestId('start-session').click();
+    await expect(host.page.getByTestId('flow-not-started')).toBeVisible({ timeout: ROOM_MS });
+    await host.page.getByTestId('start-session').click({ timeout: ROOM_MS });
 
     let view = await this.#settle(await this.#awaitStart());
     for (let guard = 0; guard < 400; guard += 1) {
@@ -924,9 +1010,10 @@ class Run {
     if (this.#structureId !== undefined && this.#failures.length > 0) {
       throw new CollectedInvariantError(
         [
-          `structure sweep ${this.#structureId}: ${this.#failures.length} note invariant failure(s)`,
+          `structure sweep ${this.#structureId}: ${this.#failures.length} invariant failure(s)`,
           ...this.#failures.map(
-            (failure) => `  [${failure.check}] at ${failure.at}: ${failure.message}`,
+            (failure) =>
+              `  [${failure.check}] at ${failure.at}: ${failure.message}${failure.count !== undefined && failure.count > 1 ? ` (×${failure.count})` : ''}`,
           ),
         ].join('\n'),
       );
@@ -967,6 +1054,7 @@ class Run {
         if (!action || action.at !== at) break;
         this.#cursor += 1;
         if (action.kind === 'advance') {
+          await this.#checkVisualIfDirty(view);
           await this.#shoot(at);
           await this.#do({ ...action });
           // A held Next is followed by the gestures that cleared it, under the same state.
@@ -975,6 +1063,7 @@ class Run {
         await this.#do({ ...action });
       }
       if (view.kind === 'summary' && view.last) {
+        await this.#checkVisualIfDirty(view);
         await this.#shoot(at);
         return;
       }
@@ -1011,6 +1100,7 @@ class Run {
       if (gesture) await this.#do(gesture);
     }
     if (closing) {
+      await this.#checkVisualIfDirty(view);
       await this.#shoot(at);
       return;
     }
@@ -1021,10 +1111,12 @@ class Run {
         const structureId = rng.pick(choices);
         await this.#do({ at, who: 0, kind: 'change-next', structureId });
       }
+      await this.#checkVisualIfDirty(view);
       await this.#shoot(at);
       await this.#do({ at, who: 0, kind: 'advance', via: 'next-structure' });
       return;
     }
+    await this.#checkVisualIfDirty(view);
     await this.#shoot(at);
     await this.#advanceStep(at);
   }
@@ -1038,7 +1130,7 @@ class Run {
         await this.#do({ at, who: 0, kind: 'timer', control: 'start-timer' });
       } else if (await page.getByTestId('time-left').isVisible()) {
         // Open the popover to see what it offers this step (pause or resume, adjust, end).
-        await page.getByTestId('time-left').click();
+        await page.getByTestId('time-left').click({ timeout: ROOM_MS });
         const offered = await page
           .locator('#timer-popover button[data-testid]:enabled')
           .evaluateAll((buttons) =>
@@ -1308,21 +1400,22 @@ class Run {
     markerText?: string,
     context?: { readonly from?: MarkerObservation | null; readonly to?: CardInfo | null },
   ): void {
+    const from = context?.from ?? null;
+    const to = context?.to ?? null;
+    this.#failures.push({
+      at,
+      check,
+      who,
+      message,
+      fromSurface: from?.surface ?? null,
+      toSurface: to?.surface ?? null,
+      fromContext: from?.context ?? null,
+      toContext: to?.context ?? null,
+      dw: from !== null && to !== null ? to.width - from.width : null,
+      dh: from !== null && to !== null ? to.height - from.height : null,
+      page: this.#personaLabel(who),
+    });
     if (this.#structureId !== undefined) {
-      const from = context?.from ?? null;
-      const to = context?.to ?? null;
-      this.#failures.push({
-        at,
-        check,
-        who,
-        message,
-        fromSurface: from?.surface ?? null,
-        toSurface: to?.surface ?? null,
-        fromContext: from?.context ?? null,
-        toContext: to?.context ?? null,
-        dw: from !== null && to !== null ? to.width - from.width : null,
-        dh: from !== null && to !== null ? to.height - from.height : null,
-      });
       if (
         markerText !== undefined &&
         (check === 'size-own' ||
@@ -1335,6 +1428,214 @@ class Run {
       return;
     }
     throw new InvariantError(message);
+  }
+
+  /** A page/persona label for failure evidence. */
+  #personaLabel(who: number | null): string | null {
+    if (who === null) return null;
+    const persona = this.#seats[who]?.persona;
+    if (!persona) return null;
+    return who === 0
+      ? `${persona.name} (facilitator, ${persona.device}, ${persona.colorScheme})`
+      : `${persona.name} (${persona.device}, ${persona.colorScheme})`;
+  }
+
+  /** Record one visual-check failure: collect in a sweep (deduplicating repeats) or throw. */
+  #recordVisualFailure(check: VisualCheck, at: string, who: number, issue: VisualIssue): boolean {
+    const page = this.#personaLabel(who);
+    const message = `${page ?? this.#name(who)}: ${issue.detail}${issue.selector ? ` [${issue.selector}${issue.text ? ` “${issue.text}”` : ''}]` : ''}`;
+    if (this.#structureId !== undefined) {
+      const key = `${check}\u0000${who}\u0000${issue.selector}\u0000${issue.text}\u0000${issue.detail}`;
+      const seen = this.#visualSeen.get(key);
+      if (seen !== undefined) {
+        const existing = this.#failures[seen];
+        if (existing) {
+          this.#failures[seen] = { ...existing, count: (existing.count ?? 1) + 1 };
+        }
+        return false;
+      }
+      this.#visualSeen.set(key, this.#failures.length);
+      this.#failures.push({
+        at,
+        check,
+        who,
+        message,
+        fromSurface: null,
+        toSurface: null,
+        fromContext: null,
+        toContext: null,
+        dw: null,
+        dh: null,
+        page,
+        selector: issue.selector,
+        text: issue.text,
+        rects: issue.rects,
+        count: 1,
+      });
+      return true;
+    }
+    this.#failures.push({
+      at,
+      check,
+      who,
+      message,
+      fromSurface: null,
+      toSurface: null,
+      fromContext: null,
+      toContext: null,
+      dw: null,
+      dh: null,
+      page,
+      selector: issue.selector,
+      text: issue.text,
+      rects: issue.rects,
+      count: 1,
+    });
+    throw new InvariantError(message);
+  }
+
+  /** Fuzzer-authored strings, so hostile test text is not mistaken for an app bug. */
+  #ignoreText(): string[] {
+    const texts = new Set<string>();
+    for (const marker of this.#markers) texts.add(marker.text);
+    for (const authored of this.#authored) texts.add(authored);
+    for (const seat of this.#seats) {
+      texts.add(seat.persona.name);
+      texts.add(displayNameOf(seat.persona.name));
+    }
+    for (const action of this.#actions) {
+      if (action.kind === 'fill' || action.kind === 'mark') texts.add(action.text);
+    }
+    return [...texts].filter((text) => text.length >= 3);
+  }
+
+  /**
+   * Every visual invariant this state must pass, on every present page: one in-page probe for
+   * the DOM families, then the sandboxed board frames' Archivo measurement.
+   */
+  async #checkVisual(view: View, afterAdvance: boolean): Promise<void> {
+    const at = this.#key(view);
+    for (const { who, page } of this.#present) {
+      const persona = this.#seats[who]?.persona;
+      let result;
+      try {
+        result = await page.evaluate(visualProbe, {
+          phone: persona?.device === 'phone',
+          step: view.kind === 'step',
+          staleDrafts: afterAdvance,
+          ignoreText: this.#ignoreText(),
+        });
+      } catch (error) {
+        throw new InvariantError(
+          `visual probe failed on ${this.#name(who)} at ${at}: ${firstLine(error)}`,
+        );
+      }
+      this.#contrastSkipped += result.contrastSkipped;
+      const fresh: VisualCheck[] = [];
+      for (const issue of result.issues) {
+        if (this.#recordVisualFailure(issue.check, at, who, issue)) fresh.push(issue.check);
+      }
+      if (result.iframeBoards > 0) {
+        for (const issue of await this.#checkBoardFonts(page)) {
+          if (this.#recordVisualFailure(issue.check, at, who, issue)) fresh.push(issue.check);
+        }
+      }
+      if (this.#structureId !== undefined && fresh.length > 0) {
+        for (const check of new Set(fresh)) {
+          const key = `${check}\u0000${who}`;
+          if (this.#failureShots.has(key)) continue;
+          this.#failureShots.add(key);
+          try {
+            await page.screenshot({
+              path: path.join(this.#out, `failure-${check}-p${who}.png`),
+              animations: 'disabled',
+            });
+          } catch {
+            // The page went away; the run's final failure screenshot still exists.
+          }
+        }
+      }
+    }
+  }
+
+  /** Every board iframe must render Archivo, not a fallback sans. */
+  async #checkBoardFonts(page: Page): Promise<VisualIssue[]> {
+    const out: VisualIssue[] = [];
+    const frames = page.frames().filter((frame) => frame !== page.mainFrame());
+    if (frames.length === 0) return out;
+    const reference = 'Archivo board label 0123456789';
+    const parent = await page.evaluate(async (text) => {
+      await document.fonts.ready;
+      const faces = [...document.fonts].filter(
+        (face) => face.family.replace(/['"]/g, '') === 'Archivo',
+      );
+      const loaded =
+        faces.length === 0
+          ? document.fonts.check('16px Archivo')
+          : faces.some((face) => face.status === 'loaded');
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      let archivo: number | null = null;
+      if (context) {
+        context.font = '16px sans-serif';
+        context.font = '16px Archivo';
+        archivo = context.measureText(text).width;
+      }
+      return { loaded, archivo };
+    }, reference);
+    if (!parent.loaded || parent.archivo === null) return out;
+    for (const frame of frames) {
+      let info: { family: string; width: number | null; text: string } | null;
+      try {
+        info = await frame.evaluate(async (text) => {
+          // The frame's @font-face loads when its text first uses it; measure after it settles.
+          await document.fonts.ready;
+          const svg = document.querySelector('svg');
+          const label = svg?.querySelector('text') ?? null;
+          if (!label) return null;
+          const family = getComputedStyle(label).fontFamily;
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          let width: number | null = null;
+          if (context) {
+            context.font = '16px sans-serif';
+            context.font = `16px ${family}`;
+            width = context.measureText(text).width;
+          }
+          return {
+            family,
+            width,
+            text: (label.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+          };
+        }, reference);
+      } catch {
+        continue;
+      }
+      if (!info || info.width === null) continue;
+      const asks = /archivo/i.test(info.family);
+      const matches = Math.abs(info.width - parent.archivo) <= 0.5;
+      if (asks && matches) continue;
+      let rects: IssueRect[] = [];
+      try {
+        const box = await (
+          await frame.frameElement()
+        ).evaluate((element) => {
+          const rect = (element as Element).getBoundingClientRect();
+          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        });
+        if (box.width > 0 && box.height > 0) rects = [box];
+      } catch {
+        // A detached frame has no box; the message still names the board.
+      }
+      out.push({
+        check: 'content-sanity',
+        selector: 'iframe[data-testid="svg-board-frame"]',
+        text: info.text,
+        rects,
+        detail: `board iframe does not render Archivo: measured ${info.width.toFixed(1)}px for “${reference}” in ${info.family} vs ${parent.archivo.toFixed(1)}px in Archivo on the page`,
+      });
+    }
+    return out;
   }
 
   async #postMarker(action: Extract<Action, { kind: 'mark' }>): Promise<void> {
@@ -1470,7 +1771,7 @@ class Run {
 
   /** The author labels a card may show on a viewer's page. */
   #authorLabels(marker: Marker, viewerWho: number): Set<string> {
-    const name = this.#seats[marker.who]?.persona.name ?? '';
+    const name = displayNameOf(this.#seats[marker.who]?.persona.name ?? '');
     const labels = new Set<string>();
     if (name !== '') {
       labels.add(name);
@@ -1532,6 +1833,7 @@ class Run {
           height: card.offsetHeight,
           context: placed ? ('placed' as const) : column ? ('column' as const) : ('flow' as const),
           ink: getComputedStyle(card).backgroundColor,
+          blind: card.matches('[data-blind]') || card.closest('[data-blind]') !== null,
           text: textValue,
           author: authorEl ? (authorEl.textContent ?? '').replace(/\s+/g, ' ').trim() : null,
           nestedCard: contract.nestedCard,
@@ -1554,6 +1856,7 @@ class Run {
               height: value.height,
               context: value.context,
               ink: value.ink,
+              blind: value.blind,
               text: value.text,
               author: value.author,
             },
@@ -1641,6 +1944,7 @@ class Run {
                 ? ('column' as const)
                 : ('flow' as const),
             ink: getComputedStyle(card).backgroundColor,
+            blind: card.matches('[data-blind]') || card.closest('[data-blind]') !== null,
             text: textValue,
             author: authorEl ? (authorEl.textContent ?? '').replace(/\s+/g, ' ').trim() : null,
             nestedCard: contract.nestedCard,
@@ -1675,6 +1979,7 @@ class Run {
           height: number;
           context: CardContext;
           ink: string;
+          blind: boolean;
           text: string;
           author: string | null;
           nestedCard: boolean;
@@ -1690,6 +1995,7 @@ class Run {
                 height: card.height,
                 context: card.context,
                 ink: card.ink,
+                blind: card.blind,
                 text: card.text,
                 author: card.author,
               },
@@ -1755,19 +2061,23 @@ class Run {
         context,
       );
     }
-    const inkKey = `${marker.structureIndex}\u0000${marker.text}\u0000${viewerWho}`;
-    const previousInk = this.#lastInk.get(inkKey);
-    if (previousInk !== undefined && previousInk !== info.ink) {
-      this.#noteFailure(
-        'content',
-        at,
-        viewerWho,
-        `${where}: ${owner}'s note “${marker.text}” on ${viewer}'s page changed ink from ${previousInk} to ${info.ink}`,
-        marker.text,
-        context,
-      );
+    // A blind card (a card being scored) is neutral paper by design, not the author's ink: skip
+    // the ink comparison and record nothing, so the summary compares with the last real ink.
+    if (!info.blind) {
+      const inkKey = `${marker.structureIndex}\u0000${marker.text}\u0000${viewerWho}`;
+      const previousInk = this.#lastInk.get(inkKey);
+      if (previousInk !== undefined && previousInk !== info.ink) {
+        this.#noteFailure(
+          'content',
+          at,
+          viewerWho,
+          `${where}: ${owner}'s note “${marker.text}” on ${viewer}'s page changed ink from ${previousInk} to ${info.ink}`,
+          marker.text,
+          context,
+        );
+      }
+      this.#lastInk.set(inkKey, info.ink);
     }
-    this.#lastInk.set(inkKey, info.ink);
     const allowed = this.#authorLabels(marker, viewerWho);
     if (info.author !== null) {
       if (!allowed.has(info.author)) {
@@ -1911,6 +2221,7 @@ class Run {
       height: info.height,
       context: info.context,
       ink: info.ink,
+      blind: info.blind,
       text: info.text,
       author: info.author,
       image: imageName,
@@ -1994,6 +2305,7 @@ class Run {
    * the structure from the expanded console — which must always work.
    */
   async #advanceStep(at: string): Promise<void> {
+    await this.#closeOpenSheets();
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const view = await readView(this.#host);
       if (view.kind !== 'step' || !view.hold) {
@@ -2115,6 +2427,7 @@ class Run {
   /** Record an action and do it. Random gestures may miss; the room's own moves may not. */
   async #do(action: Action): Promise<void> {
     this.#actions.push(action);
+    if (action.kind !== 'advance') this.#visualDirty = true;
     switch (action.kind) {
       case 'advance':
         return this.#advance(action.via);
@@ -2129,11 +2442,77 @@ class Run {
       default:
         this.#gestures += 1;
         try {
+          const marker = action.kind === 'click' ? await this.#markerAtDelete(action) : undefined;
           await this.#gesture(action);
+          if (marker !== undefined) await this.#retireMarker(marker);
         } catch (error) {
           this.#missed += 1;
           action.outcome = firstLine(error);
         }
+    }
+  }
+
+  /** The marker text on the card a delete control would tear, when it belongs to a marker. */
+  async #markerAtDelete(action: Extract<Action, { kind: 'click' }>): Promise<string | undefined> {
+    const testid = /^\[data-testid="([^"]+)"\]$/.exec(action.target.selector)?.[1];
+    if (testid === undefined || !/(^|-)delete$/.test(testid)) return undefined;
+    const markers = this.#liveMarkers();
+    if (markers.length === 0) return undefined;
+    return this.#page(action.who)
+      .evaluate(
+        ({ root, selector, nth, wanted }) => {
+          const control = document.querySelector(root)?.querySelectorAll(selector)[nth];
+          const own = control?.closest('.sticky-note, .note-face');
+          if (own !== null && own !== undefined) {
+            const text = own.textContent ?? '';
+            return wanted.find((marker) => text.includes(marker));
+          }
+          const strip = control?.closest('.note-strip');
+          if (strip === null || strip === undefined) return undefined;
+          let box = strip.parentElement;
+          for (let up = 0; box !== null && up < 2; up += 1, box = box.parentElement) {
+            const face = box.querySelector('.sticky-note, .note-face');
+            if (face !== null) {
+              const text = face.textContent ?? '';
+              return wanted.find((marker) => text.includes(marker));
+            }
+          }
+          return undefined;
+        },
+        {
+          root: ROOTS[action.target.root],
+          selector: action.target.selector,
+          nth: action.target.nth,
+          wanted: markers,
+        },
+      )
+      .catch(() => undefined);
+  }
+
+  /**
+   * The owner set a marker card aside through the room's own control: wait for it to leave
+   * every present page, then stop expecting it. A delete that leaves the card elsewhere keeps
+   * the marker tracked so the persistence check reports it.
+   */
+  async #retireMarker(text: string): Promise<void> {
+    const stillShown = async (): Promise<boolean> => {
+      for (const { page } of this.#present) {
+        const found = await page
+          .evaluate((marker) => (document.body.textContent ?? '').includes(marker), text)
+          .catch(() => false);
+        if (found) return true;
+      }
+      return false;
+    };
+    const deadline = Date.now() + 2_000;
+    while (await stillShown()) {
+      if (Date.now() > deadline) return;
+      await this.#host.waitForTimeout(100);
+    }
+    const index = this.#markers.findIndex((marker) => marker.text === text);
+    if (index >= 0) {
+      this.#markers.splice(index, 1);
+      this.#notes.push(`retired ${text} at ${this.#currentAt}: its owner set the card aside`);
     }
   }
 
@@ -2155,8 +2534,13 @@ class Run {
         }
         return;
       }
-      case 'click':
-        return this.#locate(page, action.target).click(options);
+      case 'click': {
+        const target = this.#locate(page, action.target);
+        const pick = await this.#inkPickAt(target);
+        await target.click(options);
+        if (pick !== null) this.#rememberPickedInk(pick, action.who);
+        return;
+      }
       case 'set':
         return this.#locate(page, action.target).fill(action.value, options);
       case 'select':
@@ -2226,6 +2610,7 @@ class Run {
   }
 
   async #advance(via: AdvanceVia): Promise<void> {
+    await this.#closeOpenSheets();
     const page = this.#host;
     switch (via) {
       case 'next':
@@ -2237,16 +2622,16 @@ class Run {
       case 'end-structure': {
         // The facilitator's way out of any step: the expanded console's "Finish this structure".
         await consoleClick(page, 'end-structure');
-        await page.getByTestId('end-structure-confirm').click();
+        await page.getByTestId('end-structure-confirm').click({ timeout: ROOM_MS });
         this.#endedEarly = true;
         const toggle = page.getByTestId('console-toggle');
         if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'true') {
-          await toggle.click();
+          await toggle.click({ timeout: ROOM_MS });
         }
         break;
       }
       case 'next-structure':
-        await page.getByTestId('next-structure').click();
+        await page.getByTestId('next-structure').click({ timeout: ROOM_MS });
         break;
     }
   }
@@ -2257,6 +2642,7 @@ class Run {
    * to the summary prompt naming the new structure.
    */
   async #changeNext(structureId: string): Promise<void> {
+    await this.#closeOpenSheets();
     const page = this.#host;
     const plan = this.#plans.get(structureId) ?? libraryPlan(structureId);
     if (!plan) throw new InvariantError(`the picker chose unknown structure “${structureId}”`);
@@ -2265,10 +2651,10 @@ class Run {
         `there is no next entry after structure ${this.#structure} to change`,
       );
     }
-    await page.getByTestId('change-next').click();
+    await page.getByTestId('change-next').click({ timeout: ROOM_MS });
     await page
-      .locator(`[data-testid="change-next-option"][data-structure-id="${structureId}"]`)
-      .click();
+      .locator(`[data-testid="change-next-option"][data-structure-id="${structureId}"]:enabled`)
+      .click({ timeout: ROOM_MS });
     this.#entries = this.#entries.map((entry, position) =>
       position === this.#structure ? { ...entry, structureId, run: 'full' } : entry,
     );
@@ -2284,15 +2670,17 @@ class Run {
   async #knock(who: number): Promise<void> {
     const seat = this.#seats[who] as Seat;
     this.#loads.set(who, (this.#loads.get(who) ?? 0) + 1);
-    const joiner = await knocker(
-      this.#browser,
-      this.#invite,
-      seat.persona.name,
-      this.#contextOptions(seat.persona),
-    );
-    seat.page = joiner.page;
-    seat.context = joiner.context;
-    seat.logs = joiner.logs as string[];
+    const context = await this.#browser.newContext(this.#contextOptions(seat.persona));
+    const page = await context.newPage();
+    const logs: string[] = [];
+    this.#listen(page, logs);
+    await page.goto(this.#invite, { timeout: ROOM_MS });
+    await page.getByTestId('display-name').fill(seat.persona.name, { timeout: ROOM_MS });
+    await page.getByTestId('start-button').click({ timeout: ROOM_MS });
+    await expect(page.getByTestId('lobby-wait')).toBeVisible({ timeout: ROOM_MS });
+    seat.page = page;
+    seat.context = context;
+    seat.logs = logs;
     seat.checked = 0;
   }
 
@@ -2318,7 +2706,7 @@ class Run {
   async #reload(who: number): Promise<void> {
     const page = this.#page(who);
     this.#loads.set(who, (this.#loads.get(who) ?? 0) + 1);
-    await page.reload();
+    await page.reload({ timeout: ROOM_MS });
     await expect(
       page.getByTestId('own-name'),
       `${this.#name(who)} rejoins after a reload`,
@@ -2376,7 +2764,7 @@ class Run {
       }
       if (who > 0) await this.#sync(who, view);
     }
-    await this.#checkInvariants(view);
+    await this.#checkInvariants(view, { afterAdvance: true });
     this.#uncaught();
     if (view.kind === 'step' && view.refusal)
       this.#notes.push(`refusal at ${this.#key(view)}: ${view.refusal}`);
@@ -2384,17 +2772,53 @@ class Run {
   }
 
   /** The checks every settled state must pass, on every page in the room. */
-  async #checkInvariants(view: View): Promise<void> {
+  async #checkInvariants(view: View, options?: { afterAdvance?: boolean }): Promise<void> {
     const at = this.#key(view);
     await this.#observeInks(at);
     await this.#checkComposerLabels(at);
     await this.#checkMarkers(view);
     if (view.kind === 'summary') await this.#checkSummaryParity(at);
+    await this.#checkVisual(view, options?.afterAdvance === true);
+    this.#visualDirty = false;
   }
 
   /**
-   * Record each person's author ink (from their name chip or their own cards' computed
-   * background) and fail if it ever changes, including across a rejoin after a reload.
+   * A click on an ink swatch: the note card it recolours (if any) and the swatch's colour.
+   * The walker's own palette gesture changes that card's ink, so the card is re-baselined.
+   */
+  #inkPickAt(
+    target: Locator,
+  ): Promise<{ readonly noteId: string; readonly owner: string; readonly color: string } | null> {
+    return target
+      .evaluate((element) => {
+        const swatch = element.closest<HTMLElement>('.ink-swatch');
+        if (swatch === null) return null;
+        const card = swatch.closest<HTMLElement>('.sticky-note, .note-face');
+        const noteId = card?.getAttribute('data-note-id') ?? card?.getAttribute('data-note') ?? '';
+        if (card === null || noteId === '') return null;
+        return {
+          noteId,
+          owner: card.getAttribute('data-owner') ?? '',
+          color: getComputedStyle(swatch).backgroundColor,
+        };
+      })
+      .catch(() => null);
+  }
+
+  #rememberPickedInk(
+    pick: { readonly noteId: string; readonly owner: string; readonly color: string },
+    who: number,
+  ): void {
+    this.#noteInks.set(pick.noteId, {
+      who: this.#peerToWho.get(pick.owner) ?? who,
+      color: pick.color,
+    });
+  }
+
+  /**
+   * Record each person's roster ink (from their name chip) and each note's own ink (from its
+   * card) and fail if either changes, including across a rejoin after a reload. A note's chosen
+   * ink is tracked per card, not as the author's roster ink.
    */
   async #observeInks(at: string): Promise<void> {
     for (const { who, page } of this.#present) {
@@ -2408,25 +2832,31 @@ class Run {
     }
     for (const { page } of this.#present) {
       const sightings = await page.evaluate(() => {
-        const out: { owner: string; color: string }[] = [];
-        const seen = new Set<Element>();
-        const consider = (element: Element, owner: string | null): void => {
-          if (!owner || seen.has(element)) return;
-          seen.add(element);
-          const color = getComputedStyle(element).backgroundColor;
-          if (color !== '' && color !== 'rgba(0, 0, 0, 0)') out.push({ owner, color });
-        };
+        const chips: { owner: string; color: string }[] = [];
+        const cards: { owner: string; noteId: string; color: string }[] = [];
         for (const element of document.querySelectorAll<HTMLElement>('[data-ink-owner]')) {
-          consider(element, element.dataset['inkOwner'] ?? null);
+          const owner = element.dataset['inkOwner'] ?? '';
+          const color = getComputedStyle(element).backgroundColor;
+          if (owner !== '' && color !== '' && color !== 'rgba(0, 0, 0, 0)') {
+            chips.push({ owner, color });
+          }
         }
         for (const element of document.querySelectorAll<HTMLElement>(
           '[data-testid="note-card"][data-owner]',
         )) {
-          consider(element, element.dataset['owner'] ?? null);
+          // A card scored blind is neutral paper until revealed, not the author's ink.
+          if (element.closest('[data-blind]') !== null) continue;
+          const owner = element.dataset['owner'] ?? '';
+          const noteId =
+            element.getAttribute('data-note-id') ?? element.getAttribute('data-note') ?? '';
+          const color = getComputedStyle(element).backgroundColor;
+          if (owner !== '' && noteId !== '' && color !== '' && color !== 'rgba(0, 0, 0, 0)') {
+            cards.push({ owner, noteId, color });
+          }
         }
-        return out;
+        return { chips, cards };
       });
-      for (const { owner, color } of sightings) {
+      for (const { owner, color } of sightings.chips) {
         const who = this.#peerToWho.get(owner);
         if (who === undefined) continue;
         const known = this.#inks.get(who);
@@ -2437,12 +2867,27 @@ class Run {
           );
         }
       }
+      for (const { owner, noteId, color } of sightings.cards) {
+        const known = this.#noteInks.get(noteId);
+        if (known === undefined) {
+          this.#noteInks.set(noteId, { who: this.#peerToWho.get(owner) ?? 0, color });
+        } else if (known.color !== color) {
+          throw new InvariantError(
+            `${this.#name(known.who)}'s note “${noteId}” changed ink from ${known.color} to ${color} at ${at}`,
+          );
+        }
+      }
     }
   }
 
   /**
-   * Everyone who sees a composer sees it labelled the same. A role (a Troika client, a
-   * presenter) may show a composer others do not have, so only shared test ids are compared.
+   * Everyone who sees a composer sees it labelled the same for the same thing being written.
+   * A role (a Troika client, a presenter) may show a composer others do not have, and a
+   * segmented composer lets each person pick which of the step's artifacts they write this
+   * time (the placeholder names the chosen artifact), so a field is compared only with the
+   * field of the same test id and `data-artifact`. The trailing "Enter to …" hint is left out
+   * of the comparison: it is shown only to a fine pointer outside the column view, so a phone
+   * legitimately drops it.
    */
   async #checkComposerLabels(at: string): Promise<void> {
     const read = (page: Page): Promise<string[]> =>
@@ -2457,22 +2902,28 @@ class Run {
           })
           .map((element) => {
             const id = element.getAttribute('data-testid') ?? '';
-            return `${id}\u0000${element.getAttribute('placeholder') ?? ''}`;
+            const artifact = element.getAttribute('data-artifact') ?? '';
+            return `${id}\u0000${artifact}\u0000${element.getAttribute('placeholder') ?? ''}`;
           });
       });
-    const byId = (entries: string[]): Map<string, string> =>
-      new Map(entries.map((entry) => entry.split('\u0000') as [string, string]));
+    const byField = (entries: string[]): Map<string, string> =>
+      new Map(
+        entries.map((entry) => {
+          const [id = '', artifact = '', placeholder = ''] = entry.split('\u0000');
+          return [`${id}\u0000${artifact}`, placeholder.replace(/\s+Enter to [^…]*$/u, '')];
+        }),
+      );
     const host = await read(this.#host);
-    const hostIds = byId(host);
+    const hostFields = byField(host);
     for (const { who, page } of this.#present) {
       if (who === 0) continue;
       const got = await read(page);
-      const mismatch = [...byId(got)].some(
-        ([id, placeholder]) => hostIds.has(id) && hostIds.get(id) !== placeholder,
+      const mismatch = [...byField(got)].some(
+        ([field, placeholder]) => hostFields.has(field) && hostFields.get(field) !== placeholder,
       );
       if (mismatch) {
         throw new InvariantError(
-          `${this.#name(who)} sees composer placeholders [${got.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] while the facilitator sees [${host.map((entry) => entry.replace('\u0000', ': ')).join(' | ')}] at ${at}`,
+          `${this.#name(who)} sees composer placeholders [${got.map((entry) => entry.split('\u0000').join(': ')).join(' | ')}] while the facilitator sees [${host.map((entry) => entry.split('\u0000').join(': ')).join(' | ')}] at ${at}`,
         );
       }
     }
@@ -2531,6 +2982,13 @@ class Run {
         throw new InvariantError(`${this.#name(who)} threw: ${thrown.join(' | ')}`);
       }
     }
+  }
+
+  /** Check the state again after its markers and gestures changed the page. */
+  async #checkVisualIfDirty(view: View): Promise<void> {
+    if (!this.#visualDirty) return;
+    this.#visualDirty = false;
+    await this.#checkVisual(view, false);
   }
 
   #plan(si: number): { entry: Entry; plan: Plan } {
@@ -2600,7 +3058,28 @@ class Run {
           fail(`round ${previous.round} was followed by round ${view.round}`);
         return;
       }
-      if (view.sx < previous.sx) fail('the room went back a step');
+      if (view.sx < previous.sx) {
+        // A consent step with a published loop returns the room to its questions/resolve step
+        // while a proposal still needs the loop (ADR 0049): that go-back is the rule, not drift.
+        const leaving = plan.steps[previous.sx] as PlanStep;
+        const loop = leaving.loop;
+        const back = plan.steps[view.sx];
+        const returnsTo =
+          loop?.while === 'consent-unresolved' &&
+          previous.round === previous.rounds &&
+          view.round === 1 &&
+          back !== undefined &&
+          (back.id === loop.questions || back.id === loop.resolve);
+        if (!returnsTo) fail('the room went back a step');
+        const max = loop?.max ?? 3;
+        const key = `${view.si}:${leaving.id}`;
+        const passes = (this.#loopPasses.get(key) ?? 0) + 1;
+        this.#loopPasses.set(key, passes);
+        if (passes >= max) {
+          fail(`“${leaving.title}” looped back ${passes} times, past its rule's ${max} passes`);
+        }
+        return;
+      }
       if (previous.round !== previous.rounds)
         fail(
           `the room left “${previous.title}” after round ${previous.round} of ${previous.rounds}`,
@@ -2646,33 +3125,60 @@ class Run {
       (await entries.nth(index).getAttribute('data-structure')) ?? '?';
 
     if (rng.chance(0.35)) {
-      const templates = page.getByTestId('builder-template');
-      const index = rng.int(0, (await templates.count()) - 1);
-      log(`template “${((await templates.nth(index).textContent()) ?? '').trim().split('\n')[0]}”`);
-      await templates.nth(index).click();
+      const templates = page.locator('[data-testid="builder-template"]:enabled:visible');
+      const templateCount = await templates.count();
+      if (templateCount > 0) {
+        const index = rng.int(0, templateCount - 1);
+        log(
+          `template “${((await templates.nth(index).textContent({ timeout: BUILDER_MS })) ?? '').trim().split('\n')[0]}”`,
+        );
+        await templates.nth(index).click({ timeout: BUILDER_MS });
+      }
     }
     const size = rng.int(1, this.#settings.maxStructures);
     while ((await entries.count()) > size) {
-      const index = rng.int(0, (await entries.count()) - 1);
+      const removes = entries.locator('[data-testid="builder-remove"]:enabled:visible');
+      const removeCount = await removes.count();
+      if (removeCount === 0) {
+        throw new InvariantError(
+          `the builder offered no enabled remove for ${await entries.count()} entries — after: ${this.#builder.join('; ')}`,
+        );
+      }
+      const index = rng.int(0, removeCount - 1);
       log(`remove ${index + 1} (${await structureOf(index)})`);
-      await entries.nth(index).getByTestId('builder-remove').click();
+      await removes.nth(index).click({ timeout: BUILDER_MS });
     }
-    while ((await entries.count()) < size) {
-      const nextPicks = page.locator('[data-testid="builder-next-pick"]:enabled');
+    let addAttempts = 0;
+    while ((await entries.count()) < size && addAttempts < 20) {
+      addAttempts += 1;
+      // "More" suggestions live in a closed <details> until a person opens it; only visible
+      // entries are pickable, so never choose a hidden one.
+      const nextPicks = page.locator('[data-testid="builder-next-pick"]:enabled:visible');
       const suggested = await nextPicks.count();
       if (suggested > 0 && rng.chance(0.3)) {
         const pick = nextPicks.nth(rng.int(0, suggested - 1));
         log(`add next ${await pick.getAttribute('data-structure')}`);
-        await pick.click();
+        await pick.click({ timeout: BUILDER_MS });
         continue;
       }
       if (!(await page.getByTestId('builder-picker').isVisible())) {
-        await page.getByTestId('builder-picker-toggle').click();
+        await page.getByTestId('builder-picker-toggle').click({ timeout: BUILDER_MS });
       }
-      const picks = page.getByTestId('builder-pick');
-      const pick = picks.nth(rng.int(0, (await picks.count()) - 1));
+      const picks = page.locator('[data-testid="builder-pick"]:enabled:visible');
+      const pickCount = await picks.count();
+      if (pickCount === 0) {
+        throw new InvariantError(
+          `the builder offered no enabled structure to add — after: ${this.#builder.join('; ')}`,
+        );
+      }
+      const pick = picks.nth(rng.int(0, pickCount - 1));
       log(`add ${await pick.getAttribute('data-structure')}`);
-      await pick.click();
+      await pick.click({ timeout: BUILDER_MS });
+    }
+    if ((await entries.count()) < size) {
+      throw new InvariantError(
+        `the builder stopped growing at ${await entries.count()} of ${size} entries — after: ${this.#builder.join('; ')}`,
+      );
     }
     for (let moves = rng.int(0, 2); moves > 0; moves -= 1) {
       const index = rng.int(0, (await entries.count()) - 1);
@@ -2680,7 +3186,7 @@ class Run {
       const button = entries.nth(index).getByTestId(direction);
       if ((await button.isVisible()) && (await button.isEnabled())) {
         log(`${direction.replace('builder-', '')} ${index + 1}`);
-        await button.click();
+        await button.click({ timeout: BUILDER_MS });
       }
     }
     const count = await entries.count();
@@ -2690,62 +3196,79 @@ class Run {
         // Short: timers run out inside the step as often as not.
         const scale = rng.pick([250, 300, 400, 500, 750, 1000]);
         log(`duration ${index + 1} ${scale / 10}%`);
-        await entry.getByTestId('builder-duration').fill(String(scale));
+        await entry.getByTestId('builder-duration').fill(String(scale), { timeout: BUILDER_MS });
       }
       if (rng.chance(0.3)) {
         const invitation = randomText(rng, { nonBlank: true, max: 200 });
+        this.#authored.push(invitation);
         log(`invitation ${index + 1} ${JSON.stringify(invitation)}`);
-        await entry.getByTestId('builder-entry-invitation').fill(invitation);
+        await entry
+          .getByTestId('builder-entry-invitation')
+          .fill(invitation, { timeout: BUILDER_MS });
       }
     }
     if (rng.chance(0.5)) {
       const title = randomText(rng, { nonBlank: true, max: 60 });
+      this.#authored.push(title);
       log(`title ${JSON.stringify(title)}`);
-      await page.getByTestId('builder-title').fill(title);
+      await page.getByTestId('builder-title').fill(title, { timeout: BUILDER_MS });
     }
-    const boards = page.getByTestId('builder-board-add');
-    if (rng.chance(0.3) && (await boards.count()) > 0) {
-      const board = boards.nth(rng.int(0, (await boards.count()) - 1));
-      log(`side board ${((await board.textContent()) ?? '').trim().split('\n')[0]}`);
-      await board.click();
+    const boards = page.locator('[data-testid="builder-board-add"]:enabled');
+    const boardCount = await boards.count();
+    if (rng.chance(0.3) && boardCount > 0) {
+      const board = boards.nth(rng.int(0, boardCount - 1));
+      log(
+        `side board ${((await board.textContent({ timeout: BUILDER_MS })) ?? '').trim().split('\n')[0]}`,
+      );
+      await board.click({ timeout: BUILDER_MS });
     }
 
     const notReady = page.getByTestId('builder-not-ready');
     if (await notReady.isVisible()) {
       throw new InvariantError(
-        `the builder made a string that is not ready: ${(await notReady.textContent())?.trim()} — after: ${this.#builder.join('; ')}`,
+        `the builder made a string that is not ready: ${(await notReady.textContent({ timeout: BUILDER_MS }))?.trim()} — after: ${this.#builder.join('; ')}`,
       );
     }
-    await page.locator('details', { hasText: 'Export text' }).locator('summary').click();
-    this.#stringFile = (await page.getByTestId('builder-export-text').textContent()) ?? '';
+    await page
+      .locator('details', { hasText: 'Export text' })
+      .locator('summary')
+      .click({ timeout: BUILDER_MS });
+    this.#stringFile =
+      (await page.getByTestId('builder-export-text').textContent({ timeout: ROOM_MS })) ?? '';
   }
 
   /** The one-structure string a sweep runs, picked in the builder like a facilitator does. */
   async #buildStructureString(structureId: string): Promise<void> {
     const page = this.#host;
-    await page.getByTestId('builder-picker-toggle').click();
-    await page.locator(`[data-testid="builder-pick"][data-structure="${structureId}"]`).click();
+    await page.getByTestId('builder-picker-toggle').click({ timeout: BUILDER_MS });
+    await page
+      .locator(`[data-testid="builder-pick"]:enabled[data-structure="${structureId}"]`)
+      .click({ timeout: BUILDER_MS });
     await expect(
       page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
-    ).toHaveCount(1);
+    ).toHaveCount(1, { timeout: ROOM_MS });
     this.#builder.push(`pick ${structureId}`);
     const notReady = page.getByTestId('builder-not-ready');
     if (await notReady.isVisible()) {
       throw new InvariantError(
-        `the builder made a string that is not ready: ${(await notReady.textContent())?.trim()}`,
+        `the builder made a string that is not ready: ${(await notReady.textContent({ timeout: BUILDER_MS }))?.trim()}`,
       );
     }
-    await page.locator('details', { hasText: 'Export text' }).locator('summary').click();
-    this.#stringFile = (await page.getByTestId('builder-export-text').textContent()) ?? '';
+    await page
+      .locator('details', { hasText: 'Export text' })
+      .locator('summary')
+      .click({ timeout: BUILDER_MS });
+    this.#stringFile =
+      (await page.getByTestId('builder-export-text').textContent({ timeout: ROOM_MS })) ?? '';
   }
 
   /** A replay's string, brought in the way a facilitator brings a saved one: import. */
   async #importString(): Promise<void> {
     const page = this.#host;
-    await page.getByTestId('builder-import-input').fill(this.#stringFile);
-    await page.getByTestId('builder-import').click();
-    await expect(page.getByTestId('builder-import-error')).toBeHidden();
-    await expect(page.getByTestId('builder-not-ready')).toBeHidden();
+    await page.getByTestId('builder-import-input').fill(this.#stringFile, { timeout: BUILDER_MS });
+    await page.getByTestId('builder-import').click({ timeout: BUILDER_MS });
+    await expect(page.getByTestId('builder-import-error')).toBeHidden({ timeout: ROOM_MS });
+    await expect(page.getByTestId('builder-not-ready')).toBeHidden({ timeout: ROOM_MS });
   }
 
   #readString(): void {
@@ -2761,8 +3284,58 @@ class Run {
   }
 
   #listen(page: Page, logs: string[]): void {
+    // Every action waits at most a room sync; a blocked click becomes a reported failure
+    // instead of an unbounded wait that eats the whole fuzz run.
+    page.setDefaultTimeout(ROOM_MS);
+    page.setDefaultNavigationTimeout(ROOM_MS);
     page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
     page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
+  }
+
+  /** Close any sheet/popover a person left open, the way a person would (close or Escape). */
+  async #closeOpenSheets(): Promise<void> {
+    for (const { page } of this.#present) {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        const dialogs = page.locator('[role="dialog"]');
+        const count = await dialogs.count();
+        let open: Locator | null = null;
+        for (let index = count - 1; index >= 0; index -= 1) {
+          const candidate = dialogs.nth(index);
+          if (await candidate.isVisible().catch(() => false)) {
+            open = candidate;
+            break;
+          }
+        }
+        if (open === null) break;
+        const isSheet = await open.evaluate((element) => element.classList.contains('sheet'));
+        if (isSheet) {
+          const close = open.locator('[data-sheet-close]').first();
+          if ((await close.count()) > 0 && (await close.isVisible().catch(() => false))) {
+            try {
+              await close.click({ timeout: GESTURE_MS });
+            } catch {
+              await page.keyboard.press('Escape');
+            }
+          } else {
+            await page.keyboard.press('Escape');
+          }
+        } else {
+          await page.keyboard.press('Escape');
+        }
+        await expect(open)
+          .toBeHidden({ timeout: GESTURE_MS })
+          .catch(() => undefined);
+      }
+      const dialogs = page.locator('[role="dialog"]');
+      const count = await dialogs.count();
+      for (let index = 0; index < count; index += 1) {
+        const open = dialogs.nth(index);
+        if (await open.isVisible().catch(() => false)) {
+          const testId = (await open.getAttribute('data-testid')) ?? 'dialog';
+          throw new InvariantError(`a dialog stayed open before moving on: ${testId}`);
+        }
+      }
+    }
   }
 
   #page(who: number): Page {
@@ -2787,6 +3360,21 @@ class Run {
     const files: ShotRow['files'] = [];
     for (const { who, page } of this.#present) {
       const file = `${String(this.#shotSeq).padStart(3, '0')}-${at.replace(/\W+/g, '-')}-p${who}.png`;
+      // Marker reads and containment checks may have scrolled the stage; a state's shot is its
+      // first view (the per-note crops already captured the cards where they sit).
+      await page.evaluate(() => {
+        for (const element of document.querySelectorAll<HTMLElement>(
+          '.stage-board, .stage-board *, .stage-anchor, .stage-dock',
+        )) {
+          if (element.scrollTop !== 0) element.scrollTop = 0;
+          if (element.scrollLeft !== 0) element.scrollLeft = 0;
+        }
+        const scrolling = document.scrollingElement as HTMLElement | null;
+        if (scrolling) {
+          if (scrolling.scrollTop !== 0) scrolling.scrollTop = 0;
+          if (scrolling.scrollLeft !== 0) scrolling.scrollLeft = 0;
+        }
+      });
       await page.screenshot({ path: path.join(this.#out, file), animations: 'disabled' });
       files.push({ who, file });
     }
@@ -2865,6 +3453,7 @@ ${rows}</table>\n`;
           markersPosted: coverage?.markersPosted ?? 0,
           markerSteps: coverage?.markerSteps ?? [],
           statesObserved: coverage?.statesObserved ?? 0,
+          contrastSkipped: this.#contrastSkipped,
         },
         null,
         2,
@@ -2898,6 +3487,8 @@ ${rows}</table>\n`;
       gestures: this.#gestures,
       missed: this.#missed,
       notes: this.#notes,
+      contrastSkipped: this.#contrastSkipped,
+      failures: this.#failures,
       consoleErrors,
     };
     writeFileSync(path.join(this.#out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
@@ -2988,25 +3579,25 @@ ${rows}</table>\n`,
     }
     this.#persistTimelines();
     if (this.#structureId !== undefined) {
-      const failures: SweepFailure[] =
-        error instanceof CollectedInvariantError
-          ? [...this.#failures]
-          : [
-              ...this.#failures,
-              {
-                at: this.#currentAt,
-                check: 'navigation/other',
-                who: null,
-                message: firstLine(error),
-                fromSurface: null,
-                toSurface: null,
-                fromContext: null,
-                toContext: null,
-                dw: null,
-                dh: null,
-              },
-            ];
-      this.#writeSweep('failed', failures);
+      if (!(error instanceof CollectedInvariantError)) {
+        this.#failures.push({
+          at: this.#currentAt,
+          check: 'navigation/other',
+          who: null,
+          message: firstLine(error),
+          fromSurface: null,
+          toSurface: null,
+          fromContext: null,
+          toContext: null,
+          dw: null,
+          dh: null,
+          page: null,
+          selector: null,
+          text: null,
+          rects: null,
+        });
+      }
+      this.#writeSweep('failed', this.#failures);
     }
     for (const markerText of this.#timelineFailMarkers) {
       const timeline = this.#timelines.get(markerText);

@@ -3,7 +3,7 @@
 </script>
 
 <PageShell>
-  <article class="flex flex-col gap-4 text-[1.0625rem] leading-7">
+  <article class="flex flex-col gap-4 text-[1.125rem] leading-7">
     <h1 class="font-display text-5xl md:text-6xl">About</h1>
 
     <p>

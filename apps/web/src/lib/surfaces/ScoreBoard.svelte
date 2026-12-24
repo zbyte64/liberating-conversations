@@ -17,7 +17,7 @@
   aria-label="Scores"
 >
   {#if view.scores.length === 0}
-    <p class="opacity-70" data-testid="score-empty">No score or survey in this step.</p>
+    <p class="text-base-content/70" data-testid="score-empty">No score or survey in this step.</p>
   {:else}
     <div class="flex min-w-0 flex-col gap-5">
       {#each view.scores as score (score.artifactId)}

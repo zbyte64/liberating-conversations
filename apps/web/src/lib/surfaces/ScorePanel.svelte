@@ -87,6 +87,7 @@
     groupId={score.artifactId}
     label={score.label}
     count={score.items.length}
+    noun={score.form === 'questions' ? 'question' : 'option'}
     answers={false}
   />
   {#if anonymous}
@@ -96,7 +97,7 @@
     </p>
   {/if}
   {#if score.scale === 'rag'}
-    <p class="text-xs opacity-70" data-testid="score-rag-legend">
+    <p class="text-xs text-base-content/70" data-testid="score-rag-legend">
       Outcomes use three named levels: ▼ Red, ◆ Amber, ▲ Green.
     </p>
   {/if}
@@ -115,6 +116,7 @@
           <li class="note-unit" data-testid="score-card" data-note={item.key}>
             <article
               class="note-face panel-note"
+              data-note-id={item.key}
               style:background={inkFor(item)}
               style:--tilt="{tiltOf(item.key)}deg"
             >
@@ -135,7 +137,7 @@
             <div class="note-strip">
               {#each score.criteria as criterion (criterion.id)}
                 <div
-                  class="prompt-stack"
+                  class="prompt-stack score-criterion"
                   role="group"
                   aria-label={`${item.text}: ${criterion.label}`}
                   data-testid="score-criterion"
@@ -151,11 +153,12 @@
                     level={4}
                     answers={false}
                   />
-                  <div class="flex flex-wrap gap-1.5">
+                  <div class="score-levels">
                     {#each levels as level (String(level))}
                       <button
                         type="button"
                         class="score-level"
+                        class:score-level-num={typeof level === 'number'}
                         class:btn-primary={item.mine[criterion.id] === level}
                         class:active={item.mine[criterion.id] === level}
                         aria-pressed={item.mine[criterion.id] === level}
@@ -187,7 +190,7 @@
             data-testid="score-question"
             data-question={item.key}
           >
-            <div class="prompt-stack" role="group" aria-label={item.text}>
+            <div class="prompt-stack score-criterion" role="group" aria-label={item.text}>
               <ZonePrompt
                 {structureId}
                 groupId={`${score.artifactId}:${item.key}`}
@@ -196,11 +199,12 @@
                 level={4}
                 answers={false}
               />
-              <div class="flex flex-wrap gap-1.5">
+              <div class="score-levels">
                 {#each levels as level (String(level))}
                   <button
                     type="button"
                     class="score-level"
+                    class:score-level-num={typeof level === 'number'}
                     class:btn-primary={item.mine[item.key] === level}
                     class:active={item.mine[item.key] === level}
                     aria-pressed={item.mine[item.key] === level}
@@ -233,6 +237,7 @@
           >
             <article
               class="note-face panel-note"
+              data-note-id={item.key}
               style:background={inkFor(item)}
               style:--tilt="{tiltOf(item.key)}deg"
             >
@@ -265,7 +270,7 @@
                 {/each}
               </ul>
               {#if item.total !== undefined}
-                <p class="text-xs opacity-70" data-testid="score-total">
+                <p class="text-xs text-base-content/70" data-testid="score-total">
                   Total (sort key only): <strong class="tabular">{item.total}</strong>
                 </p>
               {/if}
@@ -282,7 +287,7 @@
             data-question={item.key}
           >
             <p class="text-base font-semibold">
-              <span class="opacity-60">{index + 1}.</span>
+              <span class="text-base-content/70">{index + 1}.</span>
               {item.text}
             </p>
             {#each item.spreads as spread (spread.id)}
@@ -308,21 +313,40 @@
 </section>
 
 <style>
+  .score-criterion {
+    width: 100%;
+  }
+  .score-levels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    width: 100%;
+    min-width: 0;
+  }
   .score-level {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     gap: 0.3rem;
     min-width: 2.75rem;
     min-height: 2.75rem;
-    padding: 0 0.65rem;
+    padding: 0 0.4rem;
     border: 1.5px solid var(--color-base-content);
     border-radius: 0.625rem;
     background: var(--color-base-100);
     color: var(--color-base-content);
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
+  }
+  /* A numeric scale shares one row: the buttons flex to the strip's width (never below 32px
+     or above 44px), so 1–5 fits the note strip at every viewport. */
+  .score-level-num {
+    flex: 1 1 0;
+    min-width: 2rem;
+    max-width: 2.75rem;
+    padding-inline: 0.35rem;
   }
   .score-level.active {
     background: var(--color-base-content);

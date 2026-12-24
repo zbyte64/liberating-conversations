@@ -3,6 +3,7 @@
   // ordered by the revealed dot vote. The round's topic is round k's k-th ranked card — a view
   // rule, not engine state. Before the vote opens the topics stay in write order and only the
   // sealed count is shown; each round's keep-going / move-on poll sits under the current topic.
+  import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
@@ -13,7 +14,7 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
-  import { type BoardRect, type SvgBoardApi } from './svg-board';
+  import { boardAspect, type BoardRect, type SvgBoardApi } from './svg-board';
   import {
     effectiveTopicMeta,
     topicColumns,
@@ -140,6 +141,8 @@
   );
   const queue = $derived(topicQueue({ cards, votesByNote, revealed, round }));
   const board = $derived(view.surface?.board);
+  /** The board's width divided by its height; lanes are sized in container-query width units. */
+  const boardAspectValue = $derived(board === undefined ? 8 / 5 : boardAspect(board.svg));
   const declaredZones = $derived.by(() => {
     for (const artifact of view.artifacts) {
       if (artifact.artifactId !== topicArtifactId) continue;
@@ -175,6 +178,31 @@
     }
     return entries;
   });
+  /** The board's bottom margin below the lowest lane, as a fraction of its natural height. */
+  const laneMarginBottom = $derived.by(() => {
+    let bottom = 0;
+    for (const bounds of laneBounds.values()) bottom = Math.max(bottom, bounds.y + bounds.height);
+    return bottom === 0 ? 0 : Math.max(0, 1 - bottom);
+  });
+  /** Lane geometry from the board's fractions in container-query width units (cqw). */
+  function laneTop(bounds: BoardRect): string {
+    return `${(bounds.y * 100) / boardAspectValue}cqw`;
+  }
+  function laneHeight(bounds: BoardRect): string {
+    return `${(bounds.height * 100) / boardAspectValue}cqw`;
+  }
+  /** A lane's margin from the previous lane's right edge (or from the board's left edge). */
+  function laneLeft(column: TopicColumn): string {
+    const bounds = laneBounds.get(column.id);
+    if (bounds === undefined) return '0%';
+    const index = columns.findIndex((candidate) => candidate.id === column.id);
+    const previous = index > 0 ? laneBounds.get(columns[index - 1]!.id) : undefined;
+    const fraction =
+      previous === undefined || Math.abs(previous.y - bounds.y) > 0.01
+        ? bounds.x
+        : Math.max(0, bounds.x - (previous.x + previous.width));
+    return `${fraction * 100}%`;
+  }
   const occupiedZones = $derived(
     columns
       .filter((column) => (laneEntries.get(column.id)?.length ?? 0) > 0)
@@ -211,6 +239,17 @@
   const canVote = $derived(votesId !== undefined && votesArtifact !== undefined);
   const dotsLeft = $derived(Math.max(0, (votesArtifact?.jar ?? 0) - view.myDots.length));
   let topicDraft = $state('');
+
+  // A sitting change (step or discussion round) clears the unsent topic draft, so the next
+  // step never opens with the last one's typing. The key is a primitive so view echoes that
+  // keep the same sitting leave in-progress typing alone.
+  const stepKey = $derived(`${view.stepId}\u0000${view.round}`);
+  let previousStepKey = untrack(() => stepKey);
+  $effect(() => {
+    if (stepKey === previousStepKey) return;
+    previousStepKey = stepKey;
+    topicDraft = '';
+  });
 
   function addTopic(event: SubmitEvent): void {
     event.preventDefault();
@@ -258,13 +297,15 @@
     data-testid="topic-column"
     data-column={column.id}
     data-role={column.role}
+    data-active={bounds !== undefined && activeLaneId === column.id ? 'true' : undefined}
+    data-occupied={bounds !== undefined && occupiedZones.includes(column.id) ? 'true' : undefined}
     aria-labelledby={bounds !== undefined
       ? `topic-column-${column.id}`
       : `zone-prompt-${column.id}`}
-    style:left={bounds !== undefined ? `${bounds.x * 100}%` : undefined}
-    style:top={bounds !== undefined ? `${bounds.y * 100}%` : undefined}
     style:width={bounds !== undefined ? `${bounds.width * 100}%` : undefined}
-    style:height={bounds !== undefined ? `${bounds.height * 100}%` : undefined}
+    style:margin-left={bounds !== undefined ? laneLeft(column) : undefined}
+    style:margin-top={bounds !== undefined ? laneTop(bounds) : undefined}
+    style:min-height={bounds !== undefined ? laneHeight(bounds) : undefined}
   >
     {#if bounds !== undefined}
       <h3 id={`topic-column-${column.id}`} class="topic-column-title sr-only">
@@ -290,16 +331,19 @@
         {#each entries as entry (entry.card.noteId)}
           {@const isCurrent = entry.card.noteId === queue.currentNoteId}
           {@const symbols = symbolsOf(entry.card.text)}
-          <li class="topic-unit">
+          <li
+            class="topic-unit note-unit"
+            data-testid="topic-card"
+            data-note={entry.card.noteId}
+            data-owner={entry.card.owner}
+            data-status={entry.status}
+            data-rank={revealed ? entry.rank : undefined}
+            data-current={isCurrent ? 'true' : undefined}
+          >
             <article
               class="topic-card note-face"
               class:current={isCurrent}
-              data-testid="topic-card"
-              data-note={entry.card.noteId}
-              data-owner={entry.card.owner}
-              data-status={entry.status}
-              data-rank={revealed ? entry.rank : undefined}
-              data-current={isCurrent ? 'true' : undefined}
+              data-note-id={entry.card.noteId}
               style:background={inkOfCard(entry.card, view.roster)}
               style:--tilt="{tiltOf(entry.card.noteId)}deg"
             >
@@ -313,37 +357,43 @@
               </p>
               <footer class="topic-card-foot note-foot">
                 <span class="note-author topic-author">{entry.card.ownerName}</span>
-                {#if showVotes}
-                  <span class="topic-votes" data-testid="topic-votes">
-                    {entry.votes}
-                    {entry.votes === 1 ? 'vote' : 'votes'}
-                  </span>
-                {/if}
-                {#if canVote}
-                  {@const dotted = myDotOn(entry.card)}
-                  <button
-                    type="button"
-                    class="topic-dot"
-                    class:on={dotted}
-                    data-testid="topic-dot"
-                    data-note={entry.card.noteId}
-                    aria-pressed={dotted}
-                    aria-label={dotted ? 'Take your dot back' : `Give a dot to ${entry.card.text}`}
-                    disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
-                    onclick={(event) => {
-                      event.stopPropagation();
-                      castDot(entry.card);
-                    }}
-                  >
-                    <span class="dot-mark" aria-hidden="true"></span>
-                    {#if dotted}
-                      <span class="sr-only">Your dot</span>
-                    {/if}
-                  </button>
-                {/if}
               </footer>
             </article>
-            <div class="note-strip">
+            <div class="note-strip topic-strip">
+              {#if showVotes || canVote}
+                <div class="topic-card-actions">
+                  {#if showVotes}
+                    <span class="topic-votes" data-testid="topic-votes">
+                      {entry.votes}
+                      {entry.votes === 1 ? 'vote' : 'votes'}
+                    </span>
+                  {/if}
+                  {#if canVote}
+                    {@const dotted = myDotOn(entry.card)}
+                    <button
+                      type="button"
+                      class="topic-dot"
+                      class:on={dotted}
+                      data-testid="topic-dot"
+                      data-note={entry.card.noteId}
+                      aria-pressed={dotted}
+                      aria-label={dotted
+                        ? 'Take your dot back'
+                        : `Give a dot to ${entry.card.text}`}
+                      disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        castDot(entry.card);
+                      }}
+                    >
+                      <span class="dot-mark" aria-hidden="true"></span>
+                      {#if dotted}
+                        <span class="sr-only">Your dot</span>
+                      {/if}
+                    </button>
+                  {/if}
+                </div>
+              {/if}
               {#if isCurrent}
                 <span class="note-tag topic-now" data-testid="topic-now">Now</span>
               {/if}
@@ -442,7 +492,9 @@
         data-note-composer={topicArtifactId}
         rows="2"
         maxlength="2000"
-        placeholder="Write a topic you want to talk about… Enter to add"
+        placeholder={column
+          ? 'Write a topic you want to talk about…'
+          : 'Write a topic you want to talk about… Enter to add'}
         bind:value={topicDraft}
         onkeydown={topicKey}></textarea>
       <button
@@ -469,7 +521,11 @@
   {/if}
 
   {#if board && !column}
-    <div class="topic-board-wrap">
+    <div
+      class="topic-board-wrap"
+      style:--topic-aspect={boardAspectValue}
+      style:--topic-bottom={`${(laneMarginBottom * 100) / boardAspectValue}cqw`}
+    >
       <SvgBoard
         {board}
         zones={declaredZones}
@@ -520,7 +576,6 @@
           <button
             type="button"
             class="btn btn-sm topic-poll-option"
-            class:btn-primary={mine}
             aria-pressed={mine}
             data-testid="topic-poll-option"
             data-option={option.id}
@@ -535,11 +590,6 @@
           </button>
         {/each}
       </div>
-      {#if pollRevealed}
-        <p class="topic-poll-summary" data-testid="topic-poll-summary">
-          {choice.options.map((option) => `${option.label}: ${tallyOf(option.id)}`).join(' · ')}
-        </p>
-      {/if}
       {#if pollCard.mine !== null}
         <p class="topic-poll-mine" data-testid="topic-poll-mine">
           You chose {choice.options.find((option) => option.id === pollCard.mine)?.label ??
@@ -568,12 +618,12 @@
   .topic-title {
     margin: 0;
     font-family: var(--font-display);
-    font-size: clamp(1.4rem, 2.4vw, 2rem);
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
   }
   .topic-round,
   .topic-sealed {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     opacity: 0.8;
   }
   .topic-sealed {
@@ -589,6 +639,28 @@
     width: 100%;
     max-width: 60rem;
     margin-inline: auto;
+    container-type: inline-size;
+  }
+  /* The drawing keeps its proportions at the top of the board; the board's own box (paper
+     frame) and the lanes grow with the cards, so a topic in a lane is never hidden. */
+  .topic-board-wrap :global(.svg-board) {
+    aspect-ratio: auto;
+    min-height: calc(100cqw / var(--topic-aspect, 1.846));
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    border-radius: 1.25rem;
+    background: color-mix(in oklab, var(--color-base-100) 40%, transparent);
+  }
+  .topic-board-wrap :global(.svg-board-frame) {
+    inset: 0 0 auto 0;
+    height: calc(100cqw / var(--topic-aspect, 1.846));
+  }
+  .topic-board-wrap :global(.svg-board-cards) {
+    position: relative;
+    inset: auto;
+    display: flex;
+    align-items: flex-start;
+    min-height: calc(100cqw / var(--topic-aspect, 1.846));
+    padding-bottom: var(--topic-bottom, 0px);
   }
   .topic-grid {
     display: grid;
@@ -598,6 +670,10 @@
   }
   .topic-queue.column-view .topic-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .topic-queue.column-view .topic-unit {
+    width: min(100%, var(--note-col-w));
+    margin-inline: auto;
   }
   .topic-queue.column-view .topic-column {
     padding: 0.75rem 0;
@@ -620,17 +696,28 @@
   .topic-column[data-role='discussing'] {
     background: color-mix(in oklab, var(--color-accent) 12%, var(--color-base-200));
   }
-  /* On the SVG lanes board each lane is a transparent box over its zone, so the drawing shows
-     through and the lane title is the board's own data-text label. */
+  /* On the lanes board each lane lays over its zone and grows with the cards it holds; its
+     dashed frame is drawn here so it follows the content, while the drawing shows through. */
   .topic-column.topic-lane {
-    position: absolute;
+    position: relative;
+    flex: none;
     gap: 0.4rem;
-    /* Leave the SVG board's own zone heading clear above the cards and the empty note. */
-    padding: 3rem 0.45rem 0.45rem;
-    border-radius: 0.75rem;
-    background: transparent;
+    /* Leave room for the count pill before the first card. */
+    padding: 1.85rem 0.5rem 0.6rem;
+    border: 2px dashed color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+    background: color-mix(in oklab, var(--color-base-content) 3%, transparent);
     box-sizing: border-box;
-    overflow-y: auto;
+    overflow: visible;
+  }
+  .topic-column.topic-lane[data-occupied] {
+    background: color-mix(in oklab, var(--color-base-content) 7%, transparent);
+    border-style: solid;
+    border-color: color-mix(in oklab, var(--color-base-content) 36%, transparent);
+  }
+  .topic-column.topic-lane[data-active] {
+    background: color-mix(in oklab, var(--color-accent) 16%, transparent);
+    border: 3px solid color-mix(in oklab, var(--color-accent) 90%, transparent);
   }
   .topic-lane-count {
     position: absolute;
@@ -644,7 +731,7 @@
     background: color-mix(in oklab, var(--color-base-100) 75%, transparent);
     border-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
   }
-  /* A lane card keeps the shared face size; the lane scrolls if it needs more room. */
+  /* A lane card keeps the shared face size; the lane grows with it. */
   .topic-lane .topic-author,
   .topic-lane .topic-votes {
     white-space: nowrap;
@@ -655,7 +742,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     margin: 0;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     opacity: 0.85;
@@ -665,12 +752,13 @@
     border: 1px solid currentColor;
     border-radius: 999px;
     padding: 0 0.4rem;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
   .topic-column-empty {
     margin: 0;
-    font-size: 0.85rem;
-    opacity: 0.6;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
   .topic-list {
     display: flex;
@@ -688,6 +776,13 @@
   }
   .topic-unit .note-strip {
     width: 100%;
+    margin-inline: 0;
+  }
+  .topic-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
   }
   .topic-card {
     min-height: var(--note-min-h);
@@ -732,7 +827,7 @@
   .topic-done,
   .topic-empty {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     opacity: 0.75;
   }
   .topic-poll {
@@ -746,13 +841,12 @@
   .topic-poll-question {
     margin: 0;
     font-family: var(--font-display);
-    font-size: 1.25rem;
+    font-size: 1.125rem;
   }
   .topic-poll-sealed,
-  .topic-poll-summary,
   .topic-poll-mine {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     opacity: 0.8;
   }
   .topic-poll-options {
@@ -764,6 +858,19 @@
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .topic-poll-option:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .topic-poll-option[aria-pressed='true'],
+  .topic-poll-option[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
   }
   .topic-poll-count {
     font-variant-numeric: tabular-nums;
@@ -778,7 +885,7 @@
   }
   .topic-dot-hint {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     opacity: 0.75;
   }
   .topic-dot {
@@ -788,11 +895,14 @@
     min-width: 1.9rem;
     min-height: 1.6rem;
     padding: 0 0.4rem;
-    border: 1.5px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 55%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
-    color: var(--color-ink-text);
+    background: transparent;
+    color: var(--color-base-content);
     cursor: pointer;
+  }
+  .topic-dot:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   }
   .topic-dot:disabled {
     opacity: 0.4;
@@ -805,7 +915,7 @@
     border: 1.5px solid currentColor;
   }
   .topic-dot.on .dot-mark {
-    background: var(--color-ink-text);
+    background: var(--color-base-content);
   }
   @media (max-width: 48rem) {
     .topic-grid {

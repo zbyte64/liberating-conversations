@@ -13,6 +13,7 @@ import {
   NINE_WHYS_ID,
   NEXT_STEP_ID,
   STATEMENT_BUILDER_ID,
+  STRUCTURES,
   VALUE_CHAIN_MAP_ID,
   findStructure,
   resolvedHold,
@@ -58,6 +59,43 @@ function artifactOf(step: StructureDefinition['steps'][number], id: string) {
 }
 
 describe('ADR 0035 shipped structures', () => {
+  it('writes no raw {slot} token into any text a person reads', () => {
+    const rawToken = /\{[a-z][\w-]*\}/g;
+    const tokenNames = (text: string): string[] =>
+      [...text.matchAll(rawToken)].map((match) => match[0].slice(1, -1));
+    const stringsOf = (
+      value: unknown,
+      path: readonly string[] = [],
+    ): { readonly path: string; readonly text: string }[] => {
+      if (typeof value === 'string') return [{ path: path.join('.'), text: value }];
+      if (Array.isArray(value)) {
+        return value.flatMap((entry, index) => stringsOf(entry, [...path, String(index)]));
+      }
+      if (value !== null && typeof value === 'object') {
+        return Object.entries(value).flatMap(([key, entry]) => stringsOf(entry, [...path, key]));
+      }
+      return [];
+    };
+
+    for (const structure of STRUCTURES) {
+      for (const { path, text } of stringsOf(structure)) {
+        const segments = path.split('.');
+        // The assembly template itself is slot grammar: the sentence is filled from the cards.
+        if (segments.at(-1) === 'sentence') continue;
+        // The closing summary is filled by the engine from the string's titles.
+        if (segments.includes('summaryScreen')) {
+          expect(
+            tokenNames(text).filter((name) => name !== 'structure' && name !== 'next'),
+            `${structure.id}.${path}: ${text}`,
+          ).toEqual([]);
+          continue;
+        }
+        // A generated SVG board references zones through data-text, not human copy.
+        if (segments.at(-1) === 'svg') continue;
+        expect(tokenNames(text), `${structure.id}.${path}: ${text}`).toEqual([]);
+      }
+    }
+  });
   it('ships every table entry, each parsing and declaring serves and produces', () => {
     for (const id of SHIPPED_IDS) {
       const structure = findStructure(id);

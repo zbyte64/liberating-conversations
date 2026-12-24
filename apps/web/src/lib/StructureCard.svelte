@@ -82,7 +82,9 @@
       <div class="min-w-0">
         <p class="font-display text-2xl leading-tight">{structure.title}</p>
         {#if rungLine !== ''}
-          <p class="label-caps opacity-70" data-testid="structure-card-rungs">{rungLine}</p>
+          <p class="label-caps text-base-content/70" data-testid="structure-card-rungs">
+            {rungLine}
+          </p>
         {/if}
       </div>
     </div>
@@ -97,7 +99,7 @@
       {/if}
       {#if serveQuestions.length > 0}
         <div>
-          <p class="label-caps opacity-70">Use when</p>
+          <p class="label-caps text-base-content/70">Use when</p>
           <ul class="mt-0.5 flex flex-col gap-0.5 text-sm" data-testid="structure-card-use-when">
             {#each serveQuestions as question (question)}
               <li>{question}</li>
@@ -107,7 +109,7 @@
       {/if}
       {#if leaveWith.length > 0}
         <div>
-          <p class="label-caps opacity-70">You leave with</p>
+          <p class="label-caps text-base-content/70">You leave with</p>
           <p class="text-sm" data-testid="structure-card-leave-with">{leaveWith.join(' · ')}</p>
         </div>
       {/if}
@@ -184,7 +186,7 @@
       </ol>
       {#if structure.tips && structure.tips.length > 0}
         <div data-testid="structure-card-tips">
-          <p class="label-caps opacity-70">Tips</p>
+          <p class="label-caps text-base-content/70">Tips</p>
           <ul class="list-disc pl-5 text-sm">
             {#each structure.tips as tip, tipIndex (tipIndex)}
               <li>{tip}</li>

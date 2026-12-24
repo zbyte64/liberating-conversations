@@ -3,7 +3,6 @@
   import { isCustomStructureId } from '@libcon/structures';
   import { ChevronDown, ChevronUp } from '@lucide/svelte';
 
-  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import PictogramStrip from '#lib/PictogramStrip.svelte';
   import PromptAnswers from '#lib/PromptAnswers.svelte';
   import { categoryOf } from '#lib/categories';
@@ -13,6 +12,7 @@
   import { skipNotice } from '#lib/room/skip-notice';
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { budgetState, formatPoints } from '#lib/surfaces/budget';
   import { longPressTip } from '#lib/ui/tip';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
 
@@ -110,22 +110,41 @@
   });
 
   interface TargetProgress {
-    readonly done: number;
-    readonly total: number;
-    readonly noun: string;
-    readonly verb: string;
+    readonly caption: string;
+    readonly count: number;
+    readonly filled: number;
   }
 
-  /** The target the step asks for: dots to place, or a notes cap, when one is declared. */
+  /** Pips stay legible when a cap is large: at most 20 circles, always showing the numeral. */
+  function pipsOf(total: number, done: number): { count: number; filled: number } {
+    const count = Math.min(Math.max(1, total), 20);
+    const filled =
+      total <= count
+        ? Math.min(total, done)
+        : Math.round(Math.min(1, done / Math.max(1, total)) * count);
+    return { count, filled };
+  }
+
+  /**
+   * The target the step asks for: dollars in a chip budget, dots, or a notes cap. The budget
+   * keeps one unit throughout: "$40 of $100 placed", with one pip per chip of the budget.
+   */
   const targetProgress = $derived.by<TargetProgress | undefined>(() => {
     const vote = view.artifacts.find((artifact) => artifact.kind === 'votes');
     if (vote?.jar !== undefined && vote.jar > 0) {
-      const budget = vote.jar;
+      const budget = budgetState(vote, view.myDots);
+      if (budget.budget) {
+        const spent = Math.min(budget.allocation, budget.spent);
+        const chips = Math.max(1, Math.floor(budget.allocation / budget.step));
+        return {
+          caption: `${formatPoints(spent)} of ${formatPoints(budget.allocation)} placed`,
+          ...pipsOf(chips, Math.round(spent / budget.step)),
+        };
+      }
+      const spent = Math.min(budget.allocation, budget.spent);
       return {
-        done: Math.min(budget, view.myDots.length),
-        total: budget,
-        noun: budget === 1 ? 'dot' : 'dots',
-        verb: 'placed',
+        caption: `${spent} of ${budget.allocation} ${budget.allocation === 1 ? 'dot' : 'dots'} placed`,
+        ...pipsOf(budget.allocation, spent),
       };
     }
     const notes = view.artifacts.find(
@@ -146,11 +165,10 @@
             zoneIds.has(artifact.zone) &&
             artifact.text.trim() !== '',
         ).length;
+        const placed = Math.min(total, done);
         return {
-          done: Math.min(total, done),
-          total,
-          noun: total === 1 ? 'note' : 'notes',
-          verb: 'placed',
+          caption: `${placed} of ${total} ${total === 1 ? 'note' : 'notes'} placed`,
+          ...pipsOf(total, placed),
         };
       }
       const slots = notes.slots ?? [];
@@ -165,27 +183,37 @@
               : [],
           ),
         ).size;
+        const placed = Math.min(slots.length, filled);
         return {
-          done: Math.min(slots.length, filled),
-          total: slots.length,
-          noun: slots.length === 1 ? 'note' : 'notes',
-          verb: 'placed',
+          caption: `${placed} of ${slots.length} ${slots.length === 1 ? 'note' : 'notes'} placed`,
+          ...pipsOf(slots.length, placed),
         };
       }
     }
     return undefined;
   });
 
-  /** Pips stay legible when a cap is large: at most 20 circles, always showing the numeral. */
-  const pips = $derived.by(() => {
-    const progress = targetProgress;
-    if (progress === undefined) return { count: 0, filled: 0 };
-    const count = Math.min(progress.total, 20);
-    const filled =
-      progress.total <= count
-        ? progress.done
-        : Math.round((progress.done / progress.total) * count);
-    return { count, filled };
+  /** True while the prompt or question is clamped to its lines, so the link only appears then. */
+  let promptEl = $state<HTMLElement | null>(null);
+  let questionEl = $state<HTMLElement | null>(null);
+  let clamped = $state(false);
+
+  $effect(() => {
+    if (folded || promptEl === null) {
+      clamped = false;
+      return;
+    }
+    void view.prompt;
+    void view.question;
+    const els: HTMLElement[] = [promptEl];
+    if (questionEl !== null) els.push(questionEl);
+    const measure = (): void => {
+      clamped = els.some((el) => el.scrollHeight > el.clientHeight + 2);
+    };
+    const resize = new ResizeObserver(measure);
+    for (const el of els) resize.observe(el);
+    measure();
+    return () => resize.disconnect();
   });
 </script>
 
@@ -200,14 +228,12 @@
     <span data-testid="structure-index">{view.structureIndex + 1}</span> of
     <span data-testid="structure-count">{view.structureCount}</span>, step
     <span data-testid="step-index">{view.stepIndex + 1}</span> of
-    <span data-testid="step-count">{view.stepCount}</span>
+    <span data-testid="step-count">{view.stepCount}</span>{#if view.rounds > 1}, round
+      <span data-testid="round-index">{view.round}</span> of
+      <span data-testid="round-count">{view.rounds}</span>{/if}
   </p>
 
   <div class="prompt-card-head step-head">
-    <span class="category-label {iconClass('category')}">
-      <CategoryGlyph id={category.id} size={14} />
-      {category.name}
-    </span>
     <span class="head-right">
       <!-- Glyph only: the top line writes the structure's name. -->
       <span
@@ -215,6 +241,7 @@
         data-testid="structure-name"
         data-tip={view.structureTitle}
         data-tip-side="bottom"
+        data-tip-align="end"
         {@attach longPressTip}
       >
         <StructureGlyph structureId={view.structureId} size={18} />
@@ -224,6 +251,7 @@
         class="fold-toggle tip"
         data-tip={folded ? 'Show the whole prompt' : 'Fold the prompt'}
         data-tip-side="bottom"
+        data-tip-align="end"
         aria-expanded={!folded}
         aria-label={folded ? 'Show the whole prompt' : 'Fold the prompt'}
         data-testid="prompt-fold"
@@ -269,7 +297,11 @@
         </div>
       {/if}
 
-      <PictogramStrip {pictograms} label="What this step asks" />
+      <PictogramStrip
+        {pictograms}
+        category={{ id: category.id, name: category.name }}
+        label="What this step asks"
+      />
 
       {#if !folded && next !== undefined}
         <div class="next-up" data-testid="next-up">
@@ -298,14 +330,18 @@
       <div class="step-body">
         <div class="prompt-block">
           {#if view.question}
-            <p class="step-question" data-testid="step-question">{view.question}</p>
+            <p class="step-question" data-testid="step-question" bind:this={questionEl}>
+              {view.question}
+            </p>
           {/if}
           {#if view.prompt}
-            <p class="step-prompt" data-testid="step-prompt">{view.prompt}</p>
+            <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
           {/if}
-          <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
-            Read all of it
-          </button>
+          {#if clamped}
+            <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
+              Read all of it
+            </button>
+          {/if}
           {#if skippedHere.length > 0}
             <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
           {/if}
@@ -314,15 +350,11 @@
         {#if targetProgress !== undefined}
           <p class="target-pips" data-testid="target-pips">
             <span class="pips" aria-hidden="true">
-              {#each Array.from({ length: pips.count }, (_, index) => index) as slot (slot)}
-                <span class="pip" class:filled={slot < pips.filled}></span>
+              {#each Array.from({ length: targetProgress.count }, (_, index) => index) as slot (slot)}
+                <span class="pip" class:filled={slot < targetProgress.filled}></span>
               {/each}
             </span>
-            <span class="target-caption">
-              {targetProgress.done} of {targetProgress.total}
-              {targetProgress.noun}
-              {targetProgress.verb}
-            </span>
+            <span class="target-caption">{targetProgress.caption}</span>
           </p>
         {/if}
 
@@ -369,9 +401,6 @@
     justify-content: flex-start;
     gap: 0.5rem;
   }
-  .category-label {
-    flex: none;
-  }
   .head-right {
     display: flex;
     align-items: center;
@@ -405,10 +434,12 @@
     background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   }
   .step-title {
+    max-width: 100%;
     margin: 0;
-    font-size: clamp(1.45rem, 2.2vw, 2rem);
+    font-size: clamp(1.5rem, 2.2vw, 2rem);
     line-height: 0.98;
     text-wrap: balance;
+    overflow-wrap: anywhere;
   }
   /* Programmatic focus after a step change, for someone moving by keyboard (the browser's
      focus-visible heuristic): a ring in the stage's ink. A pointer user sees no box. */
@@ -418,7 +449,7 @@
   .step-title:focus-visible {
     outline: 2px solid var(--color-base-content);
     outline-offset: 2px;
-    border-radius: 0.25rem;
+    border-radius: var(--radius-field);
   }
   .step-meta {
     display: flex;
@@ -452,6 +483,15 @@
     flex-direction: column;
     gap: 0.45rem;
     min-width: 0;
+  }
+  /* Base rule sits before the wide-card, phone and column rules so they reveal the link
+     whenever the prompt or question is clamped. */
+  .read-more {
+    display: none;
+    align-items: center;
+    min-height: 2rem;
+    padding: 0;
+    cursor: pointer;
   }
   /* A wide card (the prompt slot is the container): one banner row, lead left, words right.
      The prompt is clamped to three lines here; "Read all of it" opens the rest. */
@@ -514,25 +554,20 @@
   .step-question {
     margin: 0;
     max-width: 58ch;
-    font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
+    font-size: 1.125rem;
     font-weight: 700;
     line-height: 1.28;
     text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
   .step-prompt {
     margin: 0;
     max-width: 58ch;
-    font-size: clamp(0.95rem, 1.05vw, 1.05rem);
+    font-size: 1rem;
     line-height: 1.4;
     opacity: 0.88;
     text-wrap: pretty;
-  }
-  .read-more {
-    display: none;
-    align-items: center;
-    min-height: 2rem;
-    padding: 0;
-    cursor: pointer;
+    overflow-wrap: anywhere;
   }
   .skipped {
     margin: 0;
@@ -602,7 +637,9 @@
     align-items: center;
     gap: 0.375rem;
     min-width: 0;
+    max-width: 100%;
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   /* Phone and column view: the card is the compact first item at the top of the step, in a
@@ -619,7 +656,7 @@
       padding-top: 0.4rem;
     }
     .step-title {
-      font-size: 1.4rem;
+      font-size: 1.5rem;
     }
     .fold-toggle {
       width: 2.75rem;
@@ -636,7 +673,7 @@
     .step-prompt {
       display: -webkit-box;
       overflow: hidden;
-      font-size: 0.9rem;
+      font-size: 0.875rem;
       line-height: 1.38;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 3;
@@ -731,7 +768,7 @@
       height: 1rem;
     }
     .prompt-card-step :global(.pictogram-caption) {
-      font-size: 0.5625rem;
+      font-size: 0.75rem;
     }
   }
 </style>

@@ -506,9 +506,9 @@
   data-template={board?.id}
   aria-labelledby="template-board-heading"
 >
-  <h3 id="template-board-heading" class="sr-only">
+  <h2 id="template-board-heading" class="sr-only">
     {board?.title ?? 'The board'}
-  </h3>
+  </h2>
 
   {#if board}
     {#snippet zoneMenu(card: BoardCard)}
@@ -527,7 +527,7 @@
             }
           }}
         >
-          <option value="">{column ? 'Move to…' : 'Zone…'}</option>
+          <option value="">Move to…</option>
           {#each declaredZones as zone (zone.id)}
             <option value={zone.id}>
               {zone.capacity === undefined
@@ -579,11 +579,13 @@
       {#if status !== undefined && card.owner === ownPeerId}
         <button
           type="button"
-          class={journal ? 'card-circle' : 'btn btn-xs btn-outline'}
-          class:btn-active={!journal && card.status === status}
+          class="btn btn-sm card-status"
+          class:btn-active={card.status === status}
           data-testid="status-toggle"
           data-status={status}
-          aria-label={journal ? `Circle: ${card.text}` : undefined}
+          aria-label={journal
+            ? `${card.status === status ? 'Uncircle' : 'Circle'}: ${card.text}`
+            : undefined}
           aria-pressed={card.status === status}
           onkeydown={(event) => event.stopPropagation()}
           onclick={(event) => {
@@ -595,7 +597,7 @@
             onMarkNote(card.artifactId, card.noteId, card.status === status ? null : status);
           }}
         >
-          {journal ? '' : status}
+          {journal ? (card.status === status ? 'Circled' : 'Circle') : status}
         </button>
       {/if}
       {#if attach && (steps.length > 0 || canAttach(card))}
@@ -606,6 +608,7 @@
               class="first-step note-face"
               data-testid="first-step"
               data-note={step.noteId}
+              data-note-id={step.noteId}
               style:background={inkOfCard(step, view.roster)}
               style:--tilt="{tiltOf(step.noteId)}deg"
             >
@@ -696,83 +699,96 @@
     {/snippet}
 
     {#if journalPages}
-      <div class="journal-pages" data-testid="journal-pages">
-        {#each pageOwners as [owner, ownerName] (owner)}
-          {@const mine = items.filter((card) => card.owner === owner)}
-          <section class="journal-page" data-testid="journal-page" data-owner={owner}>
-            <header class="journal-page-head">
-              <h4 class="journal-page-title">{ownerName}</h4>
-              <div class="journal-page-art" style:--board-aspect={currentAspect ?? 8 / 5}>
-                <SvgBoard {board} zones={declaredZones} {slotText} />
+      {#if pageOwners.length === 0}
+        <p class="journal-empty" data-testid="journal-empty">
+          Nothing is circled yet. Circle an idea or two in the Circle step, and they appear here.
+        </p>
+      {:else}
+        <div class="journal-pages" data-testid="journal-pages">
+          {#each pageOwners as [owner, ownerName] (owner)}
+            {@const mine = items.filter((card) => card.owner === owner)}
+            <section class="journal-page" data-testid="journal-page" data-owner={owner}>
+              <header class="journal-page-head">
+                <h3 class="journal-page-title">{ownerName}</h3>
+                <div class="journal-page-art" style:--board-aspect={currentAspect ?? 8 / 5}>
+                  <SvgBoard {board} zones={declaredZones} {slotText} />
+                </div>
+              </header>
+              <div class="journal-quarters">
+                {#each journalZones as zone (zone.id)}
+                  {@const title = zoneTitles.get(zone.id) ?? zone.label}
+                  {@const cards = mine.filter((card) => zoneOfCard(card) === zone.id)}
+                  <section
+                    class="journal-quarter"
+                    data-testid="journal-quarter"
+                    data-zone={zone.id}
+                  >
+                    <div class="prompt-stack">
+                      <ZonePrompt
+                        structureId={view.structureId}
+                        groupId={zone.id}
+                        label={title}
+                        prompt={zone.prompt}
+                        count={cards.length}
+                        level={4}
+                        answers={false}
+                      />
+                      {#if cards.length > 0}
+                        <ul class="journal-quarter-cards">
+                          {#each cards as card (card.noteId)}
+                            {@const symbols = symbolsOf(card.text)}
+                            <li
+                              class="journal-card note-face"
+                              class:circled={card.status !== undefined}
+                              data-testid="journal-card"
+                              data-circled={card.status !== undefined}
+                              data-note-id={card.noteId}
+                              style:background={inkOfCard(card, view.roster)}
+                              style:--tilt="{tiltOf(card.noteId)}deg"
+                            >
+                              <p class="note-text">
+                                {#if symbols}
+                                  <span class="note-symbol" aria-hidden="true">
+                                    {symbols.join(' ')}
+                                  </span>
+                                  <span class="sr-only">{card.text}</span>
+                                {:else}
+                                  {card.text}
+                                {/if}
+                              </p>
+                            </li>
+                          {/each}
+                        </ul>
+                      {:else}
+                        <p class="journal-quarter-empty">Nothing circled</p>
+                      {/if}
+                    </div>
+                  </section>
+                {/each}
               </div>
-            </header>
-            <div class="journal-quarters">
-              {#each journalZones as zone (zone.id)}
-                {@const title = zoneTitles.get(zone.id) ?? zone.label}
-                {@const cards = mine.filter((card) => zoneOfCard(card) === zone.id)}
-                <section class="journal-quarter" data-testid="journal-quarter" data-zone={zone.id}>
-                  <div class="prompt-stack">
-                    <ZonePrompt
-                      structureId={view.structureId}
-                      groupId={zone.id}
-                      label={title}
-                      prompt={zone.prompt}
-                      count={cards.length}
-                      answers={false}
-                    />
-                    {#if cards.length > 0}
-                      <ul class="journal-quarter-cards">
-                        {#each cards as card (card.noteId)}
-                          {@const symbols = symbolsOf(card.text)}
-                          <li
-                            class="journal-card note-face"
-                            class:circled={card.status !== undefined}
-                            data-testid="journal-card"
-                            data-circled={card.status !== undefined}
-                            style:background={inkOfCard(card, view.roster)}
-                            style:--tilt="{tiltOf(card.noteId)}deg"
-                          >
-                            <p class="note-text">
-                              {#if symbols}
-                                <span class="note-symbol" aria-hidden="true">
-                                  {symbols.join(' ')}
-                                </span>
-                                <span class="sr-only">{card.text}</span>
-                              {:else}
-                                {card.text}
-                              {/if}
-                            </p>
-                          </li>
-                        {/each}
-                      </ul>
+              {#each mine.filter((card) => zoneOfCard(card) === undefined) as card (card.noteId)}
+                {@const looseSymbols = symbolsOf(card.text)}
+                <article
+                  class="journal-loose note-face"
+                  data-testid="journal-card"
+                  data-note-id={card.noteId}
+                  style:background={inkOfCard(card, view.roster)}
+                  style:--tilt="{tiltOf(card.noteId)}deg"
+                >
+                  <p class="note-text">
+                    {#if looseSymbols}
+                      <span class="note-symbol" aria-hidden="true">{looseSymbols.join(' ')}</span>
+                      <span class="sr-only">{card.text}</span>
                     {:else}
-                      <p class="journal-quarter-empty">Nothing circled</p>
+                      {card.text}
                     {/if}
-                  </div>
-                </section>
+                  </p>
+                </article>
               {/each}
-            </div>
-            {#each mine.filter((card) => zoneOfCard(card) === undefined) as card (card.noteId)}
-              {@const looseSymbols = symbolsOf(card.text)}
-              <article
-                class="journal-loose note-face"
-                data-testid="journal-card"
-                style:background={inkOfCard(card, view.roster)}
-                style:--tilt="{tiltOf(card.noteId)}deg"
-              >
-                <p class="note-text">
-                  {#if looseSymbols}
-                    <span class="note-symbol" aria-hidden="true">{looseSymbols.join(' ')}</span>
-                    <span class="sr-only">{card.text}</span>
-                  {:else}
-                    {card.text}
-                  {/if}
-                </p>
-              </article>
-            {/each}
-          </section>
-        {/each}
-      </div>
+            </section>
+          {/each}
+        </div>
+      {/if}
     {:else if addTo}
       {@const cardsId = addTo.id}
       {@const audience = audienceCue(view, cardsId)}
@@ -848,6 +864,7 @@
               label="Not placed yet"
               prompt="Write a card here, then use Move to… to give it a place."
               count={unplacedCards.length}
+              noun="card"
               answers={false}
             />
             {@render columnBoard(unplacedCards, true)}
@@ -861,6 +878,7 @@
                 label={zone.label.replace(/\n/g, ' ')}
                 prompt={zone.prompt}
                 count={cards.length}
+                noun="card"
               />
               {@render columnBoard(cards, false)}
             </div>
@@ -929,7 +947,7 @@
         </div>
       {/if}
     {:else}
-      <div class="template-frame" style:--board-aspect={currentAspect ?? 8 / 5}>
+      <div class="template-frame no-notes" style:--board-aspect={currentAspect ?? 8 / 5}>
         <div class="template-board-art">
           <SvgBoard
             {board}
@@ -955,3 +973,30 @@
     </p>
   {/if}
 </section>
+
+<style>
+  /* The Circle toggle sits in the card's strip over the diagram: a solid field ground keeps
+     the board's lines out of the label, and 0.75rem text in a 32px pill (44px on a phone or
+     in the column view) keeps it legible and easy to hit. */
+  .card-status {
+    min-height: 2rem;
+    padding-inline: 0.7rem;
+    font-size: 0.75rem;
+    line-height: 1.1;
+    background-color: var(--color-base-100);
+  }
+  .card-status[aria-pressed='true'] {
+    background-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
+    border-color: var(--color-base-content);
+  }
+  .template-surface.column-view .card-status {
+    min-height: 2.75rem;
+    padding-inline: 0.9rem;
+  }
+  @media (pointer: coarse) {
+    .card-status {
+      min-height: 2.75rem;
+      padding-inline: 0.9rem;
+    }
+  }
+</style>

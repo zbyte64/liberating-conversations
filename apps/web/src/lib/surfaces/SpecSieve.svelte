@@ -6,6 +6,7 @@
   // Specs carry the participant's ink and the board's tilt; the marks are drawn by hand (HandMark).
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { Plus } from '@lucide/svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { fly, scale } from 'svelte/transition';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -59,9 +60,6 @@
       return card !== null && shownTo(card.owner, ownPeerId, members, everyone) ? [card] : [];
     }),
   );
-  const specsLabel = $derived(
-    specValues.find((artifact) => artifact.label !== '')?.label ?? 'Max specs',
-  );
   const split = $derived(splitStruck(cards, strike));
   const live = $derived(split.live);
   const struck = $derived(split.struck);
@@ -70,6 +68,13 @@
   // re-written on this step; it is a read-only room view, never a fresh max-specs list.
   const mode = $derived(sieveMode({ statuses, everyone, carried, commitmentStep }));
   const counter = $derived(counterText(mode, cards.length, live.length));
+  // The heading names what the list holds now, matching the counter's noun: the surviving
+  // minimum list once the sieve has run, the max specs before that. It is never first person:
+  // the list is shared from the combine step on, even when the first carried value was
+  // written alone.
+  const specsLabel = $derived(
+    mode === 'room' ? 'Min specs' : mode === 'sieve' ? 'Specs' : 'Max specs',
+  );
   const canSieve = $derived(
     !commitmentStep && mode !== 'list' && keep !== undefined && strike !== undefined,
   );
@@ -250,26 +255,32 @@
   {/if}
 
   {#if composerShown}
-    <form class="spec-composer" data-testid="spec-composer" onsubmit={addSpec}>
-      <label class="text-sm text-base-content/70" for="spec-input">Add a spec</label>
-      <div class="spec-composer-row">
-        <textarea
-          id="spec-input"
-          class="textarea w-full"
-          data-testid="spec-input"
-          data-note-composer={SPECS_ID}
-          rows="2"
-          maxlength="2000"
-          bind:value={draft}></textarea>
-        <button
-          type="submit"
-          class="btn btn-primary btn-sm"
-          data-testid="spec-save"
-          disabled={draft.trim() === ''}
-        >
-          Add
-        </button>
-      </div>
+    <form class="board-composer spec-composer" data-testid="spec-composer" onsubmit={addSpec}>
+      <label class="sr-only" for="spec-input">Add a spec</label>
+      <textarea
+        id="spec-input"
+        class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
+        data-testid="spec-input"
+        data-note-composer={SPECS_ID}
+        rows="1"
+        maxlength="2000"
+        placeholder={column ? 'Write a spec…' : 'Write a spec… Enter to add'}
+        bind:value={draft}
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}></textarea>
+      <button
+        type="submit"
+        class="btn btn-primary btn-circle"
+        data-testid="spec-save"
+        aria-label="Add spec"
+        disabled={draft.trim() === ''}
+      >
+        <Plus size={20} aria-hidden="true" />
+      </button>
     </form>
   {/if}
 
@@ -280,119 +291,133 @@
         groupId={SPECS_ID}
         label={specsLabel}
         count={live.length}
+        noun="spec"
       />
       {#if live.length > 0}
         <ul class="spec-list" data-testid="spec-list">
           {#each live as card (card.noteId)}
             {@const symbols = symbolsOf(card.text)}
             <li
-              class="spec-card note-face"
+              class="spec-unit note-unit"
               data-testid="spec-card"
               data-status={card.status ?? 'untested'}
               data-note={card.noteId}
-              style:background={inkOfCard(card, view.roster)}
-              style:--tilt="{tiltOf(card.noteId)}deg"
               in:scale={popIn()}
               out:tearOff
             >
-              {#if card.status === keep}
-                <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
-              {/if}
-              {#if editing === card.noteId}
-                <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
-                  <textarea
-                    class="textarea w-full"
-                    data-testid="edit-spec-input"
-                    data-note-edit
-                    rows="2"
-                    maxlength="2000"
-                    bind:value={editText}
-                    {@attach focusNow}></textarea>
-                  <button type="submit" class="btn btn-primary btn-sm" data-testid="edit-spec-save">
-                    Save
-                  </button>
-                </form>
-              {:else if ownEditable(card)}
-                <button
-                  type="button"
-                  class="spec-text spec-text-own note-text"
-                  data-testid="spec-text"
-                  aria-label="Edit: {card.text}"
-                  onclick={() => startEdit(card)}
-                >
-                  {#if symbols}
-                    <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                    <span class="sr-only">{card.text}</span>
-                  {:else}
-                    {card.text}
-                  {/if}
-                </button>
-              {:else}
-                <p class="spec-text note-text">
-                  {#if symbols}
-                    <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                    <span class="sr-only">{card.text}</span>
-                  {:else}
-                    {card.text}
-                  {/if}
-                </p>
-              {/if}
-              {#if ownEditable(card) && editing !== card.noteId}
-                <button
-                  type="button"
-                  class="spec-tear btn btn-xs btn-circle btn-outline"
-                  data-testid="tear-spec"
-                  aria-label="Set aside: {card.text}"
-                  onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M6 6l12 12M18 6L6 18" />
-                  </svg>
-                </button>
-              {/if}
-              {#if canSieve}
-                <div class="spec-corner">
+              <article
+                class="spec-card spec-face note-face"
+                data-note-id={card.noteId}
+                style:background={inkOfCard(card, view.roster)}
+                style:--tilt="{tiltOf(card.noteId)}deg"
+              >
+                {#if keep !== undefined && card.status === keep}
+                  <span class="spec-mark"><HandMark kind="tick" noteId={card.noteId} /></span>
+                {/if}
+                {#if editing === card.noteId}
+                  <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
+                    <textarea
+                      class="textarea w-full"
+                      data-testid="edit-spec-input"
+                      data-note-edit
+                      rows="2"
+                      maxlength="2000"
+                      bind:value={editText}
+                      {@attach focusNow}></textarea>
+                    <button
+                      type="submit"
+                      class="btn btn-primary btn-sm"
+                      data-testid="edit-spec-save"
+                    >
+                      Save
+                    </button>
+                  </form>
+                {:else if ownEditable(card)}
                   <button
                     type="button"
-                    class="btn btn-sm btn-square btn-ghost"
-                    class:btn-active={card.status === keep}
-                    data-testid="keep-toggle"
-                    aria-label="Keep: {card.text}"
-                    aria-pressed={card.status === keep}
-                    onclick={() => keepToggle(card)}
+                    class="spec-text spec-text-own note-text"
+                    data-testid="spec-text"
+                    aria-label="Edit: {card.text}"
+                    onclick={() => startEdit(card)}
+                  >
+                    {#if symbols}
+                      <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </button>
+                {:else}
+                  <p class="spec-text note-text">
+                    {#if symbols}
+                      <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </p>
+                {/if}
+                {#if ownEditable(card) && editing !== card.noteId}
+                  <button
+                    type="button"
+                    class="spec-tear btn btn-xs btn-circle btn-outline"
+                    data-testid="tear-spec"
+                    data-note-icon
+                    aria-label="Set aside: {card.text}"
+                    onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
                   >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 12.5l4.5 4.5L19 7" />
+                      <path d="M6 6l12 12M18 6L6 18" />
                     </svg>
                   </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-square btn-outline"
-                    data-testid="strike-toggle"
-                    aria-label="Strike: {card.text}"
-                    onclick={() => openStrike(card)}
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
-                  </button>
+                {/if}
+                <footer class="note-foot">
+                  <span class="note-author">{card.ownerName}</span>
+                  <RelayedBy name={card.relayedBy} />
+                </footer>
+              </article>
+              {#if canSieve || striking === card.noteId}
+                <div class="note-strip spec-strip">
+                  {#if canSieve}
+                    <div class="spec-corner">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-square"
+                        data-testid="keep-toggle"
+                        aria-label="Keep: {card.text}"
+                        aria-pressed={card.status === keep}
+                        onclick={() => keepToggle(card)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M5 12.5l4.5 4.5L19 7" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-square"
+                        data-testid="strike-toggle"
+                        aria-label="Strike: {card.text}"
+                        onclick={() => openStrike(card)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
+                      </button>
+                    </div>
+                  {/if}
+                  {#if striking === card.noteId}
+                    <label class="strike-reason">
+                      <span>Why? (optional)</span>
+                      <input
+                        class="input input-sm w-full"
+                        data-testid="reason-input"
+                        maxlength="140"
+                        bind:value={reasonText}
+                        {@attach focusNow}
+                        onkeydown={(event) => reasonKey(event, card)}
+                      />
+                    </label>
+                  {/if}
                 </div>
               {/if}
-              {#if striking === card.noteId}
-                <label class="strike-reason">
-                  <span>Why? (optional)</span>
-                  <input
-                    class="input input-sm w-full"
-                    data-testid="reason-input"
-                    maxlength="140"
-                    bind:value={reasonText}
-                    {@attach focusNow}
-                    onkeydown={(event) => reasonKey(event, card)}
-                  />
-                </label>
-              {/if}
-              <footer class="note-foot">
-                <span class="note-author">{card.ownerName}</span>
-                <RelayedBy name={card.relayedBy} />
-              </footer>
             </li>
           {/each}
         </ul>
@@ -416,44 +441,51 @@
           {#each struck as card (card.noteId)}
             {@const cardSymbols = symbolsOf(card.text)}
             <li
-              class="struck-card note-face"
+              class="struck-unit note-unit"
               data-testid="struck-card"
               data-note={card.noteId}
-              style:background={inkOfCard(card, view.roster)}
-              style:--tilt="{tiltOf(card.noteId)}deg"
               in:scale={popIn()}
               out:tearOff
             >
-              <span class="struck-line">
-                <span class="spec-text struck-text note-text">
-                  {#if cardSymbols}
-                    <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
-                    <span class="sr-only">{card.text}</span>
-                  {:else}
-                    {card.text}
-                  {/if}
+              <article
+                class="struck-card note-face"
+                data-note-id={card.noteId}
+                style:background={inkOfCard(card, view.roster)}
+                style:--tilt="{tiltOf(card.noteId)}deg"
+              >
+                <span class="struck-line">
+                  <span class="spec-text struck-text note-text">
+                    {#if cardSymbols}
+                      <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </span>
+                  <HandMark kind="strike" noteId={card.noteId} />
                 </span>
-                <HandMark kind="strike" noteId={card.noteId} />
-              </span>
-              {#if card.reason !== undefined}
-                <p class="struck-reason" data-testid="struck-reason">{card.reason}</p>
-              {/if}
-              <p class="struck-by" data-testid="struck-by">
-                struck by {names.get(card.statusBy ?? '') ?? 'someone'}
-              </p>
-              <footer class="note-foot">
-                <span class="note-author">{card.ownerName}</span>
-              </footer>
+                {#if card.reason !== undefined}
+                  <p class="struck-reason" data-testid="struck-reason">{card.reason}</p>
+                {/if}
+                <p class="struck-by" data-testid="struck-by">
+                  struck by {names.get(card.statusBy ?? '') ?? 'someone'}
+                </p>
+                <footer class="note-foot">
+                  <span class="note-author">{card.ownerName}</span>
+                </footer>
+              </article>
               {#if canSieve}
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  data-testid="restore-button"
-                  aria-label="Restore: {card.text}"
-                  onclick={() => restore(card)}
-                >
-                  Restore
-                </button>
+                <div class="note-strip struck-strip">
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    data-testid="restore-button"
+                    aria-label="Restore: {card.text}"
+                    onclick={() => restore(card)}
+                  >
+                    Restore
+                  </button>
+                </div>
               {/if}
             </li>
           {/each}
@@ -470,6 +502,7 @@
             <li
               class="commit-step note-face"
               data-testid="first-step-entry"
+              data-note-id={step.noteId}
               style:background={inkOfCard(step, view.roster)}
               style:--tilt="{tiltOf(step.noteId ?? `${step.owner}:${index}`)}deg"
             >

@@ -6,10 +6,32 @@ export interface AudienceCue {
   readonly label: string;
 }
 
+/** One artifact declaration, as far as the audience rules read it. */
+export interface AudienceArtifact {
+  readonly kind?: string;
+  readonly held?: boolean;
+  readonly reveal?: string;
+  readonly readOnly?: boolean;
+  readonly writer?: string;
+}
+
+/** The facts a step gives about who sees what it writes. */
+export interface AudienceStepFacts {
+  readonly visibility: FlowView['visibility'];
+  readonly groupingKind?: string | undefined;
+  readonly artifacts?: readonly AudienceArtifact[];
+}
+
 function audienceWord(visibility: FlowView['visibility']): string {
   if (visibility === 'group') return 'your group';
   if (visibility === 'agents-excluded') return 'the room (agents do not see it)';
   return 'the whole room';
+}
+
+function revealOf(value: string): NonNullable<ArtifactView['reveal']> | undefined {
+  return value === 'release' || value === 'step-end' || value === 'gate' || value === 'never'
+    ? value
+    : undefined;
 }
 
 function heldLabel(
@@ -28,30 +50,75 @@ function heldLabel(
   }
 }
 
-function cueFor(
-  held: boolean,
-  visibility: FlowView['visibility'],
-  reveal?: ArtifactView['reveal'],
+/**
+ * The engine's visibility rule for a step's ordinary material (flow-session's `privateToAuthor`
+ * and `outsideMyGroup`): a solo step whose material stays with the group keeps each person's
+ * writing to themselves; other group-visible steps share with the person's group; a
+ * room-visible step is shared with everyone (agents excluded for `agents-excluded`).
+ */
+export function stepAudience(
+  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind'>,
 ): AudienceCue {
-  if (reveal !== undefined) return { audience: 'you', label: heldLabel(reveal, visibility) };
-  if (held) return { audience: 'you', label: 'Only you, until a facilitator releases it' };
-  if (visibility === 'group') {
+  // A solo step whose material stays with the group is the engine's private-to-author case:
+  // each person is their own group this step, so nobody else can see the card yet.
+  if (step.groupingKind === 'solo' && step.visibility === 'group') {
+    return { audience: 'you', label: 'Only you, in this step.' };
+  }
+  if (step.visibility === 'group') {
     return { audience: 'group', label: 'Shared with your group.' };
   }
-  if (visibility === 'agents-excluded') {
+  if (step.visibility === 'agents-excluded') {
     return { audience: 'room', label: 'Shared with the room. Agents do not see it.' };
   }
   return { audience: 'room', label: 'Shared with the whole room.' };
 }
 
+/**
+ * The engine's visibility rule for one artifact a step declares: a held value (or a held
+ * artifact's resolved reveal) is only its author's until it opens; otherwise the step's own
+ * audience decides. Both the pictograms and the audience cues call this, so they cannot
+ * disagree.
+ */
+export function artifactAudience(
+  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind'>,
+  artifact: Pick<AudienceArtifact, 'held' | 'reveal'> = {},
+): AudienceCue {
+  if (artifact.reveal !== undefined) {
+    const reveal = revealOf(artifact.reveal);
+    if (reveal !== undefined) return { audience: 'you', label: heldLabel(reveal, step.visibility) };
+  }
+  if (artifact.held === true) {
+    return { audience: 'you', label: 'Only you, until a facilitator releases it' };
+  }
+  return stepAudience(step);
+}
+
+/**
+ * True when the step keeps everything a person writes to themselves: its own grouping and
+ * visibility are private, or every artifact it asks a person to write is held/private. A step
+ * that also shares material is not "Only you" — the shared artifacts' cues say who sees them.
+ */
+export function stepIsPrivate(facts: AudienceStepFacts): boolean {
+  const artifacts = facts.artifacts ?? [];
+  const written = artifacts.filter(
+    (artifact) => artifact.readOnly !== true && artifact.writer !== 'facilitator',
+  );
+  const relevant = written.length > 0 ? written : artifacts;
+  if (relevant.length === 0) return stepAudience(facts).audience === 'you';
+  return relevant.every((artifact) => artifactAudience(facts, artifact).audience === 'you');
+}
+
 /** The cue for a board posting into one artifact of this step. */
 export function audienceCue(
-  view: Pick<FlowView, 'visibility' | 'heldArtifacts' | 'artifacts'>,
+  view: Pick<FlowView, 'visibility' | 'heldArtifacts' | 'artifacts' | 'groupingKind'>,
   artifactId: string,
 ): AudienceCue {
   const artifact = view.artifacts.find((candidate) => candidate.artifactId === artifactId);
-  if (artifact?.reveal !== undefined) return cueFor(true, view.visibility, artifact.reveal);
-  return cueFor(view.heldArtifacts.includes(artifactId), view.visibility);
+  const reveal = artifact?.reveal;
+  return artifactAudience(view, {
+    ...(reveal !== undefined ? { reveal } : {}),
+    held: reveal !== undefined || view.heldArtifacts.includes(artifactId),
+  });
 }
 
 /** The cue for a step composer posting into one artifact, using its declaration and current value. */
@@ -59,12 +126,18 @@ export function composerAudience(input: {
   readonly reveal?: ArtifactView['reveal'];
   readonly held: boolean;
   readonly visibility: FlowView['visibility'];
+  readonly groupingKind?: FlowView['groupingKind'];
 }): AudienceCue {
-  if (input.reveal !== undefined) return cueFor(true, input.visibility, input.reveal);
-  return cueFor(input.held, input.visibility);
+  return artifactAudience(input, {
+    ...(input.reveal !== undefined ? { reveal: input.reveal } : {}),
+    held: input.held,
+  });
 }
 
 /** The cue for a board whose held state is known directly (Chatterfall's wall). */
-export function heldCue(held: boolean, view: Pick<FlowView, 'visibility'>): AudienceCue {
-  return cueFor(held, view.visibility);
+export function heldCue(
+  held: boolean,
+  view: Pick<FlowView, 'visibility' | 'groupingKind'>,
+): AudienceCue {
+  return artifactAudience(view, held ? { held: true } : {});
 }

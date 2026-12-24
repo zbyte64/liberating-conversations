@@ -23,7 +23,8 @@ test.describe('Impact & Effort Map', () => {
           `Option ${index + 1}: a deliberately long option name that wraps the tray chip several lines`,
         );
         await input.press('Enter');
-        await expect(room.page.getByTestId('composer-card')).toHaveCount(index + 1);
+        await expect(room.page.getByTestId('note-card')).toHaveCount(index + 1);
+        await expect(room.page.getByTestId('note-body')).toHaveCount(index + 1);
       }
 
       await advanceTo(room, 'Place every option');
@@ -56,7 +57,8 @@ test.describe('Impact & Effort Map', () => {
       await expect(mine).toHaveAttribute('aria-valuetext', 'Effort 25%, Impact 75%');
       await expect(room.page.getByTestId('placement-unplaced')).toHaveCount(14);
 
-      // The tray scrolls on its own and the plane keeps its floor at both desktop sizes.
+      // The tray shows every unplaced card whole in one sideways-moving row (no nested vertical
+      // scroller), and the plane keeps its floor, at both desktop sizes.
       for (const viewport of [
         { width: 1440, height: 900 },
         { width: 1024, height: 768 },
@@ -67,14 +69,22 @@ test.describe('Impact & Effort Map', () => {
         const frame = await room.page.locator('[data-plane-frame]').boundingBox();
         expect(frame?.width ?? 0).toBeGreaterThan(200);
         const tray = await room.page.getByTestId('placement-tray').evaluate((element) => {
-          const style = getComputedStyle(element);
+          const box = element.getBoundingClientRect();
+          const chips = [
+            ...element.querySelectorAll<HTMLElement>('[data-testid="placement-unplaced"]'),
+          ];
           return {
-            overflowY: style.overflowY,
-            scrolls: element.scrollHeight > element.clientHeight,
+            scrolls: element.scrollHeight > element.clientHeight + 1,
+            sideways: element.scrollWidth > element.clientWidth + 1,
+            scrollX: element.hasAttribute('data-scroll-x'),
+            bottom: box.bottom,
+            cardBottoms: chips.map((chip) => chip.getBoundingClientRect().bottom),
           };
         });
-        expect(tray.overflowY).toBe('auto');
-        expect(tray.scrolls).toBe(true);
+        expect(tray.scrolls).toBe(false);
+        expect(tray.sideways).toBe(true);
+        expect(tray.scrollX).toBe(true);
+        expect(Math.max(...tray.cardBottoms)).toBeLessThanOrEqual(tray.bottom + 1);
       }
 
       // On a phone, in the board view, the card list sits below the plane in the one scrolling

@@ -175,13 +175,28 @@
   });
 
   const column = $derived(viewPrefs.column);
+  const ownName = $derived(view.roster.find((member) => member.peer === ownPeerId)?.name ?? '');
   const boardLabel = $derived(
     view.artifacts.find((value) => value.artifactId === NOTES)?.label ?? 'My 15%',
+  );
+  /** Phones and the column view have no Enter habit; keep hints free of the key. */
+  const nextPlaceholder = $derived(
+    column ? 'My next step, in one line' : 'My next step, in one line. Enter to save',
+  );
+  const composerPlaceholder = $derived(column ? 'Add a card…' : 'Add a card… Enter to post');
+  const helpPlaceholder = $derived(
+    column ? 'Offer help on this card…' : 'Offer help on this card… Enter to post',
   );
   const guide = $derived(
     consulting || together
       ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and offer help under it.'
       : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone. Only cards you bring reach your group in the next step; the rest stay private to you.',
+  );
+  /** The board's empty line names what this step asks for, not step one's task on a later step. */
+  const boardEmptyText = $derived(
+    consulting || together
+      ? 'No cards brought to your group yet.'
+      : 'Write the part you can act on yourself.',
   );
 
   /**
@@ -247,6 +262,7 @@
               class="sticky-note wall-note held"
               data-testid="fifteen-kept-card"
               data-note={card.noteId}
+              data-note-id={card.noteId}
               style:background={inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId)}deg"
             >
@@ -270,18 +286,16 @@
               <div class="note-strip">
                 <button
                   type="button"
-                  class="btn btn-xs tip"
+                  class="btn btn-sm"
                   data-testid="fifteen-kept-bring"
                   data-note={card.noteId}
-                  aria-label="Bring to my group"
-                  data-tip="Bring to my group"
-                  {@attach longPressTip}
                   onclick={(event) => {
                     event.stopPropagation();
                     onMarkNote(NOTES, card.noteId, SHARED_STATUS);
                   }}
                 >
                   <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
+                  Bring to my group
                 </button>
               </div>
             {/if}
@@ -306,7 +320,12 @@
       <ul class="fifteen-help-list">
         {#each helps as note (note.noteId)}
           {@const symbolHelp = symbolsOf(note.text)}
-          <li class="fifteen-help-note" data-testid="fifteen-help-note" data-note={note.noteId}>
+          <li
+            class="fifteen-help-note"
+            data-testid="fifteen-help-note"
+            data-note={note.noteId}
+            data-note-id={note.noteId}
+          >
             {#if symbolHelp !== null}
               <p class="fifteen-help-text symbol-text">
                 <span class="symbol-glyphs" aria-hidden="true">
@@ -325,7 +344,7 @@
               {#if note.owner === ownPeerId}
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs"
+                  class="btn btn-xs"
                   data-testid="fifteen-help-delete"
                   onclick={(event) => {
                     event.stopPropagation();
@@ -351,7 +370,7 @@
             data-note-composer={HELP}
             rows="1"
             maxlength="2000"
-            placeholder="Offer help on this card… Enter to post"
+            placeholder={helpPlaceholder}
             bind:value={helpDraft}
             onkeydown={helpKey}></textarea>
         </label>
@@ -364,7 +383,7 @@
           >
             Offer help
           </button>
-          <button type="button" class="btn btn-ghost btn-xs" onclick={cancelHelp}>Cancel</button>
+          <button type="button" class="btn btn-xs" onclick={cancelHelp}>Cancel</button>
         </div>
       </form>
     {:else}
@@ -407,7 +426,7 @@
             class="textarea"
             data-testid="next-step-input"
             bind:value={nextDraft}
-            placeholder="My next step, in one line. Enter to save"
+            placeholder={nextPlaceholder}
             maxlength="240"
             rows="2"
             onkeydown={(event) => {
@@ -423,6 +442,8 @@
         <article
           class="sticky-note fifteen-next-card"
           data-testid="fifteen-next-step"
+          data-note={myNext?.noteId ?? 'next-step'}
+          data-note-id={myNext?.noteId ?? 'next-step'}
           style:background={inkOfCard(myNext ?? { owner: ownPeerId }, view.roster)}
           style:--tilt="{tiltOf(myNext?.noteId ?? 'next-step')}deg"
         >
@@ -437,18 +458,20 @@
             <p class="note-text">{nextText}</p>
           {/if}
           <footer class="note-foot">
-            <span class="note-author">You</span>
-            <button
-              bind:this={editButton}
-              type="button"
-              class="btn btn-xs"
-              data-testid="next-step-edit"
-              onclick={startEditing}
-            >
-              Edit
-            </button>
+            <span class="note-author">{ownName}</span>
           </footer>
         </article>
+        <div class="note-strip">
+          <button
+            bind:this={editButton}
+            type="button"
+            class="btn btn-sm"
+            data-testid="next-step-edit"
+            onclick={startEditing}
+          >
+            Edit
+          </button>
+        </div>
       {/if}
     </div>
 
@@ -458,6 +481,7 @@
         groupId="fifteen:harvest"
         label="Brought to the room"
         count={brought.length}
+        noun="card"
         answers={false}
       />
       <div class="fifteen-board-row">
@@ -484,6 +508,8 @@
             class="sticky-note wall-note"
             data-testid="fifteen-next-other"
             data-owner={value.owner}
+            data-note={value.noteId}
+            data-note-id={value.noteId}
             style:background={inkOfCard(value, view.roster)}
             style:--tilt="{tiltOf(value.noteId ?? value.owner)}deg"
           >
@@ -517,6 +543,7 @@
         label={boardLabel}
         prompt={guide}
         count={boardCards.length}
+        noun="card"
       />
       <div class="fifteen-board-row">
         <NoteBoard
@@ -526,8 +553,8 @@
           stepId={view.stepId}
           testId="fifteen-board"
           composerArtifact={NOTES}
-          composerPlaceholder="Add a card… Enter to post"
-          emptyText="Write the part you can act on yourself."
+          {composerPlaceholder}
+          emptyText={boardEmptyText}
           onAdd={(text) => onSaveNote(NOTES, text)}
           onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
           onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
@@ -541,56 +568,60 @@
             {@const shareLabel =
               card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group'}
             {#if card.owner === ownPeerId}
-              {#if card.status === SHARED_STATUS}
-                <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
-              {:else}
-                <AudienceTag audience="you" testId="fifteen-only-you" />
-              {/if}
-              <button
-                type="button"
-                class="btn btn-xs tip"
-                class:btn-primary={tags.includes(CONTROL_FLAG)}
-                data-testid="flag-control"
-                aria-pressed={tags.includes(CONTROL_FLAG)}
-                aria-label="No permission needed"
-                data-tip="No permission needed"
-                {@attach longPressTip}
-                onclick={(event) => {
-                  // A mark is not a tap on the card: it must not open the card's editor.
-                  event.stopPropagation();
-                  toggle(card, CONTROL_FLAG);
-                }}
-              >
-                <Check
-                  size={14}
-                  aria-hidden="true"
-                  class={tags.includes(CONTROL_FLAG) ? undefined : 'icon-action'}
-                />
-              </button>
-              <button
-                type="button"
-                class="btn btn-xs tip"
-                class:btn-primary={card.status === SHARED_STATUS}
-                data-testid="flag-share"
-                aria-pressed={card.status === SHARED_STATUS}
-                aria-label={shareLabel}
-                data-tip={shareLabel}
-                {@attach longPressTip}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  onMarkNote(
-                    card.artifactId,
-                    card.noteId,
-                    card.status === SHARED_STATUS ? null : SHARED_STATUS,
-                  );
-                }}
-              >
+              <div class="fifteen-flags">
                 {#if card.status === SHARED_STATUS}
-                  <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
                 {:else}
-                  <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
+                  <AudienceTag audience="you" testId="fifteen-only-you" />
                 {/if}
-              </button>
+                <button
+                  type="button"
+                  class="btn btn-sm fifteen-flag"
+                  class:btn-primary={tags.includes(CONTROL_FLAG)}
+                  data-testid="flag-control"
+                  aria-pressed={tags.includes(CONTROL_FLAG)}
+                  onclick={(event) => {
+                    // A mark is not a tap on the card: it must not open the card's editor.
+                    event.stopPropagation();
+                    toggle(card, CONTROL_FLAG);
+                  }}
+                >
+                  <Check
+                    size={14}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                    class={tags.includes(CONTROL_FLAG) ? undefined : 'icon-action'}
+                  />
+                  <span>No permission needed</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm fifteen-flag"
+                  class:btn-primary={card.status === SHARED_STATUS}
+                  data-testid="flag-share"
+                  aria-pressed={card.status === SHARED_STATUS}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    onMarkNote(
+                      card.artifactId,
+                      card.noteId,
+                      card.status === SHARED_STATUS ? null : SHARED_STATUS,
+                    );
+                  }}
+                >
+                  {#if card.status === SHARED_STATUS}
+                    <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                  {:else}
+                    <UsersRound
+                      size={16}
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                      class="icon-people"
+                    />
+                  {/if}
+                  <span>{shareLabel}</span>
+                </button>
+              </div>
             {:else if tags.includes(CONTROL_FLAG)}
               <span
                 class="fifteen-mark tip"
@@ -619,11 +650,14 @@
     gap: 1rem;
   }
 
-  /* The board takes at least one card's height, so a group step with help and kept cards beside
-   * it never squeezes the board into a sliver. */
+  /* The board takes at least one card's height plus its strip and composer, so a group step
+   * with help and kept cards beside it never squeezes the board into a sliver. */
   .fifteen-card[data-column] .fifteen-board-row {
     grid-template-rows: auto;
     min-height: 0;
+  }
+  .fifteen-card[data-column] .fifteen-board-row > :global(.board-frame) {
+    min-height: calc(var(--note-col-min-h) + 5.5rem);
   }
   .fifteen-card[data-column] .fifteen-kept-list,
   .fifteen-card[data-column] .fifteen-next-list {
@@ -637,19 +671,19 @@
   .fifteen-board-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(clamp(6.5rem, 11cqi, 9rem), 1fr);
-    min-height: clamp(6.5rem, 11cqi, 9rem);
+    grid-template-rows: auto;
+    min-height: calc(var(--note-min-h) + 5.5rem);
     min-width: 0;
   }
 
   .fifteen-board-row > :global(.board-frame) {
-    min-height: clamp(6.5rem, 11cqi, 9rem);
-    height: 100%;
+    height: auto;
+    min-height: calc(var(--note-min-h) + 5.5rem);
   }
 
   .fifteen-label {
-    font-size: 0.8rem;
-    opacity: 0.7;
+    font-size: 0.75rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
 
   .fifteen-next {
@@ -664,7 +698,7 @@
 
   .fifteen-kept-note {
     margin: 0;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     opacity: 0.75;
   }
 
@@ -712,13 +746,12 @@
     flex-direction: column;
     gap: 0.1rem;
     padding: 0.3rem 0.45rem;
-    border-radius: 0.4rem;
-    background: color-mix(in oklab, white 55%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+    background: color-mix(in oklab, var(--color-base-100) 55%, transparent);
   }
-
   .fifteen-help-text {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -728,7 +761,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
 
   .fifteen-help-form {
@@ -761,5 +794,40 @@
     align-items: center;
     gap: 0.25rem;
     font-size: 0.75rem;
+  }
+  /* The audience pill and the two marked flags wrap as one row of labelled buttons. */
+  .fifteen-flags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    width: 100%;
+  }
+  .fifteen-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 2rem;
+  }
+  /* Icon-only per-note flags are at least 24px; on a phone they are 44px targets. */
+  .fifteen-card .tip {
+    min-width: 2rem;
+    min-height: 2rem;
+  }
+  .fifteen-card[data-column] .btn {
+    min-height: 2.75rem;
+  }
+  .fifteen-card[data-column] .tip {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  @media (pointer: coarse) {
+    .fifteen-card .btn {
+      min-height: 2.75rem;
+    }
+    .fifteen-card .tip {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
   }
 </style>

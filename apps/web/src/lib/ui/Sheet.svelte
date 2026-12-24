@@ -140,7 +140,7 @@
     aria-modal="false"
     aria-labelledby="{id}-title"
     tabindex="-1"
-    class="sheet absolute z-30 flex flex-col overflow-hidden border-base-300 bg-base-200 text-base-content shadow-[0_-8px_32px_-8px_rgb(0_0_0/0.35)] md:shadow-[-12px_0_40px_-12px_rgb(0_0_0/0.35)]"
+    class="sheet absolute z-30 flex flex-col overflow-hidden border-base-300 bg-base-200 text-base-content shadow-[var(--shadow-lifted)]"
     class:sheet-wide={wide}
     data-testid={testid}
     {onkeydown}

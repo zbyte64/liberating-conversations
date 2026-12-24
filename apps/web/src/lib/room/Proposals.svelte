@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
-  import { boardSrcdoc } from '#lib/surfaces/board-frame';
+  import { boardFontFace, boardSrcdoc, loadBoardFont } from '#lib/surfaces/board-frame';
+  import { boardAspect } from '#lib/surfaces/svg-board';
   import { diffStrings, type DiffableString } from '#lib/proposal-diff';
 
   /**
@@ -31,6 +32,20 @@
   const expansion = $derived(
     proposals.length > 0 && proposals.every((proposal) => proposal.kind === 'agenda-expansion'),
   );
+
+  // Board previews use the same embedded-Archivo frame as the room's boards.
+  // Undefined until loaded; '' when the font could not be fetched (the fallback stack draws).
+  let fontCss = $state<string | undefined>(boardFontFace() || undefined);
+  $effect(() => {
+    if (fontCss !== undefined) return;
+    let active = true;
+    void loadBoardFont().then((css) => {
+      if (active) fontCss = css;
+    });
+    return () => {
+      active = false;
+    };
+  });
 </script>
 
 <section
@@ -58,7 +73,7 @@
       data-proposal={proposal.id}
     >
       <h3 class="font-semibold" data-testid="proposal-title">{proposal.title}</h3>
-      <p class="text-sm opacity-70">
+      <p class="text-sm text-base-content/70">
         proposed by <span data-testid="proposal-author">{proposal.byName}</span>
         {#if proposal.agent}
           <span class="badge badge-outline badge-sm" data-testid="proposal-agent-badge">agent</span>
@@ -158,14 +173,17 @@
                   {/each}
                 </ul>
               {/if}
-              {#if step.board}
-                <iframe
-                  class="aspect-[16/9] w-full rounded-field border border-base-300"
-                  sandbox="allow-same-origin"
-                  title={step.board.title ?? step.board.id ?? 'Board preview'}
-                  data-testid="proposal-board-preview"
-                  srcdoc={boardSrcdoc(step.board.svg)}
-                ></iframe>
+              {#if step.board && fontCss !== undefined}
+                <div class="proposal-board-scroll" data-scroll-x>
+                  <iframe
+                    class="proposal-board-preview"
+                    style:aspect-ratio={boardAspect(step.board.svg)}
+                    sandbox="allow-same-origin"
+                    title={step.board.title ?? step.board.id ?? 'Board preview'}
+                    data-testid="proposal-board-preview"
+                    srcdoc={boardSrcdoc(step.board.svg, fontCss)}
+                  ></iframe>
+                </div>
               {/if}
             </article>
           {/each}
@@ -195,3 +213,20 @@
     </article>
   {/each}
 </section>
+
+<style>
+  /* Keep a board preview wide enough that its authored labels stay legible on a phone; the
+     preview scrolls sideways inside its own card instead of shrinking the diagram. */
+  .proposal-board-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+  }
+  .proposal-board-preview {
+    display: block;
+    width: 100%;
+    min-width: 34rem;
+    border: 0;
+    background: transparent;
+  }
+</style>

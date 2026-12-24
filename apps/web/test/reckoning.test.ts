@@ -36,6 +36,11 @@ describe('the reckoning board columns', () => {
     expect(drawn).toEqual({ left: false, middle: false, right: true });
   });
 
+  it('draws the empty right column when a step carries stops and none arrived', () => {
+    const drawn = columnsDrawn([], [], ['stop']);
+    expect(drawn).toEqual({ left: false, middle: false, right: true });
+  });
+
   it('places stopped ways right, we-do ways middle, and unmarked ways in the first drawn column', () => {
     const left = columnsDrawn(['we-do'], []);
     expect(columnOf('stop', left)).toBe('right');

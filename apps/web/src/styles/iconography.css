@@ -95,6 +95,8 @@
 .tip {
   position: relative;
 }
+/* Closed tips take no box: an invisible absolutely positioned label would still widen its
+ * scroll container and show a phantom horizontal scrollbar. */
 .tip::after {
   content: attr(data-tip);
   position: absolute;
@@ -102,10 +104,11 @@
   bottom: calc(100% + 0.4rem);
   left: 50%;
   translate: -50% 0;
+  display: none;
   width: max-content;
-  max-width: 16rem;
+  max-width: min(16rem, calc(100vw - 1rem));
   padding: 0.25rem 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-field);
   background: var(--color-base-content);
   color: var(--color-base-100);
   font-size: 0.875rem;
@@ -116,22 +119,15 @@
   white-space: normal;
   text-align: center;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease-out;
 }
 .tip:hover::after,
 .tip:focus-visible::after,
 .tip[data-tip-open]::after {
-  opacity: 1;
-  transition-delay: 250ms;
-}
-.tip:focus-visible::after,
-.tip[data-tip-open]::after {
-  transition-delay: 0ms;
+  display: block;
 }
 /* An open menu or popover covers the tip's place, and its own content says what it is. */
 .tip[aria-expanded='true']::after {
-  opacity: 0;
+  display: none;
 }
 .tip[data-tip-side='bottom']::after {
   top: calc(100% + 0.4rem);
@@ -149,6 +145,25 @@
   left: calc(100% + 0.5rem);
   bottom: auto;
   translate: 0 -50%;
+}
+/* Near a card or viewport edge: pin the tip's edge to the control's edge instead of centring,
+   so it stays inside the frame. */
+.tip[data-tip-align='end']::after {
+  right: 0;
+  left: auto;
+  translate: 0 0;
+}
+.tip[data-tip-align='start']::after {
+  right: auto;
+  left: 0;
+  translate: 0 0;
+}
+/* Touch has no hover: a tap would leave a hover tip sitting over the next control. Long press
+   and keyboard focus still show it (`.tip[data-tip-open]`, `:focus-visible`). */
+@media (hover: none), (pointer: coarse) {
+  .tip:hover:not([data-tip-open]):not(:focus-visible)::after {
+    display: none;
+  }
 }
 @media (forced-colors: active) {
   .tip::after {

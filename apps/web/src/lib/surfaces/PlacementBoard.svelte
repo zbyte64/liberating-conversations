@@ -674,7 +674,12 @@
   }))}
   {@const symbols = symbolsOf(card.text)}
   {@const zoneId = myValues === undefined ? undefined : zoneOfCard(placement, card, axes)}
-  <li class="placement-card note-unit" data-testid="placement-card" data-note={card.noteId}>
+  <li
+    class="placement-card note-unit"
+    data-testid="placement-card"
+    data-note={card.noteId}
+    data-note-id={card.noteId}
+  >
     <article
       class="note-face panel-note"
       style:background={inkOfCard(card, view.roster)}
@@ -689,9 +694,7 @@
         {/if}
       </p>
       <footer class="note-foot">
-        <span class="note-author">
-          {card.owner === ownPeerId ? 'You' : card.ownerName}
-        </span>
+        <span class="note-author">{card.ownerName}</span>
       </footer>
     </article>
     <div class="note-strip placement-strip">
@@ -704,7 +707,7 @@
         </p>
         <button
           type="button"
-          class="btn btn-ghost btn-xs self-start"
+          class="btn btn-xs self-start"
           data-testid="placement-clear"
           onclick={() => clearPlacement(placement, card)}
         >
@@ -743,26 +746,38 @@
         {#if placement.axes.length > 0}
           <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
             {#each placement.axes as axis (axis)}
-              {@const value = myValues?.[axis] ?? 0.5}
-              <label class="placement-slider">
-                <span>{axisName(board, axis)}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={Math.round(value * 100)}
-                  aria-label={`${axisName(board, axis)} for ${card.text}`}
-                  aria-valuetext={myValues === undefined
-                    ? 'Not placed yet'
-                    : `${Math.round(value * 100)}%`}
-                  onchange={(event) =>
-                    moveAxis(placement, card, axis, Number(event.currentTarget.value) / 100)}
-                />
-                <span class="tabular">
-                  {myValues === undefined ? '—' : `${Math.round(value * 100)}%`}
-                </span>
-              </label>
+              {@const value = myValues?.[axis]}
+              {#if value === undefined}
+                <div class="placement-slider placement-slider-unplaced">
+                  <span>{axisName(board, axis)}</span>
+                  <span class="placement-slider-track" aria-hidden="true"></span>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline"
+                    data-testid="placement-place"
+                    data-axis={axis}
+                    onclick={() => moveAxis(placement, card, axis, 0.5)}
+                  >
+                    Place
+                  </button>
+                </div>
+              {:else}
+                <label class="placement-slider">
+                  <span>{axisName(board, axis)}</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={Math.round(value * 100)}
+                    aria-label={`${axisName(board, axis)} for ${card.text}`}
+                    aria-valuetext={`${Math.round(value * 100)}%`}
+                    onchange={(event) =>
+                      moveAxis(placement, card, axis, Number(event.currentTarget.value) / 100)}
+                  />
+                  <span class="tabular">{Math.round(value * 100)}%</span>
+                </label>
+              {/if}
             {/each}
           </div>
         {/if}
@@ -792,7 +807,7 @@
             {#if vote.mine}
               <button
                 type="button"
-                class="btn btn-ghost btn-xs"
+                class="btn btn-xs"
                 data-testid="placement-vote-remove"
                 aria-label={`Take a dot back from ${card.text}`}
                 disabled={votesLocked}
@@ -855,14 +870,20 @@
             {ownPeerId}
             roster={view.roster}
             stepId={view.stepId}
-            readOnly
             testId="placement-write-board"
+            onEdit={(card, text) => {
+              if (card.noteId !== undefined) onEditNote(card.artifactId, card.noteId, text);
+            }}
+            onDelete={(card) => {
+              if (card.noteId !== undefined) onDeleteNote(card.artifactId, card.noteId);
+            }}
           />
         {/if}
         <StepComposer
           artifacts={writeArtifacts}
           {ownPeerId}
           visibility={view.visibility}
+          groupingKind={view.groupingKind}
           stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
           routing={view.routing}
           myCard={view.myCard}
@@ -872,7 +893,6 @@
           onSaveNote={(artifactId, text, attachedTo, options) =>
             onSaveNote(artifactId, text, attachedTo, undefined, options)}
           {onEditNote}
-          {onDeleteNote}
         />
       </div>
     {:else}
@@ -952,10 +972,11 @@
                   label={group.label.replace(/\n/g, ' ')}
                   prompt={group.prompt}
                   count={group.cards.length}
+                  noun="card"
                   answers={false}
                 />
                 {#if group.cards.length === 0}
-                  <p class="text-sm opacity-70">No cards here yet.</p>
+                  <p class="text-sm text-base-content/70">No cards here yet.</p>
                 {:else}
                   <ol class="placement-legend placement-column-cards">
                     {#each group.cards as card (card.noteId)}
@@ -978,10 +999,11 @@
                 label="Not placed yet"
                 prompt="Cards still waiting for a place on the map."
                 count={columnGroups.unplaced.length}
+                noun="card"
                 answers={false}
               />
               {#if columnGroups.unplaced.length === 0}
-                <p class="text-sm opacity-70">Every card has a place.</p>
+                <p class="text-sm text-base-content/70">Every card has a place.</p>
               {:else}
                 <ol class="placement-legend placement-column-cards">
                   {#each columnGroups.unplaced as card (card.noteId)}
@@ -1001,10 +1023,16 @@
           <div class="placement-layout">
             <div class="placement-main">
               {#if unplaced.length > 0}
-                <div class="placement-tray" data-testid="placement-tray">
-                  <p class="text-xs opacity-75">
-                    Not placed yet — drag a dot onto the plane, or focus it and use the arrow keys.
-                  </p>
+                <div class="placement-tray" data-testid="placement-tray" data-scroll-x>
+                  <div class="placement-tray-head">
+                    <p class="text-xs opacity-75">
+                      Not placed yet — drag a dot onto the plane, or focus it and use the arrow
+                      keys.
+                    </p>
+                    {#if unplaced.length > 1}
+                      <span class="tray-cue zoom-cue">Scroll sideways for more.</span>
+                    {/if}
+                  </div>
                   <ul class="placement-tray-list">
                     {#each unplaced as card (card.noteId)}
                       {@const marker =
@@ -1024,6 +1052,7 @@
                           aria-valuetext="Not placed yet"
                           data-testid="placement-unplaced"
                           data-note={card.noteId}
+                          data-note-id={card.noteId}
                           style:background={inkOfCard(card, view.roster)}
                           style:--tilt="{tiltOf(card.noteId)}deg"
                           onpointerdown={(event) => startDrag(event, placement, card, true)}
@@ -1044,9 +1073,7 @@
                             {/if}
                           </span>
                           <span class="note-foot">
-                            <span class="note-author">
-                              {card.owner === ownPeerId ? 'You' : card.ownerName}
-                            </span>
+                            <span class="note-author">{card.ownerName}</span>
                           </span>
                         </div>
                         <div class="note-strip placement-tray-strip">
@@ -1062,7 +1089,7 @@
                 <div class="zoom-row">
                   <button
                     type="button"
-                    class="btn btn-sm btn-ghost"
+                    class="btn btn-sm"
                     aria-pressed={zoomed}
                     data-testid="diagram-zoom"
                     onclick={() => (zoomed = !zoomed)}
@@ -1170,7 +1197,7 @@
 
             <aside class="placement-cards" aria-label="Cards on the plane">
               {#if placement.cards.length === 0}
-                <p class="text-sm opacity-70" data-testid="placement-empty-cards">
+                <p class="text-sm text-base-content/70" data-testid="placement-empty-cards">
                   No cards to place yet.
                 </p>
               {:else}
@@ -1185,6 +1212,7 @@
                       class="placement-card note-unit"
                       data-testid="placement-card"
                       data-note={card.noteId}
+                      data-note-id={card.noteId}
                     >
                       {#if myValues !== undefined}
                         <article
@@ -1203,9 +1231,7 @@
                             {/if}
                           </p>
                           <footer class="note-foot">
-                            <span class="note-author">
-                              {card.owner === ownPeerId ? 'You' : card.ownerName}
-                            </span>
+                            <span class="note-author">{card.ownerName}</span>
                           </footer>
                         </article>
                       {/if}
@@ -1234,7 +1260,7 @@
                           </p>
                           <button
                             type="button"
-                            class="btn btn-ghost btn-xs self-start"
+                            class="btn btn-xs self-start"
                             data-testid="placement-clear"
                             onclick={() => clearPlacement(placement, card)}
                           >
@@ -1280,7 +1306,7 @@
                               {#if vote.mine}
                                 <button
                                   type="button"
-                                  class="btn btn-ghost btn-xs"
+                                  class="btn btn-xs"
                                   data-testid="placement-vote-remove"
                                   aria-label={`Take a dot back from ${card.text}`}
                                   disabled={votesLocked}
@@ -1341,6 +1367,7 @@
                     class="placement-pick note-face"
                     data-testid="placement-pick"
                     data-note={pick.card.noteId}
+                    data-note-id={pick.card.noteId}
                     data-rank={pick.rank}
                     data-votes={pick.votes}
                     style:background={inkOfCard(pick.card, view.roster)}
@@ -1387,6 +1414,7 @@
     gap: 0.75rem;
     width: 100%;
     height: 100%;
+    min-width: 0;
     min-height: 0;
     padding: 1rem;
     overflow: auto;
@@ -1401,6 +1429,24 @@
     flex-direction: column;
     gap: 0.75rem;
     width: min(100%, 40rem);
+    min-width: 0;
+  }
+  /* The read-only options board holds at least one note before its composer, never a sliver. */
+  .placement-write > :global(.board-frame) {
+    flex: none;
+    height: auto;
+    min-height: calc(var(--note-min-h) + 2rem);
+  }
+  .placement-write > :global(.board-frame) :global(.board-wrap) {
+    flex: none;
+  }
+  .placement-write > :global(.board-frame) :global(.note-board) {
+    flex: none;
+    min-height: var(--note-min-h);
+    overflow: visible;
+  }
+  .placement-write > :global(*) {
+    min-width: 0;
   }
   .placement-panel {
     display: flex;
@@ -1452,19 +1498,34 @@
     min-width: 0;
     min-height: 0;
   }
+  /* One row of whole cards beside the plane; a sideways scroll with a cue, never a nested
+     vertical scroller cutting a card off. */
   .placement-tray {
     display: flex;
     flex: none;
     flex-direction: column;
     gap: 0.35rem;
-    max-height: clamp(5.5rem, 22dvh, 12rem);
-    padding: 0.5rem 0;
-    overflow-y: auto;
+    padding: 0.5rem 0.25rem 0.75rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-base-content) 45%, transparent) transparent;
     border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+  }
+  .placement-tray-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+  }
+  .tray-cue {
+    flex: none;
   }
   .placement-tray-list {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: flex-start;
     gap: 0.5rem;
     margin: 0;
     padding: 0;
@@ -1472,9 +1533,10 @@
   }
   .placement-tray-item {
     display: flex;
+    flex: none;
     flex-direction: column;
     gap: 0.35rem;
-    width: min(100%, var(--note-w));
+    width: var(--note-w);
     min-width: 0;
   }
   .placement-tray-chip {
@@ -1573,11 +1635,19 @@
     }
     .placement-tray {
       order: 2;
-      max-height: none;
       padding: 0.25rem 0 0.5rem;
       overflow: visible;
       border-bottom: 0;
       border-top: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    }
+    .placement-tray-list {
+      flex-wrap: wrap;
+    }
+    .placement-tray-item {
+      width: min(100%, var(--note-w));
+    }
+    .tray-cue {
+      display: none;
     }
   }
   .placement-cards {
@@ -1613,16 +1683,16 @@
     min-height: 2rem;
     padding: 0.2rem 0.55rem;
     border: 1.5px solid var(--color-base-content);
-    border-radius: 999px;
+    border-radius: var(--radius-pill, 9999px);
     background: transparent;
     color: var(--color-base-content);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
   .placement-vote-dot .placement-vote-mark {
     width: 0.8rem;
     height: 0.8rem;
     border: 2px dashed var(--color-base-content);
-    border-radius: 999px;
+    border-radius: var(--radius-pill, 9999px);
   }
   .placement-vote-dot.on {
     background: var(--color-base-content);
@@ -1636,7 +1706,7 @@
     opacity: 0.4;
   }
   .placement-vote-count {
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
     opacity: 0.8;
   }
@@ -1664,7 +1734,7 @@
   }
   .placement-pick-votes {
     flex: none;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
     opacity: 0.8;
   }
@@ -1689,7 +1759,7 @@
     align-items: baseline;
     gap: 0.45rem;
     margin: 0;
-    font-size: 0.95rem;
+    font-size: 1rem;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -1749,13 +1819,13 @@
   }
   .placement-dot-mark {
     color: var(--color-ink-text);
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     font-weight: 700;
     line-height: 1;
     pointer-events: none;
   }
   .placement-dot.other .placement-dot-mark {
-    font-size: 0.55rem;
+    font-size: 0.75rem;
   }
   .column-probe {
     position: fixed;
@@ -1797,13 +1867,22 @@
   }
   .placement-slider {
     display: grid;
-    grid-template-columns: 5rem minmax(0, 1fr) 3rem;
+    grid-template-columns: 5rem minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .placement-slider input {
     width: 100%;
+    min-height: 2.75rem;
+    accent-color: var(--color-base-content);
+  }
+  .placement-slider-track {
+    height: 0.375rem;
+    border-radius: var(--radius-pill, 9999px);
+    background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  }
+  .placement-slider-unplaced .btn {
     min-height: 2.75rem;
   }
   .placement-surface.column-view .placement-card {

@@ -10,8 +10,10 @@ import { runFuzz, type FuzzCase } from './walk';
  * random room (0 to FUZZ_MAX_GUESTS guests on desktops, tablets and phones, light and dark,
  * some knocking late) and walks the string to its closing summary while everybody does random
  * things to each step's board. What every string must do is asserted at each state — including
- * that a person's marker post-it persists and keeps its size through the structure — see
- * `walk.ts`. Not part of `pnpm test:e2e`: it is random by design.
+ * that a person's marker post-it persists and keeps its size through the structure, and that
+ * every page passes the visual checks in `probes.ts` (occlusion, containment, contrast,
+ * targets, Face Rule, content sanity, stale drafts, privacy) — see `walk.ts`. Not part of
+ * `pnpm test:e2e`: it is random by design.
  *
  *   pnpm fuzz                              one run on a fresh seed
  *   FUZZ_RUNS=8 pnpm fuzz --workers=4      eight runs, seeds counting up from a fresh one

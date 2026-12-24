@@ -97,6 +97,10 @@ async function runRounds(room: Room, from: number, last: number): Promise<void> 
 }
 
 test.describe('Shift & Share on the station map', () => {
+  // Seven seats and eight steps: admitting six guests and advancing a round take far longer
+  // than the default 30s under a loaded suite (the sibling multi-seat specs set the same).
+  test.describe.configure({ timeout: 120_000 });
+
   test('presenters write station cards and the others see them appear', async ({ browser }) => {
     const room = await startRoom(browser);
     try {

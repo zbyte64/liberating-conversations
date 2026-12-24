@@ -2226,6 +2226,7 @@
       artifacts={flowView.artifacts}
       ownPeerId={flow?.ownPeerId ?? ''}
       visibility={stepVisibility}
+      groupingKind={flowView.groupingKind}
       stepKey={`${flowView.structureIndex}:${flowView.stepId}:${flowView.round}:${flowView.cohort?.myNode ?? ''}`}
       routing={flowView.routing}
       myCard={flowView.myCard}
@@ -2238,7 +2239,6 @@
         flow?.saveNote(artifactId, text, attachedTo, undefined, options)}
       onEditNote={(artifactId, noteId, text, attachedTo, options) =>
         flow?.editNote(artifactId, noteId, text, attachedTo, options)}
-      onDeleteNote={(artifactId, noteId) => flow?.deleteNote(artifactId, noteId)}
     />
   {/if}
 {/snippet}
@@ -2302,7 +2302,7 @@
   {#if flowView && view}
     <div class="flex flex-col gap-6 px-4 pt-4 pb-5 md:px-7 md:pt-6 md:pb-7">
       <div class="flex flex-col gap-2">
-        <h1 class="font-display text-[2.25rem] md:text-[clamp(2.5rem,3.6vw,3.5rem)]">
+        <h1 class="font-display text-[2rem]">
           {view.isHost ? 'Set up the room' : 'You are in'}
         </h1>
         <p class="text-base leading-snug opacity-80" data-testid="flow-not-started">
@@ -2586,7 +2586,7 @@
             {#each flowView.structureSteps as step, index (step.id)}
               {@const done = flowView.summary !== null || index < flowView.stepIndex}
               {@const now = flowView.started && index === flowView.stepIndex}
-              <li class="flex items-center gap-2" class:opacity-60={!done && !now}>
+              <li class="flex items-center gap-2">
                 <span
                   class="size-2.5 shrink-0 rounded-full border border-base-content"
                   class:bg-base-content={done}
@@ -2594,7 +2594,9 @@
                   class:border-accent={now}
                   aria-hidden="true"
                 ></span>
-                <span class:font-semibold={now}>{step.title}</span>
+                <span class:font-semibold={now} class={!done && !now ? 'text-base-content/70' : ''}>
+                  {step.title}
+                </span>
                 {#if now}<span class="sr-only">(now)</span>{/if}
               </li>
             {/each}

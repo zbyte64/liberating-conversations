@@ -11,7 +11,26 @@ const HOLD_MS = 500;
 /** How long the tip stays after the finger lifts, so it can be read. */
 const LINGER_MS = 1500;
 
+/** A tap elsewhere dismisses an open long-press tip so it never sits over the next control. */
+let dismissInstalled = false;
+function installDismiss(): void {
+  if (dismissInstalled || typeof document === 'undefined') return;
+  dismissInstalled = true;
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('.tip[data-tip-open]')) return;
+      for (const open of document.querySelectorAll('.tip[data-tip-open]')) {
+        open.removeAttribute('data-tip-open');
+      }
+    },
+    true,
+  );
+}
+
 export function longPressTip(element: HTMLElement): () => void {
+  installDismiss();
   let hold: number | undefined;
   let linger: number | undefined;
   let shown = false;

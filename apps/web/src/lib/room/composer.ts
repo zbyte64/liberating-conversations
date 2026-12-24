@@ -41,6 +41,24 @@ export function bornInStep(card: ArtifactView): boolean {
   return (card.bornStepId ?? card.stepId) === card.stepId;
 }
 
+/**
+ * True when a card is this person's own editable many-card note: its face text is the edit
+ * button and its strip carries the × tear control (`OwnCardEditor`).
+ */
+export function canEditOwnCard(
+  card: Pick<ArtifactView, 'kind' | 'multiple' | 'owner' | 'noteId' | 'text' | 'readOnly'>,
+  ownPeerId: string,
+): boolean {
+  return (
+    card.kind === 'notes' &&
+    card.multiple === true &&
+    card.owner === ownPeerId &&
+    card.noteId !== undefined &&
+    card.text.trim() !== '' &&
+    card.readOnly !== true
+  );
+}
+
 /** This person's own cards of the artifact, for the selected slot, in write order. */
 export function ownCardsOf(
   artifacts: readonly ArtifactView[],
@@ -67,8 +85,6 @@ export interface ComposerCards {
    * are ambiguous, so the composer starts empty and adds.
    */
   readonly editable?: ArtifactView;
-  /** The person's cards for the "Your cards" list of a many-card artifact, in write order. */
-  readonly cards: readonly ArtifactView[];
 }
 
 /** Optional proposal metadata shown under a proposal composer (ADR 0049). */
@@ -146,15 +162,11 @@ export function composerCardsFor(
   ownPeerId: string,
   slotId: string | undefined,
 ): ComposerCards {
-  const own = ownCardsOf(artifacts, artifact, ownPeerId, slotId);
-  if (isManyCards(artifact)) {
-    return { multiple: true, cards: own };
-  }
-  const born = own.filter(bornInStep);
+  if (isManyCards(artifact)) return { multiple: true };
+  const born = ownCardsOf(artifacts, artifact, ownPeerId, slotId).filter(bornInStep);
   return {
     multiple: false,
     ...(born.length === 1 ? { editable: born[0] } : {}),
-    cards: born,
   };
 }
 

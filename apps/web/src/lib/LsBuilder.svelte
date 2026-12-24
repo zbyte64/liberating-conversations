@@ -450,7 +450,10 @@
                 <StructureGlyph structureId={entry.structureId} size={22} />
                 <span class="min-w-0">{structure?.title ?? entry.structureId}</span>
                 {#if structure && rungLabels(structure.serves) !== ''}
-                  <span class="label-caps shrink-0 opacity-70" data-testid="builder-entry-rungs">
+                  <span
+                    class="label-caps shrink-0 text-base-content/70"
+                    data-testid="builder-entry-rungs"
+                  >
                     {rungLabels(structure.serves)}
                   </span>
                 {/if}
@@ -1405,13 +1408,16 @@
                             <CategoryGlyph id={choiceCategory.id} size={14} />
                           </span>
                           {#if rungLabels(choice.serves) !== ''}
-                            <span class="label-caps opacity-70" data-testid="builder-choice-rungs">
+                            <span
+                              class="label-caps text-base-content/70"
+                              data-testid="builder-choice-rungs"
+                            >
                               {rungLabels(choice.serves)}
                             </span>
                           {/if}
                           {#if ladder === 'team' && conditionLabels(choice.tends) !== ''}
                             <span
-                              class="label-caps opacity-70"
+                              class="label-caps text-base-content/70"
                               data-testid="builder-choice-conditions"
                             >
                               {conditionLabels(choice.tends)}

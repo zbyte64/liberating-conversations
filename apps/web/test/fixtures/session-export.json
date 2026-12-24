@@ -779,6 +779,7 @@
         }
       ],
       "timer": null,
+      "stepRound": 1,
       "gate": null,
       "cohorts": null,
       "summary": {

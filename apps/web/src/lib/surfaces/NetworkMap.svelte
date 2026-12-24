@@ -55,7 +55,7 @@
   const COMMITMENTS = 'commitments';
   const INTRODUCTIONS = 'introductions';
   const UNDO_MS = 5000;
-  const NEUTRAL = '#ece8df';
+  const NEUTRAL = 'var(--color-base-200)';
   /** Nominal square for the room step's small multiples (pixels, scaled to each map box). */
   const MINI_SIDE = 320;
 
@@ -320,18 +320,26 @@
     return [...ghosts, ...drawn];
   });
 
-  // Step changes drop what the last step held: optimistic places, pickers, watches and an open undo.
-  let shownStep: string | null = null;
+  // A sitting change (step or round) drops what the last step held: optimistic places, pickers,
+  // unsent drafts, watches and an open undo. The key is a primitive so view echoes that keep
+  // the same sitting leave in-progress typing alone.
+  const stepKey = $derived(`${view.stepId}\u0000${view.round}`);
+  let shownStepKey: string | null = null;
   $effect(() => {
-    const step = view.stepId;
-    const changed = shownStep !== null && shownStep !== step;
-    shownStep = step;
+    const key = stepKey;
+    const changed = shownStepKey !== null && shownStepKey !== key;
+    shownStepKey = key;
     if (!changed) return;
     localPos.clear();
     connecting = null;
     choosing = null;
     editing = null;
+    draft = '';
+    roleDraft = '';
+    personDraft = '';
+    personRole = null;
     commitTo = null;
+    commitDraft = '';
     introductionDraft = '';
     watching = [];
     commitTorn();
@@ -585,6 +593,8 @@
               <li
                 class="nm-legend-item"
                 data-testid="role-legend-item"
+                data-note={role.noteId}
+                data-note-id={role.noteId}
                 style:--swatch={inkOfCard(role, view.roster)}
               >
                 {role.text}
@@ -594,6 +604,11 @@
         {/if}
 
         <div class="nm-mini-grid">
+          {#if miniMaps.length === 0}
+            <p class="nm-mini-empty" data-testid="network-mini-empty">
+              No maps yet. They appear here as people add people and links.
+            </p>
+          {/if}
           {#each miniMaps as map (map.owner)}
             <section class="nm-mini" data-testid="network-mini-map" data-owner={map.owner}>
               <h4 class="nm-mini-title">{map.ownerName}’s map</h4>
@@ -659,7 +674,12 @@
             {#if introductions.length > 0}
               <ul class="nm-list nm-intro-list">
                 {#each introductions as card (card.noteId)}
-                  <li class="nm-row" data-testid="introduction-text">
+                  <li
+                    class="nm-row"
+                    data-testid="introduction-text"
+                    data-note={card.noteId}
+                    data-note-id={card.noteId}
+                  >
                     <span class="nm-row-name">{card.text}</span>
                     <span class="nm-intro-by">
                       {card.ownerName}
@@ -741,6 +761,8 @@
               <li
                 class="nm-legend-item"
                 data-testid="role-legend-item"
+                data-note={role.noteId}
+                data-note-id={role.noteId}
                 style:--swatch={inkOfCard(role, view.roster)}
               >
                 {role.text}
@@ -767,7 +789,13 @@
       <div class="nm-ledger">
         <ul class="nm-list nm-people" data-testid="people-list">
           {#each placed as { card } (card.noteId)}
-            <li class="nm-row" data-testid="person-row" data-own={card.owner === ownPeerId}>
+            <li
+              class="nm-row"
+              data-testid="person-row"
+              data-own={card.owner === ownPeerId}
+              data-note={card.noteId}
+              data-note-id={card.noteId}
+            >
               {#if editing === card.noteId}
                 <input
                   class="input input-sm"
@@ -789,7 +817,7 @@
                 {#if canEdit(card)}
                   <button
                     type="button"
-                    class="btn btn-ghost btn-sm"
+                    class="btn btn-sm"
                     data-testid="person-edit"
                     onclick={() => {
                       editing = card.noteId;
@@ -812,7 +840,7 @@
                   {#if canLink}
                     <button
                       type="button"
-                      class="btn btn-ghost btn-sm"
+                      class="btn btn-sm"
                       data-testid="person-link"
                       aria-expanded={choosing === card.noteId}
                       onclick={() => (choosing = choosing === card.noteId ? null : card.noteId)}
@@ -822,7 +850,7 @@
                   {/if}
                   <button
                     type="button"
-                    class="btn btn-ghost btn-sm"
+                    class="btn btn-sm"
                     data-testid="person-tear"
                     onclick={() => tear(PEOPLE, card.noteId, card.text)}
                   >
@@ -853,6 +881,8 @@
               <li
                 class="nm-row nm-link-row"
                 data-testid="link-row"
+                data-note={link.noteId}
+                data-note-id={link.noteId}
                 data-relation={link.relation}
                 data-new={link.isNew}
               >
@@ -860,7 +890,7 @@
                 {#if link.mine && writable}
                   <button
                     type="button"
-                    class="btn btn-ghost btn-sm"
+                    class="btn btn-sm"
                     data-testid="link-remove"
                     onclick={() =>
                       tear(
@@ -899,7 +929,7 @@
                   {:else}
                     <button
                       type="button"
-                      class="btn btn-ghost btn-sm"
+                      class="btn btn-sm"
                       data-testid="commit-open"
                       onclick={() => (commitTo = link.noteId)}
                     >
@@ -956,7 +986,7 @@
             {/each}
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
+              class="btn btn-sm"
               data-testid="link-cancel"
               onclick={() => (connecting = null)}
             >

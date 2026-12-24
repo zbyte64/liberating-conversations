@@ -26,6 +26,10 @@
     readonly prompt?: string | undefined;
     /** How many notes answer this group; absent, no count shows. */
     readonly count?: number | undefined;
+    /** What is counted, singular (default "note"): "question", "placement", "card". */
+    readonly noun?: string;
+    /** The plural, when it is not just `noun` + "s" (e.g. "axis" → "axes"). */
+    readonly nouns?: string;
     /** The heading level the label takes (a surface already headed by the step's h1). */
     readonly level?: 2 | 3 | 4;
     /** Show the one-tap answers (off for read-only harvests and summaries). */
@@ -41,11 +45,15 @@
     label,
     prompt,
     count,
+    noun = 'note',
+    nouns,
     level = 3,
     answers = true,
     testId = 'zone-prompt',
     children,
   }: Props = $props();
+
+  const countNoun = $derived(count === 1 ? noun : (nouns ?? `${noun}s`));
 
   const category = $derived(categoryOf(structureId));
   const headingId = $derived(`zone-prompt-${groupId}`);
@@ -65,7 +73,7 @@
     {#if count !== undefined}
       <span class="prompt-card-count" data-testid="zone-prompt-count">
         {count}
-        {count === 1 ? 'note' : 'notes'}
+        {countNoun}
       </span>
     {/if}
   </div>

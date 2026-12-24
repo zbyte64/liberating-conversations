@@ -163,9 +163,12 @@
     {#if view.myCard}
       {#key view.myCard.noteId}
         <article
-          class="mill-note note-face"
+          class="mill-note note-face neutral"
           data-testid="mill-card"
-          style:background={inkForNote(view.myCard.noteId)}
+          data-blind
+          data-note={view.myCard.noteId}
+          data-note-id={view.myCard.noteId}
+          style:background="var(--color-base-100)"
           style:--tilt="{tiltOf(view.myCard.noteId)}deg"
           in:scale={popIn()}
           out:fly={tearOut()}
@@ -181,11 +184,6 @@
               {view.myCard.text}
             {/if}
           </p>
-          {#if cardOwner(view.myCard.noteId) !== undefined}
-            <footer class="note-foot">
-              <span class="note-author">{cardOwner(view.myCard.noteId)?.ownerName}</span>
-            </footer>
-          {/if}
         </article>
       {/key}
       <div class="mill-scale" role="group" aria-label="Score this idea from 1 to 5">
@@ -222,10 +220,16 @@
         Count down
       </button>
     {/if}
+    {#if view.canFacilitate && (view.releasable?.length ?? 0) === 0 && top.length === 0}
+      <p class="mill-line" data-testid="mill-waiting">
+        Nothing to count down yet — no card has a score, so there are no totals to release. The
+        countdown runs once people score their cards.
+      </p>
+    {/if}
     {#if counting}
       <p class="mill-number" data-testid="mill-number">{count}</p>
       {#if view.canFacilitate}
-        <button type="button" class="btn btn-ghost btn-sm" data-testid="mill-skip" onclick={skip}>
+        <button type="button" class="btn btn-sm" data-testid="mill-skip" onclick={skip}>
           Skip
         </button>
       {/if}
@@ -237,6 +241,8 @@
             class="mill-note mill-result note-face"
             data-testid="mill-result"
             data-rank={card.rank}
+            data-note={card.noteId}
+            data-note-id={card.noteId}
             style:background={inkForNote(card.noteId, card.ownerName)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
@@ -263,7 +269,7 @@
           </li>
         {/each}
       </ol>
-    {:else if top.length === 0}
+    {:else if top.length === 0 && !view.canFacilitate}
       <p class="mill-line" data-testid="mill-waiting">Waiting for the countdown.</p>
     {/if}
   {:else if view.surface?.artifacts?.includes(IDEAS)}
@@ -290,6 +296,8 @@
         <article
           class="mill-note note-face"
           data-testid="mill-idea"
+          data-note={card.noteId}
+          data-note-id={card.noteId}
           style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           {@attach paper(false)}
@@ -315,6 +323,8 @@
         <article
           class="mill-note note-face"
           data-testid="mill-own-idea"
+          data-note={card.noteId}
+          data-note-id={card.noteId}
           style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
           {@attach paper(false)}
@@ -388,11 +398,11 @@
     min-width: 3rem;
     min-height: 3rem;
     border: 1.5px solid var(--color-base-content);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-field, 0.625rem);
     background: var(--color-base-200);
     color: var(--color-base-content);
     font-family: var(--font-display);
-    font-size: 1.4rem;
+    font-size: 1.5rem;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
   }
@@ -403,6 +413,7 @@
   .mill-number {
     margin: 0;
     font-family: var(--font-display);
+    /* impeccable-disable-next-line design-system-font-size -- the countdown numeral is a scaled figure sized by the board, not text */
     font-size: clamp(6rem, 34cqmin, 22rem);
     font-variant-numeric: tabular-nums;
     line-height: 0.9;
@@ -429,12 +440,13 @@
   }
   .mill-total {
     font-family: var(--font-display);
-    font-size: 2.25rem;
+    font-size: 2rem;
     line-height: 1;
   }
   .mill-count {
     font-size: 0.75rem;
-    opacity: 0.7;
+    color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
+    opacity: 1;
   }
   .mill.column-view .mill-note,
   .mill.column-view .mill-result {

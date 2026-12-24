@@ -96,6 +96,7 @@
   onfocusin={onintent}
   data-testid="note-card"
   data-note={card.noteId}
+  data-note-id={card.noteId}
   data-owner={card.owner}
   data-born={card.bornStepId}
   data-layout-id={draggable.isDragging ? undefined : card.noteId}

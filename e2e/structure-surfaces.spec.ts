@@ -757,8 +757,8 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
       await advanceTo(room, 'All — Harvest together');
       const earlier = ada.page.getByTestId('chatterfall-earlier');
       await expect(earlier).toContainText('carried first');
-      const card = earlier.getByTestId('note-card').filter({ hasText: 'carried first' });
-      await card.getByTestId('chatterfall-hold').click();
+      const unit = earlier.getByTestId('note-unit').filter({ hasText: 'carried first' });
+      await unit.getByTestId('chatterfall-hold').click();
       const mine = ada.page.getByTestId('chatterfall-mine');
       await expect(mine).toContainText('carried first');
       await expect(mine.getByTestId('note-held')).toHaveCount(1);
@@ -1044,7 +1044,7 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
       await expect(tray.getByTestId('note-card')).toHaveCount(1);
       const menu = tray.getByTestId('zone-menu');
       await expect(menu.locator('option')).toContainText([
-        'Zone…',
+        'Move to…',
         'Renewal',
         'Maturity',
         'Creative destruction',
@@ -1379,7 +1379,10 @@ test.describe('Folding Spectrogram', () => {
     browser,
   }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, 'folding-spectrogram', ['Ada']);
+    // Tall enough that the whole diagram is on screen for the pointer drag.
+    const room = await newRoom(browser, 'folding-spectrogram', ['Ada'], {
+      viewport: { width: 1280, height: 1200 },
+    });
     try {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
@@ -1478,7 +1481,10 @@ test.describe('STAR', () => {
     browser,
   }) => {
     test.setTimeout(180_000);
-    const room = await newRoom(browser, 'generative-relationships-star', ['Ada', 'Bo']);
+    // Tall enough that the whole compass is on screen for the pointer drag.
+    const room = await newRoom(browser, 'generative-relationships-star', ['Ada', 'Bo'], {
+      viewport: { width: 1280, height: 1200 },
+    });
     try {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My STAR');
@@ -1505,12 +1511,12 @@ test.describe('STAR', () => {
       await expect(ada.locator('.axis-shape.mine')).toHaveCount(1);
 
       // The tuning arm runs right from the centre: the pointer halfway along it reads 50%.
-      const frame = await ada.getByTestId('axis-frame').boundingBox();
-      if (frame === null) throw new Error('the compass frame must be laid out');
+      const arm = await axisBoard(ada).locator('[data-axis="tuning"]').boundingBox();
+      if (arm === null) throw new Error('the tuning arm must be laid out');
       const from = await centreOf(myDot(ada, 'tuning'));
       await ada.mouse.move(from.x, from.y);
       await ada.mouse.down();
-      await ada.mouse.move(frame.x + frame.width * 0.6625, frame.y + frame.height * 0.5, {
+      await ada.mouse.move(arm.x + arm.width / 2, arm.y + arm.height / 2, {
         steps: 6,
       });
       await ada.mouse.up();

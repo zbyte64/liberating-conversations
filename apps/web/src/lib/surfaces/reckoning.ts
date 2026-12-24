@@ -21,19 +21,21 @@ export type Columns = Readonly<Record<Column, boolean>>;
  * Which columns a step draws. Left holds the ways nobody has marked; it is drawn until the step
  * marks or carries stops. Middle holds "we do this"; it is drawn where the step marks it, carries
  * it, or where it marks stops (the destruction step keeps the we-do ways in the middle). Right
- * holds "stop doing"; it is drawn where the step marks stops or holds stopped ways.
+ * holds "stop doing"; it is drawn where the step marks stops, carries stops, or holds stopped ways.
  */
 export function columnsDrawn(
   declared: readonly string[],
   cards: readonly { readonly status?: string }[],
+  carried: readonly string[] = [],
 ): Columns {
   const hasWeDo = cards.some((card) => card.status === WE_DO);
   const hasStop = cards.some((card) => card.status === STOP);
   const marksStop = declared.includes(STOP);
+  const carriesStop = carried.includes(STOP) && !declared.includes(WE_DO);
   return {
-    left: !hasStop && !marksStop,
+    left: !hasStop && !marksStop && !carriesStop,
     middle: hasWeDo || declared.includes(WE_DO) || marksStop,
-    right: marksStop || hasStop,
+    right: marksStop || hasStop || carriesStop,
   };
 }
 

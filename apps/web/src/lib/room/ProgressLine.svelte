@@ -104,6 +104,59 @@
       view.skippedSteps.some((skip) => skip.stepId === id)
     );
   }
+
+  /**
+   * The labels under the bars: all of them when every one fits, otherwise only the current
+   * and the next (and the next structure). Measured, because the string's length varies;
+   * `.line-measure` lays every label out at its allotted width to see if any would clip.
+   */
+  let lineEl = $state<HTMLOListElement | null>(null);
+  let labelMode = $state<'all' | 'near'>('near');
+
+  function measureLabels(): void {
+    const host = lineEl;
+    if (host === null || host.clientWidth === 0) return;
+    host.classList.add('line-measure');
+    const labels = [...host.querySelectorAll<HTMLElement>('.step-label')];
+    const clipped = labels.some((el) => el.scrollWidth > el.clientWidth + 1);
+    host.classList.remove('line-measure');
+    const next = clipped ? 'near' : 'all';
+    if (next !== labelMode) labelMode = next;
+  }
+
+  $effect(() => {
+    if (lineEl === null || actions === undefined) return;
+    // Re-measure when the string, its steps, or the running position changes.
+    void view.structureIndex;
+    void view.stepIndex;
+    void view.stepCount;
+    void view.structureCount;
+    void view.stepId;
+    void view.summary;
+    void structureTitles.join('\u0000');
+    void view.structureSteps.map((step) => step.title).join('\u0000');
+    const host = lineEl;
+    let frame = 0;
+    let live = true;
+    const schedule = (): void => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (live) measureLabels();
+      });
+    };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(host);
+    schedule();
+    void document.fonts?.ready.then(() => {
+      if (live) schedule();
+    });
+    return () => {
+      live = false;
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  });
 </script>
 
 <div class="flex flex-col gap-2">
@@ -126,7 +179,9 @@
     </p>
 
     <ol
-      class="flex min-w-0 flex-1 items-start gap-1.5"
+      bind:this={lineEl}
+      data-label-mode={labelMode}
+      class="flex min-w-0 flex-1 items-start gap-x-2"
       aria-label="Where the room is in the string"
     >
       {#each structures as structure (structure)}
@@ -164,7 +219,7 @@
                 </span>
               {/each}
             {:else}
-              <span class="seg-track" data-category={category.id}>
+              <span class="seg-track" data-category={category.id} {title}>
                 <span class="seg-fill" style:width={done ? '100%' : '0%'}></span>
               </span>
             {/if}
@@ -173,27 +228,34 @@
           <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
 
           {#if actions}
-            <span aria-hidden="true" class="flex min-w-0 gap-0.5 text-xs leading-tight">
+            <span aria-hidden="true" class="label-row">
               {#if active}
                 {#each steps as step (step)}
-                  {@const near =
-                    !summaryUp && (step === view.stepIndex || step === view.stepIndex + 1)}
+                  {@const stepTitle = view.structureSteps[step]?.title ?? ''}
+                  {@const near = summaryUp
+                    ? step === view.stepIndex
+                    : step === view.stepIndex || step === view.stepIndex + 1}
                   <span
-                    class="min-w-0 flex-1 truncate {near ? '' : 'hidden sm:block'} {step ===
-                      view.stepIndex && !summaryUp
-                      ? 'font-semibold'
+                    class="step-label"
+                    data-step-label
+                    data-priority={near ? 'near' : 'far'}
+                    data-state={step === view.stepIndex && !summaryUp
+                      ? 'current'
                       : summaryUp || step < view.stepIndex
-                        ? 'opacity-60'
-                        : 'opacity-50'}"
+                        ? 'done'
+                        : 'upcoming'}
+                    title={stepTitle}
                   >
-                    {view.structureSteps[step]?.title ?? ''}
+                    {stepTitle}
                   </span>
                 {/each}
               {:else}
                 <span
-                  class="min-w-0 flex-1 truncate {structure === view.structureIndex + 1
-                    ? ''
-                    : 'hidden md:block'} {done ? 'opacity-60' : 'opacity-50'}"
+                  class="step-label"
+                  data-step-label
+                  data-priority={structure === view.structureIndex + 1 ? 'near' : 'far'}
+                  data-state={done ? 'done' : 'upcoming'}
+                  {title}
                 >
                   {title}
                 </span>
@@ -260,5 +322,57 @@
   /* Other structures stay quieter: a reduced-opacity tint of their category. */
   li:not([aria-current='step']) .seg-fill {
     background: color-mix(in oklab, var(--cat) 55%, transparent);
+  }
+  .label-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+    font-size: 0.75rem;
+    line-height: 1.05rem;
+  }
+  .step-label {
+    display: block;
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Secondary labels are colour mixes that clear 4.5:1 on the field in both themes. */
+  .step-label[data-state='current'] {
+    color: var(--color-base-content);
+    font-weight: 600;
+  }
+  .step-label[data-state='done'] {
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  .step-label[data-state='upcoming'] {
+    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  }
+  /* Phones name the current structure and step in words under the bars instead. */
+  @media (max-width: 39.99rem) {
+    .step-label {
+      display: none;
+    }
+  }
+  /* Measurement pass: every label at its allotted width, to see if any would clip. */
+  :global(.line-measure) .step-label {
+    display: block !important;
+    flex: 1 1 0% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+  /* Too narrow for all: the current and the next stay and wrap rather than cut mid-word. */
+  [data-label-mode='near'] .step-label[data-priority='far'] {
+    display: none;
+  }
+  [data-label-mode='near'] .step-label[data-priority='near'] {
+    flex: 0 1 auto;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 </style>

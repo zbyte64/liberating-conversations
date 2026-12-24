@@ -223,7 +223,7 @@
   data-column={column ? '' : undefined}
   aria-labelledby="w3-heading"
 >
-  <h3 id="w3-heading" class="sr-only">The ladder</h3>
+  <h2 id="w3-heading" class="sr-only">The ladder</h2>
 
   <ol class="ladder ladder-stack">
     {#if active}
@@ -243,7 +243,7 @@
             groupId={active.artifactId}
             label={active.label}
             count={board !== undefined ? currentCards.length : undefined}
-            level={4}
+            level={3}
             testId="w3-rung-label"
           />
           {#if board !== undefined}
@@ -267,7 +267,7 @@
               myDot={ranking || claiming ? myDot : undefined}
               onDot={ranking ? cast : undefined}
               dotsLeft={ranking ? dotsLeft : undefined}
-              cardExtras={claiming ? claimToggle : undefined}
+              cardStrip={claiming ? claimToggle : undefined}
               cardAttachments={claiming ? claimers : undefined}
             />
             {#if ranking}
@@ -311,7 +311,7 @@
                   groupId={`${rung.stepId}:${rung.artifactId}`}
                   label={rung.label}
                   count={rung.entries.length}
-                  level={4}
+                  level={3}
                   answers={false}
                   testId="w3-rung-label"
                 />
@@ -319,61 +319,71 @@
                   {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
                     {@const offer = offers(entry.text)}
                     {@const symbols = symbolsOf(entry.text)}
-                    <article
-                      class="sticky-note rung-note"
-                      class:offer
-                      data-testid="w3-entry"
-                      data-layout-id={entry.noteId}
-                      draggable={offer}
-                      ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
-                      style:background={inkOfCard(entry, view.roster)}
-                      style:--tilt="{tiltOf(entry.noteId ?? entry.owner)}deg"
-                      {@attach paper(false)}
-                    >
-                      {#if offer}
-                        <GripVertical class="grip icon-action" size={16} aria-hidden="true" />
-                      {/if}
-                      {#if symbols !== null}
-                        <p class="note-text symbol-text">
-                          <span class="symbol-glyphs" aria-hidden="true">
-                            {#each symbols as symbol, symbolIndex (symbolIndex)}<span>
-                                {symbol}
-                              </span>{/each}
-                          </span>
-                          <span class="sr-only">{entry.text}</span>
-                        </p>
-                      {:else}
-                        <p class="note-text">{entry.text}</p>
-                      {/if}
-                      <footer class="note-foot">
-                        <span class="note-author">{entry.ownerName}</span>
-                        {#if entry.broughtFrom}
-                          {@const label = rungLabelOf(entry.broughtFrom)}
-                          <span class="note-origin" data-testid="w3-entry-origin">
-                            from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
-                          </span>
-                        {/if}
-                        {#if entry.dots}
-                          <span class="note-tag" data-testid="w3-entry-dots">
-                            {entry.dots}
-                            {entry.dots === 1 ? 'dot' : 'dots'}
-                          </span>
-                        {/if}
+                    <div class="note-unit rung-unit">
+                      <article
+                        class="sticky-note rung-note"
+                        class:offer
+                        data-testid="w3-entry"
+                        data-note={entry.noteId}
+                        data-note-id={entry.noteId}
+                        data-layout-id={entry.noteId}
+                        draggable={offer}
+                        ondragstart={(event) => dragStart(event, entry.text, originOf(entry, rung))}
+                        style:background={inkOfCard(entry, view.roster)}
+                        style:--tilt="{tiltOf(entry.noteId ?? entry.owner)}deg"
+                        {@attach paper(false)}
+                      >
                         {#if offer}
-                          <button
-                            type="button"
-                            class="btn btn-ghost btn-xs bring-up tip"
-                            data-testid="w3-bring-up"
-                            aria-label="Add to {activeLabel}"
-                            data-tip="Add to {activeLabel}"
-                            {@attach longPressTip}
-                            onclick={() => bringUp(entry.text, originOf(entry, rung))}
-                          >
-                            <ArrowUp size={16} aria-hidden="true" class="icon-action" />
-                          </button>
+                          <GripVertical class="grip icon-action" size={16} aria-hidden="true" />
                         {/if}
-                      </footer>
-                    </article>
+                        {#if symbols !== null}
+                          <p class="note-text symbol-text">
+                            <span class="symbol-glyphs" aria-hidden="true">
+                              {#each symbols as symbol, symbolIndex (symbolIndex)}<span>
+                                  {symbol}
+                                </span>{/each}
+                            </span>
+                            <span class="sr-only">{entry.text}</span>
+                          </p>
+                        {:else}
+                          <p class="note-text">{entry.text}</p>
+                        {/if}
+                        <footer class="note-foot">
+                          <span class="note-author" title={entry.ownerName}>{entry.ownerName}</span>
+                        </footer>
+                      </article>
+
+                      {#if entry.broughtFrom || entry.dots || offer}
+                        <div class="note-strip rung-strip">
+                          {#if entry.broughtFrom}
+                            {@const label = rungLabelOf(entry.broughtFrom)}
+                            <span class="note-origin" data-testid="w3-entry-origin">
+                              from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
+                            </span>
+                          {/if}
+                          {#if entry.dots}
+                            <span class="note-tag" data-testid="w3-entry-dots">
+                              {entry.dots}
+                              {entry.dots === 1 ? 'dot' : 'dots'}
+                            </span>
+                          {/if}
+                          {#if offer}
+                            <button
+                              type="button"
+                              class="btn btn-ghost btn-xs bring-up tip"
+                              data-testid="w3-bring-up"
+                              data-note-icon
+                              aria-label="Add to {activeLabel}"
+                              data-tip="Add to {activeLabel}"
+                              {@attach longPressTip}
+                              onclick={() => bringUp(entry.text, originOf(entry, rung))}
+                            >
+                              <ArrowUp size={16} aria-hidden="true" class="icon-action" />
+                            </button>
+                          {/if}
+                        </div>
+                      {/if}
+                    </div>
                   {/each}
                 </div>
               </div>
@@ -391,7 +401,13 @@
     outline-offset: 4px;
   }
 
+  .rung-unit {
+    width: min(100%, var(--note-w));
+    min-width: 0;
+  }
+
   .rung-note {
+    width: 100%;
     cursor: default;
   }
 
@@ -415,14 +431,18 @@
   }
 
   .note-origin {
-    font-size: 0.8125rem;
-    font-weight: 500;
+    font-size: 0.75rem;
+    font-weight: 600;
   }
 
   /* In the column view the rungs read top to bottom: each prompt card heads its cards, and
    * every earlier rung's cards are one column, full width. */
   .w3-ladder[data-column] .rung-cards {
     flex-direction: column;
+  }
+  .w3-ladder[data-column] .rung-unit {
+    width: min(100%, var(--note-col-w));
+    margin-inline: auto;
   }
   .w3-ladder[data-column] .rung-note {
     width: 100%;
@@ -444,9 +464,6 @@
       flex: none;
       max-height: none;
       overflow: visible;
-    }
-    .w3-ladder .rung[data-active='true'] {
-      min-height: 18rem;
     }
     .w3-ladder .rung-cards {
       flex-direction: column;

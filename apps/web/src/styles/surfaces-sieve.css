@@ -37,7 +37,21 @@
   color: color-mix(in oklch, var(--color-base-content) 80%, transparent);
 }
 
-.spec-composer,
+/* The spec composer uses the shared `.board-composer` look: one row, the field grows as it is
+   typed in, and the primary round + sits at its end. It only bounds its width. */
+.spec-composer {
+  width: min(100%, 40rem);
+}
+.spec-sieve.column-view .spec-composer .btn-circle {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+@media (pointer: coarse) {
+  .spec-composer .btn-circle {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
 .commit-form,
 .spec-edit {
   display: grid;
@@ -65,11 +79,24 @@
 }
 
 /* The sieve cards use the shared `.note-face` / `.note-text` (surfaces-core.css); only their
-   sieve layout (mark overlay, tear, corner controls) lives here. */
-.spec-card {
+   sieve layout (mark overlay, tear, corner controls) lives here. The unit wraps the face and
+   the strip under it so the face keeps the note's shape and every widget sits outside it. */
+.spec-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
   width: min(100%, var(--note-w));
+  min-width: 0;
+  margin: 0;
+}
+.spec-card {
+  width: 100%;
   min-height: var(--note-min-h);
   margin: 0;
+}
+.spec-strip {
+  width: 100%;
+  margin-inline: 0;
 }
 
 .spec-mark {
@@ -86,21 +113,45 @@
   border: 0;
 }
 button.spec-text-own {
+  min-height: 1.75rem;
+  padding-block: 0.25rem;
   cursor: text;
 }
 
-/* Tear sits in the top corner, apart from the keep and strike controls at the bottom. */
+/* Tear is a per-note icon in the top corner; the keep and strike controls sit in the strip. */
 .spec-tear {
   position: absolute;
   top: 0.3rem;
   right: 0.3rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0;
 }
 
 .spec-corner {
   display: flex;
   flex-wrap: wrap;
-  align-self: flex-end;
+  align-items: flex-start;
   gap: 0.25rem;
+}
+.spec-corner .btn,
+.struck-strip .btn {
+  color: var(--color-base-content);
+  background: transparent;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  border-radius: var(--radius-field, 0.625rem);
+}
+.spec-corner .btn:hover,
+.struck-strip .btn:hover {
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+.spec-corner .btn[aria-pressed='true'],
+.spec-corner .btn[aria-pressed='true']:hover {
+  color: var(--color-base-100);
+  background: var(--color-base-content);
+  border-color: var(--color-base-content);
 }
 
 .spec-card svg,
@@ -165,8 +216,18 @@ button.spec-text-own {
   padding: 0;
   list-style: none;
 }
+.struck-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+/* A struck spec recedes through its desaturated paper, never through dimming its text. */
 .struck-card {
-  opacity: 0.85;
+  filter: saturate(0.6);
+}
+.struck-strip {
+  margin-inline: 0;
 }
 .struck-line {
   position: relative;
@@ -184,12 +245,14 @@ button.spec-text-own {
   margin: 0;
   font-size: 0.875rem;
 }
+/* The attribution sits on the note's own ink (constant dark text on pastel paper), never the
+   room's base-content: at 75% it clears 4.5:1 on every note ink in both themes. */
 .struck-by {
   font-size: 0.75rem;
-  color: color-mix(in oklch, var(--color-base-content) 65%, transparent);
+  color: color-mix(in oklch, var(--color-ink-text) 75%, transparent);
 }
-.struck-card .btn {
-  justify-self: start;
+.struck-strip .btn {
+  align-self: flex-start;
 }
 
 /* The commitment step: the first steps already written, and the form for mine. */
@@ -254,11 +317,15 @@ button.spec-text-own {
 }
 .reckoning-card {
   display: grid;
+  /* The card's column is the list's column: a long author line must never widen the implicit
+     grid track past the column and push the tilted/card face sideways out of the list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   min-width: 0;
 }
 .reckoning-note {
   width: min(100%, var(--note-w));
+  min-width: 0;
   min-height: var(--note-min-h);
 }
 .reckoning-slips {
@@ -301,12 +368,27 @@ button.spec-text-own {
 .spec-sieve.column-view .struck-list {
   grid-template-columns: minmax(0, 1fr);
 }
-.spec-sieve.column-view :is(.btn, select, input, textarea) {
+.spec-sieve.column-view :is(.btn, select, input, textarea, button.spec-text-own) {
   min-height: 2.75rem;
+}
+.spec-sieve.column-view .spec-unit,
+.spec-sieve.column-view .struck-unit {
+  width: min(100%, var(--note-col-w));
+  margin-inline: auto;
+}
+.spec-sieve.column-view .spec-strip,
+.spec-sieve.column-view .struck-strip {
+  width: 100%;
 }
 .spec-sieve.column-view .spec-corner .btn,
 .spec-sieve.column-view .spec-tear {
   min-width: 2.75rem;
+}
+.spec-sieve.column-view .spec-text {
+  padding-right: 2.75rem;
+}
+.spec-sieve.column-view .spec-tear {
+  min-height: 2.75rem;
 }
 .spec-sieve.column-view .struck-pile {
   margin-top: 0.25rem;

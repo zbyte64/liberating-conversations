@@ -15,6 +15,7 @@
   import { verdictBoardModel } from './verdict-view';
   import { effectiveTopicMeta } from './topics';
 
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -23,6 +24,8 @@
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
+  import OwnCardEditor from '../room/OwnCardEditor.svelte';
+  import { canEditOwnCard } from '../room/composer';
 
   let {
     view,
@@ -35,6 +38,8 @@
   }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** The edit forms of this person's own proposals, keyed by note id, for a face tap. */
+  let ownEditors = $state<Record<string, { startEditing: () => void } | undefined>>({});
   const consentChoices = $derived(view.choices.filter((choice) => choice.consent));
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
@@ -235,6 +240,7 @@
           groupId="decisions"
           label="Decisions"
           count={proposalCards.length}
+          noun="proposal"
           answers={false}
         />
         {#if proposalCards.length === 0}
@@ -258,6 +264,7 @@
               >
                 <article
                   class="proposal-sheet note-face panel-note"
+                  data-note-id={card.noteId}
                   style:background={inkOfCard(card, view.roster)}
                   style:--tilt="{tiltOf(card.noteId ?? '')}deg"
                 >
@@ -283,7 +290,7 @@
                     <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
                   {/if}
                   {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
-                    <p class="flex flex-wrap gap-x-2 text-xs opacity-75">
+                    <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
                       {#if isResolveStep && card.version !== undefined && card.version > 1}
                         <span class="note-meta">version {card.version}</span>
                       {/if}
@@ -338,6 +345,7 @@
             <li class="verdict-card" data-testid="attached-card" data-note={card.noteId}>
               <article
                 class="proposal-sheet note-face panel-note"
+                data-note-id={card.noteId}
                 style:background={inkOfCard(card, view.roster)}
                 style:--tilt="{tiltOf(card.noteId ?? '')}deg"
               >
@@ -361,7 +369,7 @@
                   <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
                 {/if}
                 {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
-                  <p class="flex flex-wrap gap-x-2 text-xs opacity-75">
+                  <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
                     {#if isResolveStep && card.version !== undefined && card.version > 1}
                       <span class="note-meta">version {card.version}</span>
                     {/if}
@@ -386,6 +394,7 @@
                         class="attached-note note-face"
                         data-testid="attached-note"
                         data-note={entry.note.noteId}
+                        data-note-id={entry.note.noteId}
                         style:background={inkOfCard(entry.note, view.roster)}
                         style:--tilt="{tiltOf(entry.note.noteId ?? '')}deg"
                       >
@@ -402,7 +411,7 @@
                         <footer class="note-foot">
                           <span class="note-author">{entry.note.ownerName}</span>
                           {#if entry.note.held}
-                            <span class="note-meta">· only {entry.note.ownerName} sees this</span>
+                            <AudienceTag audience="you" />
                           {/if}
                         </footer>
                         {#if !isReactions}
@@ -413,6 +422,7 @@
                                 class="attached-reply note-face"
                                 data-testid="question-reply"
                                 data-note={reply.noteId}
+                                data-note-id={reply.noteId}
                                 style:background={inkOfCard(reply, view.roster)}
                               >
                                 <p class="note-text">
@@ -514,17 +524,41 @@
           <li class="verdict-card" data-testid="proposal-card" data-note={card.noteId}>
             <article
               class="proposal-sheet note-face panel-note"
+              data-note-id={card.noteId}
               style:background={inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId ?? '')}deg"
             >
-              <p class="proposal-text note-text">
-                {#if cardSymbols}
-                  <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
-                  <span class="sr-only">{card.text}</span>
-                {:else}
-                  {card.text}
-                {/if}
-              </p>
+              {#if canEditOwnCard(card, ownPeerId)}
+                <button
+                  type="button"
+                  class="note-body"
+                  data-testid="composer-card-edit-start"
+                  data-note={card.noteId}
+                  aria-label={`Edit ${card.label}: ${card.text}`}
+                  onclick={() => {
+                    if (card.noteId !== undefined) ownEditors[card.noteId]?.startEditing();
+                  }}
+                >
+                  <span class="proposal-text note-text">
+                    {#if cardSymbols}
+                      <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
+                      <span class="sr-only">{card.text}</span>
+                    {:else}
+                      {card.text}
+                    {/if}
+                  </span>
+                  <span class="sr-only"> Edit</span>
+                </button>
+              {:else}
+                <p class="proposal-text note-text">
+                  {#if cardSymbols}
+                    <span class="note-symbol" aria-hidden="true">{cardSymbols.join(' ')}</span>
+                    <span class="sr-only">{card.text}</span>
+                  {:else}
+                    {card.text}
+                  {/if}
+                </p>
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </footer>
@@ -537,7 +571,7 @@
                 <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
               {/if}
               {#if card.review !== undefined || card.rule === 'lazy-consent'}
-                <p class="flex flex-wrap gap-x-2 text-xs opacity-75">
+                <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
                   {#if card.review !== undefined}
                     <span class="note-meta" data-testid="proposal-review-line">
                       review {card.review}
@@ -550,6 +584,16 @@
                   {/if}
                 </p>
               {/if}
+              {#if canEditOwnCard(card, ownPeerId)}
+                <OwnCardEditor
+                  bind:this={ownEditors[card.noteId ?? '']}
+                  artifact={card}
+                  {card}
+                  showMeta={false}
+                  {onEditNote}
+                  {onDeleteNote}
+                />
+              {/if}
             </div>
           </li>
         {/each}
@@ -561,6 +605,7 @@
           artifacts={writeArtifacts}
           {ownPeerId}
           visibility={view.visibility}
+          groupingKind={view.groupingKind}
           stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
           routing={view.routing}
           myCard={view.myCard}
@@ -570,7 +615,6 @@
           onSaveNote={(artifactId, text, attachedTo, options) =>
             onSaveNote(artifactId, text, attachedTo, undefined, options)}
           {onEditNote}
-          {onDeleteNote}
         />
       </div>
     {:else if proposalCards.length === 0}
@@ -600,6 +644,7 @@
           groupId={choice.artifactId}
           label={labelOf(choice)}
           count={model.cards.length}
+          noun="proposal"
           answers={false}
         />
         <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -646,7 +691,9 @@
             You step aside for this consent round; you answer next.
           </p>
         {:else if model.cards.length === 0}
-          <p class="opacity-70" data-testid="verdict-empty-cards">No proposals to decide yet.</p>
+          <p class="text-base-content/70" data-testid="verdict-empty-cards">
+            No proposals to decide yet.
+          </p>
         {:else}
           <ul class="verdict-list">
             {#each model.cards as card (card.noteId)}
@@ -655,6 +702,7 @@
               <li class="verdict-card" data-testid="verdict-card" data-note={card.noteId}>
                 <article
                   class="proposal-sheet note-face panel-note"
+                  data-note-id={card.noteId}
                   style:background={inkOfCard(card, view.roster)}
                   style:--tilt="{tiltOf(card.noteId)}deg"
                 >
@@ -681,7 +729,7 @@
                     <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
                   {/if}
                   {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
-                    <p class="flex flex-wrap gap-x-2 text-xs opacity-75">
+                    <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
                       {#if card.showVersion}
                         <span class="note-meta" data-testid="proposal-version">
                           version {card.version}
@@ -749,8 +797,7 @@
                     {#each consentOptions(choice) as option (option.id)}
                       <button
                         type="button"
-                        class="btn btn-sm"
-                        class:btn-primary={card.mine === option.id}
+                        class="btn btn-sm verdict-option"
                         aria-pressed={card.mine === option.id}
                         disabled={choice.readOnly === true}
                         data-testid="verdict-option"
@@ -854,6 +901,7 @@
                                   class="rework-note note-face panel-note"
                                   data-testid="rework-note"
                                   data-note={note.noteId}
+                                  data-note-id={note.noteId}
                                   style:background={inkOfCard(note, view.roster)}
                                   style:--tilt="{tiltOf(note.noteId ?? '')}deg"
                                 >
@@ -978,6 +1026,29 @@
   .verdict-board.column-view .btn {
     min-height: 2.75rem;
   }
+  .verdict-option {
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .verdict-option:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .verdict-option[aria-pressed='true'],
+  .verdict-option[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
+  }
+  .verdict-board.column-view .verdict-option {
+    min-height: 2.75rem;
+  }
+  @media (pointer: coarse) {
+    .verdict-option {
+      min-height: 2.75rem;
+    }
+  }
   .verdict-card {
     display: flex;
     flex-direction: column;
@@ -989,16 +1060,15 @@
   }
   .proposal-meta {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     opacity: 0.8;
   }
   .note-meta {
-    font-size: 0.8rem;
-    opacity: 0.75;
+    font-size: 0.75rem;
   }
   .verdict-outcome {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .verdict-rework {
     display: flex;

@@ -46,7 +46,7 @@
   {#each items as item (item.id)}
     <button
       type="button"
-      class="rail-item group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-box px-1 text-base-content transition-colors duration-150 disabled:opacity-40 md:flex-none md:px-0"
+      class="rail-item group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-box px-0.5 text-base-content transition-colors duration-150 disabled:opacity-40 md:flex-none md:px-0"
       class:narrow-hidden={item.narrowHidden}
       aria-pressed={item.controls ? (item.active ?? false) : undefined}
       aria-expanded={item.controls ? (item.active ?? false) : undefined}
@@ -68,18 +68,16 @@
         />
         {#if item.badge}
           <span
-            class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-bold text-accent-content tabular"
+            class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-xs leading-none font-bold text-accent-content tabular"
             aria-label="{item.badge} new"
           >
             {item.badge}
           </span>
         {/if}
       </span>
-      <span
-        class="label-caps max-w-full text-center text-[0.625rem] tracking-[0.06em] whitespace-nowrap"
-      >
-        <span class="md:hidden">{item.compactLabel ?? item.label}</span>
-        <span class="hidden md:inline">{item.label}</span>
+      <!-- One name everywhere: the short label when the full one cannot fit the 6rem rail. -->
+      <span class="label-caps max-w-full text-center tracking-[0.06em] whitespace-nowrap">
+        {item.compactLabel ?? item.label}
       </span>
     </button>
   {/each}

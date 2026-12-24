@@ -7,7 +7,7 @@
   // My board stays visible and editable beside the wall: the harvest never takes my notes
   // away from me. The release itself is the facilitator's (the console owns the button).
 
-  import { EyeOff, Users } from '@lucide/svelte';
+  import { Inbox, Send } from '@lucide/svelte';
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import RelayedBy from '#lib/RelayedBy.svelte';
@@ -19,6 +19,7 @@
   import type { BoardCard } from '#lib/surfaces/board';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
+  import { rungMark } from '#lib/surfaces/ladder';
   import { cascade } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
   import { longPressTip } from '#lib/ui/tip';
@@ -116,8 +117,7 @@
   });
 
   function rungLabel(stepId: string): string {
-    const step = view.structureSteps.find((candidate) => candidate.id === stepId);
-    return step?.title ?? stepId;
+    return rungMark(view.structureSteps, stepId);
   }
 </script>
 
@@ -135,9 +135,9 @@
     }}
   >
     {#if wallHeld && wall.length === 0}
-      <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
+      <Inbox size={16} strokeWidth={1.5} aria-hidden="true" class="icon-action" />
     {:else}
-      <Users size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
+      <Send size={16} strokeWidth={1.5} aria-hidden="true" class="icon-action" />
     {/if}
   </button>
 {/snippet}
@@ -148,7 +148,7 @@
   data-column={column ? '' : undefined}
   aria-labelledby="chatterfall-heading"
 >
-  <h3 id="chatterfall-heading" class="sr-only">Chatterfall</h3>
+  <h2 id="chatterfall-heading" class="sr-only">Chatterfall</h2>
 
   {#if wallId}
     {@const audience = heldCue(wallHeld, view)}
@@ -159,6 +159,7 @@
           groupId={`${wallId}:mine`}
           label={wallHeld ? 'My held ideas' : 'My ideas'}
           count={mine.length}
+          noun="idea"
           answers={false}
         >
           <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
@@ -212,6 +213,7 @@
           groupId={`${wallId}:wall`}
           label="The wall"
           count={wall.length}
+          noun="idea"
           answers={false}
         />
         <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
@@ -221,6 +223,7 @@
               class="sticky-note wall-note"
               data-testid="chatterfall-entry"
               data-note={card.noteId}
+              data-note-id={card.noteId}
               style:--tilt="{tiltOf(card.noteId)}deg"
               style:background={inkOfCard(card, view.roster)}
             >
@@ -273,7 +276,7 @@
           {rungLabel}
           testId="chatterfall-earlier-board"
           readOnly
-          cardExtras={holdExtras}
+          cardStrip={holdExtras}
           emptyText="No earlier notes."
         />
       </div>
@@ -326,30 +329,45 @@
 </section>
 
 <style>
+  /* Every section reads in flow, top to bottom: the board keeps at least one note plus its
+     composer, the wall shows every released idea, and earlier notes follow. The stage scrolls
+     rather than any section riding over the next. */
   .chatterfall-groups {
     display: flex;
-    flex: 1 1 0;
+    flex: none;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 1rem;
     min-height: 0;
   }
-  /* The groups share the board's height, but each keeps room for its card and composer: when
-     the board is shorter than that, the stage scrolls instead of the composer riding over the
-     wall. */
-  .chatterfall-mine {
-    flex: 2 1 auto;
+  .chatterfall-mine,
+  .chatterfall-wall {
+    flex: none;
+    min-height: 0;
   }
   .chatterfall-mine .split-board {
-    flex: 1 1 auto;
-    min-height: 11rem;
+    flex: none;
+    min-height: 0;
   }
-  .chatterfall-wall {
-    flex: 1 1 0;
-    min-height: 8rem;
+  .chatterfall .split-board > :global(.board-frame) {
+    flex: none;
+    height: auto;
   }
   .chatterfall-wall .wall {
-    flex: 1 1 0;
+    flex: none;
     min-height: 0;
+    overflow: visible;
+  }
+  .chatterfall > .prompt-stack {
+    flex: none;
+  }
+  /* The held-ideas composer stays in flow under its board: a sticky composer here would float
+     over the wall and the earlier notes while they scroll past. On a phone, when the stage
+     chooses it, it sticks to the board scroller's lower edge (`data-surface-dock`) and paints
+     its band only while stuck; otherwise it stays in flow and overprints nothing. */
+  .surface.chatterfall
+    :global(.chatterfall-mine .split-board .board-composer:not([data-surface-dock])) {
+    position: static;
+    border-image-source: none;
   }
   /* In the column view the whole surface reads top to bottom and the stage scrolls it. */
   .chatterfall[data-column] .chatterfall-groups,
@@ -359,8 +377,5 @@
   .chatterfall[data-column] .chatterfall-wall .wall {
     flex: none;
     min-height: 0;
-  }
-  .chatterfall[data-column] .chatterfall-wall .wall {
-    overflow: visible;
   }
 </style>

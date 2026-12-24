@@ -129,6 +129,15 @@
     color: inherit;
   }
 
+  /* The trigger is a step action in a composer toolbar: 44px in the column view and on a coarse
+   * pointer (contract §5). */
+  @media (max-width: 47.99rem), (pointer: coarse) {
+    button.symbol-trigger {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+  }
+
   .symbol-pop {
     position: absolute;
     right: 0;
@@ -156,7 +165,7 @@
     border: 0;
     border-radius: var(--radius-field);
     background: transparent;
-    font-size: 1.6rem;
+    font-size: 1.5rem;
     line-height: 1;
     cursor: pointer;
   }

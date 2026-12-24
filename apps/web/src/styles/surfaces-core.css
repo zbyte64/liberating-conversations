@@ -60,16 +60,30 @@
   min-width: 0;
 }
 
+/* The board keeps at least one note's height, and the board plus its composer grows with
+ * content rather than collapsing into a sliver; the stage scrolls when the cell is taller. */
 .board-wrap {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: var(--note-min-h);
   display: flex;
   flex-direction: column;
 }
 
 .board-wrap > .note-board {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: var(--note-min-h);
+}
+
+/* The step surface fills its cell when the cell is taller, and grows the poster when what it
+ * holds needs more height (so nothing spills over the disclosures below). */
+.prompt-poster-board > [data-surface-cell] {
+  flex: 1 0 auto;
+  min-width: 0;
+  min-height: max(16rem, calc(var(--note-min-h) + 7rem));
+}
+
+.prompt-poster-board > [data-surface-cell][data-column] {
+  min-height: max(16rem, calc(var(--note-col-min-h) + 7rem));
 }
 
 /* A diagram scrolls sideways (and down) when the screen is narrower than the template: templates
@@ -131,15 +145,18 @@
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
+/* Empty text sits in the board's flow, never absolutely placed inside a box whose padding is
+ * shorter than a line: it wraps and reads whole at every width. */
 .board-empty {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+  grid-column: 1 / -1;
   margin: 0;
   padding: 1rem;
   text-align: center;
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+}
+
+.note-board:has(> .board-empty) {
+  place-content: center;
 }
 
 /* Cards that have no place yet wait above the board until they are dragged onto it. */
@@ -192,7 +209,7 @@
 
   .board-tray .tray-hint {
     flex: none;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
   }
 
   .board-tray .tray-cards {
@@ -248,7 +265,7 @@
   align-items: center;
   justify-content: center;
   border: 2px dashed color-mix(in oklab, var(--color-base-content) 35%, transparent);
-  border-radius: 0.75rem;
+  border-radius: 0.625rem;
   background: color-mix(in oklab, var(--color-base-100) 85%, transparent);
   color: var(--color-base-content);
   z-index: 8;
@@ -390,6 +407,7 @@
   position: relative;
 }
 
+/* Sits under its face, aligned to the face's left edge (never centred away from it). */
 .note-strip {
   display: flex;
   flex-direction: column;
@@ -398,7 +416,6 @@
   width: min(100%, var(--note-w));
   max-width: none;
   min-width: 0;
-  margin-inline: auto;
 }
 
 .note-strip:empty {
@@ -407,11 +424,14 @@
 
 .prompt-poster-board > [data-column] .note-strip,
 .artifacts-column .note-strip,
+.note-board[data-column] .note-strip,
+.summary-screen[data-column] .note-strip,
 .fifteen-card[data-column] .note-strip,
 .w3-ladder[data-column] .note-strip,
 .chatterfall[data-column] .note-strip,
 .side-boards[data-column] .note-strip {
   width: min(100%, var(--note-col-w));
+  margin-inline: auto;
 }
 
 /* The column view (the simple view): one full-width column of cards, mine first (NoteBoard
@@ -429,11 +449,22 @@
 
 .board-frame[data-flow] > .board-wrap {
   flex: none;
+  min-height: var(--note-col-min-h);
 }
 
 .board-frame[data-flow] .note-board {
   flex: none;
+  min-height: var(--note-col-min-h);
   overflow: visible;
+}
+
+.board-frame[data-column] > .board-wrap {
+  flex: none;
+  min-height: var(--note-col-min-h);
+}
+
+.board-frame[data-column] .note-board {
+  min-height: var(--note-col-min-h);
 }
 
 .note-board[data-column] {
@@ -560,6 +591,24 @@
   min-width: 2.75rem;
 }
 
+/* The board's own composer and the step's writing dock (StepComposer) sit outside the surface
+ * root, so name them here: in the column view and on a coarse pointer every control in either
+ * composer — a note toolbar's pickers, Save, and an artifact composer's Save/Add — is 44px. */
+.stage[data-column] :is(.stage-composer, .board-composer) :is(.btn, .input, .select) {
+  min-height: 2.75rem;
+}
+.stage[data-column] :is(.stage-composer, .board-composer) .btn-circle {
+  min-width: 2.75rem;
+}
+@media (pointer: coarse) {
+  :is(.stage-composer, .board-composer) :is(.btn, .input, .select) {
+    min-height: 2.75rem;
+  }
+  :is(.stage-composer, .board-composer) .btn-circle {
+    min-width: 2.75rem;
+  }
+}
+
 .board-frame[data-column]
   :is(.note-dot, .note-reply, .note-colour, .note-reply-form .btn, .board-composer .btn-circle) {
   min-width: 2.75rem;
@@ -604,7 +653,7 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -622,7 +671,7 @@
   display: block;
   margin: 0;
   padding-right: 1.25rem;
-  font-size: clamp(1rem, 1.5cqi, 1.1875rem);
+  font-size: clamp(1rem, 1.5cqi, 1.125rem);
   font-weight: 550;
   line-height: 1.3;
   white-space: pre-wrap;
@@ -645,7 +694,7 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.1em;
-  font-size: clamp(2.75rem, 4.5cqi, 3.5rem);
+  font-size: 2rem;
   line-height: 1.15;
 }
 
@@ -673,7 +722,7 @@
   border-radius: 999px;
   background: transparent;
   color: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
@@ -683,7 +732,7 @@
   width: 100%;
   font: inherit;
   border: 1px dashed color-mix(in oklab, var(--color-ink-text) 70%, transparent);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   padding: 0.25rem 0.3rem;
   resize: vertical;
 }
@@ -724,11 +773,32 @@
   white-space: nowrap;
 }
 
+/* Provenance ("From 1", a carried card's step): one quiet Archivo label in both themes,
+ * never a dark monospace-looking pill. */
+.note-provenance {
+  align-self: flex-start;
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 32%, transparent);
+  border-radius: 999px;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-dot {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
   margin-left: auto;
+  min-height: 1.5rem;
+  min-width: 1.5rem;
   padding: 0.15rem 0.35rem;
   border-radius: 999px;
   border: 1.5px solid var(--color-ink-text);
@@ -849,10 +919,8 @@
 /* ---- Static walls: the harvest of released cards and the other owners' wall lists. ---- */
 
 .wall {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
   display: grid;
+  flex: none;
   grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
   gap: 0.75rem;
   align-content: start;
@@ -881,32 +949,18 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* A board sharing the surface with a wall: the board takes the larger share on a desktop. On a
- * phone the wall is the thing to read, so it takes the larger share there and the board keeps
- * a strip for its composer. */
+/* A board sharing the surface with a wall: the sections stack in flow. The board holds at least
+ * one note plus its composer and the wall shows every idea; the stage scrolls, never one
+ * section over the next. */
 .split-board {
-  flex: 2 1 0;
-  min-height: 12rem;
+  flex: 1 0 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .split-board > .board-frame {
-  flex: 1 1 0;
-}
-
-@media (max-width: 47.99rem) {
-  /* The phone's board region is short, so the wall is not squeezed into it: the board and the
-   * wall keep their natural heights and the board region scrolls as one, every card reachable. */
-  .split-board {
-    flex: 0 0 auto;
-    height: 16rem;
-  }
-
-  .split-board + .wall {
-    flex: 0 0 auto;
-    overflow: visible;
-  }
+  flex: 1 0 auto;
 }
 
 /* ---- Filling ladders: one rung per step, the room climbs downwards. ---- */
@@ -933,28 +987,27 @@
   overflow: visible;
 }
 
+/* A rung is a section of the page, never a box inside the board frame: its prompt card heads
+ * its cards and the board follows; only the slim rung strip (1-2-4-All) draws a pill. */
 .rung {
   display: flex;
   flex-direction: column;
   flex: none;
   gap: 0.5rem;
-  padding: 0.75rem;
-  border-radius: 1rem;
-  border: 1px solid var(--color-base-300);
-  background: var(--color-base-200);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .rung[data-active='true'] {
   flex: none;
-  min-height: 18rem;
-  border-color: var(--color-primary);
-  background: var(--color-base-100);
 }
 
 .rung[data-active='true'] .board-frame {
   flex: none;
   height: auto;
-  min-height: 12rem;
+  min-height: 0;
 }
 
 .rung[data-active='true'] .board-frame > .board-wrap {
@@ -966,13 +1019,15 @@
   overflow: visible;
 }
 
-.rung[data-active='false'] {
-  opacity: 0.8;
+/* A prior rung recedes through its desaturated card face, never through dimming its text: a
+   card's words keep their full ink contrast on every rung. */
+.rung[data-active='false'] :is(.rung-note, .prompt-card) {
+  filter: saturate(0.72);
 }
 
 .rung-title {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -1033,12 +1088,16 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem 0.75rem;
+  border: 1px solid var(--color-base-300);
   border-radius: 999px;
+  background: var(--color-base-200);
 }
 
 .ladder-slim .rung[data-active='true'] {
   flex: 1.5 1 0;
   min-height: 0;
+  border-color: var(--color-primary);
+  background: var(--color-base-100);
 }
 
 .rung-number {
@@ -1048,7 +1107,7 @@
 
 .dot-hint {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
@@ -1072,10 +1131,10 @@
   display: grid;
   place-items: center;
   padding: 1.2rem;
-  border-radius: 1.4rem;
+  border-radius: 1.25rem;
   box-shadow: var(--shadow-paper);
   color: var(--color-ink-text);
-  font-size: clamp(1.25rem, 3.6cqi, 2.4rem);
+  font-size: clamp(1.125rem, 3.6cqi, 2rem);
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
@@ -1090,14 +1149,15 @@
   aspect-ratio: 1;
   border-radius: 999px;
   border: 6px solid var(--color-primary);
-  font-size: clamp(1.4rem, 3cqi, 2rem);
+  font-size: clamp(1.5rem, 3cqi, 2rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-/* A board under a surface's own strip or pair stage takes the rest of the cell. */
+/* A board under a surface's own strip or pair stage takes the rest of the cell, and grows past
+ * it (one note floor in `.board-wrap`) rather than being squeezed. */
 .surface > .board-frame {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 8rem;
 }
 
@@ -1128,12 +1188,12 @@
    heads the stack and the board fills the rest. In the column view the stack keeps its natural
    height and the stage scrolls. */
 .partner-card > .prompt-stack {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 9rem;
 }
 
 .partner-card > .prompt-stack > .board-frame {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   height: auto;
 }
@@ -1149,25 +1209,25 @@
 
 .troika-pad > .prompt-stack,
 .spot-pad > .prompt-stack {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-height: 0;
 }
 
 .troika-pad > .prompt-stack > .board-frame,
 .spot-pad > .prompt-stack > .board-frame {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   height: auto;
 }
 
 /* The drawing gallery's themes board sits in a prompt stack at the foot of the page. */
 .drawing-surface.gallery > .prompt-stack {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 12rem;
 }
 
 .drawing-surface.gallery > .prompt-stack > .board-frame {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   height: auto;
 }
@@ -1212,7 +1272,7 @@
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
   color: var(--color-ink-text);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 
 .partner-card .banner {

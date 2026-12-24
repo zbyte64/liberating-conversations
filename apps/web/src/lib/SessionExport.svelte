@@ -130,39 +130,24 @@
   <div class="flex flex-wrap items-center gap-x-1 gap-y-1">
     <button
       type="button"
-      class="btn btn-ghost btn-sm"
+      class="btn btn-sm"
       data-testid="export-markdown"
       onclick={downloadMarkdown}
     >
       Download Markdown
     </button>
-    <button
-      type="button"
-      class="btn btn-ghost btn-sm"
-      data-testid="export-json"
-      onclick={downloadJson}
-    >
+    <button type="button" class="btn btn-sm" data-testid="export-json" onclick={downloadJson}>
       Download JSON
     </button>
-    <button
-      type="button"
-      class="btn btn-ghost btn-sm"
-      data-testid="export-ledger"
-      onclick={downloadLedger}
-    >
+    <button type="button" class="btn btn-sm" data-testid="export-ledger" onclick={downloadLedger}>
       Download ledger
     </button>
-    <button
-      type="button"
-      class="btn btn-ghost btn-sm"
-      data-testid="copy-summary"
-      onclick={copySummary}
-    >
+    <button type="button" class="btn btn-sm" data-testid="copy-summary" onclick={copySummary}>
       Copy summary
     </button>
     <button
       type="button"
-      class="btn btn-ghost btn-sm"
+      class="btn btn-sm"
       data-testid="save-history"
       disabled={!savingAllowed}
       onclick={saveToHistory}
@@ -171,7 +156,9 @@
     </button>
   </div>
 
-  <p class="text-sm opacity-70" data-testid="export-status" role="status">{copied || status}</p>
+  <p class="text-sm text-base-content/70" data-testid="export-status" role="status">
+    {copied || status}
+  </p>
 
   {#if copyFailed}
     <pre
@@ -180,13 +167,13 @@
   {/if}
 
   {#if !savingAllowed}
-    <p class="text-sm opacity-70" data-testid="saving-disabled-note">
+    <p class="text-sm text-base-content/70" data-testid="saving-disabled-note">
       The host has asked everyone not to keep a local copy of this session. The app honors that
       everywhere it saves. This is a social contract, not a technical block — anyone can still copy
       what they see.
     </p>
   {:else if !historyOn}
-    <p class="text-sm opacity-70" data-testid="history-save-hint">
+    <p class="text-sm text-base-content/70" data-testid="history-save-hint">
       Save to history keeps a copy of this session on this device.
     </p>
   {/if}

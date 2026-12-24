@@ -113,84 +113,89 @@
     readOnly,
     ...(maxDepth !== undefined ? { maxDepth } : {}),
   })}
-  <article
-    class="chain-card note-face"
-    class:chain-last={readOnly && last}
+  <div
+    class="chain-unit note-unit"
     data-testid="chain-card"
     data-note={card.noteId}
     data-owner={card.owner}
     data-depth={node.depth}
-    data-last={readOnly && last ? 'true' : undefined}
-    style:background={inkOfCard(card, view.roster)}
-    style:--tilt="{tiltOf(card.noteId)}deg"
   >
-    <p class="chain-text note-text" data-testid="chain-card-text">
-      {#if symbols}
-        <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-        <span class="sr-only">{card.text}</span>
-      {:else}
-        {card.text}
-      {/if}
-    </p>
-    <footer class="note-foot">
-      <span class="note-author">{card.ownerName}</span>
-      <RelayedBy name={card.relayedBy} />
-      <span class="note-tag" data-testid="chain-node-depth">{node.depth}</span>
-    </footer>
-    {#if canAdd}
-      <div class="chain-actions">
-        {#if whyFor === card.noteId}
-          <form
-            class="chain-form"
-            onsubmit={(event) => saveWhy(event, node.depth)}
-            data-testid="chain-why-form"
-          >
-            <label class="sr-only" for={`why-${card.noteId}`}>Why does this matter?</label>
-            <textarea
-              id={`why-${card.noteId}`}
-              class="textarea textarea-sm w-full text-base"
-              data-testid="chain-why-input"
-              data-note={card.noteId}
-              data-note-composer={artifactId}
-              rows="1"
-              maxlength="2000"
-              placeholder="Why? Add the reason this matters…"
-              bind:value={whyDraft}
-              onkeydown={(event) => whyKey(event)}></textarea>
-            <div class="chain-form-row">
-              <button type="submit" class="btn btn-primary btn-xs" data-testid="chain-why-save">
-                <Plus size={14} aria-hidden="true" /> Add why
-              </button>
-              <button type="button" class="btn btn-ghost btn-xs" onclick={cancelWhy}>
-                Cancel
-              </button>
-            </div>
-          </form>
+    <article
+      class="chain-card note-face"
+      class:chain-last={readOnly && owned && last}
+      data-note-id={card.noteId}
+      data-last={readOnly && owned && last ? 'true' : undefined}
+      style:background={inkOfCard(card, view.roster)}
+      style:--tilt="{tiltOf(card.noteId)}deg"
+    >
+      <p class="chain-text note-text" data-testid="chain-card-text">
+        {#if symbols}
+          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+          <span class="sr-only">{card.text}</span>
         {:else}
-          <button
-            type="button"
-            class="chain-why-btn"
-            data-testid="chain-why"
-            data-note={card.noteId}
-            aria-label={`Why? Add a card under “${briefly(card.text)}”`}
-            onclick={() => startWhy(card)}
-          >
-            Why?
-          </button>
+          {card.text}
         {/if}
+      </p>
+      <footer class="note-foot">
+        <span class="note-author">{card.ownerName}</span>
+        <RelayedBy name={card.relayedBy} />
+        <span class="note-tag" data-testid="chain-node-depth">{node.depth}</span>
+      </footer>
+    </article>
+    {#if canAdd}
+      <div class="note-strip chain-strip">
+        <div class="chain-actions">
+          {#if whyFor === card.noteId}
+            <form
+              class="chain-form"
+              onsubmit={(event) => saveWhy(event, node.depth)}
+              data-testid="chain-why-form"
+            >
+              <label class="sr-only" for={`why-${card.noteId}`}>Why does this matter?</label>
+              <textarea
+                id={`why-${card.noteId}`}
+                class="textarea textarea-sm w-full text-base"
+                data-testid="chain-why-input"
+                data-note={card.noteId}
+                data-note-composer={artifactId}
+                rows="1"
+                maxlength="2000"
+                placeholder="Why? Add the reason this matters…"
+                bind:value={whyDraft}
+                onkeydown={(event) => whyKey(event)}></textarea>
+              <div class="chain-form-row">
+                <button type="submit" class="btn btn-primary btn-sm" data-testid="chain-why-save">
+                  <Plus size={14} aria-hidden="true" /> Add why
+                </button>
+                <button type="button" class="btn btn-sm" onclick={cancelWhy}>Cancel</button>
+              </div>
+            </form>
+          {:else}
+            <button
+              type="button"
+              class="chain-why-btn"
+              data-testid="chain-why"
+              data-note={card.noteId}
+              aria-label={`Why? Add a card under “${briefly(card.text)}”`}
+              onclick={() => startWhy(card)}
+            >
+              Why?
+            </button>
+          {/if}
+        </div>
       </div>
     {/if}
-  </article>
-  {#if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
-    <div class="note-strip">
-      <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
-    </div>
-  {/if}
-  {#if readOnly && last}
-    <div class="note-strip">
-      <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
-    </div>
-  {/if}
+    {#if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
+      <div class="note-strip">
+        <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
+      </div>
+    {/if}
+    {#if readOnly && owned && last}
+      <div class="note-strip">
+        <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet branch(node: ChainNode)}
@@ -244,7 +249,9 @@
           data-note-composer={artifactId}
           rows="2"
           maxlength="2000"
-          placeholder="What are you here for? Enter to add your card…"
+          placeholder={column
+            ? 'What are you here for?'
+            : 'What are you here for? Enter to add your card…'}
           bind:value={rootDraft}
           onkeydown={rootKey}></textarea>
         <button type="submit" class="btn btn-primary btn-sm" data-testid="chain-root-save">
@@ -333,8 +340,17 @@
     padding-top: 0;
     padding-bottom: 0.4rem;
   }
-  .chain-card {
+  .chain-unit {
     width: var(--note-w);
+    max-width: 100%;
+    min-width: 0;
+  }
+  .chain-strip {
+    width: 100%;
+    margin-inline: 0;
+  }
+  .chain-card {
+    width: 100%;
     max-width: 100%;
     min-height: var(--note-min-h);
   }
@@ -345,21 +361,23 @@
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
+    align-items: flex-start;
   }
   .chain-why-btn {
     align-self: flex-start;
+    min-height: 1.5rem;
     padding: 0.15rem 0.55rem;
-    border: 1px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 50%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklab, var(--color-ink-text) 6%, transparent);
-    color: var(--color-ink-text);
-    font-size: 0.78rem;
+    background: transparent;
+    color: var(--color-base-content);
+    font-size: 0.75rem;
     font-weight: 700;
     cursor: pointer;
   }
   .chain-why-btn:hover,
   .chain-why-btn:focus-visible {
-    background: color-mix(in oklab, var(--color-ink-text) 14%, transparent);
+    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
   }
   .chain-form {
     display: flex;
@@ -373,9 +391,9 @@
   }
   .chain-limit {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 600;
-    opacity: 0.75;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
   }
   .chain-card.chain-last {
     outline: 2px solid var(--color-primary, var(--color-accent));
@@ -383,7 +401,7 @@
   }
   .chain-read {
     margin: 0;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     font-weight: 700;
   }
   .chain-hint,
@@ -403,9 +421,17 @@
   .chain-ladder.column-view .chain-node {
     align-items: stretch;
   }
+  .chain-ladder.column-view .chain-unit {
+    width: min(100%, var(--note-col-w));
+    margin-inline: auto;
+  }
   .chain-ladder.column-view .chain-card {
     width: 100%;
     min-height: var(--note-col-min-h);
+  }
+  .chain-ladder.column-view .chain-why-btn,
+  .chain-ladder.column-view .chain-form .btn {
+    min-height: 2.75rem;
   }
   .chain-ladder.column-view .chain-children {
     padding: 0 0 0 1rem;

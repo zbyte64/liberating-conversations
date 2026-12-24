@@ -1,6 +1,11 @@
 <script lang="ts">
   import { Plus } from '@lucide/svelte';
-  import type { ArtifactView, FlowView } from '@libcon/agent-peer';
+  import {
+    attachTargetsOf,
+    composerPlaceholder,
+    type ArtifactView,
+    type FlowView,
+  } from '@libcon/agent-peer';
   import type { StepVisibility } from '@libcon/structures';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { composerAudience } from '#lib/surfaces/audience';
@@ -8,6 +13,7 @@
   import InkMenu from '#lib/notes/InkMenu.svelte';
   import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import {
     EMPTY_PROPOSAL_EXTRAS,
     commitmentSaveOf,
@@ -56,6 +62,8 @@
     readonly nameOf?: (peer: string) => string;
     /** True when the step fills its roles through open seats (ADR 0050, 0055). */
     readonly openSeat?: boolean;
+    /** How the running step groups people, so the audience cue matches the pictograms. */
+    readonly groupingKind?: FlowView['groupingKind'];
     /** Artifact ids rendered elsewhere on the board (a pinned card takes no anchor composer). */
     readonly excludeArtifacts?: readonly string[];
     readonly onSaveNote: (
@@ -82,8 +90,6 @@
         readonly rule?: 'lazy-consent' | null;
       },
     ) => void;
-    /** Tear one of this person's own cards off the board (the "Your cards" list). */
-    readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   }
 
   let {
@@ -97,33 +103,70 @@
     canFacilitate = false,
     nameOf = (peer) => peer,
     openSeat = false,
+    groupingKind,
     excludeArtifacts = [],
     onSaveNote,
     onEditNote,
-    onDeleteNote,
   }: Props = $props();
 
   const WRITABLE = new Set(['notes', 'commitment', 'list']);
 
-  /** Each declared artifact that takes words, once, in declaration order. */
-  const declared = $derived(
+  function writerOf(artifact: ArtifactView) {
+    return composerWriterState({
+      artifact,
+      ownPeerId,
+      roleHolders,
+      canFacilitate,
+      nameOf,
+      openSeat,
+    });
+  }
+
+  /**
+   * Each declared artifact that takes words, once, in declaration order. An `attachTo` notes
+   * artifact composes in an ordinary step (hanging each idea on a dimension or question); in a
+   * build round only the build hanging on the routed card composes.
+   */
+  const declaredAll = $derived(
     artifacts.filter(
       (artifact, index) =>
         WRITABLE.has(artifact.kind) &&
-        // In a build round the routed board is read-only: the handed card sits above the
-        // build composer and the new card hangs on it (its `attachTo` names the routed
-        // artifact). An attached card artifact is composed only in that build round; elsewhere
-        // the board shows it read-only.
         !(
+          routing?.action === 'build' &&
           artifact.kind === 'notes' &&
           artifact.attachTo !== undefined &&
-          !(routing?.action === 'build' && artifact.attachTo === routing.of)
+          artifact.attachTo !== routing.of
         ) &&
         !(routing?.action === 'build' && artifact.artifactId === routing.of) &&
         !excludeArtifacts.includes(artifact.artifactId) &&
         artifacts.findIndex((candidate) => candidate.artifactId === artifact.artifactId) === index,
     ),
   );
+
+  /** The artifacts this person may write (read-only and facilitator-only ones render nothing). */
+  const declared = $derived(declaredAll.filter((artifact) => !writerOf(artifact).hide));
+  /** Hidden artifacts that have something to say beyond "read-only" (the board already says that). */
+  const hiddenLabels = $derived(
+    declaredAll.flatMap((artifact) => {
+      if (artifact.readOnly === true) return [];
+      const writer = writerOf(artifact);
+      return writer.hide && writer.label !== undefined ? [writer.label] : [];
+    }),
+  );
+
+  /** The chosen artifact in a step that asks for more than one kind of writing. */
+  let chosenArtifact = $state<string | null>(null);
+  /**
+   * The one artifact this composer writes: the chosen one while it is writable in this step,
+   * else the first one this person may write, so a step with Topic and Clarifying question has
+   * one composed field with a segmented choice instead of two stacked composers.
+   */
+  const active = $derived.by(() => {
+    if (declared.length === 0) return undefined;
+    const chosen = declared.find((artifact) => artifact.artifactId === chosenArtifact);
+    if (chosen !== undefined) return chosen;
+    return declared.find((artifact) => !writerOf(artifact).disabled) ?? declared[0];
+  });
 
   /** Drafts, dates and slots, reset whenever the structure, step or round changes. */
   let composer = $state<ComposerDraftState>(resetComposerDrafts(''));
@@ -133,23 +176,32 @@
   let savedKey = $state<string | null>(null);
   /** Per-artifact proposal extras (driver, review date, lazy-consent rule tag, ADR 0049). */
   let extras = $state<Record<string, ProposalExtras | undefined>>({});
-  /** The card open in the "Your cards" inline editor, its draft tail and metadata. */
-  let editingCard = $state<string | null>(null);
-  let editDraft = $state('');
-  let editExtra = $state<ProposalExtras>({ ...EMPTY_PROPOSAL_EXTRAS });
+  /** The attach target chosen per `attachTo` artifact (defaults to the first target card). */
+  let attachChoice = $state<Record<string, string>>({});
+  /** True on a coarse pointer: placeholders drop the Enter suffix (contract #9). */
+  let coarsePointer = $state(false);
   /** The visible write fields by draft key, so the emoji picker inserts at the caret. */
   let fieldEls = $state<Record<string, HTMLTextAreaElement | HTMLInputElement | null>>({});
-  let editFieldEls = $state<Record<string, HTMLTextAreaElement | null>>({});
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const query = window.matchMedia('(pointer: coarse)');
+    const sync = (): void => {
+      coarsePointer = query.matches;
+    };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  });
 
   $effect(() => {
     if (composer.stepKey === stepKey) return;
     composer = refreshComposerDrafts(composer, stepKey);
     emptyFor = null;
     savedKey = null;
-    editingCard = null;
-    editDraft = '';
-    editExtra = { ...EMPTY_PROPOSAL_EXTRAS };
     extras = {};
+    attachChoice = {};
+    chosenArtifact = null;
   });
 
   function extraFor(artifact: ArtifactView): ProposalExtras {
@@ -160,6 +212,26 @@
     extras = {
       ...extras,
       [artifactId]: { ...(extras[artifactId] ?? EMPTY_PROPOSAL_EXTRAS), ...patch },
+    };
+  }
+
+  /** The cards an `attachTo` notes artifact can hang on (empty in a routed build round). */
+  function attachTargetsOfArtifact(artifact: ArtifactView): readonly ArtifactView[] {
+    if (buildCardOf(artifact) !== undefined) return [];
+    return attachTargetsOf(artifacts, artifact);
+  }
+
+  /** The target card this artifact's next card hangs on, or undefined when none exists. */
+  function attachTargetOf(artifact: ArtifactView): string | undefined {
+    const targets = attachTargetsOfArtifact(artifact);
+    const chosen = attachChoice[artifact.artifactId];
+    return targets.find((target) => target.noteId === chosen)?.noteId ?? targets[0]?.noteId;
+  }
+
+  function chooseAttach(artifact: ArtifactView, event: Event): void {
+    attachChoice = {
+      ...attachChoice,
+      [artifact.artifactId]: (event.currentTarget as HTMLSelectElement).value,
     };
   }
 
@@ -326,6 +398,16 @@
       emptyFor = artifact.artifactId;
       return;
     }
+    const attachedTo =
+      buildCard !== undefined
+        ? buildCard.noteId
+        : artifact.attachTo !== undefined
+          ? attachTargetOf(artifact)
+          : undefined;
+    if (artifact.attachTo !== undefined && buildCard === undefined && attachedTo === undefined) {
+      emptyFor = artifact.artifactId;
+      return;
+    }
     emptyFor = null;
     const prefix = prefixOf(artifact, slotId);
     const text = prefix !== '' && !typed.startsWith(prefix) ? `${prefix}${typed}` : typed;
@@ -334,7 +416,7 @@
     const target = composerSaveTarget(rule, editable);
     const extra = extraFor(artifact);
     if (target.kind === 'add') {
-      onSaveNote(artifact.artifactId, text, buildCard?.noteId, {
+      onSaveNote(artifact.artifactId, text, attachedTo, {
         ...(slotId !== undefined ? { slot: slotId } : {}),
         ...proposalAddOptions(artifact, extra),
       });
@@ -357,7 +439,13 @@
       (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
         (editable?.rule === 'lazy-consent');
     if (editable?.text === text && !metadataChanged) return;
-    onEditNote(artifact.artifactId, target.noteId, text, buildCard?.noteId, editOptions);
+    onEditNote(
+      artifact.artifactId,
+      target.noteId,
+      text,
+      buildCard?.noteId ?? editable?.attachedTo,
+      editOptions,
+    );
   }
 
   function save(event: SubmitEvent, artifact: ArtifactView): void {
@@ -401,56 +489,10 @@
     }
     saveNoteText(artifact, composer.drafts[key] ?? '');
   }
-
-  function startEditingCard(artifact: ArtifactView, card: ArtifactView): void {
-    if (card.noteId === undefined) return;
-    editingCard = card.noteId;
-    editDraft = tailOf(card.text, prefixOf(artifact, card.slot));
-    editExtra = proposalExtrasOf(card);
-  }
-
-  function cancelEditingCard(): void {
-    editingCard = null;
-    editDraft = '';
-    editExtra = { ...EMPTY_PROPOSAL_EXTRAS };
-  }
-
-  function saveCardEdit(event: SubmitEvent, artifact: ArtifactView, card: ArtifactView): void {
-    event.preventDefault();
-    if (card.noteId === undefined) return;
-    const tail = editDraft.trim();
-    if (tail === '') return;
-    const prefix = prefixOf(artifact, card.slot);
-    const text = prefix !== '' && !tail.startsWith(prefix) ? `${prefix}${tail}` : tail;
-    const options = proposalEditOptions(artifact, editExtra);
-    const metadataChanged =
-      editExtra.driver.trim() !== (card.driver ?? '') ||
-      editExtra.review.trim() !== (card.review ?? '') ||
-      (editExtra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
-        (card.rule === 'lazy-consent');
-    if (text !== card.text || metadataChanged) {
-      onEditNote(artifact.artifactId, card.noteId, text, undefined, options);
-    }
-    cancelEditingCard();
-  }
-
-  function editCardKey(event: KeyboardEvent): void {
-    event.stopPropagation();
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      cancelEditingCard();
-    }
-  }
-
-  function deleteCard(artifact: ArtifactView, card: ArtifactView): void {
-    if (card.noteId !== undefined) onDeleteNote(artifact.artifactId, card.noteId);
-  }
 </script>
 
-{#each declared as artifact (artifact.artifactId)}
+{#if active !== undefined}
+  {@const artifact = active}
   {@const slotId = slotIdOf(artifact)}
   {@const key = draftKey(artifact, slotId)}
   {@const prefix = prefixOf(artifact, slotId)}
@@ -458,422 +500,351 @@
   {@const mine = artifact.kind === 'notes' ? editableOf(artifact, slotId) : undefined}
   {@const isNote = artifact.kind === 'notes'}
   {@const buildCard = buildCardOf(artifact)}
+  {@const attachTargets = artifact.kind === 'notes' ? attachTargetsOfArtifact(artifact) : []}
+  {@const attachTarget =
+    artifact.kind === 'notes' && artifact.attachTo !== undefined && buildCard === undefined
+      ? attachTargetOf(artifact)
+      : undefined}
+  {@const canWrite =
+    buildCard !== null &&
+    (artifact.attachTo === undefined || buildCard !== undefined || attachTarget !== undefined)}
   {@const audienceLine = composerAudience({
     ...(artifact.reveal !== undefined ? { reveal: artifact.reveal } : {}),
     held: mine?.held === true,
     visibility,
+    ...(groupingKind !== undefined ? { groupingKind } : {}),
   })}
-  {@const writer = composerWriterState({
-    artifact,
-    ownPeerId,
-    roleHolders,
-    canFacilitate,
-    nameOf,
-    openSeat,
-  })}
-  <section class="step-composer flex min-w-0 flex-col gap-2" data-testid="step-composer">
-    <h3 class="label-caps opacity-80">{artifact.label}</h3>
-    {#if writer.hide}
+  {@const writer = writerOf(artifact)}
+  <section
+    class="step-composer flex min-w-0 flex-col gap-2"
+    data-testid="step-composer"
+    data-artifact={artifact.artifactId}
+  >
+    {#if declared.length > 1}
+      <div
+        class="composer-choice flex flex-wrap items-center gap-1"
+        role="group"
+        aria-label="What to write"
+        data-testid="composer-choice-group"
+      >
+        {#each declared as option (option.artifactId)}
+          <button
+            type="button"
+            class="btn btn-sm"
+            aria-pressed={option.artifactId === artifact.artifactId}
+            data-testid="composer-choice"
+            data-artifact={option.artifactId}
+            onclick={() => {
+              chosenArtifact = option.artifactId;
+            }}
+          >
+            {option.label}
+          </button>
+        {/each}
+      </div>
+    {:else}
+      <h3 class="label-caps opacity-80">{artifact.label}</h3>
+    {/if}
+    {#if writer.label !== undefined}
       <p class="text-sm opacity-75" role="status" data-testid="composer-writer-only">
         {writer.label}
       </p>
-    {:else}
-      {#if writer.label !== undefined}
-        <p class="text-sm opacity-75" role="status" data-testid="composer-writer-only">
-          {writer.label}
-        </p>
+    {/if}
+    <fieldset class="contents" disabled={writer.disabled}>
+      {#if artifact.kind === 'notes' && artifact.slots !== undefined && artifact.slots.length > 0}
+        <label class="flex min-w-0 flex-col gap-1">
+          <span class="label-caps text-base-content/70">Slot</span>
+          <select
+            class="select select-sm max-w-full"
+            data-testid="note-slot"
+            data-artifact={artifact.artifactId}
+            value={slotId}
+            onchange={(event) => changeSlot(artifact, event)}
+          >
+            {#each artifact.slots as slot (slot.id)}
+              <option value={slot.id}>{slot.label}</option>
+            {/each}
+          </select>
+        </label>
       {/if}
-      <fieldset class="contents" disabled={writer.disabled}>
-        {#if artifact.kind === 'notes' && artifact.slots !== undefined && artifact.slots.length > 0}
+
+      {#if artifact.kind === 'notes' && artifact.attachTo !== undefined && buildCard === undefined}
+        {#if attachTargets.length === 0}
+          <p class="text-sm opacity-75" role="status" data-testid="composer-attach-empty">
+            Nothing to hang on yet.
+          </p>
+        {:else}
           <label class="flex min-w-0 flex-col gap-1">
-            <span class="label-caps opacity-70">Slot</span>
+            <span class="label-caps text-base-content/70">Hang on</span>
             <select
               class="select select-sm max-w-full"
-              data-testid="note-slot"
+              data-testid="note-attach-target"
               data-artifact={artifact.artifactId}
-              value={slotId}
-              onchange={(event) => changeSlot(artifact, event)}
+              value={attachTarget}
+              onchange={(event) => chooseAttach(artifact, event)}
             >
-              {#each artifact.slots as slot (slot.id)}
-                <option value={slot.id}>{slot.label}</option>
+              {#each attachTargets as target (target.noteId)}
+                <option value={target.noteId}>{target.text}</option>
               {/each}
             </select>
           </label>
         {/if}
+      {/if}
 
-        {#if buildCard !== undefined}
-          <section class="rounded-box bg-base-200 p-3" data-testid="build-card">
-            <p class="label-caps opacity-80">The card handed to you this round</p>
-            {#if buildCard === null}
-              <p class="text-sm opacity-80" data-testid="build-card-empty">
-                No card was handed to you this round; there were fewer cards than writers.
-              </p>
+      {#if buildCard !== undefined}
+        <section class="rounded-box bg-base-200 p-3" data-testid="build-card">
+          <p class="label-caps opacity-80">The card handed to you this round</p>
+          {#if buildCard === null}
+            <p class="text-sm opacity-80" data-testid="build-card-empty">
+              No card was handed to you this round; there were fewer cards than writers.
+            </p>
+          {:else}
+            <p class="text-lg leading-snug font-semibold" data-testid="build-card-text">
+              {buildCard.text}
+            </p>
+          {/if}
+        </section>
+      {/if}
+
+      <form
+        onsubmit={(event) => save(event, artifact)}
+        class="composer-form flex flex-col gap-2"
+        class:has-due={artifact.kind === 'commitment' && artifact.due === true}
+      >
+        <div class="composer-main flex flex-wrap items-end gap-2">
+          <label class="composer-field min-w-0 flex-1">
+            <span class="sr-only">{artifact.label}</span>
+            {#if artifact.kind === 'list'}
+              <input
+                class="input w-full text-base"
+                type="text"
+                placeholder={composerPlaceholder(artifact, {
+                  bare: coarsePointer || viewPrefs.column,
+                })}
+                data-testid="artifact-input"
+                data-artifact={artifact.artifactId}
+                bind:this={fieldEls[key]}
+                bind:value={composer.drafts[key]}
+                maxlength="280"
+              />
             {:else}
-              <p class="text-lg leading-snug font-semibold" data-testid="build-card-text">
-                {buildCard.text}
-              </p>
-            {/if}
-          </section>
-        {/if}
-
-        <form
-          onsubmit={(event) => save(event, artifact)}
-          class="composer-form flex flex-col gap-2"
-          class:has-due={artifact.kind === 'commitment' && artifact.due === true}
-        >
-          <div class="flex flex-wrap items-end gap-2">
-            <label class="composer-field min-w-0 flex-1">
-              <span class="sr-only">{artifact.label}</span>
-              {#if artifact.kind === 'list'}
-                <input
-                  class="input w-full text-base"
-                  type="text"
-                  placeholder="Add to the list… Enter to add"
-                  data-testid="artifact-input"
-                  data-artifact={artifact.artifactId}
-                  bind:this={fieldEls[key]}
-                  bind:value={composer.drafts[key]}
-                  maxlength="280"
-                />
-              {:else}
-                <span class="flex items-start gap-0">
-                  {#if prefix !== ''}
-                    <span
-                      class="self-start pt-3 pl-3 text-base leading-snug opacity-75 select-none"
-                      data-testid="composer-prefix"
-                    >
-                      {prefix}
-                    </span>
-                  {/if}
-                  <textarea
-                    class="textarea max-h-40 min-h-12 w-full grow [field-sizing:content] text-base"
-                    class:pl-1={prefix !== ''}
-                    data-testid={isNote ? 'note-input' : 'artifact-input'}
-                    data-artifact={artifact.artifactId}
-                    data-note-composer={isNote ? artifact.artifactId : undefined}
-                    placeholder={buildCard !== undefined
-                      ? 'Build on the card above… Enter to save'
-                      : artifact.kind === 'commitment'
-                        ? 'My next step… Enter to save'
-                        : rule?.multiple === true
-                          ? 'Add a card… Enter to add'
-                          : 'Write it… Enter to save'}
-                    disabled={buildCard === null}
-                    bind:this={fieldEls[key]}
-                    bind:value={composer.drafts[key]}
-                    onkeydown={(event) => submitOnEnter(event)}
-                    maxlength="2000"
-                    rows="1"></textarea>
+              {#if prefix !== ''}
+                <span
+                  class="composer-prefix text-base leading-snug opacity-75 select-none"
+                  data-testid="composer-prefix"
+                >
+                  {prefix}
                 </span>
               {/if}
-            </label>
-            {#if isNote}
-              <span class="composer-pickers flex items-center gap-1">
-                <InkMenu ink={$preferredInk} onPick={chooseInk} />
-                <EmojiPicker
-                  target={() => fieldEls[key] ?? null}
-                  onInput={(value) => {
-                    composer.drafts[key] = value;
-                  }}
-                />
-                <SymbolPicker
-                  disabled={buildCard === null}
-                  onPick={(symbol) => saveNoteText(artifact, symbol)}
-                />
-              </span>
-            {:else if artifact.kind === 'list'}
+              <textarea
+                class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
+                data-testid={isNote ? 'note-input' : 'artifact-input'}
+                data-artifact={artifact.artifactId}
+                data-note-composer={isNote ? artifact.artifactId : undefined}
+                placeholder={composerPlaceholder(artifact, {
+                  buildCard: buildCard !== undefined,
+                  multiple: rule?.multiple === true,
+                  bare: coarsePointer || viewPrefs.column,
+                })}
+                disabled={!canWrite}
+                bind:this={fieldEls[key]}
+                bind:value={composer.drafts[key]}
+                onkeydown={(event) => submitOnEnter(event)}
+                maxlength="2000"
+                rows="1"></textarea>
+            {/if}
+          </label>
+          {#if isNote}
+            <span class="composer-pickers flex items-center gap-1">
+              <InkMenu ink={$preferredInk} onPick={chooseInk} />
               <EmojiPicker
                 target={() => fieldEls[key] ?? null}
                 onInput={(value) => {
                   composer.drafts[key] = value;
                 }}
               />
-            {/if}
-            {#if artifact.kind === 'commitment' && artifact.due === true}
-              <label class="composer-due flex min-w-0 flex-col gap-1">
-                <span class="label-caps opacity-70">By when (optional)</span>
+              <SymbolPicker
+                disabled={!canWrite}
+                onPick={(symbol) => saveNoteText(artifact, symbol)}
+              />
+            </span>
+          {:else if artifact.kind === 'list'}
+            <EmojiPicker
+              target={() => fieldEls[key] ?? null}
+              onInput={(value) => {
+                composer.drafts[key] = value;
+              }}
+            />
+          {/if}
+          {#if artifact.kind === 'commitment' && artifact.due === true}
+            <label class="composer-due flex min-w-0 flex-col gap-1">
+              <span class="label-caps text-base-content/70">By when (optional)</span>
+              <input
+                type="date"
+                class="input input-sm w-auto self-start"
+                data-testid="commitment-due-input"
+                data-artifact={artifact.artifactId}
+                bind:value={composer.dueDrafts[artifact.artifactId]}
+                onkeydown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  (event.currentTarget as HTMLInputElement).form?.requestSubmit();
+                }}
+              />
+            </label>
+          {/if}
+          <button
+            type="submit"
+            class="btn btn-primary btn-circle"
+            aria-label={artifact.kind === 'list' ? 'Add' : 'Save'}
+            data-testid={isNote ? 'save-note' : 'artifact-save'}
+            disabled={!canWrite}
+          >
+            <Plus size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {#if isNote && proposalHasExtras(artifact) && !writer.disabled}
+          <div
+            class="composer-extras grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-end gap-2"
+            data-testid="proposal-extra-fields"
+            data-artifact={artifact.artifactId}
+          >
+            {#if artifact.driverLine === true}
+              <label class="flex min-w-0 flex-col gap-1">
+                <span class="label-caps whitespace-nowrap text-base-content/70">
+                  Driver (optional)
+                </span>
                 <input
-                  type="date"
-                  class="input input-sm w-auto self-start"
-                  data-testid="commitment-due-input"
+                  type="text"
+                  class="input input-sm w-full"
+                  maxlength="280"
+                  placeholder="What situation does this answer?"
+                  data-testid="proposal-driver-input"
                   data-artifact={artifact.artifactId}
-                  bind:value={composer.dueDrafts[artifact.artifactId]}
-                  onkeydown={(event) => {
-                    if (event.key !== 'Enter') return;
-                    event.preventDefault();
-                    (event.currentTarget as HTMLInputElement).form?.requestSubmit();
-                  }}
+                  value={extraFor(artifact).driver}
+                  oninput={(event) =>
+                    setExtra(artifact.artifactId, {
+                      driver: (event.currentTarget as HTMLInputElement).value,
+                    })}
                 />
               </label>
             {/if}
-            <button
-              type="submit"
-              class="btn btn-primary btn-circle"
-              aria-label={artifact.kind === 'list' ? 'Add' : 'Save'}
-              data-testid={isNote ? 'save-note' : 'artifact-save'}
-              disabled={buildCard === null}
-            >
-              <Plus size={20} aria-hidden="true" />
-            </button>
-          </div>
-          {#if isNote && proposalHasExtras(artifact) && !writer.disabled}
-            <div
-              class="flex flex-wrap items-end gap-2"
-              data-testid="proposal-extra-fields"
-              data-artifact={artifact.artifactId}
-            >
-              {#if artifact.driverLine === true}
-                <label class="flex min-w-0 flex-1 flex-col gap-1">
-                  <span class="label-caps opacity-70">Driver (optional)</span>
-                  <input
-                    type="text"
-                    class="input input-sm w-full"
-                    maxlength="280"
-                    placeholder="What situation does this answer?"
-                    data-testid="proposal-driver-input"
-                    data-artifact={artifact.artifactId}
-                    value={extraFor(artifact).driver}
-                    oninput={(event) =>
-                      setExtra(artifact.artifactId, {
-                        driver: (event.currentTarget as HTMLInputElement).value,
-                      })}
-                  />
-                </label>
-              {/if}
-              {#if artifact.reviewable === true}
-                <label class="flex min-w-0 flex-col gap-1">
-                  <span class="label-caps opacity-70">Review date (optional, UTC)</span>
-                  <input
-                    type="date"
-                    class="input input-sm w-auto self-start"
-                    data-testid="proposal-review-input"
-                    data-artifact={artifact.artifactId}
-                    value={extraFor(artifact).review}
-                    oninput={(event) =>
-                      setExtra(artifact.artifactId, {
-                        review: (event.currentTarget as HTMLInputElement).value,
-                      })}
-                  />
-                </label>
-              {/if}
-              {#if (artifact.rules ?? []).includes('lazy-consent')}
-                <label class="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    class="checkbox checkbox-sm"
-                    data-testid="proposal-rule-input"
-                    data-artifact={artifact.artifactId}
-                    checked={extraFor(artifact).rule}
-                    onchange={(event) =>
-                      setExtra(artifact.artifactId, {
-                        rule: (event.currentTarget as HTMLInputElement).checked,
-                      })}
-                  />
-                  <span>Tag this as the room’s lazy-consent rule</span>
-                </label>
-              {/if}
-            </div>
-          {/if}
-        </form>
-        {#if emptyFor === artifact.artifactId}
-          <p class="text-sm text-error" role="alert" data-testid="composer-empty">
-            Type something first. Enter saves it.
-          </p>
-        {/if}
-
-        {#if rule?.multiple === true && rule.cards.length > 0}
-          <div class="flex min-h-0 flex-col gap-1" data-testid="composer-cards">
-            <p class="label-caps opacity-70">Your cards ({rule.cards.length})</p>
-            <ul class="composer-cards-list flex flex-col gap-1">
-              {#each rule.cards as card (card.noteId ?? card.text)}
-                <li
-                  class="rounded-box bg-base-200 px-2 py-1.5"
-                  data-testid="composer-card"
-                  data-note={card.noteId}
-                >
-                  {#if editingCard === card.noteId}
-                    <form
-                      class="flex flex-col gap-2"
-                      onsubmit={(event) => saveCardEdit(event, artifact, card)}
-                    >
-                      <div class="flex items-end gap-1">
-                        <label class="min-w-0 flex-1">
-                          <span class="sr-only">Edit {artifact.label}</span>
-                          <textarea
-                            class="textarea textarea-sm w-full text-base"
-                            data-testid="composer-card-edit"
-                            data-note={card.noteId}
-                            data-note-edit={isNote ? '' : undefined}
-                            rows="1"
-                            maxlength="2000"
-                            bind:this={editFieldEls[card.noteId ?? card.text]}
-                            bind:value={editDraft}
-                            onkeydown={(event) => editCardKey(event)}></textarea>
-                        </label>
-                        <EmojiPicker
-                          target={() => editFieldEls[card.noteId ?? card.text] ?? null}
-                          onInput={(value) => {
-                            editDraft = value;
-                          }}
-                        />
-                        <button
-                          type="submit"
-                          class="btn btn-primary btn-xs"
-                          data-testid="composer-card-save"
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs"
-                          onclick={cancelEditingCard}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      {#if isNote && proposalHasExtras(artifact)}
-                        <div
-                          class="flex flex-wrap items-end gap-2"
-                          data-testid="composer-card-extra-fields"
-                          data-artifact={artifact.artifactId}
-                          data-note={card.noteId}
-                        >
-                          {#if artifact.driverLine === true}
-                            <label class="flex min-w-0 flex-1 flex-col gap-1">
-                              <span class="label-caps opacity-70">Driver (optional)</span>
-                              <input
-                                type="text"
-                                class="input input-sm w-full"
-                                maxlength="280"
-                                placeholder="What situation does this answer?"
-                                data-testid="proposal-edit-driver-input"
-                                data-note={card.noteId}
-                                value={editExtra.driver}
-                                oninput={(event) =>
-                                  (editExtra = {
-                                    ...editExtra,
-                                    driver: (event.currentTarget as HTMLInputElement).value,
-                                  })}
-                              />
-                            </label>
-                          {/if}
-                          {#if artifact.reviewable === true}
-                            <label class="flex min-w-0 flex-col gap-1">
-                              <span class="label-caps opacity-70">Review date (optional, UTC)</span>
-                              <input
-                                type="date"
-                                class="input input-sm w-auto self-start"
-                                data-testid="proposal-edit-review-input"
-                                data-note={card.noteId}
-                                value={editExtra.review}
-                                oninput={(event) =>
-                                  (editExtra = {
-                                    ...editExtra,
-                                    review: (event.currentTarget as HTMLInputElement).value,
-                                  })}
-                              />
-                            </label>
-                          {/if}
-                          {#if (artifact.rules ?? []).includes('lazy-consent')}
-                            <label class="flex items-center gap-2 text-sm">
-                              <input
-                                type="checkbox"
-                                class="checkbox checkbox-sm"
-                                data-testid="proposal-edit-rule-input"
-                                data-note={card.noteId}
-                                checked={editExtra.rule}
-                                onchange={(event) =>
-                                  (editExtra = {
-                                    ...editExtra,
-                                    rule: (event.currentTarget as HTMLInputElement).checked,
-                                  })}
-                              />
-                              <span>Tag this as the room’s lazy-consent rule</span>
-                            </label>
-                          {/if}
-                        </div>
-                      {/if}
-                    </form>
-                  {:else}
-                    <div class="flex items-start justify-between gap-2">
-                      <div class="min-w-0">
-                        <p
-                          class="text-base leading-snug whitespace-pre-wrap"
-                          data-testid="composer-card-text"
-                        >
-                          {card.text}
-                        </p>
-                        {#if card.driver !== undefined}
-                          <p class="text-xs opacity-70" data-testid="composer-card-driver">
-                            {card.driver}
-                          </p>
-                        {/if}
-                        {#if card.review !== undefined}
-                          <p class="text-xs opacity-70" data-testid="composer-card-review">
-                            review {card.review}
-                          </p>
-                        {/if}
-                      </div>
-                      <span class="flex shrink-0 gap-1">
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs"
-                          data-testid="composer-card-edit-start"
-                          data-note={card.noteId}
-                          onclick={() => startEditingCard(artifact, card)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-xs"
-                          data-testid="composer-card-delete"
-                          data-note={card.noteId}
-                          onclick={() => deleteCard(artifact, card)}
-                        >
-                          Delete
-                        </button>
-                      </span>
-                    </div>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
+            {#if artifact.reviewable === true}
+              <label class="flex min-w-0 flex-col gap-1">
+                <span class="label-caps text-base-content/70">Review date (optional, UTC)</span>
+                <input
+                  type="date"
+                  class="input input-sm w-full"
+                  data-testid="proposal-review-input"
+                  data-artifact={artifact.artifactId}
+                  value={extraFor(artifact).review}
+                  oninput={(event) =>
+                    setExtra(artifact.artifactId, {
+                      review: (event.currentTarget as HTMLInputElement).value,
+                    })}
+                />
+              </label>
+            {/if}
+            {#if (artifact.rules ?? []).includes('lazy-consent')}
+              <label class="proposal-rule-field flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  class="checkbox"
+                  data-testid="proposal-rule-input"
+                  data-artifact={artifact.artifactId}
+                  checked={extraFor(artifact).rule}
+                  onchange={(event) =>
+                    setExtra(artifact.artifactId, {
+                      rule: (event.currentTarget as HTMLInputElement).checked,
+                    })}
+                />
+                <span>Tag this as the room’s lazy-consent rule</span>
+              </label>
+            {/if}
           </div>
         {/if}
-      </fieldset>
+      </form>
+      {#if emptyFor === artifact.artifactId}
+        <p class="text-sm text-error" role="alert" data-testid="composer-empty">
+          Type something first. Enter saves it.
+        </p>
+      {/if}
+    </fieldset>
 
-      <div class="flex flex-wrap items-center gap-2 text-sm opacity-70" data-testid="step-audience">
-        {#if (mine && fullText(artifact, composer.drafts[key] ?? '') === mine.text) || (savedKey === key && (composer.drafts[key] ?? '') === '')}
-          <span data-testid="answer-saved">Saved.</span>
-        {:else if mine}
-          <span>Enter saves the change.</span>
-        {/if}
-        <AudienceTag audience={audienceLine.audience} label={audienceLine.label} plain />
-      </div>
-    {/if}
+    <div
+      class="flex flex-wrap items-center gap-2 text-sm text-base-content/75"
+      data-testid="step-audience"
+    >
+      {#if (mine && fullText(artifact, composer.drafts[key] ?? '') === mine.text) || (savedKey === key && (composer.drafts[key] ?? '') === '')}
+        <span data-testid="answer-saved">Saved.</span>
+      {:else if mine}
+        <span>Enter saves the change.</span>
+      {/if}
+      <AudienceTag audience={audienceLine.audience} label={audienceLine.label} plain />
+    </div>
   </section>
-{/each}
+{/if}
+
+{#if declared.length === 0 && hiddenLabels.length > 0}
+  <section class="step-composer flex min-w-0 flex-col gap-2" data-testid="step-composer">
+    <p class="text-sm opacity-75" role="status" data-testid="composer-writer-only">
+      {hiddenLabels[0]}
+    </p>
+  </section>
+{/if}
 
 <style>
   .step-composer {
     container-type: inline-size;
     container-name: composer;
   }
-  /* In a narrow column the date and + leave the promise field a few characters: give the
-     field its own row and let the date and + sit beneath it. */
+  .composer-field {
+    display: flex;
+    flex: 1 1 14rem;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .composer-prefix {
+    display: block;
+  }
+  /* In a narrow column the pickers and + wrap under a full-width writing field, and the date
+     gets its own row so the promise field is never a few characters wide. */
+  @container composer (max-width: 28rem) {
+    .composer-main .composer-field {
+      flex-basis: 100%;
+    }
+  }
   @container composer (max-width: 24rem) {
     .composer-form.has-due .composer-field {
       flex: 1 1 100%;
     }
   }
-  /* A long list never squeezes the step words above or fills a phone: it scrolls inside. */
-  .composer-cards-list {
-    max-height: min(14rem, 30dvh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+  /* Disabled fields read as inert in both themes, never as a white active field. */
+  .step-composer fieldset:disabled :is(.input, .textarea, .select) {
+    background-color: color-mix(in oklab, var(--color-base-content) 4%, var(--color-base-100));
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    border-color: color-mix(in oklab, var(--color-base-content) 28%, transparent);
+    opacity: 1;
+  }
+  .step-composer fieldset:disabled :is(.input, .textarea, .select)::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 62%, transparent);
+    opacity: 1;
   }
   .composer-pickers {
     flex: none;
+  }
+  /* The lazy-consent checkbox is a 24px field; its label row is the hit area (28px, 44px on a
+   * phone or coarse pointer). */
+  .proposal-rule-field {
+    min-height: 1.75rem;
+    cursor: pointer;
+  }
+  @media (max-width: 47.99rem), (pointer: coarse) {
+    .proposal-rule-field {
+      min-height: 2.75rem;
+    }
+  }
+  :global(.stage[data-column]) .proposal-rule-field {
+    min-height: 2.75rem;
   }
 </style>

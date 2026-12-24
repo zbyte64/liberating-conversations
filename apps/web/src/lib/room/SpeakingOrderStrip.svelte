@@ -171,7 +171,7 @@
 {#if shown}
   {#if (part === 'all' || part === 'live') && (mode === 'active' || mode === 'prearmed')}
     <section
-      class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 px-3 py-2"
+      class="speaking-order flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 px-3 py-2"
       aria-label="Speaking round"
       data-testid="speaking-order"
       data-active={model.active}
@@ -333,7 +333,7 @@
     </section>
   {:else if (part === 'all' || part === 'disclosure') && mode === 'disclosure'}
     <details
-      class="text-sm"
+      class="speaking-order text-sm"
       bind:open={disclosureOpen}
       data-testid="speaking-order"
       data-active="false"
@@ -348,3 +348,16 @@
     </details>
   {/if}
 {/if}
+
+<style>
+  /* The speaking round's Start and Set are a step's main actions: 44px tall in the column
+   * view and on a coarse pointer, like the board's composer controls. */
+  :global(.stage[data-column]) .speaking-order :is(.btn, .input) {
+    min-height: 2.75rem;
+  }
+  @media (pointer: coarse) {
+    .speaking-order :is(.btn, .input) {
+      min-height: 2.75rem;
+    }
+  }
+</style>

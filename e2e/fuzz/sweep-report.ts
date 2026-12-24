@@ -23,6 +23,11 @@ interface SweepFailure {
   readonly toContext?: string | null;
   readonly dw?: number | null;
   readonly dh?: number | null;
+  readonly page?: string | null;
+  readonly selector?: string | null;
+  readonly text?: string | null;
+  readonly rects?: readonly { x: number; y: number; width: number; height: number }[] | null;
+  readonly count?: number;
 }
 
 interface SweepResult {
@@ -52,8 +57,19 @@ const CHECKS = [
   'content',
   'card-contract',
   'coverage',
+  'occlusion',
+  'containment',
+  'contrast',
+  'targets',
+  'affordance',
+  'face-rule',
+  'content-sanity',
+  'stale-draft',
+  'privacy',
   'navigation/other',
 ] as const;
+
+const KNOWN_CHECKS = new Set<string>(CHECKS.filter((check) => check !== 'navigation/other'));
 
 const escapeHtml = (text: string): string =>
   text.replace(
@@ -110,6 +126,11 @@ const bucket = (delta: number): number => Math.max(8, Math.round(Math.abs(delta)
 
 /** check + surface transition + context transition + dimension change in 8px buckets. */
 const signatureOf = (failure: SweepFailure): string => {
+  // A visual check's selector is its shared surface (e.g. `p.step-prompt` covered by a
+  // diagram across many structures); the geometry fields carry no meaning for it.
+  if (failure.selector !== undefined && failure.selector !== null && failure.selector !== '') {
+    return `${failure.check} | ${failure.selector}`;
+  }
   const geometry = geometryOf(failure);
   const changed: string[] = [];
   if (geometry.dw !== null && Math.abs(geometry.dw) > 2) {
@@ -177,14 +198,7 @@ const matrixRows = results
     const href = evidenceHref(result.structureId);
     const cells = CHECKS.map((check) => {
       const matches = result.failures.filter((failure) =>
-        check === 'navigation/other'
-          ? failure.check !== 'persistence' &&
-            failure.check !== 'size-own' &&
-            failure.check !== 'size-others' &&
-            failure.check !== 'content' &&
-            failure.check !== 'card-contract' &&
-            failure.check !== 'coverage'
-          : failure.check === check,
+        check === 'navigation/other' ? !KNOWN_CHECKS.has(failure.check) : failure.check === check,
       );
       const failed = matches.length > 0;
       const title = failed ? (matches[0]?.message ?? 'failed') : 'pass';

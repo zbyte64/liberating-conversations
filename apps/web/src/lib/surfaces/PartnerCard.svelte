@@ -48,6 +48,10 @@
   const notesLabel = $derived(
     view.artifacts.find((artifact) => artifact.artifactId === notesId)?.label ?? 'Notes',
   );
+  /** Phones and the column view have no Enter habit; keep the hint to the artifact. */
+  const notesPlaceholder = $derived(
+    column ? 'What partners told me…' : 'What partners told me… Enter to post',
+  );
 
   let mySeat = $state<HTMLDivElement | null>(null);
   let stage = $state<HTMLDivElement | null>(null);
@@ -84,7 +88,7 @@
     <p class="partner-trio" role="status" data-testid="partner-trio">You three meet this round.</p>
   {/if}
 
-  <div class="pair-stage" bind:this={stage}>
+  <div class="pair-stage" class:trio bind:this={stage}>
     <div
       class="seat me"
       style:background={NOTE_COLORS[colorIndexOf(ownPeerId, view.roster)]}
@@ -92,25 +96,23 @@
     >
       <span data-testid="partner-me">{ownName}</span>
     </div>
-    <!-- The time is the room's top line; between the two seats only the conversation. -->
-    <span
-      class="h-0.5 w-[clamp(1.5rem,6cqi,4rem)] rounded-full bg-base-content/40"
-      aria-hidden="true"
-    ></span>
-    {#if partners.length > 0}
-      {#each partners as partner (partner.peer)}
-        <div
-          class="seat them"
-          data-testid="partner-name"
-          data-peer={partner.peer}
-          style:background={NOTE_COLORS[colorIndexOf(partner.peer, view.roster)]}
-        >
-          <span>{partner.name}</span>
-        </div>
-      {/each}
+    <!-- The time is the room's top line; between each pair of seats only the conversation. -->
+    {#each partners as partner (partner.peer)}
+      <span
+        class="pair-link h-0.5 w-[clamp(1.5rem,6cqi,4rem)] rounded-full bg-base-content/40"
+        aria-hidden="true"
+      ></span>
+      <div
+        class="seat them"
+        data-testid="partner-name"
+        data-peer={partner.peer}
+        style:background={NOTE_COLORS[colorIndexOf(partner.peer, view.roster)]}
+      >
+        <span>{partner.name}</span>
+      </div>
     {:else}
       <p class="partner-none" data-testid="partner-none">You are on your own for now.</p>
-    {/if}
+    {/each}
   </div>
 
   <p class="sr-only" data-testid="partner-round">
@@ -148,17 +150,19 @@
         groupId={notesId}
         label={notesLabel}
         count={cards.length}
+        noun="card"
       />
       <NoteBoard
         {cards}
         {ownPeerId}
         roster={view.roster}
         stepId={view.stepId}
+        stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
         audience={audience.audience}
         audienceLabel={audience.label}
         testId="partner-board"
         composerArtifact={notesId}
-        composerPlaceholder="What partners told me… Enter to post"
+        composerPlaceholder={notesPlaceholder}
         emptyText="Anything worth remembering from the conversation."
         onAdd={(text) => onSaveNote(notesId, text)}
         onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
@@ -172,7 +176,7 @@
 <style>
   .partner-trio {
     margin: 0;
-    font-size: 0.9375rem;
+    font-size: 1rem;
     font-weight: 600;
     text-align: center;
   }
@@ -191,8 +195,34 @@
     flex: 1 0 auto;
     min-height: 0;
   }
+  /* A trio shares one row on a board: every seat is joined to the next, and no connector is
+     left dangling at the end of a wrapped row. */
+  @media (min-width: 48rem) {
+    .partner-card:not([data-column]) .pair-stage {
+      flex-wrap: nowrap;
+    }
+    /* Three connected tiles share the row, so they keep a less towering height. */
+    .partner-card:not([data-column]) .pair-stage.trio .seat {
+      min-height: clamp(7rem, 24cqh, 13rem);
+    }
+  }
   .partner-card[data-column] .pair-stage {
     flex: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .partner-card[data-column] .pair-link {
+    align-self: center;
+    width: 0.125rem;
+    height: 1.25rem;
+  }
+  .partner-card[data-column] .seat {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    min-height: 5.5rem;
+    padding: 0.85rem;
+    font-size: 1.5rem;
   }
   /* On a phone the seats stack inside the card at a sane height. */
   @media (max-width: 47.99rem) {
@@ -205,6 +235,10 @@
       min-height: 5.5rem;
       padding: 0.85rem;
       font-size: 1.5rem;
+    }
+    .partner-card:not([data-column]) .pair-link {
+      width: 0.125rem;
+      height: 1.25rem;
     }
     .partner-card :global(.board-frame) {
       min-height: 9rem;

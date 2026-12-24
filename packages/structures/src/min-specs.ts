@@ -113,7 +113,7 @@ export const minSpecs: StructureInput = {
           kind: { kind: 'notes' },
           scope: 'participant',
           carry: 'group',
-          label: 'My max specs',
+          label: 'Max specs',
         },
       ],
       visibility: 'group',

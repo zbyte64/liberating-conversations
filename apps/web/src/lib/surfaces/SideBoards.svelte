@@ -142,197 +142,210 @@
   {@const key = boardControlKey(board.id, note.noteId)}
   {@const symbols = symbolsOf(note.text)}
   <li
-    class="board-note note-face"
-    class:addressed
-    class:retired
-    data-testid="board-note"
+    class="board-note-unit note-unit"
+    data-testid="board-note-unit"
     data-note={note.noteId}
-    data-status={note.status ?? 'open'}
-    data-zone={note.zone ?? ''}
-    style:background={inkOfCard(note, roster)}
-    style:--tilt="{tiltOf(note.noteId)}deg"
+    data-note-id={note.noteId}
   >
-    {#if editingNote === note.noteId}
-      <form class="board-edit-form" onsubmit={(event) => saveEdit(event, board.id, note.noteId)}>
-        <label class="sr-only" for={`board-edit-${note.noteId}`}>Edit note</label>
-        <textarea
-          id={`board-edit-${note.noteId}`}
-          class="textarea textarea-sm w-full text-base"
-          data-testid="board-edit-input"
-          data-note-edit
-          rows="2"
-          maxlength="2000"
-          bind:value={editDraft}
-          onkeydown={(event) => editKey(event)}></textarea>
-        <div class="flex gap-2">
-          <button type="submit" class="btn btn-xs btn-primary" data-testid="board-edit-save">
-            Save
-          </button>
-          <button type="button" class="btn btn-xs btn-ghost" onclick={() => (editingNote = null)}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    {:else}
-      {#if symbols !== null}
-        <p class="board-note-text note-text symbol-text">
-          <span class="symbol-glyphs" aria-hidden="true">
-            {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+    <div
+      class="board-note note-face"
+      class:addressed
+      class:retired
+      data-testid="board-note"
+      data-note={note.noteId}
+      data-note-id={note.noteId}
+      data-status={note.status ?? 'open'}
+      data-zone={note.zone ?? ''}
+      style:background={inkOfCard(note, roster)}
+      style:--tilt="{tiltOf(note.noteId)}deg"
+    >
+      {#if editingNote === note.noteId}
+        <form
+          class="board-edit-form note-edit-tools"
+          onsubmit={(event) => saveEdit(event, board.id, note.noteId)}
+        >
+          <label class="sr-only" for={`board-edit-${note.noteId}`}>Edit note</label>
+          <textarea
+            id={`board-edit-${note.noteId}`}
+            class="textarea textarea-sm w-full text-base"
+            data-testid="board-edit-input"
+            data-note-edit
+            rows="2"
+            maxlength="2000"
+            bind:value={editDraft}
+            onkeydown={(event) => editKey(event)}></textarea>
+          <div class="flex gap-2">
+            <button type="submit" class="btn btn-xs btn-primary" data-testid="board-edit-save">
+              Save
+            </button>
+            <button type="button" class="btn btn-xs" onclick={() => (editingNote = null)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      {:else}
+        {#if symbols !== null}
+          <p class="board-note-text note-text symbol-text">
+            <span class="symbol-glyphs" aria-hidden="true">
+              {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+            </span>
+            <span class="sr-only">{note.text}</span>
+          </p>
+        {:else}
+          <p class="board-note-text note-text">{note.text}</p>
+        {/if}
+      {/if}
+      <footer class="note-foot">
+        <span class="note-author">{note.ownerName}</span>
+        {#if note.status}
+          <span class="note-tag" data-testid="board-note-status">{note.status}</span>
+        {/if}
+        {#if retired && note.statusByName}
+          <span class="note-tag" data-testid="board-note-retired-by">
+            retired by {note.statusByName}
           </span>
-          <span class="sr-only">{note.text}</span>
-        </p>
-      {:else}
-        <p class="board-note-text note-text">{note.text}</p>
-      {/if}
-    {/if}
-    <footer class="note-foot">
-      <span class="note-author">{note.ownerName}</span>
-      {#if note.status}
-        <span class="note-tag" data-testid="board-note-status">{note.status}</span>
-      {/if}
-      {#if retired && note.statusByName}
-        <span class="note-tag" data-testid="board-note-retired-by">
-          retired by {note.statusByName}
-        </span>
-      {/if}
-      {#if note.review}
-        <span class="note-tag" data-testid="board-note-review">review {note.review} (UTC)</span>
-      {/if}
-      {#if note.reviewByName}
-        <span class="note-tag" data-testid="board-note-review-by">
-          review set by {note.reviewByName}
-        </span>
-      {/if}
-      {#if note.kept}
-        <span class="note-tag" data-testid="board-note-kept">kept</span>
-      {/if}
-    </footer>
-    <div class="board-note-actions">
-      {#if retired}
-        <button
-          type="button"
-          class="btn btn-xs"
-          data-testid="board-restore"
-          onclick={() => onMarkBoardNote(board.id, note.noteId, null)}
-        >
-          Restore
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="btn btn-xs"
-          data-testid="board-mark"
-          onclick={() => onMarkBoardNote(board.id, note.noteId, addressed ? null : 'addressed')}
-        >
-          {addressed ? 'Reopen' : 'Mark addressed'}
-        </button>
-        {#if pendingRetire === key}
+        {/if}
+        {#if note.review}
+          <span class="note-tag" data-testid="board-note-review">review {note.review} (UTC)</span>
+        {/if}
+        {#if note.reviewByName}
+          <span class="note-tag" data-testid="board-note-review-by">
+            review set by {note.reviewByName}
+          </span>
+        {/if}
+        {#if note.kept}
+          <span class="note-tag" data-testid="board-note-kept">kept</span>
+        {/if}
+      </footer>
+    </div>
+    <div class="board-note-strip note-strip" data-testid="board-note-strip">
+      <div class="board-note-actions">
+        {#if retired}
           <button
             type="button"
             class="btn btn-xs"
-            data-testid="board-retire-confirm"
-            onclick={() => clickRetire(board.id, note.noteId)}
+            data-testid="board-restore"
+            onclick={() => onMarkBoardNote(board.id, note.noteId, null)}
           >
-            Confirm retire
-          </button>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost"
-            data-testid="board-retire-cancel"
-            onclick={() => (pendingRetire = null)}
-          >
-            Cancel
+            Restore
           </button>
         {:else}
           <button
             type="button"
-            class="btn btn-xs btn-ghost"
-            data-testid="board-retire"
-            onclick={() => clickRetire(board.id, note.noteId)}
+            class="btn btn-xs"
+            data-testid="board-mark"
+            onclick={() => onMarkBoardNote(board.id, note.noteId, addressed ? null : 'addressed')}
           >
-            Retire
+            {addressed ? 'Reopen' : 'Mark addressed'}
+          </button>
+          {#if pendingRetire === key}
+            <button
+              type="button"
+              class="btn btn-xs"
+              data-testid="board-retire-confirm"
+              onclick={() => clickRetire(board.id, note.noteId)}
+            >
+              Confirm retire
+            </button>
+            <button
+              type="button"
+              class="btn btn-xs"
+              data-testid="board-retire-cancel"
+              onclick={() => (pendingRetire = null)}
+            >
+              Cancel
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="btn btn-xs"
+              data-testid="board-retire"
+              onclick={() => clickRetire(board.id, note.noteId)}
+            >
+              Retire
+            </button>
+          {/if}
+        {/if}
+        {#if board.keep && note.owner === ownPeerId}
+          <button
+            type="button"
+            class="btn btn-xs"
+            class:btn-primary={note.kept === true}
+            aria-pressed={note.kept === true}
+            data-testid="board-keep"
+            onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
+          >
+            Keep for next time
           </button>
         {/if}
-      {/if}
-      {#if board.keep && note.owner === ownPeerId}
-        <button
-          type="button"
-          class="btn btn-xs"
-          class:btn-primary={note.kept === true}
-          aria-pressed={note.kept === true}
-          data-testid="board-keep"
-          onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
-        >
-          Keep for next time
-        </button>
-      {/if}
-      {#if onSetBoardReview}
-        <label class="board-control">
-          <span class="sr-only">Review date for this note (UTC)</span>
-          <input
-            type="date"
-            class="input input-xs"
-            data-testid="board-review-date"
-            data-note={note.noteId}
-            title="Review date (UTC)"
-            value={reviewInputValue(reviewDrafts[key], note.review)}
-            oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
-          />
-        </label>
-        <button
-          type="button"
-          class="btn btn-xs"
-          data-testid="board-review-set"
-          disabled={reviewDrafts[key] === undefined}
-          onclick={() => saveReview(board.id, note.noteId)}
-        >
-          Set review date (UTC)
-        </button>
-      {/if}
-      {#if board.zones !== undefined && board.zones.length > 0 && onMoveBoardNote}
-        <label class="board-control">
-          <span class="sr-only">Zone for this note</span>
-          <select
-            class="select select-xs"
-            data-testid="board-zone-select"
-            data-note={note.noteId}
-            value={note.zone ?? ''}
-            onchange={(event) => {
-              event.currentTarget.value = setZoneFromSelect(
-                board.id,
-                note.noteId,
-                event.currentTarget.value,
-                note.zone,
-              );
-            }}
+        {#if onSetBoardReview}
+          <label class="board-control">
+            <span class="sr-only">Review date for this note (UTC)</span>
+            <input
+              type="date"
+              class="input input-xs"
+              data-testid="board-review-date"
+              data-note={note.noteId}
+              title="Review date (UTC)"
+              value={reviewInputValue(reviewDrafts[key], note.review)}
+              oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
+            />
+          </label>
+          <button
+            type="button"
+            class="btn btn-xs"
+            data-testid="board-review-set"
+            disabled={reviewDrafts[key] === undefined}
+            onclick={() => saveReview(board.id, note.noteId)}
           >
-            <option value="">No zone</option>
-            {#each board.zones as zone (zone.id)}
-              <option value={zone.id}>{zone.label}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if note.owner === ownPeerId && !note.imported}
-        <button
-          type="button"
-          class="btn btn-xs btn-ghost"
-          data-testid="board-edit"
-          onclick={() => startEdit(note.noteId, note.text)}
-        >
-          Edit
-        </button>
-      {/if}
-      {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
-        <button
-          type="button"
-          class="btn btn-xs btn-ghost"
-          data-testid="board-delete"
-          onclick={() => onDeleteBoardNote(board.id, note.noteId)}
-        >
-          Delete
-        </button>
-      {/if}
+            Set review date (UTC)
+          </button>
+        {/if}
+        {#if board.zones !== undefined && board.zones.length > 0 && onMoveBoardNote}
+          <label class="board-control">
+            <span class="sr-only">Zone for this note</span>
+            <select
+              class="select select-xs"
+              data-testid="board-zone-select"
+              data-note={note.noteId}
+              value={note.zone ?? ''}
+              onchange={(event) => {
+                event.currentTarget.value = setZoneFromSelect(
+                  board.id,
+                  note.noteId,
+                  event.currentTarget.value,
+                  note.zone,
+                );
+              }}
+            >
+              <option value="">No zone</option>
+              {#each board.zones as zone (zone.id)}
+                <option value={zone.id}>{zone.label}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#if note.owner === ownPeerId && !note.imported}
+          <button
+            type="button"
+            class="btn btn-xs"
+            data-testid="board-edit"
+            onclick={() => startEdit(note.noteId, note.text)}
+          >
+            Edit
+          </button>
+        {/if}
+        {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
+          <button
+            type="button"
+            class="btn btn-xs"
+            data-testid="board-delete"
+            onclick={() => onDeleteBoardNote(board.id, note.noteId)}
+          >
+            Delete
+          </button>
+        {/if}
+      </div>
     </div>
   </li>
 {/snippet}
@@ -457,8 +470,8 @@
   }
   .board-summary {
     margin: 0;
-    font-size: 0.8rem;
-    opacity: 0.7;
+    font-size: 0.75rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .board {
     display: flex;
@@ -474,13 +487,13 @@
     justify-content: space-between;
     gap: 0.5rem;
     margin: 0;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     opacity: 0.85;
   }
   .board-open {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     letter-spacing: 0;
     text-transform: none;
     font-variant-numeric: tabular-nums;
@@ -488,13 +501,13 @@
   }
   .board-prompt {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     opacity: 0.75;
   }
   .board-rule {
     margin: 0;
-    font-size: 0.8rem;
-    opacity: 0.7;
+    font-size: 0.75rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .board-zones {
     display: grid;
@@ -532,15 +545,15 @@
   }
   .board-retired-label {
     margin: 0;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    opacity: 0.7;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .side-board-empty {
     margin: 0;
-    font-size: 0.85rem;
-    opacity: 0.65;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .board-notes {
     display: flex;
@@ -550,24 +563,40 @@
     padding: 0;
     list-style: none;
   }
-  .board-note {
+  .board-note-unit {
     width: min(100%, var(--note-w));
+    max-width: none;
+  }
+  .side-boards[data-column] .board-note-unit {
+    width: 100%;
+  }
+  .board-note {
+    width: 100%;
     max-width: none;
     min-height: var(--note-min-h);
   }
   .side-boards[data-column] .board-note {
-    width: 100%;
     min-height: 0;
   }
+  /* The step widgets sit in the strip under the face, aligned to the face's left edge. */
+  .board-note-strip {
+    width: 100%;
+    margin-inline: 0;
+  }
+  .side-boards[data-column] .board-note-strip {
+    width: 100%;
+    margin-inline: 0;
+  }
+  /* A closed entry recedes through its desaturated paper, never through dimming its text. */
   .board-note.addressed {
-    opacity: 0.72;
+    filter: saturate(0.78);
   }
   .board-note.addressed .board-note-text {
     text-decoration: line-through;
     text-decoration-thickness: 1px;
   }
   .board-note.retired {
-    opacity: 0.6;
+    filter: saturate(0.55);
   }
   .board-note-actions {
     display: flex;
@@ -587,5 +616,11 @@
     display: flex;
     align-items: flex-end;
     gap: 0.5rem;
+  }
+  /* On a touch screen the strip's controls are 44px tall, like every other surface action. */
+  @media (pointer: coarse) {
+    .board-note-actions :is(.btn, .input, .select) {
+      min-height: 2.75rem;
+    }
   }
 </style>

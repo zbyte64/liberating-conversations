@@ -15,7 +15,7 @@ export const CRITICAL_UNCERTAINTIES_BOARD_SVG = `<svg xmlns="http://www.w3.org/2
     [data-zone][data-occupied] .quadrant { fill-opacity: 0.06; }
     [data-zone][data-active] .quadrant { fill: var(--accent); fill-opacity: 0.18; }
     [data-zone][data-lit] .quadrant { fill: var(--accent); fill-opacity: 0.1; }
-    .spot { fill: var(--accent); fill-opacity: 0.09; stroke: var(--ink); stroke-opacity: 0.42; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease, stroke-width 180ms ease; }
+    .spot { fill: var(--ink); fill-opacity: 0.04; stroke: var(--ink); stroke-opacity: 0.42; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease, stroke-width 180ms ease; }
     [data-zone][data-occupied] .spot { fill-opacity: 0.16; stroke-opacity: 0.58; }
     [data-zone][data-active] .spot { fill: var(--accent); fill-opacity: 0.26; stroke: var(--ink); stroke-opacity: 0.8; stroke-width: 3; stroke-dasharray: none; }
     [data-zone][data-lit] .spot { fill: var(--accent); fill-opacity: 0.24; stroke: var(--ink); stroke-opacity: 1; stroke-width: 3; stroke-dasharray: none; }
@@ -23,9 +23,9 @@ export const CRITICAL_UNCERTAINTIES_BOARD_SVG = `<svg xmlns="http://www.w3.org/2
     .axes { fill: none; stroke: var(--ink); stroke-opacity: 0.58; stroke-width: 3; stroke-linecap: round; }
     .axis-sketch { fill: none; stroke: var(--ink); stroke-opacity: 0.16; stroke-width: 1.5; stroke-linecap: round; }
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.36; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .zone-label { fill: var(--ink); fill-opacity: 0.74; font-size: 18px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
-    .spot-label { fill: var(--ink); fill-opacity: 0.64; font-size: 15px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-opacity: 0.85; stroke-linejoin: round; }
-    .axis-title { fill: var(--ink); fill-opacity: 0.82; font-size: 19px; font-weight: 700; letter-spacing: 0.03em; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
+    .zone-label { fill: var(--ink); fill-opacity: 0.84; font-size: 28px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 6px; stroke-opacity: 0.85; stroke-linejoin: round; }
+    .spot-label { fill: var(--ink); fill-opacity: 0.78; font-size: 26px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
+    .axis-title { fill: var(--ink); fill-opacity: 0.86; font-size: 28px; font-weight: 700; letter-spacing: 0.03em; paint-order: stroke; stroke: var(--paper); stroke-width: 6px; stroke-opacity: 0.85; stroke-linejoin: round; }
   </style>
   <rect class="paper" x="4" y="4" width="792" height="492" rx="26" />
   <g data-zone="top-left"><rect class="quadrant" x="0" y="0" width="400" height="250" /></g>
