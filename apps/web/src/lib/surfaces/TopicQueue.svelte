@@ -290,7 +290,7 @@
         {#each entries as entry (entry.card.noteId)}
           {@const isCurrent = entry.card.noteId === queue.currentNoteId}
           {@const symbols = symbolsOf(entry.card.text)}
-          <li>
+          <li class="topic-unit">
             <article
               class="topic-card note-face"
               class:current={isCurrent}
@@ -303,9 +303,6 @@
               style:background={inkOfCard(entry.card, view.roster)}
               style:--tilt="{tiltOf(entry.card.noteId)}deg"
             >
-              {#if isCurrent}
-                <span class="note-tag topic-now" data-testid="topic-now">Now</span>
-              {/if}
               <p class="topic-card-text note-text" data-testid="topic-card-text">
                 {#if symbols}
                   <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
@@ -314,6 +311,42 @@
                   {entry.card.text}
                 {/if}
               </p>
+              <footer class="topic-card-foot note-foot">
+                <span class="note-author topic-author">{entry.card.ownerName}</span>
+                {#if showVotes}
+                  <span class="topic-votes" data-testid="topic-votes">
+                    {entry.votes}
+                    {entry.votes === 1 ? 'vote' : 'votes'}
+                  </span>
+                {/if}
+                {#if canVote}
+                  {@const dotted = myDotOn(entry.card)}
+                  <button
+                    type="button"
+                    class="topic-dot"
+                    class:on={dotted}
+                    data-testid="topic-dot"
+                    data-note={entry.card.noteId}
+                    aria-pressed={dotted}
+                    aria-label={dotted ? 'Take your dot back' : `Give a dot to ${entry.card.text}`}
+                    disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      castDot(entry.card);
+                    }}
+                  >
+                    <span class="dot-mark" aria-hidden="true"></span>
+                    {#if dotted}
+                      <span class="sr-only">Your dot</span>
+                    {/if}
+                  </button>
+                {/if}
+              </footer>
+            </article>
+            <div class="note-strip">
+              {#if isCurrent}
+                <span class="note-tag topic-now" data-testid="topic-now">Now</span>
+              {/if}
               {#if effectiveTopicMeta(entry.card, view.topicDefaults)}
                 <p class="topic-meta" data-testid="topic-meta">
                   {effectiveTopicMeta(entry.card, view.topicDefaults)}
@@ -370,38 +403,7 @@
                   </label>
                 </div>
               {/if}
-              <footer class="topic-card-foot note-foot">
-                <span class="note-author topic-author">{entry.card.ownerName}</span>
-                {#if showVotes}
-                  <span class="topic-votes" data-testid="topic-votes">
-                    {entry.votes}
-                    {entry.votes === 1 ? 'vote' : 'votes'}
-                  </span>
-                {/if}
-                {#if canVote}
-                  {@const dotted = myDotOn(entry.card)}
-                  <button
-                    type="button"
-                    class="topic-dot"
-                    class:on={dotted}
-                    data-testid="topic-dot"
-                    data-note={entry.card.noteId}
-                    aria-pressed={dotted}
-                    aria-label={dotted ? 'Take your dot back' : `Give a dot to ${entry.card.text}`}
-                    disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
-                    onclick={(event) => {
-                      event.stopPropagation();
-                      castDot(entry.card);
-                    }}
-                  >
-                    <span class="dot-mark" aria-hidden="true"></span>
-                    {#if dotted}
-                      <span class="sr-only">Your dot</span>
-                    {/if}
-                  </button>
-                {/if}
-              </footer>
-            </article>
+            </div>
           </li>
         {/each}
       </ul>
@@ -437,6 +439,7 @@
         id="topic-composer-input"
         class="textarea w-full text-base"
         data-testid="topic-input"
+        data-note-composer={topicArtifactId}
         rows="2"
         maxlength="2000"
         placeholder="Write a topic you want to talk about… Enter to add"
@@ -676,6 +679,18 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .topic-unit {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .topic-unit .note-strip {
+    width: 100%;
+  }
+  .topic-card {
+    min-height: var(--note-min-h);
   }
   .topic-card.current {
     outline: 3px solid var(--color-base-content);

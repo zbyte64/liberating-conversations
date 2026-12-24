@@ -368,8 +368,16 @@ caps belong to labels.
 **Sticky note** is the universal artifact: every structure, the summary and the result panels show a
 contribution as this card. Only the layout around it changes (grid, column, ladder, diagram). A
 card has its ink, dark text, a paper shadow, a 0.85rem / 0.95rem padding, the note radius and one
-type size. Cards size to their text up to a cap. Where a layout needs a smaller footprint, the card
-shows fewer lines and opens on tap; its type never shrinks. One note is one card: results never
+type size. Cards are the same size everywhere (`--note-w` wide and `--note-min-h` tall at
+minimum; in the column view one `--note-col-w` width, centred, with `--note-col-min-h`), so a note
+keeps its shape from one step to the next; only a card placed on a diagram scales with it. The
+face holds only the note: its text, author line and the per-note icons (reply, dot, colour, tear).
+A step's own widgets (consent buttons, scores, placement sliders, status and outcome tags, link
+pickers, help threads) sit in a strip attached under the face, so the face never changes size
+when the step does. A person's notes stay in view for the whole structure: on a step that does
+not show them, they appear read-only under "Your notes" on the poster. Where a layout needs a
+smaller footprint, the card shows fewer lines and opens on tap; its type never shrinks. One note
+is one card: results never
 merge several notes into one card. The provenance mark (the rung it was born on) sits in the card's
 foot. A card that another person has just added gets an amber ring until it is touched or about
 four seconds pass. A held or kept card has a dashed hairline and an "Only you" tag (an eye-off

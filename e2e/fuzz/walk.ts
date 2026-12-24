@@ -24,6 +24,21 @@
  *   it next;
  * - everybody sees the same place in the string as the facilitator, a guest who reloads comes
  *   back to it, and a guest admitted mid-session lands on it;
+ * - a post-it a person posted stays visible on their page on every later step and round of the
+ *   structure and appears in its summary; every viewer who sees it keeps the same shape, size,
+ *   ink and author, and its summary card names its author (marker notes, timeline cards); a
+ *   facilitator's framing card and a note a surface renders as text/chips rather than a card
+ *   face are checked at post time and count for coverage, but are not size-tracked;
+ * - a marker note is posted through a `data-note-composer="<artifactId>"` field on the board or
+ *   composer (Enter, else its commit button); a slot or seat a composer needs first is picked
+ *   and recorded as a select or click, while `data-note-edit` fields edit one existing card and
+ *   are never markers;
+ * - a structure sweep counts a step as needing a marker only when a present person could write
+ *   a participant-scoped notes artifact there (a `writer: 'facilitator'` artifact is the
+ *   facilitator's, a `writer: 'role'` artifact needs the role holder or a taken seat); an
+ *   artifact the person can write with no composer is a coverage failure;
+ * - a structure sweep collects those note failures and walks on to the summary, throwing them
+ *   together at the end and writing sweep/<structureId>.json for the sweep report;
  * - no page throws an uncaught error, and no page shows the room's error, removal or
  *   degraded-host panels.
  */
@@ -123,6 +138,8 @@ export type Action = {
   | { readonly kind: 'join' }
   | { readonly kind: 'advance'; readonly via: AdvanceVia }
   | { readonly kind: 'change-next'; readonly structureId: string }
+  /** A protected marker note, posted by its owner on a participant-scoped notes artifact. */
+  | { readonly kind: 'mark'; readonly text: string }
 );
 
 /** Everything a run decided: enough to replay it. */
@@ -297,6 +314,10 @@ interface Candidate {
   readonly options?: number;
   /** The button that commits a text field (its form's submit, or a nearby save / add). */
   readonly commit?: Target;
+  /** The notes artifact a composer field posts to (`data-note-composer`). */
+  readonly composer?: string;
+  /** An empty required choice beside a composer, with the first real option to pick. */
+  readonly choice?: { readonly target: Target; readonly index: number };
 }
 
 /**
@@ -304,128 +325,178 @@ interface Candidate {
  * into, drag or draw on. The facilitator's console, the rail and the sheets are out of reach:
  * moving the room on is the driver's job, not a random gesture's.
  */
-async function enumerate(page: Page): Promise<Candidate[]> {
-  return page.evaluate((roots) => {
-    const DENY =
-      /^(next-structure|advance-step|finish-|end-structure|start-session|export-|copy-|session-export|history-|save-history|console-toggle|time-left|rail-|builder-)/;
-    const INTERACTIVE = [
-      'button',
-      'input',
-      'textarea',
-      'select',
-      '[contenteditable="true"]',
-      '[role="button"]',
-      'canvas',
-      '[data-testid="drawing-page"]',
-      '[data-testid$="-card"]',
-      '[data-testid$="-node"]',
-      '[data-testid$="-dot"]',
-      '[data-testid$="-dot-mine"]',
-    ].join(',');
-    const DRAGGABLE = /(-card|-node|-dot|-dot-mine)$/;
-    const visible = (element: Element): boolean => {
-      const box = element.getBoundingClientRect();
-      return (
-        box.width >= 2 &&
-        box.height >= 2 &&
-        element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-      );
-    };
-    const enabled = (element: Element): boolean =>
-      !(element as HTMLButtonElement).disabled &&
-      element.getAttribute('aria-disabled') !== 'true' &&
-      element.closest('[inert], fieldset:disabled') === null;
-    const selectorOf = (element: Element): string => {
-      const testid = element.getAttribute('data-testid');
-      if (testid) return `[data-testid="${CSS.escape(testid)}"]`;
-      const tag = element.tagName.toLowerCase();
-      if (tag === 'input') {
-        const type = element.getAttribute('type');
-        return type ? `input[type="${CSS.escape(type)}"]` : 'input:not([type])';
-      }
-      if ((element as HTMLElement).isContentEditable) return '[contenteditable="true"]';
-      if (tag !== 'button' && element.getAttribute('role') === 'button') return '[role="button"]';
-      return tag;
-    };
-    const targetOf = (rootName: string, root: Element, element: Element) => {
-      const selector = selectorOf(element);
-      const label =
-        element.getAttribute('data-testid') ??
-        element.getAttribute('aria-label') ??
-        (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
-      return {
-        root: rootName as 'board' | 'composer',
-        selector,
-        nth: [...root.querySelectorAll(selector)].indexOf(element),
-        label: label || selector,
-      };
-    };
-    const commitOf = (rootName: string, root: Element, field: Element) => {
-      const form = field.closest('form');
-      let button: Element | null =
-        form?.querySelector('button[type="submit"], button:not([type])') ?? null;
-      for (let scope = field.parentElement, up = 0; !button && scope && up < 3; up += 1) {
-        button = scope.querySelector(
-          'button[data-testid$="-save"], button[data-testid$="-add"], button[data-testid$="send-button"]',
+async function enumerate(page: Page, markers: readonly string[] = []): Promise<Candidate[]> {
+  return page.evaluate(
+    ({ roots, markers }) => {
+      const DENY =
+        /^(next-structure|advance-step|finish-|end-structure|start-session|export-|copy-|session-export|history-|save-history|console-toggle|time-left|rail-|builder-)/;
+      const INTERACTIVE = [
+        'button',
+        'input',
+        'textarea',
+        'select',
+        '[contenteditable="true"]',
+        '[role="button"]',
+        'canvas',
+        '[data-testid="drawing-page"]',
+        '[data-testid$="-card"]',
+        '[data-testid$="-node"]',
+        '[data-testid$="-dot"]',
+        '[data-testid$="-dot-mine"]',
+      ].join(',');
+      const DRAGGABLE = /(-card|-node|-dot|-dot-mine)$/;
+      const visible = (element: Element): boolean => {
+        const box = element.getBoundingClientRect();
+        return (
+          box.width >= 2 &&
+          box.height >= 2 &&
+          element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
         );
-        scope = scope.parentElement;
-      }
-      if (!button || !root.contains(button) || !visible(button) || !enabled(button)) return;
-      return targetOf(rootName, root, button);
-    };
-    const out: Candidate[] = [];
-    for (const [rootName, selector] of Object.entries(roots)) {
-      const root = document.querySelector(selector);
-      if (!root) continue;
-      for (const element of root.querySelectorAll(INTERACTIVE)) {
-        if (!visible(element) || element.closest('a')) continue;
-        const testid = element.getAttribute('data-testid') ?? '';
-        if (DENY.test(testid)) continue;
+      };
+      const enabled = (element: Element): boolean =>
+        !(element as HTMLButtonElement).disabled &&
+        element.getAttribute('aria-disabled') !== 'true' &&
+        element.closest('[inert], fieldset:disabled') === null;
+      const selectorOf = (element: Element): string => {
+        const testid = element.getAttribute('data-testid');
+        if (testid) return `[data-testid="${CSS.escape(testid)}"]`;
         const tag = element.tagName.toLowerCase();
-        const type = (element.getAttribute('type') ?? '').toLowerCase();
-        const target = targetOf(rootName, root, element);
-        if (testid === 'drawing-page' || tag === 'canvas') {
-          out.push({ kind: 'draw', target });
-          continue;
+        if (tag === 'input') {
+          const type = element.getAttribute('type');
+          return type ? `input[type="${CSS.escape(type)}"]` : 'input:not([type])';
         }
-        const pressable = tag === 'button' || element.getAttribute('role') === 'button';
-        if (DRAGGABLE.test(testid)) out.push({ kind: 'drag', target });
-        if (!enabled(element)) continue;
-        if (
-          tag === 'textarea' ||
-          (element as HTMLElement).isContentEditable ||
-          (tag === 'input' && ['', 'text', 'search', 'email', 'url', 'tel'].includes(type))
-        ) {
-          const commit = commitOf(rootName, root, element);
-          out.push({ kind: 'fill', target, ...(commit ? { commit } : {}) });
-        } else if (tag === 'input' && type === 'number') {
-          out.push({ kind: 'number', target });
-        } else if (tag === 'input' && type === 'range') {
-          const input = element as HTMLInputElement;
-          out.push({
-            kind: 'range',
-            target,
-            min: Number(input.min || 0),
-            max: Number(input.max || 100),
-            step: Number(input.step || 1) || 1,
-          });
-        } else if (tag === 'input' && ['date', 'time', 'datetime-local'].includes(type)) {
-          out.push({ kind: 'date', target, inputType: type });
-        } else if (tag === 'input' && ['checkbox', 'radio'].includes(type)) {
-          out.push({ kind: 'click', target });
-        } else if (tag === 'select') {
-          out.push({
-            kind: 'select',
-            target,
-            options: (element as HTMLSelectElement).options.length,
-          });
-        } else if (pressable) {
-          out.push({ kind: 'click', target });
+        if ((element as HTMLElement).isContentEditable) return '[contenteditable="true"]';
+        if (tag !== 'button' && element.getAttribute('role') === 'button') return '[role="button"]';
+        return tag;
+      };
+      const targetOf = (rootName: string, root: Element, element: Element) => {
+        const selector = selectorOf(element);
+        const label =
+          element.getAttribute('data-testid') ??
+          element.getAttribute('aria-label') ??
+          (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        return {
+          root: rootName as 'board' | 'composer',
+          selector,
+          nth: [...root.querySelectorAll(selector)].indexOf(element),
+          label: label || selector,
+        };
+      };
+      const commitOf = (rootName: string, root: Element, field: Element) => {
+        const form = field.closest('form');
+        let button: Element | null =
+          form?.querySelector('button[type="submit"], button:not([type])') ?? null;
+        for (let scope = field.parentElement, up = 0; !button && scope && up < 3; up += 1) {
+          button = scope.querySelector(
+            'button[data-testid$="-save"], button[data-testid$="-add"], button[data-testid$="send-button"]',
+          );
+          scope = scope.parentElement;
+        }
+        if (!button || !root.contains(button) || !visible(button)) return;
+        return targetOf(rootName, root, button);
+      };
+      const choiceOf = (rootName: string, root: Element, field: Element) => {
+        let scope: Element | null = field.closest('form') ?? field.parentElement;
+        let select: HTMLSelectElement | null = null;
+        for (let up = 0; scope && up < 4 && select === null; up += 1) {
+          for (const candidate of scope.querySelectorAll('select')) {
+            const element = candidate as HTMLSelectElement;
+            if (
+              visible(element) &&
+              enabled(element) &&
+              element.value === '' &&
+              element.options.length > 1
+            ) {
+              select = element;
+              break;
+            }
+          }
+          scope = scope.parentElement;
+        }
+        if (!select) return;
+        const index = [...select.options].findIndex(
+          (option) => option.value !== '' && !option.disabled,
+        );
+        if (index < 0) return;
+        return { target: targetOf(rootName, root, select), index };
+      };
+      const out: Candidate[] = [];
+      for (const [rootName, selector] of Object.entries(roots)) {
+        const root = document.querySelector(selector);
+        if (!root) continue;
+        for (const element of root.querySelectorAll(INTERACTIVE)) {
+          if (!visible(element) || element.closest('a')) continue;
+          const testid = element.getAttribute('data-testid') ?? '';
+          if (DENY.test(testid)) continue;
+          const tag = element.tagName.toLowerCase();
+          const type = (element.getAttribute('type') ?? '').toLowerCase();
+          const card = element.closest('.sticky-note, .note-face');
+          if (
+            card !== null &&
+            markers.some((marker) => (card.textContent ?? '').includes(marker))
+          ) {
+            continue;
+          }
+          const fieldValue =
+            element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
+              ? element.value
+              : (element as HTMLElement).isContentEditable
+                ? (element.textContent ?? '')
+                : '';
+          if (fieldValue.includes('KEEP ')) continue;
+          const target = targetOf(rootName, root, element);
+          if (testid === 'drawing-page' || tag === 'canvas') {
+            out.push({ kind: 'draw', target });
+            continue;
+          }
+          const pressable = tag === 'button' || element.getAttribute('role') === 'button';
+          if (DRAGGABLE.test(testid)) out.push({ kind: 'drag', target });
+          if (!enabled(element)) continue;
+          if (
+            tag === 'textarea' ||
+            (element as HTMLElement).isContentEditable ||
+            (tag === 'input' && ['', 'text', 'search', 'email', 'url', 'tel'].includes(type))
+          ) {
+            const commit = commitOf(rootName, root, element);
+            const composer = element.getAttribute('data-note-composer');
+            const choice = choiceOf(rootName, root, element);
+            out.push({
+              kind: 'fill',
+              target,
+              ...(commit ? { commit } : {}),
+              ...(composer !== null && composer !== '' ? { composer } : {}),
+              ...(choice ? { choice } : {}),
+            });
+          } else if (tag === 'input' && type === 'number') {
+            out.push({ kind: 'number', target });
+          } else if (tag === 'input' && type === 'range') {
+            const input = element as HTMLInputElement;
+            out.push({
+              kind: 'range',
+              target,
+              min: Number(input.min || 0),
+              max: Number(input.max || 100),
+              step: Number(input.step || 1) || 1,
+            });
+          } else if (tag === 'input' && ['date', 'time', 'datetime-local'].includes(type)) {
+            out.push({ kind: 'date', target, inputType: type });
+          } else if (tag === 'input' && ['checkbox', 'radio'].includes(type)) {
+            out.push({ kind: 'click', target });
+          } else if (tag === 'select') {
+            out.push({
+              kind: 'select',
+              target,
+              options: (element as HTMLSelectElement).options.length,
+            });
+          } else if (pressable) {
+            out.push({ kind: 'click', target });
+          }
         }
       }
-    }
-    return out;
-  }, ROOTS);
+      return out;
+    },
+    { roots: ROOTS, markers },
+  );
 }
 
 const WEIGHTS: Record<Kind, number> = {
@@ -451,12 +522,28 @@ export class InvariantError extends Error {
 
 // --- The string the room runs --------------------------------------------------------------
 
+interface PlanArtifact {
+  readonly id: string;
+  readonly kind: string;
+  readonly scope: string;
+  readonly carry?: string;
+  readonly writer?: 'facilitator' | 'role';
+  readonly readOnly?: boolean;
+}
+
 interface PlanStep {
+  readonly id: string;
   readonly title: string;
   readonly rounds: number;
   readonly grouping: { readonly kind: string };
-  readonly roles?: { readonly pick: string };
+  readonly roles?: {
+    readonly round?: number;
+    readonly pick: string;
+    readonly seats?: number;
+    readonly sameAs?: string;
+  };
   readonly skipWhenWhole?: boolean;
+  readonly artifacts?: readonly PlanArtifact[];
 }
 
 interface Plan {
@@ -502,6 +589,130 @@ interface Seat {
   checked: number;
 }
 
+/** One protected note a person posted, with the structure it must persist through. */
+interface Marker {
+  readonly text: string;
+  /** 1-based position of the structure in the string, as the room shows it. */
+  readonly structureIndex: number;
+  readonly structureId: string;
+  readonly structureTitle: string;
+  readonly who: number;
+  /** A facilitator framing card (purpose, worst result, statement), not a participant post-it. */
+  readonly framing?: boolean;
+  /** A note the surface renders as text/chips rather than a card face (network map). */
+  readonly loose?: boolean;
+}
+
+type CardContext = 'placed' | 'column' | 'flow';
+
+type NoteCheck =
+  'persistence' | 'size-own' | 'size-others' | 'content' | 'card-contract' | 'coverage';
+
+interface StepVisit {
+  readonly sx: number;
+  readonly title: string;
+  readonly participantNotes: boolean;
+}
+
+interface StructureCoverage {
+  markersPosted: number;
+  readonly markerSteps: string[];
+  readonly reached: Map<number, StepVisit>;
+  statesObserved: number;
+}
+
+/** One collected invariant failure of a structure sweep, as written to sweep/<id>.json. */
+interface SweepFailure {
+  readonly at: string;
+  readonly check: NoteCheck | 'navigation/other';
+  readonly who: number | null;
+  readonly message: string;
+  readonly fromSurface: string | null;
+  readonly toSurface: string | null;
+  readonly fromContext: CardContext | null;
+  readonly toContext: CardContext | null;
+  readonly dw: number | null;
+  readonly dh: number | null;
+}
+
+/** One measured card, and the conditions under which it may be compared to the next. */
+interface MarkerObservation {
+  readonly page: Page;
+  readonly load: number;
+  readonly structureIndex: number;
+  readonly surface: string;
+  readonly width: number;
+  readonly height: number;
+  readonly context: CardContext;
+}
+
+/** What one card showed for the "one card, one note" contract. */
+interface CardContract {
+  readonly nestedCard: boolean;
+  readonly otherMarkers: readonly string[];
+}
+
+/** What one page showed for a marker card at one observation. */
+interface CardInfo {
+  readonly surface: string;
+  readonly width: number;
+  readonly height: number;
+  readonly context: CardContext;
+  readonly ink: string;
+  readonly text: string;
+  readonly author: string | null;
+}
+
+interface CardInspection {
+  readonly info: CardInfo;
+  readonly contract: CardContract;
+  readonly image?: Buffer;
+}
+
+interface TimelineEntry extends CardInfo {
+  readonly at: string;
+  readonly step: string | null;
+  readonly round: number | null;
+  readonly viewer: string;
+  readonly viewerWho: number;
+  readonly image: string;
+}
+
+interface MarkerTimeline {
+  readonly marker: Marker;
+  readonly slug: string;
+  readonly entries: TimelineEntry[];
+  readonly images: Map<string, Buffer>;
+}
+
+/** A surface root's data-testid inside the board; generic when none matches. */
+const SURFACE_SELECTOR =
+  ':is(.surface, .template-surface, .drawing-surface, .placement-surface, .spec-sieve, .mill, .value-chain-map, .score-board, .side-boards-surface, .grid-board, .chain-ladder, .spot, .troika, .topic-queue)';
+
+function slugOf(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'marker'
+  );
+}
+
+/** The one error a sweep throws after collecting every note failure it saw. */
+class CollectedInvariantError extends InvariantError {
+  override name = 'InvariantError';
+}
+
+/** A deterministic seed from a structure id, so a sweep's text is stable across runs. */
+function seedOf(text: string): number {
+  let hash = 2166136261;
+  for (const char of text) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 interface ShotRow {
   readonly seq: number;
   readonly at: string;
@@ -511,7 +722,9 @@ interface ShotRow {
 
 export type FuzzMode =
   | { readonly kind: 'random'; readonly seed: number }
-  | { readonly kind: 'replay'; readonly label: string; readonly fuzzCase: FuzzCase };
+  | { readonly kind: 'replay'; readonly label: string; readonly fuzzCase: FuzzCase }
+  /** One shipped structure, deterministic, no random gestures: the note-persistence sweep. */
+  | { readonly kind: 'structure'; readonly structureId: string };
 
 export async function runFuzz(
   browser: Browser,
@@ -519,7 +732,12 @@ export async function runFuzz(
   mode: FuzzMode,
   settings: FuzzSettings = settingsFromEnv(),
 ): Promise<void> {
-  const run = new Run(browser, testInfo, mode, settings);
+  // The per-structure sweep walks without random gestures, reloads, joins or change-next.
+  const effective =
+    mode.kind === 'structure'
+      ? { ...settings, maxGestures: 0, reloadChance: 0, joinChance: 0, changeNextChance: 0 }
+      : settings;
+  const run = new Run(browser, testInfo, mode, effective);
   try {
     await run.play();
   } catch (error) {
@@ -561,17 +779,36 @@ class Run {
   readonly #peerToWho = new Map<string, number>();
   /** Each person's recorded author ink, by persona index (stable across reloads). */
   readonly #inks = new Map<number, string>();
+  /** The structure a deterministic sweep builds, when the run is one. */
+  readonly #structureId: string | undefined;
+  /** Marker notes posted in the running structure, and their last measured card size. */
+  readonly #markers: Marker[] = [];
+  readonly #observations = new Map<string, MarkerObservation>();
+  /** Each persona's page load count: a reload exempts the next size comparison. */
+  readonly #loads = new Map<number, number>();
+  /** A sweep's collected note failures, and the marker timelines for its card evidence. */
+  readonly #failures: SweepFailure[] = [];
+  readonly #timelines = new Map<string, MarkerTimeline>();
+  readonly #lastInk = new Map<string, string>();
+  readonly #timelineFailMarkers = new Set<string>();
+  #currentAt = 'start';
+  #timelinesPersisted = false;
+  /** Sweep coverage: markers posted and the states/steps each structure reached. */
+  readonly #coverage = new Map<number, StructureCoverage>();
+  /** Which persona took a seat, keyed by `structureIndex:seatKey` (roles and their sameAs steps). */
+  readonly #seatTakers = new Map<string, number>();
 
   constructor(browser: Browser, testInfo: TestInfo, mode: FuzzMode, settings: FuzzSettings) {
     this.#browser = browser;
     this.#testInfo = testInfo;
     this.#settings = settings;
+    this.#structureId = mode.kind === 'structure' ? mode.structureId : undefined;
     if (mode.kind === 'random') {
       this.#seed = mode.seed;
       this.#rng = new Rng(mode.seed);
       this.#out = path.join(settings.out, String(mode.seed));
       this.#seats = this.#randomRoom().map((persona) => ({ persona, logs: [], checked: 0 }));
-    } else {
+    } else if (mode.kind === 'replay') {
       if (mode.fuzzCase.version !== 1) throw new Error(`unknown case version in ${mode.label}`);
       this.#seed = mode.fuzzCase.seed;
       this.#rng = new Rng(mode.fuzzCase.seed);
@@ -580,6 +817,22 @@ class Run {
       this.#replay = mode.fuzzCase.actions;
       this.#builder = [...mode.fuzzCase.builder];
       this.#stringFile = mode.fuzzCase.stringFile;
+    } else {
+      this.#seed = seedOf(mode.structureId);
+      this.#rng = new Rng(this.#seed);
+      this.#out = path.join(settings.out, `structure-${mode.structureId}`);
+      this.#seats = [
+        {
+          persona: { name: 'Hosty', device: 'desktop', colorScheme: 'light', late: false },
+          logs: [],
+          checked: 0,
+        },
+        {
+          persona: { name: 'Ada', device: 'phone', colorScheme: 'light', late: false },
+          logs: [],
+          checked: 0,
+        },
+      ];
     }
     mkdirSync(this.#out, { recursive: true });
   }
@@ -667,6 +920,19 @@ class Run {
         `replay ended with ${this.#replay.length - this.#cursor} recorded actions left (next at ${this.#replay[this.#cursor]?.at})`,
       );
     }
+    if (this.#structureId !== undefined) this.#checkCoverage();
+    if (this.#structureId !== undefined && this.#failures.length > 0) {
+      throw new CollectedInvariantError(
+        [
+          `structure sweep ${this.#structureId}: ${this.#failures.length} note invariant failure(s)`,
+          ...this.#failures.map(
+            (failure) => `  [${failure.check}] at ${failure.at}: ${failure.message}`,
+          ),
+        ].join('\n'),
+      );
+    }
+    if (this.#structureId !== undefined) this.#writeSweep('passed', []);
+    if (this.#structureId !== undefined || this.#settings.shots) this.#persistTimelines();
     this.#report('passed');
   }
 
@@ -693,6 +959,7 @@ class Run {
 
   async #playState(view: View): Promise<void> {
     const at = this.#key(view);
+    this.#currentAt = at;
     this.#states += 1;
     if (this.#replay) {
       for (;;) {
@@ -729,8 +996,10 @@ class Run {
           await this.#do({ at, who, kind: 'reload' });
         }
       }
-      if (view.kind === 'step') await this.#facilitate(at);
+      if (view.kind === 'step' && this.#structureId === undefined) await this.#facilitate(at);
     }
+
+    if (view.kind === 'step') await this.#postMarkers(view, at);
 
     const turns = rng.shuffle(
       this.#present.flatMap(({ who }) =>
@@ -798,6 +1067,927 @@ class Run {
     }
   }
 
+  // --- Marker notes -------------------------------------------------------------------------
+
+  /** The plan step the current view is on. */
+  #stepPlan(view: Extract<View, { kind: 'step' }>): PlanStep | undefined {
+    const plan = this.#plans.get(this.#entries[view.si - 1]?.structureId ?? '');
+    return plan?.steps[view.sx];
+  }
+
+  /** The participant-scoped notes artifacts the current step declares and can take words. */
+  #noteArtifacts(view: Extract<View, { kind: 'step' }>): readonly PlanArtifact[] {
+    return (this.#stepPlan(view)?.artifacts ?? []).filter(
+      (artifact) =>
+        artifact.kind === 'notes' && artifact.scope === 'participant' && artifact.readOnly !== true,
+    );
+  }
+
+  /** The key a seat keeps across steps (`sameAs` names the earlier step it shares). */
+  #seatKey(view: Extract<View, { kind: 'step' }>): string {
+    const step = this.#stepPlan(view);
+    return `${view.si}:${step?.roles?.sameAs ?? step?.id ?? view.title}`;
+  }
+
+  /** True when this persona took the current step's seat (or its `sameAs` seat). */
+  #holdsSeat(view: Extract<View, { kind: 'step' }>, who: number): boolean {
+    return this.#seatTakers.get(this.#seatKey(view)) === who;
+  }
+
+  /**
+   * Whether `who` could write `artifact` here. A facilitator-only card is the facilitator's
+   * (persona 0 is the host); a role-only card needs the role holder or seat, and an enabled
+   * composer or an open seat is checked when posting.
+   */
+  #artifactWritableFor(
+    artifact: PlanArtifact,
+    who: number,
+    view: Extract<View, { kind: 'step' }>,
+  ): boolean {
+    if (artifact.readOnly === true) return false;
+    if (artifact.writer === 'facilitator') return who === 0;
+    if (artifact.writer === 'role') {
+      return this.#holdsSeat(view, who) || this.#stepPlan(view)?.roles !== undefined;
+    }
+    return true;
+  }
+
+  /** Whether this persona can write at least one of the step's participant notes. */
+  #personaCanWriteNote(view: Extract<View, { kind: 'step' }>, who: number): boolean {
+    return this.#noteArtifacts(view).some((artifact) =>
+      this.#artifactWritableFor(artifact, who, view),
+    );
+  }
+
+  /** Whether any present person can write a participant note in this step. */
+  #stepWritableBySomeone(view: Extract<View, { kind: 'step' }>): boolean {
+    const notes = this.#noteArtifacts(view);
+    if (notes.length === 0 || this.#present.length === 0) return false;
+    return notes.some((artifact) =>
+      this.#present.some(({ who }) => this.#artifactWritableFor(artifact, who, view)),
+    );
+  }
+
+  /**
+   * A framing card the facilitator writes (purpose, worst result, challenge, statement) is
+   * not a participant post-it and is not in the summary. When a later step collects an ordinary
+   * participant note, post the marker there instead of on the framing card.
+   */
+  #deferFacilitatorMarker(view: Extract<View, { kind: 'step' }>): boolean {
+    const notes = this.#noteArtifacts(view);
+    if (notes.length === 0 || notes.some((artifact) => artifact.writer !== 'facilitator')) {
+      return false;
+    }
+    const plan = this.#plans.get(this.#entries[view.si - 1]?.structureId ?? '');
+    return (plan?.steps ?? [])
+      .slice(view.sx + 1)
+      .some((step) =>
+        (step.artifacts ?? []).some(
+          (artifact) =>
+            artifact.kind === 'notes' &&
+            artifact.scope === 'participant' &&
+            artifact.readOnly !== true &&
+            artifact.writer !== 'facilitator',
+        ),
+      );
+  }
+
+  /**
+   * A visible, enabled composer (`data-note-composer`) this person sees for the step's
+   * participant-scoped notes artifact. An ordinary participant composer is preferred over a
+   * facilitator's framing card.
+   */
+  async #noteComposer(
+    page: Page,
+    view: Extract<View, { kind: 'step' }>,
+    who: number,
+  ): Promise<{ readonly input: Locator; readonly candidate: Candidate } | undefined> {
+    const notes = this.#noteArtifacts(view).filter((artifact) =>
+      this.#artifactWritableFor(artifact, who, view),
+    );
+    if (notes.length === 0) return undefined;
+    const ids = new Set(notes.map((artifact) => artifact.id));
+    const ordinary = new Set(
+      notes.filter((artifact) => artifact.writer !== 'facilitator').map((artifact) => artifact.id),
+    );
+    const candidates = await enumerate(page, this.#liveMarkers()).catch(() => []);
+    const composers = candidates.filter(
+      (candidate) =>
+        candidate.kind === 'fill' &&
+        candidate.composer !== undefined &&
+        ids.has(candidate.composer),
+    );
+    const chosen =
+      composers.find((candidate) => ordinary.has(candidate.composer ?? '')) ?? composers[0];
+    if (!chosen) return undefined;
+    const input = this.#locate(page, chosen.target);
+    if (
+      !(await input.isVisible().catch(() => false)) ||
+      !(await input.isEnabled().catch(() => false))
+    ) {
+      return undefined;
+    }
+    return { input, candidate: chosen };
+  }
+
+  /** The marker texts live in the running structure (expired markers do not protect cards). */
+  #liveMarkers(): string[] {
+    return this.#markers
+      .filter((marker) => marker.structureIndex === this.#structure)
+      .map((marker) => marker.text);
+  }
+
+  #coverageFor(structureIndex: number): StructureCoverage {
+    let coverage = this.#coverage.get(structureIndex);
+    if (!coverage) {
+      coverage = { markersPosted: 0, markerSteps: [], reached: new Map(), statesObserved: 0 };
+      this.#coverage.set(structureIndex, coverage);
+    }
+    return coverage;
+  }
+
+  #checkCoverage(): void {
+    if (this.#structureId === undefined) return;
+    for (const [, coverage] of this.#coverage) {
+      if (coverage.markersPosted > 0) continue;
+      const steps = [...coverage.reached.values()]
+        .filter((step) => step.participantNotes)
+        .sort((left, right) => left.sx - right.sx)
+        .map((step) => `${step.sx + 1} “${step.title}”`);
+      if (steps.length === 0) continue;
+      this.#noteFailure(
+        'coverage',
+        this.#currentAt,
+        null,
+        `no note was posted in ${this.#structureId}; composer never available at steps ${steps.join(', ')}`,
+      );
+    }
+  }
+
+  /** Post one marker note for every present person who lacks one in this structure. */
+  async #postMarkers(view: Extract<View, { kind: 'step' }>, at: string): Promise<void> {
+    if (this.#deferFacilitatorMarker(view)) return;
+    for (const { who, page } of this.#present) {
+      if (this.#markers.some((marker) => marker.structureIndex === view.si && marker.who === who)) {
+        continue;
+      }
+      if (!this.#personaCanWriteNote(view, who)) continue;
+      let composer = await this.#noteComposer(page, view, who);
+      if (!composer) {
+        const seat = await this.#takeSeatTarget(page);
+        if (seat) {
+          await this.#do({ at, who, kind: 'click', target: seat });
+          this.#seatTakers.set(this.#seatKey(view), who);
+          composer = await this.#waitForNoteComposer(page, view, who);
+        }
+      }
+      if (!composer) {
+        const reveal = await this.#revealComposerTarget(page);
+        if (reveal) {
+          await this.#do({ at, who, kind: 'click', target: reveal });
+          composer = await this.#waitForNoteComposer(page, view, who);
+        }
+      }
+      if (!composer) continue;
+      if (composer.candidate.choice) {
+        const { target, index } = composer.candidate.choice;
+        await this.#do({ at, who, kind: 'select', target, index });
+        composer = await this.#noteComposer(page, view, who);
+        if (!composer) continue;
+      }
+      const letters = Array.from({ length: 4 }, () =>
+        String.fromCharCode(65 + this.#rng.int(0, 25)),
+      ).join('');
+      const text = `KEEP ${view.si}-${who} ${letters}`;
+      await this.#do({ at, who, kind: 'mark', text });
+    }
+  }
+
+  async #takeSeatTarget(page: Page): Promise<Target | undefined> {
+    const candidates = await enumerate(page, this.#liveMarkers()).catch(() => []);
+    return candidates.find(
+      (candidate) =>
+        candidate.kind === 'click' && candidate.target.selector === '[data-testid="take-seat"]',
+    )?.target;
+  }
+
+  /** A button that opens a composer (an attach/add composer under a card). */
+  async #revealComposerTarget(page: Page): Promise<Target | undefined> {
+    const reveals = new Set([
+      '[data-testid="first-step-add"]',
+      '[data-testid="feedback-add"]',
+      '[data-testid="commit-open"]',
+      '[data-testid="chain-why"]',
+    ]);
+    const candidates = await enumerate(page, this.#liveMarkers()).catch(() => []);
+    return candidates.find(
+      (candidate) => candidate.kind === 'click' && reveals.has(candidate.target.selector),
+    )?.target;
+  }
+
+  async #waitForNoteComposer(
+    page: Page,
+    view: Extract<View, { kind: 'step' }>,
+    who: number,
+  ): Promise<{ readonly input: Locator; readonly candidate: Candidate } | undefined> {
+    const deadline = Date.now() + ROOM_MS;
+    for (;;) {
+      const composer = await this.#noteComposer(page, view, who);
+      if (composer) return composer;
+      if (Date.now() > deadline) return undefined;
+      await page.waitForTimeout(150);
+    }
+  }
+
+  /** Record a note-invariant failure (or throw outside a collecting structure sweep). */
+  #noteFailure(
+    check: NoteCheck,
+    at: string,
+    who: number | null,
+    message: string,
+    markerText?: string,
+    context?: { readonly from?: MarkerObservation | null; readonly to?: CardInfo | null },
+  ): void {
+    if (this.#structureId !== undefined) {
+      const from = context?.from ?? null;
+      const to = context?.to ?? null;
+      this.#failures.push({
+        at,
+        check,
+        who,
+        message,
+        fromSurface: from?.surface ?? null,
+        toSurface: to?.surface ?? null,
+        fromContext: from?.context ?? null,
+        toContext: to?.context ?? null,
+        dw: from !== null && to !== null ? to.width - from.width : null,
+        dh: from !== null && to !== null ? to.height - from.height : null,
+      });
+      if (
+        markerText !== undefined &&
+        (check === 'size-own' ||
+          check === 'size-others' ||
+          check === 'content' ||
+          check === 'card-contract')
+      ) {
+        this.#timelineFailMarkers.add(markerText);
+      }
+      return;
+    }
+    throw new InvariantError(message);
+  }
+
+  async #postMarker(action: Extract<Action, { kind: 'mark' }>): Promise<void> {
+    const view = this.#previous;
+    if (!view || view.kind !== 'step') {
+      throw new InvariantError(`a marker note was posted outside a step at ${action.at}`);
+    }
+    const page = this.#page(action.who);
+    const composer = await this.#noteComposer(page, view, action.who);
+    if (!composer) {
+      this.#noteFailure(
+        'persistence',
+        action.at,
+        action.who,
+        `a posted note never showed: ${this.#name(action.who)} had no note composer at ${action.at}`,
+        action.text,
+      );
+      return;
+    }
+    const framing =
+      this.#noteArtifacts(view).find((artifact) => artifact.id === composer.candidate.composer)
+        ?.writer === 'facilitator';
+    const { input } = composer;
+    let presence: 'card' | 'text' | null;
+    try {
+      await input.fill(action.text, { timeout: ROOM_MS });
+      await input.press('Enter', { timeout: ROOM_MS });
+      presence = await this.#waitForPresence(page, action.text, 800);
+      if (presence === null) {
+        const remaining = await input.inputValue().catch(() => '');
+        if (remaining.includes(action.text) && composer.candidate.commit) {
+          const button = this.#locate(page, composer.candidate.commit);
+          if (
+            (await button.isVisible().catch(() => false)) &&
+            (await button.isEnabled().catch(() => false))
+          ) {
+            await button.click({ timeout: ROOM_MS });
+          }
+        }
+      }
+    } catch (error) {
+      this.#noteFailure(
+        'persistence',
+        action.at,
+        action.who,
+        `a posted note never showed: “${action.text}” on ${this.#name(action.who)} at ${action.at} (${firstLine(error)})`,
+        action.text,
+      );
+      return;
+    }
+    if (presence === null) presence = await this.#waitForPresence(page, action.text, ROOM_MS);
+    if (presence === null) {
+      this.#noteFailure(
+        'persistence',
+        action.at,
+        action.who,
+        `a posted note never showed: “${action.text}” on ${this.#name(action.who)} at ${action.at}`,
+        action.text,
+      );
+      return;
+    }
+    const entry = this.#entries[view.si - 1];
+    this.#markers.push({
+      text: action.text,
+      structureIndex: view.si,
+      structureId: entry?.structureId ?? view.structure,
+      structureTitle: view.structure,
+      who: action.who,
+      ...(framing ? { framing: true } : {}),
+      ...(presence === 'text' && !framing ? { loose: true } : {}),
+    });
+    if (this.#structureId !== undefined) {
+      const coverage = this.#coverageFor(view.si);
+      coverage.markersPosted += 1;
+      coverage.markerSteps.push(`${action.at} ${view.title}`);
+    }
+    await this.#checkMarkers(view);
+  }
+
+  async #waitForPresence(
+    page: Page,
+    text: string,
+    timeout = ROOM_MS,
+  ): Promise<'card' | 'text' | null> {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const presence = await page.evaluate((marker) => {
+        const cardText = (card: HTMLElement): string => {
+          const parts: string[] = [];
+          const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest('select, option, textarea, input, script, style')) {
+              continue;
+            }
+            parts.push(node.textContent ?? '');
+          }
+          return parts.join(' ').replace(/\s+/g, ' ').trim();
+        };
+        if (
+          [...document.querySelectorAll<HTMLElement>('.sticky-note, .note-face')].some(
+            (card) => cardText(card).includes(marker) && card.checkVisibility(),
+          )
+        ) {
+          return 'card' as const;
+        }
+        const board = document.querySelector<HTMLElement>('main.stage-board');
+        if (board === null || !board.checkVisibility()) return null;
+        const leaf = [...board.querySelectorAll<HTMLElement>('*')].some(
+          (element) =>
+            element.children.length === 0 &&
+            (element.textContent ?? '').replace(/\s+/g, ' ').includes(marker) &&
+            element.checkVisibility(),
+        );
+        return leaf ? ('text' as const) : null;
+      }, text);
+      if (presence !== null) return presence;
+      if (Date.now() > deadline) return null;
+      await page.waitForTimeout(150);
+    }
+  }
+
+  /** Where a marker was expected, in words that name the structure, step, round and person. */
+  #markerWhere(marker: Marker, view: View): string {
+    if (view.kind === 'step') {
+      return `structure “${view.structure}” (${marker.structureId}), step ${view.sx + 1} “${view.title}”, round ${view.round}/${view.rounds}`;
+    }
+    if (view.kind === 'summary') {
+      return `structure “${view.title}” (${marker.structureId}), summary`;
+    }
+    return `structure “${marker.structureTitle}” (${marker.structureId})`;
+  }
+
+  /** The author labels a card may show on a viewer's page. */
+  #authorLabels(marker: Marker, viewerWho: number): Set<string> {
+    const name = this.#seats[marker.who]?.persona.name ?? '';
+    const labels = new Set<string>();
+    if (name !== '') {
+      labels.add(name);
+      labels.add(`${name} (guest)`);
+    }
+    if (viewerWho === marker.who) labels.add('You');
+    return labels;
+  }
+
+  /** Read the visible card for a marker on a step, with a screenshot of its box. */
+  async #inspectStepCard(
+    page: Page,
+    text: string,
+    markers: readonly string[],
+  ): Promise<CardInspection | undefined> {
+    const handle = await page.evaluateHandle(
+      ({ marker, markers, surfaceSelector }) => {
+        const cardText = (card: HTMLElement): string => {
+          const parts: string[] = [];
+          const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest('select, option, textarea, input, script, style')) {
+              continue;
+            }
+            parts.push(node.textContent ?? '');
+          }
+          return parts.join(' ').replace(/\s+/g, ' ').trim();
+        };
+        const all = [...document.querySelectorAll<HTMLElement>('.sticky-note, .note-face')];
+        const matching = all
+          .filter((element) => cardText(element).includes(marker))
+          .filter((element) => !all.some((other) => other !== element && element.contains(other)));
+        const card = matching.find((element) => element.checkVisibility());
+        if (!card) return null;
+        const authorEl = card.querySelector<HTMLElement>('.note-author');
+        const placed = card.classList.contains('placed') || card.closest('.placed') !== null;
+        const column = card.closest('[data-column]') !== null;
+        const board = document.querySelector<HTMLElement>('main.stage-board');
+        const surfaceEl = board?.querySelector<HTMLElement>(surfaceSelector) ?? null;
+        const textValue = cardText(card);
+        const contract = (() => {
+          let nestedCard = false;
+          const otherMarkers = new Set<string>();
+          for (const element of all) {
+            const value = cardText(element);
+            if (!value.includes(marker)) continue;
+            if (element.querySelector('.sticky-note, .note-face') !== null) nestedCard = true;
+            for (const other of markers) {
+              if (other !== marker && value.includes(other)) otherMarkers.add(other);
+            }
+          }
+          return { nestedCard, otherMarkers: [...otherMarkers] };
+        })();
+        return {
+          element: card,
+          surface: surfaceEl?.getAttribute('data-testid') ?? 'generic',
+          width: card.offsetWidth,
+          height: card.offsetHeight,
+          context: placed ? ('placed' as const) : column ? ('column' as const) : ('flow' as const),
+          ink: getComputedStyle(card).backgroundColor,
+          text: textValue,
+          author: authorEl ? (authorEl.textContent ?? '').replace(/\s+/g, ' ').trim() : null,
+          nestedCard: contract.nestedCard,
+          otherMarkers: contract.otherMarkers,
+        };
+      },
+      { marker: text, markers, surfaceSelector: SURFACE_SELECTOR },
+    );
+    if (await handle.evaluate((value) => value === null)) {
+      await handle.dispose();
+      return undefined;
+    }
+    const inspection = await handle.evaluate((value) =>
+      value === null
+        ? null
+        : {
+            info: {
+              surface: value.surface,
+              width: value.width,
+              height: value.height,
+              context: value.context,
+              ink: value.ink,
+              text: value.text,
+              author: value.author,
+            },
+            contract: {
+              nestedCard: value.nestedCard,
+              otherMarkers: value.otherMarkers,
+            },
+          },
+    );
+    const cardHandle = await handle.evaluateHandle((value) =>
+      value === null ? null : value.element,
+    );
+    const element = cardHandle.asElement();
+    let image: Buffer | undefined;
+    if (element) {
+      try {
+        image = await element.screenshot({ type: 'png', timeout: GESTURE_MS });
+      } catch {
+        // A card that detached or hid between measure and shot has no image.
+      }
+    }
+    await cardHandle.dispose();
+    await handle.dispose();
+    if (!inspection) return undefined;
+    return image ? { ...inspection, image } : inspection;
+  }
+
+  /** Read the summary card containing a marker, and the rendered one for measurement. */
+  async #inspectSummaryCard(
+    page: Page,
+    text: string,
+    markers: readonly string[],
+  ): Promise<{
+    textFound: boolean;
+    any: CardInspection | null;
+    rendered?: CardInspection;
+  }> {
+    const handle = await page.evaluateHandle(
+      ({ marker, markers }) => {
+        const summary = document.querySelector<HTMLElement>('[data-testid="summary-screen"]');
+        if (!summary) return { textFound: false, any: null, rendered: null };
+        const textFound = (summary.textContent ?? '').includes(marker);
+        if (!textFound) return { textFound: false, any: null, rendered: null };
+        const cardText = (card: HTMLElement): string => {
+          const parts: string[] = [];
+          const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent || parent.closest('select, option, textarea, input, script, style')) {
+              continue;
+            }
+            parts.push(node.textContent ?? '');
+          }
+          return parts.join(' ').replace(/\s+/g, ' ').trim();
+        };
+        const all = [...summary.querySelectorAll<HTMLElement>('.sticky-note, .note-face')];
+        const matching = all
+          .filter((element) => cardText(element).includes(marker))
+          .filter((element) => !all.some((other) => other !== element && element.contains(other)));
+        const inspect = (card: HTMLElement) => {
+          const authorEl = card.querySelector<HTMLElement>('.note-author');
+          const placed = card.classList.contains('placed') || card.closest('.placed') !== null;
+          const column = card.closest('[data-column]') !== null;
+          const textValue = cardText(card);
+          const contract = (() => {
+            let nestedCard = false;
+            const otherMarkers = new Set<string>();
+            for (const element of all) {
+              const value = cardText(element);
+              if (!value.includes(marker)) continue;
+              if (element.querySelector('.sticky-note, .note-face') !== null) nestedCard = true;
+              for (const other of markers) {
+                if (other !== marker && value.includes(other)) otherMarkers.add(other);
+              }
+            }
+            return { nestedCard, otherMarkers: [...otherMarkers] };
+          })();
+          return {
+            element: card,
+            width: card.offsetWidth,
+            height: card.offsetHeight,
+            context: placed
+              ? ('placed' as const)
+              : column
+                ? ('column' as const)
+                : ('flow' as const),
+            ink: getComputedStyle(card).backgroundColor,
+            text: textValue,
+            author: authorEl ? (authorEl.textContent ?? '').replace(/\s+/g, ' ').trim() : null,
+            nestedCard: contract.nestedCard,
+            otherMarkers: contract.otherMarkers,
+          };
+        };
+        // A derived card (a composed sentence, a tally) can quote a note's text without being
+        // that note's card; the note's own card carries its author line.
+        const withAuthor = matching.filter((card) => {
+          const authorEl = card.querySelector<HTMLElement>('.note-author');
+          return authorEl !== null && (authorEl.textContent ?? '').trim() !== '';
+        });
+        const anyCard = withAuthor[0] ?? matching[0];
+        // A card folded in a closed <details> keeps a layout box in Chromium but is not shown.
+        const renderedCard =
+          withAuthor.find((card) => card.offsetWidth > 0 && card.checkVisibility()) ??
+          (withAuthor.length === 0
+            ? matching.find((card) => card.offsetWidth > 0 && card.checkVisibility())
+            : undefined);
+        return {
+          textFound: true,
+          any: anyCard ? inspect(anyCard) : null,
+          rendered: renderedCard ? inspect(renderedCard) : null,
+        };
+      },
+      { marker: text, markers },
+    );
+    const data = await handle.evaluate((value) => {
+      const strip = (
+        card: {
+          width: number;
+          height: number;
+          context: CardContext;
+          ink: string;
+          text: string;
+          author: string | null;
+          nestedCard: boolean;
+          otherMarkers: readonly string[];
+        } | null,
+      ): { info: CardInfo; contract: CardContract } | null =>
+        card === null
+          ? null
+          : {
+              info: {
+                surface: 'summary',
+                width: card.width,
+                height: card.height,
+                context: card.context,
+                ink: card.ink,
+                text: card.text,
+                author: card.author,
+              },
+              contract: { nestedCard: card.nestedCard, otherMarkers: card.otherMarkers },
+            };
+      return {
+        textFound: value.textFound,
+        any: strip(value.any),
+        rendered: strip(value.rendered),
+      };
+    });
+    let rendered: CardInspection | undefined;
+    if (data.rendered) {
+      const cardHandle = await handle.evaluateHandle((value) =>
+        value.rendered ? value.rendered.element : null,
+      );
+      const element = cardHandle.asElement();
+      let image: Buffer | undefined;
+      if (element) {
+        try {
+          image = await element.screenshot({ type: 'png', timeout: GESTURE_MS });
+        } catch {
+          // A card that detached between measure and shot has no image.
+        }
+      }
+      await cardHandle.dispose();
+      rendered = image ? { ...data.rendered, image } : data.rendered;
+    }
+    await handle.dispose();
+    return rendered
+      ? { textFound: data.textFound, any: data.any, rendered }
+      : { textFound: data.textFound, any: data.any };
+  }
+
+  #previousObservation(marker: Marker, viewerWho: number): MarkerObservation | null {
+    return (
+      this.#observations.get(`${marker.structureIndex}\u0000${marker.text}\u0000${viewerWho}`) ??
+      null
+    );
+  }
+
+  /** Text, ink and author-name content checks for one observed card. */
+  #checkCardContent(
+    marker: Marker,
+    view: View,
+    viewerWho: number,
+    info: CardInfo,
+    at: string,
+    summary: boolean,
+  ): void {
+    const where = this.#markerWhere(marker, view);
+    const viewer = this.#name(viewerWho);
+    const owner = this.#name(marker.who);
+    const previousObservation = this.#previousObservation(marker, viewerWho);
+    const context = { from: previousObservation, to: info };
+    if (!info.text.includes(marker.text)) {
+      this.#noteFailure(
+        'content',
+        at,
+        viewerWho,
+        `${where}: ${viewer}'s card text no longer contains ${owner}'s marker “${marker.text}” (saw “${info.text.slice(0, 120)}”)`,
+        marker.text,
+        context,
+      );
+    }
+    const inkKey = `${marker.structureIndex}\u0000${marker.text}\u0000${viewerWho}`;
+    const previousInk = this.#lastInk.get(inkKey);
+    if (previousInk !== undefined && previousInk !== info.ink) {
+      this.#noteFailure(
+        'content',
+        at,
+        viewerWho,
+        `${where}: ${owner}'s note “${marker.text}” on ${viewer}'s page changed ink from ${previousInk} to ${info.ink}`,
+        marker.text,
+        context,
+      );
+    }
+    this.#lastInk.set(inkKey, info.ink);
+    const allowed = this.#authorLabels(marker, viewerWho);
+    if (info.author !== null) {
+      if (!allowed.has(info.author)) {
+        this.#noteFailure(
+          'content',
+          at,
+          viewerWho,
+          `${where}: ${owner}'s note “${marker.text}” on ${viewer}'s page shows author “${info.author}”, expected ${[...allowed].map((label) => `“${label}”`).join(' or ')}`,
+          marker.text,
+          context,
+        );
+      }
+    } else if (summary) {
+      this.#noteFailure(
+        'content',
+        at,
+        viewerWho,
+        `${where}: ${owner}'s summary card for “${marker.text}” shows no author name`,
+        marker.text,
+        context,
+      );
+    }
+  }
+
+  /** The "one card, one note" contract: one marker per card, no card inside a card. */
+  #checkCardContract(
+    marker: Marker,
+    view: View,
+    viewerWho: number,
+    info: CardInfo,
+    contract: CardContract,
+    at: string,
+  ): void {
+    const where = this.#markerWhere(marker, view);
+    const viewer = this.#name(viewerWho);
+    const owner = this.#name(marker.who);
+    const context = { from: this.#previousObservation(marker, viewerWho), to: info };
+    if (contract.nestedCard) {
+      this.#noteFailure(
+        'card-contract',
+        at,
+        viewerWho,
+        `${where}: ${owner}'s marker “${marker.text}” card on ${viewer}'s page contains another .sticky-note/.note-face`,
+        marker.text,
+        context,
+      );
+    }
+    if (contract.otherMarkers.length > 0) {
+      this.#noteFailure(
+        'card-contract',
+        at,
+        viewerWho,
+        `${where}: ${owner}'s marker “${marker.text}” card on ${viewer}'s page also contains ${contract.otherMarkers.map((other) => `“${other}”`).join(', ')}`,
+        marker.text,
+        context,
+      );
+    }
+  }
+
+  #observeSize(
+    marker: Marker,
+    view: View,
+    viewerWho: number,
+    page: Page,
+    size: CardInfo,
+    at: string,
+  ): void {
+    const key = `${marker.structureIndex}\u0000${marker.text}\u0000${viewerWho}`;
+    const load = this.#loads.get(viewerWho) ?? 0;
+    const current: MarkerObservation = {
+      page,
+      load,
+      structureIndex: marker.structureIndex,
+      surface: size.surface,
+      width: size.width,
+      height: size.height,
+      context: size.context,
+    };
+    const previous = this.#observations.get(key);
+    if (previous) {
+      const exempt =
+        previous.structureIndex !== current.structureIndex ||
+        previous.page !== page ||
+        previous.load !== load ||
+        previous.context === 'placed' ||
+        current.context === 'placed' ||
+        (previous.context === 'column' && current.context === 'flow') ||
+        (previous.context === 'flow' && current.context === 'column');
+      if (
+        !exempt &&
+        (Math.abs(previous.width - current.width) > 2 ||
+          Math.abs(previous.height - current.height) > 2)
+      ) {
+        const check: NoteCheck = viewerWho === marker.who ? 'size-own' : 'size-others';
+        const subject =
+          viewerWho === marker.who
+            ? `${this.#name(marker.who)}'s`
+            : `${this.#name(viewerWho)} viewing ${this.#name(marker.who)}'s`;
+        this.#noteFailure(
+          check,
+          at,
+          viewerWho,
+          `${this.#markerWhere(marker, view)}: ${subject} note “${marker.text}” changed size from ${previous.width}×${previous.height} (${previous.context}) to ${current.width}×${current.height} (${current.context})`,
+          marker.text,
+          { from: previous, to: size },
+        );
+      }
+    }
+    this.#observations.set(key, current);
+  }
+
+  #recordTimeline(
+    marker: Marker,
+    view: View,
+    viewerWho: number,
+    info: CardInfo,
+    image: Buffer | undefined,
+    at: string,
+  ): void {
+    let timeline = this.#timelines.get(marker.text);
+    if (!timeline) {
+      timeline = {
+        marker,
+        slug: slugOf(marker.text),
+        entries: [],
+        images: new Map(),
+      };
+      this.#timelines.set(marker.text, timeline);
+    }
+    const seq = timeline.entries.length + 1;
+    const imageName = image ? `${String(seq).padStart(3, '0')}-p${viewerWho}.png` : '';
+    if (image && imageName !== '') timeline.images.set(imageName, image);
+    timeline.entries.push({
+      at,
+      step: view.kind === 'step' ? view.title : null,
+      round: view.kind === 'step' ? view.round : null,
+      viewer: this.#name(viewerWho),
+      viewerWho,
+      surface: info.surface,
+      width: info.width,
+      height: info.height,
+      context: info.context,
+      ink: info.ink,
+      text: info.text,
+      author: info.author,
+      image: imageName,
+    });
+  }
+
+  /**
+   * Marker notes must stay visible on their owner's page on every later step and round of
+   * the structure, appear in its summary, and keep the same shape, size, ink and author for
+   * every viewer who sees them.
+   */
+  async #checkMarkers(view: View): Promise<void> {
+    const structureIndex = view.kind === 'step' ? view.si : this.#structure;
+    if (structureIndex < 1) return;
+    const at = this.#key(view);
+    for (const marker of this.#markers) {
+      if (marker.structureIndex !== structureIndex) continue;
+      if (marker.framing === true || marker.loose === true) continue;
+      for (const { who: viewerWho, page } of this.#present) {
+        if (view.kind === 'step') {
+          const live = this.#liveMarkers();
+          const seen = await this.#inspectStepCard(page, marker.text, live);
+          if (!seen) {
+            if (viewerWho === marker.who) {
+              this.#noteFailure(
+                'persistence',
+                at,
+                viewerWho,
+                `${this.#markerWhere(marker, view)}: ${this.#name(viewerWho)}'s posted note “${marker.text}” is not visible on their page`,
+                marker.text,
+                { from: this.#previousObservation(marker, viewerWho) },
+              );
+            }
+            continue;
+          }
+          this.#checkCardContent(marker, view, viewerWho, seen.info, at, false);
+          this.#checkCardContract(marker, view, viewerWho, seen.info, seen.contract, at);
+          this.#observeSize(marker, view, viewerWho, page, seen.info, at);
+          this.#recordTimeline(marker, view, viewerWho, seen.info, seen.image, at);
+          continue;
+        }
+        if (view.kind === 'summary') {
+          const live = this.#liveMarkers();
+          const seen = await this.#inspectSummaryCard(page, marker.text, live);
+          if (!seen.textFound) {
+            if (viewerWho === marker.who) {
+              this.#noteFailure(
+                'persistence',
+                at,
+                viewerWho,
+                `${this.#markerWhere(marker, view)}: ${this.#name(viewerWho)}'s posted note “${marker.text}” is missing from the summary screen`,
+                marker.text,
+                { from: this.#previousObservation(marker, viewerWho) },
+              );
+            }
+            continue;
+          }
+          if (seen.any) {
+            this.#checkCardContent(marker, view, viewerWho, seen.any.info, at, true);
+            this.#checkCardContract(marker, view, viewerWho, seen.any.info, seen.any.contract, at);
+          }
+          if (seen.rendered) {
+            this.#observeSize(marker, view, viewerWho, page, seen.rendered.info, at);
+            this.#recordTimeline(
+              marker,
+              view,
+              viewerWho,
+              seen.rendered.info,
+              seen.rendered.image,
+              at,
+            );
+          }
+        }
+      }
+    }
+  }
+
   /**
    * Move the room on from a step. Next or Finish, whichever the console offers; when Next is
    * held, the room tries what the hold asks for, and after a few tries the facilitator finishes
@@ -820,17 +2010,19 @@ class Run {
     await this.#do({ at, who: 0, kind: 'advance', via: 'end-structure' });
   }
 
-  /** Gestures that answer a hold: put up a station card, or take one back. */
+  /** Gestures that answer a hold: put up a station card, take one back, or take a seat. */
   async #unhold(at: string, hold: string): Promise<Action[]> {
     const want = /set up a station/i.test(hold)
       ? 'station-input'
       : /take (a|their|\d+)?\s*cards? back/i.test(hold)
         ? 'station-tear'
-        : undefined;
+        : /take (?:a|the|my|their)?\s*seat/i.test(hold) || /someone must take the seat/i.test(hold)
+          ? 'take-seat'
+          : undefined;
     if (!want) return [];
     const options: Action[] = [];
     for (const { who, page } of this.#present) {
-      for (const candidate of await enumerate(page)) {
+      for (const candidate of await enumerate(page, this.#liveMarkers())) {
         if (candidate.target.selector !== `[data-testid="${want}"]`) continue;
         options.push(
           candidate.kind === 'fill'
@@ -852,7 +2044,7 @@ class Run {
   async #randomGesture(at: string, who: number): Promise<Action | undefined> {
     const rng = this.#rng;
     if (rng.chance(0.04)) return { at, who, kind: 'key', key: 'Escape' };
-    const candidates = await enumerate(this.#page(who)).catch(() => []);
+    const candidates = await enumerate(this.#page(who), this.#liveMarkers()).catch(() => []);
     if (candidates.length === 0) return undefined;
     const chosen = rng.weighted(
       candidates.map((candidate) => [candidate, WEIGHTS[candidate.kind]]),
@@ -932,6 +2124,8 @@ class Run {
         return this.#join(action.who);
       case 'reload':
         return this.#reload(action.who);
+      case 'mark':
+        return this.#postMarker(action);
       default:
         this.#gestures += 1;
         try {
@@ -955,7 +2149,10 @@ class Run {
         const field = this.#locate(page, action.target);
         await field.fill(action.text, options);
         if (action.commit === 'enter') await field.press('Enter', options);
-        else if (action.commit !== 'none') await this.#locate(page, action.commit).click(options);
+        else if (action.commit !== 'none') {
+          const button = this.#locate(page, action.commit);
+          if (await button.isEnabled().catch(() => false)) await button.click(options);
+        }
         return;
       }
       case 'click':
@@ -1086,6 +2283,7 @@ class Run {
 
   async #knock(who: number): Promise<void> {
     const seat = this.#seats[who] as Seat;
+    this.#loads.set(who, (this.#loads.get(who) ?? 0) + 1);
     const joiner = await knocker(
       this.#browser,
       this.#invite,
@@ -1119,6 +2317,7 @@ class Run {
   /** A guest's tab reloads: they come back as themselves, to the same place. */
   async #reload(who: number): Promise<void> {
     const page = this.#page(who);
+    this.#loads.set(who, (this.#loads.get(who) ?? 0) + 1);
     await page.reload();
     await expect(
       page.getByTestId('own-name'),
@@ -1151,10 +2350,25 @@ class Run {
 
   /** Check a state the room reached, then remember it. */
   async #settle(view: View): Promise<View> {
+    this.#currentAt = this.#key(view);
     this.#checkTransition(this.#previous, view);
     if (view.kind === 'step') this.#structure = view.si;
     if (view.kind !== 'summary') this.#endedEarly = false;
     this.#previous = view;
+    if (this.#structureId !== undefined) {
+      const structureIndex = view.kind === 'step' ? view.si : this.#structure;
+      if (structureIndex >= 1) {
+        const coverage = this.#coverageFor(structureIndex);
+        coverage.statesObserved += 1;
+        if (view.kind === 'step' && !coverage.reached.has(view.sx)) {
+          coverage.reached.set(view.sx, {
+            sx: view.sx,
+            title: view.title,
+            participantNotes: this.#stepWritableBySomeone(view),
+          });
+        }
+      }
+    }
     for (const { who, page } of this.#present) {
       const own = who === 0 ? view : await readView(page);
       if (own.alarms.length > 0) {
@@ -1174,6 +2388,7 @@ class Run {
     const at = this.#key(view);
     await this.#observeInks(at);
     await this.#checkComposerLabels(at);
+    await this.#checkMarkers(view);
     if (view.kind === 'summary') await this.#checkSummaryParity(at);
   }
 
@@ -1422,6 +2637,7 @@ class Run {
 
   /** A random string, made the way a facilitator makes one: in the builder, before Start. */
   async #buildString(): Promise<void> {
+    if (this.#structureId !== undefined) return this.#buildStructureString(this.#structureId);
     const rng = this.#rng;
     const page = this.#host;
     const log = (line: string) => this.#builder.push(line);
@@ -1504,6 +2720,25 @@ class Run {
     this.#stringFile = (await page.getByTestId('builder-export-text').textContent()) ?? '';
   }
 
+  /** The one-structure string a sweep runs, picked in the builder like a facilitator does. */
+  async #buildStructureString(structureId: string): Promise<void> {
+    const page = this.#host;
+    await page.getByTestId('builder-picker-toggle').click();
+    await page.locator(`[data-testid="builder-pick"][data-structure="${structureId}"]`).click();
+    await expect(
+      page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
+    ).toHaveCount(1);
+    this.#builder.push(`pick ${structureId}`);
+    const notReady = page.getByTestId('builder-not-ready');
+    if (await notReady.isVisible()) {
+      throw new InvariantError(
+        `the builder made a string that is not ready: ${(await notReady.textContent())?.trim()}`,
+      );
+    }
+    await page.locator('details', { hasText: 'Export text' }).locator('summary').click();
+    this.#stringFile = (await page.getByTestId('builder-export-text').textContent()) ?? '';
+  }
+
   /** A replay's string, brought in the way a facilitator brings a saved one: import. */
   async #importString(): Promise<void> {
     const page = this.#host;
@@ -1569,6 +2804,74 @@ class Run {
     };
   }
 
+  /** Write every marker's cropped card images, timeline.json and timeline.html. */
+  #persistTimelines(): void {
+    if (this.#timelinesPersisted) return;
+    this.#timelinesPersisted = true;
+    for (const timeline of this.#timelines.values()) {
+      if (timeline.entries.length === 0) continue;
+      const dir = path.join(this.#out, 'cards', timeline.slug);
+      mkdirSync(dir, { recursive: true });
+      for (const [name, buffer] of timeline.images) writeFileSync(path.join(dir, name), buffer);
+      writeFileSync(
+        path.join(dir, 'timeline.json'),
+        `${JSON.stringify(
+          {
+            marker: timeline.marker.text,
+            structureId: timeline.marker.structureId,
+            structureTitle: timeline.marker.structureTitle,
+            author: this.#seats[timeline.marker.who]?.persona.name ?? '',
+            entries: timeline.entries,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      writeFileSync(path.join(dir, 'timeline.html'), this.#timelineHtml(timeline));
+    }
+  }
+
+  #timelineHtml(timeline: MarkerTimeline): string {
+    const rows = timeline.entries
+      .map((entry, index) => {
+        const image =
+          entry.image === ''
+            ? ''
+            : `<a href="${escapeHtml(entry.image)}"><img src="${escapeHtml(entry.image)}" loading="lazy" alt="card at ${escapeHtml(entry.at)}"></a>`;
+        return `<tr><td>${index + 1}</td><td><code>${escapeHtml(entry.at)}</code></td><td>${entry.step === null ? '—' : escapeHtml(entry.step)}</td><td>${entry.round === null ? '—' : String(entry.round)}</td><td>${escapeHtml(entry.viewer)}</td><td>${escapeHtml(entry.surface)}</td><td>${entry.width}×${entry.height}</td><td>${entry.context}</td><td><code>${escapeHtml(entry.ink)}</code></td><td>${escapeHtml(entry.text)}</td><td>${image}</td></tr>`;
+      })
+      .join('\n');
+    return `<!doctype html><meta charset="utf-8"><title>Card timeline ${escapeHtml(timeline.marker.text)}</title>
+<style>body{font:14px system-ui;margin:16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px;vertical-align:top;text-align:left}img{max-width:360px;max-height:240px}</style>
+<h1>Card timeline — ${escapeHtml(timeline.marker.text)}</h1>
+<p><a href="../../index.html">Back to the run</a> · <a href="timeline.json">timeline.json</a> · ${escapeHtml(timeline.marker.structureTitle)} (${escapeHtml(timeline.marker.structureId)})</p>
+<table><tr><th>#</th><th>at</th><th>step</th><th>round</th><th>viewer</th><th>surface</th><th>size</th><th>context</th><th>ink</th><th>text</th><th>image</th></tr>
+${rows}</table>\n`;
+  }
+
+  /** Write one structure sweep's collected result to <out>/sweep/<id>.json. */
+  #writeSweep(status: 'passed' | 'failed', failures: readonly SweepFailure[]): void {
+    if (this.#structureId === undefined) return;
+    const dir = path.join(this.#settings.out, 'sweep');
+    mkdirSync(dir, { recursive: true });
+    const coverage = this.#coverage.get(1);
+    writeFileSync(
+      path.join(dir, `${this.#structureId}.json`),
+      `${JSON.stringify(
+        {
+          structureId: this.#structureId,
+          status,
+          failures,
+          markersPosted: coverage?.markersPosted ?? 0,
+          markerSteps: coverage?.markerSteps ?? [],
+          statesObserved: coverage?.statesObserved ?? 0,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  }
+
   #report(status: 'passed' | 'failed', failure?: string): void {
     const fuzzCase = this.#fuzzCase();
     writeFileSync(path.join(this.#out, 'case.json'), `${JSON.stringify(fuzzCase, null, 2)}\n`);
@@ -1598,7 +2901,12 @@ class Run {
       consoleErrors,
     };
     writeFileSync(path.join(this.#out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
-    if (this.#shots.length > 0) this.#writeIndex(titles, failure);
+    const timelines = this.#timelinesPersisted
+      ? [...this.#timelines.values()].filter((timeline) => timeline.entries.length > 0)
+      : [];
+    if (this.#shots.length > 0 || timelines.length > 0) {
+      this.#writeIndex(titles, failure, timelines);
+    }
     console.log(
       [
         `fuzz ${status}: seed ${this.#seed} · ${titles.join(' → ') || '(no string)'} · ${this.#seats.length === 1 ? 'the facilitator alone' : `${this.#seats.length} people`}`,
@@ -1616,16 +2924,15 @@ class Run {
   }
 
   /** A contact sheet: one row per state, one column per person. */
-  #writeIndex(titles: readonly string[], failure: string | undefined): void {
-    const escape = (text: string) =>
-      text.replace(
-        /[&<>"]/g,
-        (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char,
-      );
+  #writeIndex(
+    titles: readonly string[],
+    failure: string | undefined,
+    timelines: readonly MarkerTimeline[],
+  ): void {
     const head = this.#seats
       .map(
         (seat, who) =>
-          `<th>${escape(who === 0 ? 'facilitator' : seat.persona.name)}<br><small>${seat.persona.device} · ${seat.persona.colorScheme}</small></th>`,
+          `<th>${escapeHtml(who === 0 ? 'facilitator' : seat.persona.name)}<br><small>${seat.persona.device} · ${seat.persona.colorScheme}</small></th>`,
       )
       .join('');
     const rows = this.#shots
@@ -1636,15 +2943,22 @@ class Run {
             return `<td>${file ? `<a href="${file}"><img src="${file}" loading="lazy"></a>` : ''}</td>`;
           })
           .join('');
-        return `<tr><th><code>${escape(row.at)}</code><br>${escape(row.caption)}</th>${cells}</tr>`;
+        return `<tr><th><code>${escapeHtml(row.at)}</code><br>${escapeHtml(row.caption)}</th>${cells}</tr>`;
       })
       .join('\n');
-    const failed = failure ? `<p class="fail">${escape(failure)}</p>` : '';
+    const failed = failure ? `<p class="fail">${escapeHtml(failure)}</p>` : '';
+    const timelineLinks = timelines
+      .map(
+        (timeline) =>
+          `<li><a href="cards/${escapeHtml(timeline.slug)}/timeline.html">${escapeHtml(timeline.marker.text)}</a> — ${timeline.entries.length} observation(s) · <a href="cards/${escapeHtml(timeline.slug)}/timeline.json">json</a></li>`,
+      )
+      .join('\n');
+    const timelineBlock = timelineLinks ? `<h2>Card timelines</h2><ul>${timelineLinks}</ul>` : '';
     writeFileSync(
       path.join(this.#out, 'index.html'),
       `<!doctype html><meta charset="utf-8"><title>fuzz ${this.#seed}</title>
 <style>body{font:14px system-ui;margin:16px}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px;vertical-align:top;text-align:left}th{max-width:16rem}img{max-height:320px;max-width:360px}.fail{color:#b00;font-weight:600;white-space:pre-wrap}</style>
-<h1>Seed ${this.#seed}</h1><p>${escape(titles.join(' → '))}</p>${failed}
+<h1>Seed ${this.#seed}</h1><p>${escapeHtml(titles.join(' → '))}</p>${failed}${timelineBlock}
 <table><tr><th>state</th>${head}</tr>
 ${rows}</table>\n`,
     );
@@ -1672,6 +2986,41 @@ ${rows}</table>\n`,
         files: this.#present.map(({ who }) => ({ who, file: `failure-p${who}.png` })),
       });
     }
+    this.#persistTimelines();
+    if (this.#structureId !== undefined) {
+      const failures: SweepFailure[] =
+        error instanceof CollectedInvariantError
+          ? [...this.#failures]
+          : [
+              ...this.#failures,
+              {
+                at: this.#currentAt,
+                check: 'navigation/other',
+                who: null,
+                message: firstLine(error),
+                fromSurface: null,
+                toSurface: null,
+                fromContext: null,
+                toContext: null,
+                dw: null,
+                dh: null,
+              },
+            ];
+      this.#writeSweep('failed', failures);
+    }
+    for (const markerText of this.#timelineFailMarkers) {
+      const timeline = this.#timelines.get(markerText);
+      if (!timeline || timeline.entries.length === 0) continue;
+      const dir = path.join(this.#out, 'cards', timeline.slug);
+      await this.#testInfo.attach(`timeline-${timeline.slug}.html`, {
+        path: path.join(dir, 'timeline.html'),
+        contentType: 'text/html',
+      });
+      await this.#testInfo.attach(`timeline-${timeline.slug}.json`, {
+        path: path.join(dir, 'timeline.json'),
+        contentType: 'application/json',
+      });
+    }
     this.#report('failed', message);
     await this.#testInfo.attach('case.json', {
       path: path.join(this.#out, 'case.json'),
@@ -1686,4 +3035,11 @@ ${rows}</table>\n`,
 
 function firstLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"]/g,
+    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char,
+  );
 }

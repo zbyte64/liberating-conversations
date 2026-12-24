@@ -267,7 +267,9 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
     }
   });
 
-  test('360px: the card fills the width and buttons stay at least 44px', async ({ browser }) => {
+  test('360px: the card is the column note width and buttons stay at least 44px', async ({
+    browser,
+  }) => {
     test.setTimeout(240_000);
     const phone: BrowserContextOptions = { viewport: { width: 360, height: 720 } };
     const room = await newRoom(browser, STRUCTURE, GUESTS, phone);
@@ -281,10 +283,20 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
           `${seat.name} has no horizontal overflow`,
         ).toBeLessThanOrEqual(360);
         const card = await seat.page.getByTestId('mill-card').boundingBox();
-        const surface = await seat.page.getByTestId('card-mill').boundingBox();
-        expect(card?.width ?? 0, `${seat.name}'s card fills the surface`).toBeGreaterThanOrEqual(
-          (surface?.width ?? 0) - 1,
-        );
+        const columnWidth = await seat.page.evaluate(() => {
+          const probe = document.createElement('div');
+          probe.style.width = 'var(--note-col-w)';
+          probe.style.position = 'absolute';
+          probe.style.visibility = 'hidden';
+          document.body.append(probe);
+          const width = probe.getBoundingClientRect().width;
+          probe.remove();
+          return width;
+        });
+        expect(
+          Math.abs((card?.width ?? 0) - columnWidth),
+          `${seat.name}'s card is the column note width`,
+        ).toBeLessThanOrEqual(2);
         for (let score = 1; score <= 5; score += 1) {
           const box = await seat.page.getByTestId(`mill-score-${score}`).boundingBox();
           expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);

@@ -370,6 +370,8 @@
               id="axis-statement-input"
               class="textarea w-full"
               data-testid="axis-statement-input"
+              data-note-composer={ownStatement === undefined ? statementId : undefined}
+              data-note-edit={ownStatement !== undefined ? '' : undefined}
               rows="2"
               maxlength="2000"
               placeholder="Write the statement the line is drawn on…"
@@ -674,6 +676,7 @@
                   testId="axis-notes-{board.id}"
                   emptyText="Write your first {board.label.toLowerCase()}."
                   composerPlaceholder="Write to {board.label}…"
+                  composerArtifact={board.id}
                   onAdd={(text) => onSaveNote(board.id, text)}
                   onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
                   onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}

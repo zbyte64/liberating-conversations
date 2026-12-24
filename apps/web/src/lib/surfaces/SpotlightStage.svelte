@@ -78,12 +78,32 @@
   const own = $derived(ownChallenges.mine);
   const carriedChallenges = $derived(ownChallenges.carried);
   const clientChallenge = $derived(volunteers.find((card) => card.owner === client));
-  const advice = $derived(inRound(cardsOf('advice'), stage.round));
-  const takeaways = $derived(
-    inRound(cardsOf('takeaways'), stage.round).filter((card) => card.owner === ownPeerId),
+  const allAdvice = $derived(cardsOf('advice'));
+  const advice = $derived(inRound(allAdvice, stage.round));
+  /** My own advice from earlier rounds stays with me, read-only. */
+  const earlierAdvice = $derived(
+    allAdvice.filter(
+      (card) => card.owner === ownPeerId && !advice.some((shown) => shown.noteId === card.noteId),
+    ),
   );
-  const observations = $derived(inRound(cardsOf('observations'), stage.round));
+  const allTakeaways = $derived(cardsOf('takeaways').filter((card) => card.owner === ownPeerId));
+  const takeaways = $derived(inRound(allTakeaways, stage.round));
+  /** My own takeaways from earlier rounds stay private to me, read-only. */
+  const earlierTakeaways = $derived(
+    allTakeaways.filter((card) => !takeaways.some((shown) => shown.noteId === card.noteId)),
+  );
+  const allObservations = $derived(cardsOf('observations'));
+  const observations = $derived(inRound(allObservations, stage.round));
   const myObservations = $derived(observations.filter((card) => card.owner === ownPeerId));
+  /** My own observations from earlier rounds stay visible to me, read-only. */
+  const earlierObservations = $derived(
+    allObservations.filter(
+      (card) =>
+        card.owner === ownPeerId && !observations.some((shown) => shown.noteId === card.noteId),
+    ),
+  );
+  /** My own challenge, shown when it is not the one on the stage for this round. */
+  const ownChallenge = $derived(volunteers.find((card) => card.owner === ownPeerId));
   const invitable = $derived(
     view.roster.filter((entry) => !entry.agent && entry.peer !== client).map((entry) => entry.peer),
   );
@@ -262,6 +282,8 @@
       <textarea
         class="textarea w-full text-base"
         data-testid="spotlight-question-input"
+        data-note-composer={currentQuestion?.noteId === undefined ? questionId : undefined}
+        data-note-edit={currentQuestion?.noteId === undefined ? undefined : ''}
         rows="2"
         maxlength="2000"
         placeholder="What do we want to understand about lived experience?"
@@ -326,6 +348,7 @@
         roster={view.roster}
         stepId={view.stepId}
         testId="{testId}-board"
+        composerArtifact={artifactId}
         {readOnly}
         audience={audience?.audience}
         audienceLabel={audience?.label}
@@ -408,7 +431,7 @@
     {#if clientChallenge !== undefined}
       {@const challengeSymbols = symbolsOf(clientChallenge.text)}
       <div
-        class="spot-challenge note-face"
+        class="spot-challenge note-face placed"
         data-testid="spotlight-challenge"
         style:background={inkOfCard(clientChallenge, view.roster)}
         style:--tilt="{tiltOf(clientChallenge.noteId)}deg"
@@ -560,6 +583,8 @@
           <textarea
             class="textarea"
             data-testid="spotlight-challenge-input"
+            data-note-composer={own?.noteId === undefined ? 'challenge' : undefined}
+            data-note-edit={own?.noteId === undefined ? undefined : ''}
             placeholder="My challenge, in a sentence or two… Enter to save"
             value={draft ?? own?.text ?? ''}
             oninput={(event) => (draft = event.currentTarget.value)}
@@ -891,6 +916,108 @@
       </p>
     {/if}
   {/if}
+
+  {#if stage.round > 0 || stage.kind === 'reflect'}
+    {#if ownChallenge !== undefined && ownChallenge.owner !== clientChallenge?.owner}
+      {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
+      <section class="spot-pad" data-testid="spotlight-your-challenge">
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId="challenge:mine"
+            label="Your challenge"
+            count={1}
+            answers={false}
+          />
+          <article
+            class="note-face panel-note spot-mine"
+            data-testid="spotlight-challenge-card"
+            style:background={inkOfCard(ownChallenge, view.roster)}
+            style:--tilt="{tiltOf(ownChallenge.noteId)}deg"
+          >
+            {#if ownChallengeSymbols !== null}
+              <p class="note-text symbol-text">
+                <span class="symbol-glyphs" aria-hidden="true">
+                  {#each ownChallengeSymbols as symbol, symbolIndex (symbolIndex)}
+                    <span>{symbol}</span>
+                  {/each}
+                </span>
+                <span class="sr-only">{ownChallenge.text}</span>
+              </p>
+            {:else}
+              <p class="note-text">{ownChallenge.text}</p>
+            {/if}
+            <footer class="note-foot">
+              <span class="note-author">{ownChallenge.ownerName}</span>
+            </footer>
+          </article>
+        </div>
+      </section>
+    {/if}
+    {#if earlierAdvice.length > 0}
+      <section class="spot-pad" data-testid="spotlight-earlier-advice">
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId="advice:mine"
+            label="Your earlier advice"
+            count={earlierAdvice.length}
+            answers={false}
+          />
+          <NoteBoard
+            cards={earlierAdvice}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            readOnly
+            testId="spotlight-earlier-advice-board"
+          />
+        </div>
+      </section>
+    {/if}
+    {#if earlierTakeaways.length > 0}
+      <section class="spot-pad" data-testid="spotlight-earlier-takeaways">
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId="takeaways:mine"
+            label="Your earlier takeaways"
+            count={earlierTakeaways.length}
+            answers={false}
+          />
+          <NoteBoard
+            cards={earlierTakeaways}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            readOnly
+            testId="spotlight-earlier-takeaways-board"
+          />
+        </div>
+      </section>
+    {/if}
+    {#if earlierObservations.length > 0}
+      <section class="spot-pad" data-testid="spotlight-earlier-observations">
+        <div class="prompt-stack">
+          <ZonePrompt
+            structureId={view.structureId}
+            groupId="observations:mine"
+            label="Your earlier observations"
+            count={earlierObservations.length}
+            answers={false}
+          />
+          <NoteBoard
+            cards={earlierObservations}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            readOnly
+            testId="spotlight-earlier-observations-board"
+          />
+        </div>
+      </section>
+    {/if}
+  {/if}
 </div>
 
 <style>
@@ -1003,7 +1130,9 @@
   }
   /* A volunteer's challenge as a shared paper note. */
   .spot-note {
-    max-width: 16rem;
+    width: min(100%, var(--note-w));
+    max-width: none;
+    min-height: var(--note-min-h);
     border: 0;
     font: inherit;
     text-align: left;
@@ -1052,6 +1181,10 @@
     translate: -50% -50%;
     width: min(16rem, 60%);
   }
+  .spot-mine {
+    width: min(100%, var(--note-w));
+    min-height: var(--note-min-h);
+  }
   .spot-pad {
     display: flex;
     flex: 1 1 auto;
@@ -1061,6 +1194,11 @@
   }
   .spot[data-column] {
     height: auto;
+  }
+  .spot[data-column] .spot-note,
+  .spot[data-column] .spot-mine {
+    width: min(100%, var(--note-col-w));
+    min-height: var(--note-col-min-h);
   }
   .spot[data-column] .spot-pad {
     flex: none;

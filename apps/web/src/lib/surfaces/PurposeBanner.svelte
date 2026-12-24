@@ -91,6 +91,7 @@
           id="{prefix}-input"
           class="textarea"
           data-testid="{prefix}-input"
+          data-note-edit
           rows="2"
           maxlength="2000"
           bind:value={draft}></textarea>
@@ -161,6 +162,7 @@
         id="{prefix}-input"
         class="textarea"
         data-testid="{prefix}-input"
+        data-note-composer={artifactId}
         rows="2"
         maxlength="2000"
         bind:value={draft}></textarea>

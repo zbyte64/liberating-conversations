@@ -673,6 +673,7 @@
               <input
                 class="input input-sm"
                 data-testid="introduction-input"
+                data-note-composer={INTRODUCTIONS}
                 bind:value={introductionDraft}
                 placeholder="Who will introduce whom, and by when?"
                 aria-label="The first introduction"
@@ -771,6 +772,7 @@
                 <input
                   class="input input-sm"
                   data-testid="person-edit-input"
+                  data-note-edit
                   bind:value={draft}
                   aria-label="Name"
                 />
@@ -885,6 +887,7 @@
                       <input
                         class="input input-sm"
                         data-testid="commit-input"
+                        data-note-composer={COMMITMENTS}
                         bind:value={commitDraft}
                         placeholder="What will you do to make the introduction?"
                         aria-label="Commitment"
@@ -971,6 +974,7 @@
               <input
                 class="input input-sm"
                 data-testid="role-input"
+                data-note-composer={ROLES}
                 bind:value={roleDraft}
                 placeholder="A role in your network"
                 aria-label="A role in your network"
@@ -984,6 +988,7 @@
               <input
                 class="input input-sm"
                 data-testid="person-input"
+                data-note-composer={PEOPLE}
                 bind:value={personDraft}
                 placeholder="A person"
                 aria-label="A person"

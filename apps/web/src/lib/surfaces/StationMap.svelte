@@ -343,6 +343,7 @@
             id="station-feedback-input"
             class="textarea"
             data-testid="feedback-input"
+            data-note-composer={FEEDBACK}
             rows="2"
             maxlength="500"
             placeholder="Feedback for the presenter"
@@ -416,6 +417,7 @@
             id="station-inspired-input"
             class="textarea"
             data-testid="inspired-input"
+            data-note-composer={INSPIRED}
             rows="2"
             maxlength="500"
             placeholder="An idea that inspired you"
@@ -478,6 +480,7 @@
           id="station-draft"
           class="textarea"
           data-testid="station-input"
+          data-note-composer={STATIONS}
           rows="2"
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"
@@ -509,6 +512,7 @@
             <textarea
               class="station-edit"
               data-testid="station-edit"
+              data-note-edit
               rows="2"
               maxlength="280"
               aria-label="Edit your station"
@@ -599,6 +603,11 @@
   /* A station card keeps the shared note face; only its placement/size is station layout. */
   .station-card {
     justify-content: center;
+  }
+  .station-card,
+  .station-plenary-card {
+    width: min(100%, var(--note-w));
+    min-height: var(--note-min-h);
   }
   .station-card-big {
     flex: 1 1 auto;
@@ -721,7 +730,7 @@
   .station-stack {
     display: grid;
     gap: 0.75rem;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--note-w)), 1fr));
     margin: 0;
     padding: 0;
     list-style: none;

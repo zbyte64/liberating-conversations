@@ -105,6 +105,8 @@
     /** Dots this person may still place (the step's allocation minus their cast dots). */
     readonly dotsLeft?: number;
     readonly composerPlaceholder?: string;
+    /** The artifact id this board's composer posts to (`data-note-composer`). */
+    readonly composerArtifact?: string;
     /** True when this board's artifact is role-scoped and the viewer does not hold the seat. */
     readonly composerDisabled?: boolean;
     /** Why the composer is disabled (shown in place of the form's usual prompt). */
@@ -116,6 +118,8 @@
     readonly cardExtras?: Snippet<[BoardCard]>;
     /** What hangs on a card under its text (Ecocycle's first steps). */
     readonly cardAttachments?: Snippet<[BoardCard]>;
+    /** Step-specific widgets shown in a strip directly under the note face (never inside it). */
+    readonly cardStrip?: Snippet<[BoardCard]>;
     /** A diagram drawn under the cards: the board becomes a fixed template. */
     readonly backdrop?: Snippet;
     /** The tray's line while cards wait for a place on the diagram. */
@@ -149,12 +153,14 @@
     onDot,
     dotsLeft,
     composerPlaceholder = 'Write a note… Enter to post',
+    composerArtifact,
     composerDisabled = false,
     composerDisabledLabel,
     audience,
     audienceLabel,
     cardExtras,
     cardAttachments,
+    cardStrip,
     backdrop,
     trayHint = 'Drag each card onto the board.',
     readOnly = false,
@@ -898,6 +904,7 @@
               <textarea
                 class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
                 data-testid="note-input"
+                data-note-composer={composerArtifact}
                 bind:this={composerEl}
                 bind:value={draft}
                 onkeydown={composerKey}
@@ -938,7 +945,7 @@
   {@const replies = stackOf.get(root.noteId)?.replies ?? []}
   {@const positioned = !flowing && isPlaced(root)}
   {#if replies.length === 0}
-    {@render sticky(root, false, positioned)}
+    {@render unit(root, positioned)}
   {:else}
     {@const place = placeOf(root, indexOf.get(root.noteId) ?? 0)}
     <div
@@ -952,7 +959,7 @@
         : undefined}
       data-stack-root={root.noteId}
     >
-      {@render sticky(root, false, false)}
+      {@render unit(root, false)}
       {#each replies as reply (reply.noteId)}
         {@render sticky(reply, true, false)}
       {/each}
@@ -960,14 +967,54 @@
   {/if}
 {/snippet}
 
-{#snippet sticky(card: BoardCard, isReply: boolean, placed: boolean)}
+{#snippet bornTag(card: BoardCard)}
+  {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
+    {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
+    <span
+      class="note-tag"
+      data-testid="note-born"
+      title={card.bornStructure ? `From ${card.bornStructure}` : `Born in ${origin}`}
+    >
+      {origin}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet unit(card: BoardCard, positioned: boolean)}
+  {@const born =
+    rungLabel !== undefined &&
+    (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
+  {#if cardStrip || born}
+    {@const place = placeOf(card, indexOf.get(card.noteId) ?? 0)}
+    <div
+      class="note-unit"
+      class:placed={positioned}
+      style:left={positioned
+        ? `min(${place.x * 100}%, calc(100% - var(--placed-card-width, 0px)))`
+        : undefined}
+      style:top={positioned
+        ? `min(${place.y * 100}%, calc(100% - var(--placed-card-min-height, 0px)))`
+        : undefined}
+    >
+      {@render sticky(card, false, positioned, positioned)}
+      <div class="note-strip">
+        {#if born}{@render bornTag(card)}{/if}
+        {#if cardStrip}{@render cardStrip(card)}{/if}
+      </div>
+    </div>
+  {:else}
+    {@render sticky(card, false, positioned)}
+  {/if}
+{/snippet}
+
+{#snippet sticky(card: BoardCard, isReply: boolean, placed: boolean, zeroPlace = false)}
   {@const index = isReply ? 0 : (indexOf.get(card.noteId) ?? 0)}
   {@const mine = card.owner === ownPeerId && !readOnly}
   {@const symbols = symbolsOf(card.text)}
   <StickyCard
     {card}
     ink={inkOfCard(card, roster)}
-    place={isReply ? { x: 0, y: 0 } : placeOf(card, index)}
+    place={isReply || zeroPlace ? { x: 0, y: 0 } : placeOf(card, index)}
     {placed}
     movable={mine && !isReply && onMove !== undefined && !ranked && !flowDiagram}
     reorderable={mine && !isReply && onMove !== undefined && flowing && !ranked && !diagram}
@@ -982,6 +1029,7 @@
         <textarea
           class="note-edit-field"
           data-testid="note-edit"
+          data-note-edit
           aria-label="Edit note"
           value={editDraft}
           bind:this={editEl}
@@ -1067,16 +1115,6 @@
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
       <RelayedBy name={card.relayedBy} />
-      {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
-        {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
-        <span
-          class="note-tag"
-          data-testid="note-born"
-          title={card.bornStructure ? `From ${card.bornStructure}` : `Born in ${origin}`}
-        >
-          {origin}
-        </span>
-      {/if}
       {#if card.held}
         <AudienceTag audience="you" label="Only you" testId="note-held" />
       {/if}

@@ -561,9 +561,16 @@
       <p class="zone-notice" role="status" data-testid="zone-refusal">{zoneNotice}</p>
     {/if}
 
-    {#snippet cardAttachments(card: BoardCard)}
+    {#snippet cardMark(card: BoardCard)}
+      {#if card.status !== undefined}
+        <CircleMark noteId={card.noteId} />
+      {/if}
+    {/snippet}
+
+    {#snippet cardStrip(card: BoardCard)}
       {@const steps = firstSteps.filter((step) => step.attachedTo === card.noteId)}
       {@const status = declaredStatus.get(card.artifactId)}
+      {@render zoneMenu(card)}
       {#if cardArtifacts.length > 1}
         <span class="card-kind" data-artifact={card.artifactId}>
           {cardArtifacts.find((artifact) => artifact.id === card.artifactId)?.label ?? ''}
@@ -590,9 +597,6 @@
         >
           {journal ? '' : status}
         </button>
-      {/if}
-      {#if card.status !== undefined}
-        <CircleMark noteId={card.noteId} />
       {/if}
       {#if attach && (steps.length > 0 || canAttach(card))}
         <ul class="first-steps" aria-label={attach.label} {@attach autoList}>
@@ -650,6 +654,7 @@
             <input
               class="input input-sm mt-1 w-full"
               data-testid="first-step-input"
+              data-note-composer={attach.notesId}
               placeholder="{attach.label}… Enter adds it"
               maxlength="2000"
               bind:value={stepDraft}
@@ -814,6 +819,7 @@
           audienceLabel={audience.label}
           testId="template-cards"
           emptyText="No cards in this group yet."
+          composerArtifact={cardsId}
           composerPlaceholder="Write to {addTo.label}…"
           composerDisabled={writer.disabled}
           composerDisabledLabel={writer.label}
@@ -826,8 +832,8 @@
             onEditNote(card.artifactId, card.noteId, text);
           }}
           onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-          cardExtras={zoneMenu}
-          {cardAttachments}
+          cardExtras={cardMark}
+          {cardStrip}
         />
       {/snippet}
       {#if column}
@@ -885,6 +891,7 @@
             testId="template-cards"
             emptyText="Write your first card, then drag it to where it sits on the diagram."
             trayHint="Drag each card to where it sits on the diagram."
+            composerArtifact={cardsId}
             composerPlaceholder="Write to {addTo.label}…"
             composerDisabled={writer.disabled}
             composerDisabledLabel={writer.label}
@@ -901,8 +908,8 @@
             {moveRollback}
             onMove={moveCard}
             onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
-            cardExtras={zoneMenu}
-            {cardAttachments}
+            cardExtras={cardMark}
+            {cardStrip}
           >
             {#snippet backdrop()}
               <div class="template-board-art">

@@ -550,6 +550,7 @@
                     class:pl-1={prefix !== ''}
                     data-testid={isNote ? 'note-input' : 'artifact-input'}
                     data-artifact={artifact.artifactId}
+                    data-note-composer={isNote ? artifact.artifactId : undefined}
                     placeholder={buildCard !== undefined
                       ? 'Build on the card above… Enter to save'
                       : artifact.kind === 'commitment'
@@ -702,6 +703,7 @@
                             class="textarea textarea-sm w-full text-base"
                             data-testid="composer-card-edit"
                             data-note={card.noteId}
+                            data-note-edit={isNote ? '' : undefined}
                             rows="1"
                             maxlength="2000"
                             bind:this={editFieldEls[card.noteId ?? card.text]}

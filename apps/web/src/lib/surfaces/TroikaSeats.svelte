@@ -49,26 +49,44 @@
     ),
   );
   const round = $derived(roundOf(view.stepId) ?? 0);
-  const ideas = $derived(
-    inRound(
-      view.artifacts.flatMap((value) => {
-        const card = asCard(value);
-        return value.artifactId === 'ideas' && card !== null && members.includes(card.owner)
-          ? [card]
-          : [];
-      }),
-      round,
-    ),
+  const allIdeas = $derived(
+    view.artifacts.flatMap((value) => {
+      const card = asCard(value);
+      return value.artifactId === 'ideas' && card !== null && members.includes(card.owner)
+        ? [card]
+        : [];
+    }),
   );
-  const takeaways = $derived(
-    inRound(
-      view.artifacts.flatMap((value) => {
+  const ideas = $derived(inRound(allIdeas, round));
+  /** My ideas from earlier rounds, read-only: a carried pad never loses what I wrote. */
+  const earlierIdeas = $derived(
+    view.artifacts
+      .flatMap((value) => {
         const card = asCard(value);
-        return value.artifactId === 'takeaways' && card !== null && card.owner === ownPeerId
+        return value.artifactId === 'ideas' && card !== null && card.owner === ownPeerId
           ? [card]
           : [];
-      }),
-      round,
+      })
+      .filter((card) => !ideas.some((shown) => shown.noteId === card.noteId)),
+  );
+  const allTakeaways = $derived(
+    view.artifacts.flatMap((value) => {
+      const card = asCard(value);
+      return value.artifactId === 'takeaways' && card !== null && card.owner === ownPeerId
+        ? [card]
+        : [];
+    }),
+  );
+  const takeaways = $derived(inRound(allTakeaways, round));
+  /** My takeaways from earlier rounds stay mine, read-only on every later phase. */
+  const earlierTakeaways = $derived(
+    allTakeaways.filter((card) => !takeaways.some((shown) => shown.noteId === card.noteId)),
+  );
+  /** My own challenge, shown when it is not the one lying on the table for the room. */
+  const ownChallenge = $derived(
+    view.artifacts.find(
+      (value) =>
+        value.artifactId === 'challenge' && value.owner === ownPeerId && value.text.trim() !== '',
     ),
   );
 </script>
@@ -89,7 +107,7 @@
     {#if !mini && challenge !== undefined && challenge.text !== ''}
       {@const challengeSymbols = symbolsOf(challenge.text)}
       <div
-        class="troika-challenge note-face"
+        class="troika-challenge note-face placed"
         data-testid="troika-challenge"
         style:background={inkOfCard(challenge, view.roster)}
         style:--tilt="{tiltOf(challenge.noteId ?? challenge.owner)}deg"
@@ -139,6 +157,7 @@
         roster={view.roster}
         stepId={view.stepId}
         testId="{testId}-board"
+        composerArtifact={artifactId}
         {readOnly}
         audience={audience?.audience}
         audienceLabel={audience?.label}
@@ -230,6 +249,85 @@
           : 'Listen. Questions come next.'}
       </p>
     {/if}
+  {/if}
+
+  {#if ownChallenge !== undefined && !(challenge?.owner === ownPeerId && view.role !== 'waiting' && view.role !== undefined && phase !== null)}
+    {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
+    <section class="troika-pad" data-testid="troika-your-challenge">
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="challenge:mine"
+          label="Your challenge"
+          count={1}
+          answers={false}
+        />
+        <article
+          class="note-face panel-note troika-mine"
+          data-testid="troika-challenge-card"
+          style:background={inkOfCard(ownChallenge, view.roster)}
+          style:--tilt="{tiltOf(ownChallenge.noteId ?? ownChallenge.owner)}deg"
+        >
+          {#if ownChallengeSymbols !== null}
+            <p class="note-text symbol-text">
+              <span class="symbol-glyphs" aria-hidden="true">
+                {#each ownChallengeSymbols as symbol, symbolIndex (symbolIndex)}
+                  <span>{symbol}</span>
+                {/each}
+              </span>
+              <span class="sr-only">{ownChallenge.text}</span>
+            </p>
+          {:else}
+            <p class="note-text">{ownChallenge.text}</p>
+          {/if}
+          <footer class="note-foot">
+            <span class="note-author">{ownChallenge.ownerName}</span>
+          </footer>
+        </article>
+      </div>
+    </section>
+  {/if}
+  {#if earlierIdeas.length > 0}
+    <section class="troika-pad" data-testid="troika-earlier-ideas">
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="ideas:mine"
+          label="Your earlier ideas"
+          count={earlierIdeas.length}
+          answers={false}
+        />
+        <NoteBoard
+          cards={earlierIdeas}
+          {ownPeerId}
+          roster={view.roster}
+          stepId={view.stepId}
+          readOnly
+          testId="troika-earlier-ideas-board"
+        />
+      </div>
+    </section>
+  {/if}
+  {#if earlierTakeaways.length > 0}
+    <section class="troika-pad" data-testid="troika-earlier-takeaways">
+      <div class="prompt-stack">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="takeaways:mine"
+          label="Your earlier takeaways"
+          count={earlierTakeaways.length}
+          answers={false}
+        />
+        <NoteBoard
+          cards={earlierTakeaways}
+          {ownPeerId}
+          roster={view.roster}
+          stepId={view.stepId}
+          readOnly
+          testId="troika-earlier-takeaways-board"
+        />
+      </div>
+    </section>
   {/if}
 </div>
 

@@ -256,6 +256,7 @@
               audience={audience.audience}
               audienceLabel={audience.label}
               testId="w3-board"
+              composerArtifact={board.artifactId}
               ranked={ranking}
               emptyText="Nothing on this rung yet."
               onAdd={boardOpen ? addCard : undefined}

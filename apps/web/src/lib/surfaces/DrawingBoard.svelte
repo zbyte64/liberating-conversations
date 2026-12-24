@@ -435,6 +435,7 @@
             testId="themes-board"
             emptyText="Write the first theme you noticed."
             composerPlaceholder="Name a theme…"
+            composerArtifact={notesId}
             onAdd={(text) => onSaveNote(notesId, text)}
             onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
             onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}

@@ -271,6 +271,7 @@
       <textarea
         class="textarea textarea-lg"
         data-testid="mill-idea-input"
+        data-note-composer={IDEAS}
         aria-label="Your idea"
         rows="3"
         placeholder="One idea, one card"
@@ -308,6 +309,31 @@
       {/each}
     </div>
   {/if}
+  {#if (view.routing || view.countdown) && view.myNotesBoard.length > 0}
+    <div class="mill-ideas mill-own" data-testid="mill-own-ideas" aria-label="Your idea">
+      {#each view.myNotesBoard as card (card.noteId)}
+        <article
+          class="mill-note note-face"
+          data-testid="mill-own-idea"
+          style:background={inkOfCard(card, view.roster)}
+          style:--tilt="{tiltOf(card.noteId)}deg"
+          {@attach paper(false)}
+        >
+          <p class="note-text">
+            {#if symbolsOf(card.text)}
+              <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
+              <span class="sr-only">{card.text}</span>
+            {:else}
+              {card.text}
+            {/if}
+          </p>
+          <footer class="note-foot">
+            <span class="note-author">{card.ownerName}</span>
+          </footer>
+        </article>
+      {/each}
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -322,11 +348,11 @@
     min-height: 0;
     color: var(--color-base-content);
   }
-  /* A participant's paper: the shared note face, full width of the mill. */
+  /* A participant's paper: the shared note face at the shared card size. */
   .mill-note {
     flex: 0 1 auto;
-    width: 100%;
-    min-height: 0;
+    width: min(100%, var(--note-w));
+    min-height: var(--note-min-h);
     justify-content: center;
   }
   .mill-line {
@@ -347,6 +373,7 @@
   }
   .mill-ideas {
     display: grid;
+    justify-items: center;
     gap: 0.6rem;
     width: 100%;
   }
@@ -382,6 +409,7 @@
   }
   .mill-results {
     display: grid;
+    justify-items: center;
     gap: 0.6rem;
     width: 100%;
     margin: 0;
@@ -412,6 +440,7 @@
   .mill.column-view .mill-result {
     width: 100%;
     max-width: 100%;
+    min-height: 0;
   }
   .mill.column-view .mill-score {
     min-width: 2.75rem;

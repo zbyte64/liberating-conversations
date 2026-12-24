@@ -68,13 +68,18 @@
       .filter((card): card is BoardCard => card !== null),
   );
 
-  /** My notes from earlier steps: still mine, and not yet copied onto the wall. */
+  /**
+   * My notes from earlier steps: still mine, and not yet copied onto the wall. A card whose
+   * artifact is the wall's (an insight from an earlier round) stays here too, since this
+   * step's wall only holds cards born in this step; the cards shown now are never repeated.
+   */
   const earlier = $derived.by(() => {
     const onWall = new Set(wall.map((card) => `${card.owner}\u0000${card.text}`));
+    const shown = new Set([...mine, ...wall].map((card) => card.noteId));
     return view.myNotesBoard.filter(
       (card) =>
-        card.artifactId !== wallId &&
         card.bornStepId !== view.stepId &&
+        !shown.has(card.noteId) &&
         !onWall.has(`${card.owner}\u0000${card.text}`),
     );
   });
@@ -186,6 +191,7 @@
             audience={audience.audience}
             audienceLabel={audience.label}
             testId="chatterfall-mine"
+            composerArtifact={wallId}
             composerPlaceholder={wallHeld
               ? 'Hold an idea… Enter to seal it'
               : 'Add an insight… Enter to post'}

@@ -149,12 +149,12 @@ test.describe('structure surfaces in the browser', () => {
 
       // Two quick marks on one card build on each other (neither undoes the other), and a mark
       // never opens the card's editor.
-      const brought = cards.filter({ hasText: 'ask once, in the standup' });
+      const brought = cards.filter({ hasText: 'ask once, in the standup' }).locator('..');
       await brought.getByTestId('flag-control').click();
       await brought.getByTestId('flag-share').click();
       await expect(brought.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
       await expect(brought.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'true');
-      const kept = cards.filter({ hasText: 'rewrite the agenda myself' });
+      const kept = cards.filter({ hasText: 'rewrite the agenda myself' }).locator('..');
       await kept.getByTestId('flag-control').click();
       await expect(kept.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
       await expect(kept.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'false');
@@ -1003,15 +1003,18 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
       // First steps hang on trapped cards only, in the room's view of the same card.
       await advanceTo(room, '5 — First steps');
       const report = adaBoard.getByTestId('note-card').filter({ hasText: 'Weekly report' });
-      await expect(hackathon.getByTestId('first-step-add')).toHaveCount(0);
-      await report.getByTestId('first-step-add').click();
+      await expect(hackathon.locator('..').getByTestId('first-step-add')).toHaveCount(0);
+      await report.locator('..').getByTestId('first-step-add').click();
       await ada.page.getByTestId('first-step-input').fill('Pause it for a month');
       await ada.page.getByTestId('first-step-input').press('Enter');
-      await expect(report.getByTestId('first-step')).toHaveText(/Pause it for a month/);
+      await expect(report.locator('..').getByTestId('first-step')).toHaveText(
+        /Pause it for a month/,
+      );
       await expect(
         boBoard
           .getByTestId('note-card')
           .filter({ hasText: 'Weekly report' })
+          .locator('..')
           .getByTestId('first-step'),
       ).toHaveText(/Pause it for a month/);
       // Writing the step neither edited nor moved the card it hangs on.
@@ -1224,9 +1227,9 @@ test.describe('Agreement & Certainty', () => {
         .getByTestId('template-cards')
         .getByTestId('note-card')
         .filter({ hasText: 'Price war' });
-      await challenge.getByTestId('first-step-add').click();
-      await challenge.getByTestId('first-step-input').fill('Pilot a pricing review');
-      await challenge.getByTestId('first-step-input').press('Enter');
+      await challenge.locator('..').getByTestId('first-step-add').click();
+      await challenge.locator('..').getByTestId('first-step-input').fill('Pilot a pricing review');
+      await challenge.locator('..').getByTestId('first-step-input').press('Enter');
       const approach = ada.page
         .getByTestId('first-step')
         .filter({ hasText: 'Pilot a pricing review' });
@@ -1325,15 +1328,15 @@ test.describe('Critical Uncertainties', () => {
         .getByTestId('template-cards')
         .getByTestId('note-card')
         .filter({ hasText: 'Hedge the supply' });
-      await expect(strategy.locator('.card-kind')).toHaveText('Strategies');
+      await expect(strategy.locator('..').locator('.card-kind')).toHaveText('Strategies');
       await advanceTo(room, '6 — Robust or hedging');
       await dragTo(ada.page, strategy, await zoneCentre(ada.page, 'robust'));
       const frame = ada.page.frameLocator('iframe[data-testid="svg-board-frame"]');
       await expect(frame.locator('[data-zone="robust"][data-lit="true"]')).toHaveCount(1);
       await advanceTo(room, '7 — First steps');
-      await strategy.getByTestId('first-step-add').click();
-      await strategy.getByTestId('first-step-input').fill('Call two suppliers');
-      await strategy.getByTestId('first-step-input').press('Enter');
+      await strategy.locator('..').getByTestId('first-step-add').click();
+      await strategy.locator('..').getByTestId('first-step-input').fill('Call two suppliers');
+      await strategy.locator('..').getByTestId('first-step-input').press('Enter');
       await expect(
         ada.page.getByTestId('first-step').filter({ hasText: 'Call two suppliers' }),
       ).toHaveCount(1);

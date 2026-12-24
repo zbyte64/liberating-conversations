@@ -113,7 +113,7 @@ test.describe('the Spiral Journal', () => {
       await advanceThrough(room, RESIST, INVENT, LET_GO, CIRCLE);
 
       const card = journalCard(ada.page, 'circle me');
-      const toggle = card.getByTestId('status-toggle');
+      const toggle = card.locator('..').getByTestId('status-toggle');
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');
       await expect(card.getByTestId('circle-mark')).toBeVisible();
@@ -143,17 +143,20 @@ test.describe('the Spiral Journal', () => {
       await writeNote(ada.page, 'keep this');
       await writeNote(ada.page, 'skip this');
       await advanceThrough(room, RESIST, INVENT, LET_GO, CIRCLE);
-      await journalCard(ada.page, 'keep this').getByTestId('status-toggle').click();
-      await expect(journalCard(ada.page, 'keep this').getByTestId('status-toggle')).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
+      await journalCard(ada.page, 'keep this').locator('..').getByTestId('status-toggle').click();
+      await expect(
+        journalCard(ada.page, 'keep this').locator('..').getByTestId('status-toggle'),
+      ).toHaveAttribute('aria-pressed', 'true');
 
       await advanceTo(room, SHARE);
       const adaPage = bo.page.getByTestId('journal-page').filter({ hasText: 'Ada' });
       await expect(adaPage.getByTestId('journal-card')).toHaveText(['keep this']);
       await expect(bo.page.getByText('skip this', { exact: true })).toHaveCount(0);
-      await expect(ada.page.getByText('skip this', { exact: true })).toHaveCount(0);
+      // The author keeps their own uncircled card visible, read-only, under Your notes.
+      await expect(ada.page.getByTestId('journal-page')).not.toContainText('skip this');
+      await expect(
+        ada.page.getByTestId('earlier-notes').getByText('skip this', { exact: true }),
+      ).toBeVisible();
     } finally {
       await room.close();
     }
@@ -191,7 +194,10 @@ test.describe('the Spiral Journal', () => {
       expect(await noHorizontalOverflow(ada.page)).toBe(true);
 
       await advanceThrough(room, RESIST, INVENT, LET_GO, CIRCLE);
-      await journalCard(ada.page, 'a phone card').getByTestId('status-toggle').click();
+      await journalCard(ada.page, 'a phone card')
+        .locator('..')
+        .getByTestId('status-toggle')
+        .click();
       expect(await noHorizontalOverflow(ada.page)).toBe(true);
 
       await advanceTo(room, SHARE);
@@ -211,7 +217,7 @@ test.describe('the Spiral Journal', () => {
       await advanceTo(room, PROTECT);
       await writeNote(ada.page, 'quick mark');
       await advanceThrough(room, RESIST, INVENT, LET_GO, CIRCLE);
-      await journalCard(ada.page, 'quick mark').getByTestId('status-toggle').click();
+      await journalCard(ada.page, 'quick mark').locator('..').getByTestId('status-toggle').click();
       const mark = journalCard(ada.page, 'quick mark').getByTestId('circle-mark');
       await expect(mark).toBeVisible();
       const animation = await mark

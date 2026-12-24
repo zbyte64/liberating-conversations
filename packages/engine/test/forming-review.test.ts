@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  advanceHold,
   consentStateOf,
   currentStep,
   DEFAULT_MEMBER_CAPABILITIES,
@@ -397,12 +398,17 @@ describe('Focus-person review: focus seat and role writers', () => {
       accepted: false,
       reason: 'invalid',
     });
+    // The console shows the bound-seat refusal as a hold on Next, so the room can see why it
+    // must wait (and the facilitator can still finish the structure).
+    expect(advanceHold(host.state)).toMatch(/self seat/);
     expect(host.run('p1', { type: 'takeSeat' }).accepted).toBe(true);
+    expect(advanceHold(host.state)).toBeUndefined();
     expect(host.run('p1', { type: 'leaveSeat' }).accepted).toBe(true);
     expect(host.run('p0', { type: 'advanceStep' })).toMatchObject({
       accepted: false,
       reason: 'invalid',
     });
+    expect(advanceHold(host.state)).toMatch(/self seat/);
     expect(host.run('p1', { type: 'takeSeat' }).accepted).toBe(true);
     advance(host); // reviewers
     advance(host); // sum-up, with the focus person not yet seated

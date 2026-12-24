@@ -163,7 +163,12 @@ export function randomText(rng: Rng, options: { nonBlank?: boolean; max?: number
       break;
   }
   if (options.nonBlank && text.trim() === '') text = phrase();
-  return options.max === undefined ? text : [...text].slice(0, options.max).join('');
+  const result = options.max === undefined ? text : [...text].slice(0, options.max).join('');
+  // The fuzzer protects its marker notes by their text; a random field must never forge one.
+  if (result.includes('KEEP ')) {
+    throw new Error('randomText produced the note marker prefix “KEEP ”');
+  }
+  return result;
 }
 
 export function randomName(rng: Rng): string {

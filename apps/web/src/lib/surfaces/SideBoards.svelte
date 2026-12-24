@@ -159,6 +159,7 @@
           id={`board-edit-${note.noteId}`}
           class="textarea textarea-sm w-full text-base"
           data-testid="board-edit-input"
+          data-note-edit
           rows="2"
           maxlength="2000"
           bind:value={editDraft}
@@ -436,6 +437,7 @@
             placeholder="Add a note…"
             data-testid="board-input"
             data-board={board.id}
+            data-note-composer={board.id}
             bind:value={boardDrafts[board.id]}
             maxlength="2000"
           />
@@ -547,6 +549,15 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .board-note {
+    width: min(100%, var(--note-w));
+    max-width: none;
+    min-height: var(--note-min-h);
+  }
+  .side-boards[data-column] .board-note {
+    width: 100%;
+    min-height: 0;
   }
   .board-note.addressed {
     opacity: 0.72;

@@ -1017,6 +1017,8 @@ export function advanceHold(state: SessionState): string | undefined {
   const step = currentStep(state);
   if (!entry || !structure || !step || state.summary) return undefined;
   if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return undefined;
+  const seatRefusal = sameAsSeatLeaveRefusal(state, step);
+  if (seatRefusal !== null && !seatRefusal.ok) return seatRefusal.detail;
   const following = (state.current?.stepIndex ?? 0) + 1;
   if (entry.run === 'next-step' || following >= structure.steps.length) return undefined;
   const next = structure.steps[following];

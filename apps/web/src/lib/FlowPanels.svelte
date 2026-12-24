@@ -5,6 +5,7 @@
   import type { NoteOrigin, ScoreValue } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { categoryOf } from '#lib/categories';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
@@ -13,6 +14,7 @@
   import { isNextStepStep } from '#lib/surfaces/boards';
   import { openSeatsState } from '#lib/surfaces/spotlight';
   import GridBoard from '#lib/surfaces/GridBoard.svelte';
+  import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import PurposeBanner from '#lib/surfaces/PurposeBanner.svelte';
   import SelectionPanel from '#lib/surfaces/SelectionPanel.svelte';
   import { pinnedRoleOf } from '#lib/surfaces/pinned';
@@ -360,6 +362,24 @@
 
   /** The Next Step screen reviews the string's side boards below the commitments. */
   const boardReview = $derived(isNextStepStep(view) && !boardsOpen && view.boards.length > 0);
+
+  /**
+   * This person's own cards from earlier steps of the structure, on a step that does not
+   * render that card as a current artifact. Filter by noteId, not artifactId: a step can
+   * declare the artifact while dropping or carrying only some of its cards (spiral-journal
+   * share, troika consult), and the cards it does render must not also appear here.
+   * Card-mill and chatterfall show the whole myNotesBoard (or their own earlier section)
+   * themselves, so the extra area is skipped there.
+   */
+  const earlierNotes = $derived.by(() => {
+    if (view.summary || view.stopped || view.stepId === '') return [];
+    const component = view.surface?.component;
+    if (component === 'card-mill' || component === 'chatterfall') return [];
+    const shown = view.artifacts.flatMap((artifact) =>
+      artifact.noteId === undefined ? [] : [artifact.noteId],
+    );
+    return view.myNotesBoard.filter((card) => !shown.includes(card.noteId));
+  });
 </script>
 
 {#if view.summary}
@@ -525,7 +545,7 @@
           {@const Surface = surface}
           <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
            usable minimum height and the board region scrolls instead of collapsing to nothing. -->
-          <div class="flex-1 min-h-[16rem] md:min-h-0" data-column={column ? '' : undefined}>
+          <div class="flex-1 min-h-[16rem]" data-column={column ? '' : undefined}>
             <Surface
               {view}
               {timeLeft}
@@ -576,8 +596,8 @@
              many columns as the width holds; in the column view it is one column. -->
             <div
               class={column
-                ? 'artifacts-column grid min-h-0 flex-1 grid-cols-1 content-start gap-y-10 overflow-y-auto p-1 md:p-3'
-                : 'grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 overflow-y-auto p-1 md:p-3'}
+                ? `artifacts-column grid grid-cols-1 content-start gap-y-10 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`
+                : `grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 p-1 md:p-3 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`}
               data-column={column ? '' : undefined}
             >
               <ArtifactPanels
@@ -604,6 +624,25 @@
               />
             </div>
           {/if}
+        {/if}
+        {#if earlierNotes.length > 0}
+          <section class="earlier-notes prompt-stack" data-testid="earlier-notes">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId="earlier-notes"
+              label="Your notes"
+              count={earlierNotes.length}
+              answers={false}
+            />
+            <NoteBoard
+              cards={earlierNotes}
+              {ownPeerId}
+              roster={view.roster}
+              stepId={view.stepId}
+              readOnly
+              testId="earlier-board"
+            />
+          </section>
         {/if}
       </div>
     </article>

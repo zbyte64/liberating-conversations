@@ -271,37 +271,45 @@
           {#each cards as card (card.noteId)}
             {@const point = positions[card.noteId]}
             <li
-              class="vc-row note-face"
+              class="vc-item note-unit"
               data-testid="value-chain-component"
               data-note={card.noteId}
-              style:background={inkOfCard(card, view.roster)}
-              style:--tilt="{tiltOf(card.noteId)}deg"
             >
-              <p class="vc-name note-text">
-                {card.text}
-                {#if card.owner === ownPeerId}<span class="opacity-60">(you)</span>{/if}
-              </p>
-              <footer class="note-foot">
-                <span class="note-author">{card.ownerName}</span>
+              <article
+                class="vc-row note-face panel-note"
+                style:background={inkOfCard(card, view.roster)}
+                style:--tilt="{tiltOf(card.noteId)}deg"
+              >
+                <p class="vc-name note-text">
+                  {card.text}
+                  {#if card.owner === ownPeerId}<span class="opacity-60">(you)</span>{/if}
+                </p>
+                <footer class="note-foot">
+                  <span class="note-author">
+                    {card.owner === ownPeerId ? 'You' : card.ownerName}
+                  </span>
+                </footer>
+              </article>
+              <div class="note-strip">
                 <span class="vc-where" data-testid="value-chain-position">
                   {point === undefined ? 'Not placed yet' : 'Placed'}
                 </span>
-              </footer>
-              {#if relations.length > 0}
-                <select
-                  class="select select-sm vc-link-target"
-                  data-testid="value-chain-link-target"
-                  data-note={card.noteId}
-                  aria-label="Link {card.text} to"
-                  value=""
-                  onchange={(event) => pickTarget(card.noteId, event)}
-                >
-                  <option value="">Link to…</option>
-                  {#each cards.filter((other) => other.noteId !== card.noteId) as other (other.noteId)}
-                    <option value={other.noteId}>{other.text}</option>
-                  {/each}
-                </select>
-              {/if}
+                {#if relations.length > 0}
+                  <select
+                    class="select select-sm vc-link-target"
+                    data-testid="value-chain-link-target"
+                    data-note={card.noteId}
+                    aria-label="Link {card.text} to"
+                    value=""
+                    onchange={(event) => pickTarget(card.noteId, event)}
+                  >
+                    <option value="">Link to…</option>
+                    {#each cards.filter((other) => other.noteId !== card.noteId) as other (other.noteId)}
+                      <option value={other.noteId}>{other.text}</option>
+                    {/each}
+                  </select>
+                {/if}
+              </div>
             </li>
           {/each}
         </ul>
