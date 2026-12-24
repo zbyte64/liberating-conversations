@@ -64,12 +64,12 @@
     min-width: 5.5rem;
     padding: 0.35rem 0.6rem;
     border: 1.5px solid var(--color-base-content);
-    border-radius: 0.6rem;
+    border-radius: var(--radius-field, 0.625rem);
     background: var(--color-base-200);
     color: var(--color-base-content);
     text-align: center;
     font-family: var(--font-sans);
-    font-size: clamp(0.8rem, 2.2cqw, 1rem);
+    font-size: clamp(0.75rem, 2.2cqw, 1rem);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -94,15 +94,16 @@
   }
   .chair .mark {
     display: block;
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 500;
-    opacity: 0.7;
+    /* The mark sits only on the client's inverted chair; an opaque mix keeps its contrast. */
+    color: color-mix(in oklab, var(--color-base-100) 80%, transparent);
   }
   .chair.mini {
     min-width: 0;
     padding: 0.15rem 0.4rem;
     border-width: 1px;
-    font-size: 0.62rem;
+    font-size: 0.75rem;
   }
   .chair.mini .mark {
     display: none;

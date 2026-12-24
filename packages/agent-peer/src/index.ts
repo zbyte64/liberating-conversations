@@ -107,17 +107,20 @@ export {
   slotFullText,
   slotPicks,
   slotPrefix,
+  sentenceParts,
   slotTail,
   type AssembledStatement,
   type CardTarget,
   type DotCountLike,
   type DotLike,
   type RankedStatementCard,
+  type SentencePart,
   type SlotAllocation,
   type SlotLike,
   type SlotPick,
   type StatementCardInput,
 } from './statement.js';
+export { attachTargetsOf, composerPlaceholder } from './composer.js';
 export {
   CONSENT_OPTION_IDS,
   consentOptionLabel,

@@ -102,14 +102,14 @@
 
 <section class="surface" data-testid="merge-ladder" aria-labelledby="merge-ladder-heading">
   <!-- The rungs are the room's progress line; the board is the whole surface. -->
-  <h3 id="merge-ladder-heading" class="sr-only">
+  <h2 id="merge-ladder-heading" class="sr-only">
     Your notes, carried from alone to pairs, foursomes and the whole room. Now: {[
       'alone',
       'in pairs',
       'in foursomes',
       'with everyone',
     ][states.indexOf('current')] ?? view.stepTitle}.
-  </h3>
+  </h2>
 
   {#if notesId}
     {@const audience = audienceCue(view, notesId)}

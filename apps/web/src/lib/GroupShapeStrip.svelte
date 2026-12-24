@@ -22,7 +22,7 @@
 >
   {#each tokens as token, index (index)}
     {#if index > 0}
-      <span class="text-xs opacity-60" aria-hidden="true">→</span>
+      <span class="text-xs text-base-content/70" aria-hidden="true">→</span>
     {/if}
     <span class="inline-flex items-center gap-1" aria-hidden="true">
       {#if token.kind === 'all'}

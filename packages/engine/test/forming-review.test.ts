@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   advanceHold,
+  advanceWarning,
   consentStateOf,
   currentStep,
   DEFAULT_MEMBER_CAPABILITIES,
@@ -131,6 +132,30 @@ describe('Proposal forming: tuner draft gates', () => {
     );
     expect(draft?.text).toBe('We propose that the group meets weekly.');
     expect(draft?.held).not.toBe(true);
+  });
+
+  it('warns only about setup the step being left can still fix', () => {
+    const folding = room('folding-spectrogram');
+    expect(advanceWarning(folding.state)).toBe('No statement set yet — participants are waiting.');
+    const posted = folding.run('p0', {
+      type: 'postNote',
+      artifactId: 'statement-1',
+      text: 'KEEP 1-0 KDUB',
+    });
+    expect(posted.accepted).toBe(true);
+    advance(folding); // fold-1: statement 1 is on screen; place-2's statement is not written yet
+    expect(currentStep(folding.state)?.id).toBe('fold-1');
+    expect(advanceWarning(folding.state)).toBeUndefined();
+
+    const proposal = room('proposal-forming');
+    advance(proposal); // driver-choose
+    advance(proposal); // driver-sentence (driver is writable and missing)
+    expect(advanceWarning(proposal.state)).toBe(
+      'No driver sentence set yet — participants are waiting.',
+    );
+    advance(proposal); // driver-consent (driver is read-only here, so nothing to fix)
+    expect(currentStep(proposal.state)?.id).toBe('driver-consent');
+    expect(advanceWarning(proposal.state)).toBeUndefined();
   });
 
   it('loops an objected draft back to the tuner step, versions the edit and waits for confirmation', () => {

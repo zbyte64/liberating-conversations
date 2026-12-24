@@ -89,15 +89,14 @@
 </aside>
 
 <style>
+  /* A region of the poster's head, not a card inside the card: the eye-off tag separates it
+     from the step's words, and the poster's frame stays the only box. */
   .facilitator-card {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
     min-width: 0;
-    padding: 0.7rem 0.85rem;
-    border: 1px dashed color-mix(in oklab, var(--color-base-content) 32%, transparent);
-    border-radius: 0.9rem;
-    background: var(--color-base-200);
+    padding: 0;
     color: var(--color-base-content);
     font-size: 0.875rem;
     line-height: 1.4;
@@ -106,7 +105,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 700;
     letter-spacing: 0.02em;
   }

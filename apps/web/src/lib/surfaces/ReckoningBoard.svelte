@@ -40,6 +40,11 @@
     right: 'Stop doing',
   };
   const COLUMN_ORDER: readonly Column[] = ['left', 'middle', 'right'];
+  const EMPTY_TEXT: Record<Column, string> = {
+    left: 'No ways to fail yet.',
+    middle: 'Nothing marked as something we do yet.',
+    right: 'Nothing marked to stop yet.',
+  };
 
   const column = $derived(viewPrefs.column);
   const everyone = $derived(view.visibility === 'all');
@@ -50,6 +55,9 @@
   const wayValues = $derived(view.artifacts.filter((a) => a.artifactId === WAYS_ID));
   const wayStatuses = $derived(wayValues.find((a) => a.statuses !== undefined)?.statuses);
   const declaredStatuses = $derived(wayStatuses ?? []);
+  const wayCarried = $derived(
+    wayValues.find((a) => a.carryStatus !== undefined)?.carryStatus ?? [],
+  );
   const marker = $derived(wayValues.find((a) => a.marker !== undefined)?.marker ?? 'author');
   const ways = $derived(
     wayValues.flatMap((value) => {
@@ -69,7 +77,7 @@
   const writableSteps = $derived(writable(undefined, view.groupingKind));
   const composerShown = $derived(declared.has(WAYS_ID) && writableWays);
 
-  const drawn = $derived(columnsDrawn(declaredStatuses, ways));
+  const drawn = $derived(columnsDrawn(declaredStatuses, ways, wayCarried));
   const visibleColumns = $derived(COLUMN_ORDER.filter((column) => drawn[column]));
   const byColumn = $derived.by(() => {
     const out: Record<Column, BoardCard[]> = { left: [], middle: [], right: [] };
@@ -256,25 +264,24 @@
   {#if declared.has(WAYS_ID)}
     {#if composerShown}
       <form class="spec-composer" data-testid="way-composer" onsubmit={addWay}>
-        <label class="text-sm text-base-content/70" for="way-input">My ways to fail</label>
-        <div class="spec-composer-row">
-          <textarea
-            id="way-input"
-            class="textarea w-full"
-            data-testid="way-input"
-            data-note-composer={WAYS_ID}
-            rows="2"
-            maxlength="2000"
-            bind:value={draft}></textarea>
-          <button
-            type="submit"
-            class="btn btn-primary btn-sm"
-            data-testid="way-save"
-            disabled={draft.trim() === ''}
-          >
-            Add
-          </button>
-        </div>
+        <label class="sr-only" for="way-input">My ways to fail</label>
+        <textarea
+          id="way-input"
+          class="textarea"
+          data-testid="way-input"
+          data-note-composer={WAYS_ID}
+          rows="1"
+          maxlength="2000"
+          placeholder={column ? 'Write a way to fail…' : 'Write a way to fail… Enter to add'}
+          bind:value={draft}></textarea>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          data-testid="way-save"
+          disabled={draft.trim() === ''}
+        >
+          Add
+        </button>
       </form>
     {/if}
 
@@ -297,6 +304,9 @@
               label={TITLES[column]}
               count={byColumn[column].length}
             />
+            {#if byColumn[column].length === 0}
+              <p class="reckoning-empty" data-testid="reckoning-empty">{EMPTY_TEXT[column]}</p>
+            {/if}
             <ul class="spec-list" data-testid={column === 'right' ? 'stop-list' : undefined}>
               {#each byColumn[column] as card (card.noteId)}
                 {@const symbols = symbolsOf(card.text)}
@@ -374,12 +384,19 @@
                       </p>
                     {/if}
 
-                    {#if weDoShown(card) || stopShown(card) || addShown(card)}
-                      <div class="spec-corner">
+                    <footer class="note-foot">
+                      <span class="note-author" title={card.ownerName}>{card.ownerName}</span>
+                      <RelayedBy name={card.relayedBy} />
+                    </footer>
+                  </div>
+
+                  {#if weDoShown(card) || stopShown(card) || addShown(card)}
+                    <div class="note-strip reckoning-strip">
+                      <div class="spec-corner reckoning-actions">
                         {#if addShown(card)}
                           <button
                             type="button"
-                            class="btn btn-sm btn-square btn-ghost"
+                            class="btn btn-sm reckoning-action"
                             data-testid="first-step-add"
                             data-note={card.noteId}
                             aria-label="Add a first step: {card.text}"
@@ -388,13 +405,13 @@
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                               <path d="M12 5v14M5 12h14" />
                             </svg>
+                            <span>Add a first step</span>
                           </button>
                         {/if}
                         {#if weDoShown(card)}
                           <button
                             type="button"
-                            class="btn btn-sm btn-square btn-ghost"
-                            class:btn-active={card.status === WE_DO}
+                            class="btn btn-sm reckoning-action"
                             data-testid="we-do-toggle"
                             data-note={card.noteId}
                             aria-label="We do this: {card.text}"
@@ -404,31 +421,28 @@
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                               <path d="M5 12h13M13 6l6 6-6 6" />
                             </svg>
+                            <span>We do this</span>
                           </button>
                         {/if}
                         {#if stopShown(card)}
                           <button
                             type="button"
-                            class="btn btn-sm btn-square btn-ghost"
-                            class:btn-active={card.status === STOP}
+                            class="btn btn-sm reckoning-action"
                             data-testid="stop-toggle"
                             data-note={card.noteId}
-                            aria-label="Stop: {card.text}"
+                            aria-label="Stop doing: {card.text}"
                             aria-pressed={card.status === STOP}
                             onclick={() => mark(card, STOP, 'stop-toggle')}
                           >
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                               <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
                             </svg>
+                            <span>Stop doing</span>
                           </button>
                         {/if}
                       </div>
-                    {/if}
-                    <footer class="note-foot">
-                      <span class="note-author">{card.ownerName}</span>
-                      <RelayedBy name={card.relayedBy} />
-                    </footer>
-                  </div>
+                    </div>
+                  {/if}
 
                   {#if card.status === STOP}
                     <ul class="reckoning-slips">
@@ -438,6 +452,7 @@
                           class="reckoning-slip note-face"
                           data-testid="first-step-slip"
                           data-note={step.noteId}
+                          data-note-id={step.noteId}
                           style:background={inkOfCard(step, view.roster)}
                           style:--tilt="{tiltOf(step.noteId)}deg"
                         >
@@ -505,7 +520,7 @@
                             </button>
                           {/if}
                           <footer class="note-foot">
-                            <span class="note-author">{step.ownerName}</span>
+                            <span class="note-author" title={step.ownerName}>{step.ownerName}</span>
                           </footer>
                         </li>
                       {/each}
@@ -551,3 +566,35 @@
     </div>
   {/if}
 </section>
+
+<style>
+  .reckoning-empty {
+    margin: 0;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  .reckoning-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 2rem;
+    padding-inline: 0.55rem;
+  }
+  .reckoning-actions .btn svg {
+    flex: none;
+  }
+  .reckoning-actions .btn[aria-pressed='true'],
+  .reckoning-actions .btn[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
+  }
+  .reckoning-board.column-view .reckoning-actions .btn {
+    min-height: 2.75rem;
+  }
+  @media (pointer: coarse) {
+    .reckoning-actions .btn {
+      min-height: 2.75rem;
+    }
+  }
+</style>

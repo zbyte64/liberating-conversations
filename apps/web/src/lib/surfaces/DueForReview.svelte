@@ -52,7 +52,7 @@
     data-testid="due-for-review"
   >
     <h3 id="due-for-review-heading" class="label-caps opacity-80">Due for review</h3>
-    <p class="text-xs opacity-70">
+    <p class="text-xs text-base-content/70">
       Kept entries whose review date has come. The group decides whether to keep the policy, set a
       new review date or retire it.
     </p>

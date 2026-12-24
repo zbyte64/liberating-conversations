@@ -109,6 +109,8 @@
       <div
         class="troika-challenge note-face placed"
         data-testid="troika-challenge"
+        data-note={challenge.noteId ?? challenge.owner}
+        data-note-id={challenge.noteId ?? challenge.owner}
         style:background={inkOfCard(challenge, view.roster)}
         style:--tilt="{tiltOf(challenge.noteId ?? challenge.owner)}deg"
         {@attach paper(false)}
@@ -149,6 +151,7 @@
         groupId={artifactId}
         label={labelFor(artifactId)}
         count={cards.length}
+        noun="card"
         answers={!readOnly}
       />
       <NoteBoard
@@ -260,11 +263,14 @@
           groupId="challenge:mine"
           label="Your challenge"
           count={1}
+          noun="card"
           answers={false}
         />
         <article
           class="note-face panel-note troika-mine"
           data-testid="troika-challenge-card"
+          data-note={ownChallenge.noteId ?? ownChallenge.owner}
+          data-note-id={ownChallenge.noteId ?? ownChallenge.owner}
           style:background={inkOfCard(ownChallenge, view.roster)}
           style:--tilt="{tiltOf(ownChallenge.noteId ?? ownChallenge.owner)}deg"
         >
@@ -295,6 +301,7 @@
           groupId="ideas:mine"
           label="Your earlier ideas"
           count={earlierIdeas.length}
+          noun="card"
           answers={false}
         />
         <NoteBoard
@@ -316,6 +323,7 @@
           groupId="takeaways:mine"
           label="Your earlier takeaways"
           count={earlierTakeaways.length}
+          noun="card"
           answers={false}
         />
         <NoteBoard
@@ -336,10 +344,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    height: 100%;
+    /* Size to what the seat map and pads need: the stage scrolls rather than the pads
+       spilling out of the frame over the disclosures below. */
+    height: auto;
+    min-height: 100%;
     width: 100%;
     min-width: 0;
-    min-height: 0;
     color: var(--color-base-content);
   }
   .troika-phases {
@@ -350,8 +360,8 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
-    font-size: 0.85rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    font-size: 0.875rem;
   }
   .troika-phases li {
     padding-bottom: 0.2rem;
@@ -401,10 +411,28 @@
   }
   .troika-pad {
     display: flex;
-    flex: 1 1 auto;
+    flex: none;
     flex-direction: column;
-    min-height: 10rem;
+    min-height: 0;
     min-width: 0;
+  }
+  /* A pad's board holds at least one note plus its composer; a pad never collapses or spills. */
+  .troika-pad > .prompt-stack > :global(.board-frame) {
+    flex: none;
+    height: auto;
+    min-height: var(--note-min-h);
+  }
+  .troika-pad > .prompt-stack > :global(.board-frame) :global(.board-wrap) {
+    flex: none;
+  }
+  .troika-pad > .prompt-stack > :global(.board-frame) :global(.note-board) {
+    flex: none;
+    min-height: var(--note-min-h);
+    overflow: visible;
+  }
+  .troika-pad > .prompt-stack {
+    flex: none;
+    min-height: 0;
   }
   .troika[data-column] {
     height: auto;

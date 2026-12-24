@@ -141,7 +141,7 @@ export const twentyFiveTen: StructureInput = {
       prompt:
         'Everyone’s scores are added up. The countdown runs from 25 down, and the top ten cards are read out.',
       facilitatorNote:
-        'Press “Count down” once the last round has ended. Skip to the result if the room is short on time.',
+        'When the last round has scored something, press “Count down”; if no card has a score yet, the board says so and nothing is released. Skip to the result if the room is short on time.',
       say: 'Everyone’s scores are added up. We will count down from 25 and read out the top ten cards.',
       grouping: { kind: 'all' },
       durationMs: 5 * 60_000,

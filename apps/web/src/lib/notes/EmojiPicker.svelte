@@ -18,6 +18,8 @@
     readonly disabled?: boolean;
     readonly label?: string;
     readonly testId?: string;
+    /** True when the trigger sits inside a note's face (a per-note icon). */
+    readonly noteIcon?: boolean;
   }
 
   let {
@@ -26,6 +28,7 @@
     disabled = false,
     label = 'Add emoji',
     testId = 'emoji-picker',
+    noteIcon = false,
   }: Props = $props();
 
   let open = $state(false);
@@ -104,6 +107,7 @@
     aria-haspopup="dialog"
     aria-expanded={open}
     {disabled}
+    data-note-icon={noteIcon ? '' : undefined}
     data-testid={testId}
     bind:this={triggerEl}
     onclick={toggle}
@@ -144,6 +148,15 @@
     color: inherit;
   }
 
+  /* The trigger is a step action in a composer toolbar: 44px in the column view and on a coarse
+   * pointer (contract §5). */
+  @media (max-width: 47.99rem), (pointer: coarse) {
+    button.emoji-trigger {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+  }
+
   .emoji-pop {
     position: absolute;
     right: 0;
@@ -171,7 +184,7 @@
     border: 0;
     border-radius: var(--radius-field);
     background: transparent;
-    font-size: 1.15rem;
+    font-size: 1.125rem;
     line-height: 1;
     cursor: pointer;
   }

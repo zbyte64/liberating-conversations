@@ -40,11 +40,28 @@ export interface SlotPick {
   readonly tied: readonly RankedStatementCard[];
 }
 
+/** One piece of the assembled sentence: fixed template text, or a slot's chosen card. */
+export type SentencePart =
+  | { readonly kind: 'text'; readonly text: string }
+  | {
+      readonly kind: 'slot';
+      readonly slot: string;
+      readonly label: string;
+      /** The winner's text, or `[Label]` for an empty slot (never a raw `{id}` token). */
+      readonly text: string;
+      readonly missing: boolean;
+    };
+
 /** The whole assembled sentence and what is still missing from it. */
 export interface AssembledStatement {
   readonly slots: readonly SlotPick[];
-  /** The template with each slot's winner substituted; an empty slot keeps its `{id}`. */
+  /**
+   * The template with each slot's winner substituted; an empty slot shows its slot label as a
+   * visible gap (`[Label]`), never a raw `{id}` token.
+   */
   readonly sentence: string;
+  /** The sentence split into template text and slot pieces, so a surface can style a gap. */
+  readonly parts: readonly SentencePart[];
   readonly complete: boolean;
   /** Slot ids with no card to fill them. */
   readonly missing: readonly string[];
@@ -193,20 +210,60 @@ export function slotPicks(
   });
 }
 
-/** Fill a sentence template from the slot winners; an empty slot keeps its `{id}` placeholder. */
-export function assembleSentence(template: string | undefined, picks: readonly SlotPick[]): string {
+/** The visible label of a slot, falling back to its id only when a plan declares no label. */
+function slotLabel(pick: SlotPick): string {
+  const label = pick.label.trim();
+  return label !== '' ? label : pick.slot;
+}
+
+/**
+ * The assembled sentence split into pieces: template text and each slot's winner, or a visible
+ * `[Label]` gap for an empty slot. Never emits a raw `{id}` placeholder for people to see.
+ */
+export function sentenceParts(
+  template: string | undefined,
+  picks: readonly SlotPick[],
+): readonly SentencePart[] {
   if (template === undefined || template.trim() === '') {
-    return picks
-      .map((pick) => pick.winner?.text.trim() ?? `{${pick.slot}}`)
-      .join(' ')
-      .trim();
+    const parts: SentencePart[] = [];
+    picks.forEach((pick, index) => {
+      if (index > 0) parts.push({ kind: 'text', text: ' ' });
+      const label = slotLabel(pick);
+      const text = pick.winner?.text.trim();
+      parts.push(
+        text !== undefined && text !== ''
+          ? { kind: 'slot', slot: pick.slot, label, text, missing: false }
+          : { kind: 'slot', slot: pick.slot, label, text: `[${label}]`, missing: true },
+      );
+    });
+    return parts;
   }
-  const bySlot = new Map(picks.map((pick) => [pick.slot, pick.winner?.text.trim() ?? '']));
-  return template
-    .replace(/\{([^{}]*)\}/g, (placeholder: string, id: string) => {
-      const text = bySlot.get(id);
-      return text !== undefined && text !== '' ? text : placeholder;
-    })
+  const bySlot = new Map(picks.map((pick) => [pick.slot, pick]));
+  const parts: SentencePart[] = [];
+  let last = 0;
+  for (const match of template.matchAll(/\{([^{}]*)\}/g)) {
+    const at = match.index ?? 0;
+    if (at > last) parts.push({ kind: 'text', text: template.slice(last, at) });
+    const id = match[1] ?? '';
+    const pick = bySlot.get(id);
+    const label = pick === undefined ? id : slotLabel(pick);
+    const text = pick?.winner?.text.trim();
+    parts.push(
+      text !== undefined && text !== ''
+        ? { kind: 'slot', slot: id, label, text, missing: false }
+        : { kind: 'slot', slot: id, label, text: `[${label}]`, missing: true },
+    );
+    last = at + match[0].length;
+  }
+  if (last < template.length) parts.push({ kind: 'text', text: template.slice(last) });
+  return parts;
+}
+
+/** Fill a sentence template from the slot winners; an empty slot shows `[Label]`. */
+export function assembleSentence(template: string | undefined, picks: readonly SlotPick[]): string {
+  return sentenceParts(template, picks)
+    .map((part) => part.text)
+    .join('')
     .trim();
 }
 
@@ -219,9 +276,14 @@ export function assembleStatement(
   const picks = slotPicks(slots, cards);
   const missing = picks.filter((pick) => pick.winner === null).map((pick) => pick.slot);
   const tiedSlots = picks.filter((pick) => pick.tied.length > 0).map((pick) => pick.slot);
+  const parts = sentenceParts(template, picks);
   return {
     slots: picks,
-    sentence: assembleSentence(template, picks),
+    sentence: parts
+      .map((part) => part.text)
+      .join('')
+      .trim(),
+    parts,
     complete: slots.length > 0 && missing.length === 0,
     missing,
     tiedSlots,

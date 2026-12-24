@@ -6,16 +6,16 @@
  */
 export const VALUE_CHAIN_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 625" role="img" aria-label="The value chain map: evolution against visibility">
   <style>
-    .vc-board { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); --accent: var(--libcon-accent, #ffc21a); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
+    .vc-board { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
     .paper { fill: var(--paper); fill-opacity: 0.5; stroke: var(--ink); stroke-opacity: 0.15; stroke-width: 1.5; }
     .stage { fill: none; stroke: var(--ink); stroke-opacity: 0.24; stroke-width: 1.5; stroke-dasharray: 2 8; stroke-linecap: round; }
     .axis-line { fill: none; stroke: var(--ink); stroke-opacity: 0.62; stroke-width: 3; stroke-linecap: round; }
-    .stage-word { fill: var(--ink); fill-opacity: 0.76; font-size: 17px; font-weight: 600; letter-spacing: 0.04em; }
-    .axis-word { fill: var(--ink); fill-opacity: 0.64; font-size: 16px; font-weight: 600; letter-spacing: 0.04em; }
-    .axis-name { fill: var(--ink); fill-opacity: 0.56; font-size: 15px; font-weight: 700; letter-spacing: 0.13em; text-transform: uppercase; }
+    .stage-word { fill: var(--ink); fill-opacity: 0.84; font-size: 22px; font-weight: 600; letter-spacing: 0.04em; }
+    .axis-word { fill: var(--ink); fill-opacity: 0.76; font-size: 21px; font-weight: 600; letter-spacing: 0.04em; }
+    .axis-name { fill: var(--ink); fill-opacity: 0.72; font-size: 21px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
     .tick { fill: none; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-linecap: round; }
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.3; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .doodle-fill { fill: var(--accent); fill-opacity: 0.45; stroke: var(--ink); stroke-opacity: 0.32; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .doodle-fill { fill: var(--ink); fill-opacity: 0.08; stroke: var(--ink); stroke-opacity: 0.32; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   </style>
   <g class="vc-board">
     <rect class="paper" x="4" y="4" width="992" height="617" rx="26" />

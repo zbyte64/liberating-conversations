@@ -201,7 +201,8 @@
       This build cannot draw this step's map.
     </p>
   {:else}
-    <div class="vc-plane-wrap">
+    <p class="vc-pan-hint" data-testid="value-chain-pan-hint">Scroll sideways for the whole map.</p>
+    <div class="vc-plane-wrap" data-scroll-x>
       <div
         class="vc-plane"
         bind:this={planeEl}
@@ -280,14 +281,9 @@
                 style:background={inkOfCard(card, view.roster)}
                 style:--tilt="{tiltOf(card.noteId)}deg"
               >
-                <p class="vc-name note-text">
-                  {card.text}
-                  {#if card.owner === ownPeerId}<span class="opacity-60">(you)</span>{/if}
-                </p>
+                <p class="vc-name note-text">{card.text}</p>
                 <footer class="note-foot">
-                  <span class="note-author">
-                    {card.owner === ownPeerId ? 'You' : card.ownerName}
-                  </span>
+                  <span class="note-author">{card.ownerName}</span>
                 </footer>
               </article>
               <div class="note-strip">
@@ -391,6 +387,12 @@
     min-height: 16rem;
     container-type: size;
   }
+  .vc-pan-hint {
+    display: none;
+    margin: 0;
+    font-size: 0.75rem;
+    opacity: 0.75;
+  }
   .vc-plane {
     position: relative;
     width: min(100cqw, calc(100cqh * var(--board-aspect, 1.6)));
@@ -442,14 +444,14 @@
     border-radius: 50%;
     background: var(--color-base-content);
     color: var(--color-base-100);
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     font-weight: 700;
     text-transform: uppercase;
   }
   .vc-node-name {
     min-width: 0;
     overflow: hidden;
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.2;
     text-overflow: ellipsis;
@@ -464,7 +466,9 @@
   @media (min-width: 64rem) {
     .value-chain-map {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+      /* The right column fits a 22rem note plus a stable scrollbar gutter, so a card in the
+       * ledger keeps the same --note-w width it has on the placement board. */
+      grid-template-columns: minmax(0, 1fr) minmax(16rem, 23.5rem);
       grid-template-rows: minmax(0, 1fr);
       align-items: stretch;
       gap: 1.5rem;
@@ -483,7 +487,7 @@
       max-height: 100%;
       min-height: 0;
       overflow-y: auto;
-      padding-right: 0.25rem;
+      scrollbar-gutter: stable;
     }
   }
   .vc-components,
@@ -504,7 +508,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
-    border-radius: 0.75rem;
+    border-radius: 0.625rem;
     background: var(--color-base-200);
   }
   .vc-name {
@@ -512,7 +516,7 @@
   }
   .vc-where {
     font-size: 0.75rem;
-    opacity: 0.7;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .vc-link-target {
     max-width: 100%;
@@ -523,13 +527,29 @@
   }
   .vc-link-by {
     flex: none;
-    font-size: 0.8rem;
-    opacity: 0.7;
+    font-size: 0.75rem;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   @media (max-width: 40rem) {
     .value-chain-map {
       gap: 0.75rem;
       padding: 0.75rem;
+    }
+    .vc-pan-hint {
+      display: block;
+    }
+    /* A phone shows the map whole only by shrinking its labels below 12px, so the plane keeps
+       a 600px floor (21px SVG labels render at 12.6px) and pans inside its own frame. */
+    .vc-plane-wrap {
+      align-items: flex-start;
+      height: 24rem;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .vc-plane {
+      width: 37.5rem;
+      min-width: 37.5rem;
+      margin: 0;
     }
     .vc-node {
       max-width: min(8.5rem, 46vw);
@@ -539,15 +559,15 @@
     .vc-node-mark {
       width: 1.15rem;
       height: 1.15rem;
-      font-size: 0.62rem;
+      font-size: 0.75rem;
     }
     .vc-node-name {
-      font-size: 0.72rem;
+      font-size: 0.75rem;
     }
   }
   .vc-hint {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     opacity: 0.75;
   }
   .vc-picker {

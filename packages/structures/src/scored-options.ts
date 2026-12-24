@@ -41,7 +41,7 @@ const SCORES: ArtifactInput = {
   },
   scope: 'participant',
   carry: 'own',
-  label: 'My scores',
+  label: 'Scores',
 };
 
 /**

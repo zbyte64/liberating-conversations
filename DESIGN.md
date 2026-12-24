@@ -68,6 +68,11 @@ typography:
     fontWeight: 600
     lineHeight: 1rem
     letterSpacing: "0.14em"
+  small:
+    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.4
 rounded:
   field: "0.625rem"
   note: "0.9rem"
@@ -115,7 +120,7 @@ Name: Liberating Conversations
 World: pop-culture-shelf-vertical-video-feed-surface
 Colors: base-100 surface; the step fills it edge to edge: field #eef0f5; all text, rail glyphs, solid primary action: ink #12141c; secondary surface; night hairline: slate #2b2f45 (+3 more in the sidecar)
 Fonts: Archivo (display, time, prompt, body, label)
-Type sizes: display 2rem, time 1.5rem, prompt 1.125rem, body 1rem, label 0.75rem
+Type sizes: display 2rem, time 1.5rem, prompt 1.125rem, body 1rem, small 0.875rem, label 0.75rem
 Spacing: gutter 1rem, gutter-wide 1.5rem, rail 6rem, dock 4rem
 Radius: field 0.625rem, note 0.9rem, box 1rem, board 1.25rem, pill 9999px
 North Star: "The Full-Bleed Step"
@@ -145,12 +150,15 @@ Don't:
 - Don't write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - Don't use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - Don't use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).
+- Don't put a step widget inside a note's face, or leave a text button without a visible boundary.
+- Don't use amber in a diagram except on a zone that is lit or active now.
 Do:
 - Do let each step fill the viewport: the board is the step's prompt card, and the rail sits on its edge.
 - Do keep one timer, one prompt and one home for a participant's notes on every screen.
 - Do draw every glyph as a 1.5px line in its meaning's colour: its category, or its Fitzgerald word class.
 - Do write a glyph's name once on a page, and let the glyph stand alone with a tooltip after that.
-- (+12 more)
+- Do let regions grow with their content and the stage scroll; never clip a card or print over the text below.
+- (+15 more)
 Map: apps/web/src/lib/categories.ts
 Map: apps/web/src/styles/categories.css
 Map: apps/web/src/styles/iconography.css

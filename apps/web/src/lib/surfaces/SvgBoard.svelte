@@ -10,7 +10,7 @@
 
   import type { Board, Zone } from '@libcon/structures';
 
-  import { boardSrcdoc } from './board-frame';
+  import { boardFontFace, boardSrcdoc, loadBoardFont } from './board-frame';
   import {
     applyBoardState,
     applyBoardText,
@@ -73,6 +73,22 @@
   let issues = $state.raw<readonly string[]>([]);
   let readyDoc: Document | null = null;
   let issueKey = '';
+  /**
+   * Archivo's data URL `@font-face`, loaded once for every board frame on the page. Undefined
+   * until loaded; '' when the font could not be fetched (the fallback stack draws).
+   */
+  let fontCss = $state<string | undefined>(boardFontFace() || undefined);
+
+  $effect(() => {
+    if (fontCss !== undefined) return;
+    let active = true;
+    void loadBoardFont().then((css) => {
+      if (active) fontCss = css;
+    });
+    return () => {
+      active = false;
+    };
+  });
 
   function handleLoad(): void {
     doc = frame?.contentDocument ?? null;
@@ -199,16 +215,18 @@
 </script>
 
 <div class="svg-board" style:--svg-board-aspect={aspect}>
-  <iframe
-    bind:this={frame}
-    class="svg-board-frame"
-    title={board.title}
-    sandbox="allow-same-origin"
-    srcdoc={boardSrcdoc(board.svg)}
-    style="pointer-events:none"
-    onload={handleLoad}
-    data-testid="svg-board-frame"
-  ></iframe>
+  {#if fontCss !== undefined}
+    <iframe
+      bind:this={frame}
+      class="svg-board-frame"
+      title={board.title}
+      sandbox="allow-same-origin"
+      srcdoc={boardSrcdoc(board.svg, fontCss)}
+      style="pointer-events:none"
+      onload={handleLoad}
+      data-testid="svg-board-frame"
+    ></iframe>
+  {/if}
   <div class="svg-board-cards">{@render children?.()}</div>
   {#if dev && issues.length > 0}
     <ul class="svg-board-issues" data-testid="board-issues" aria-label="Board markup issues">

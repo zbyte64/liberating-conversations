@@ -106,7 +106,7 @@
       <DoorOpen size={20} class="icon-people" />
       {#if knocks.length > 0}
         <span
-          class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[0.6875rem] leading-none font-bold text-accent-content tabular"
+          class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-xs leading-none font-bold text-accent-content tabular"
         >
           {knocks.length}
         </span>

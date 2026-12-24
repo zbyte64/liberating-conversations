@@ -314,7 +314,7 @@
   .process-cost,
   .process-note {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .process-cost,
   .process-note {
@@ -322,7 +322,7 @@
   }
   .process-status {
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 600;
   }
   .process-answers {
@@ -330,7 +330,7 @@
     grid-template-columns: auto 1fr;
     gap: 0.15rem 0.6rem;
     margin: 0;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .process-answers dt {
     opacity: 0.75;
@@ -344,7 +344,7 @@
     gap: 0.4rem;
   }
   .process-propose {
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .process-propose > summary {
     cursor: pointer;

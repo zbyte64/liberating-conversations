@@ -58,7 +58,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (Escape from anywhere in the menu closes it) -->
-<div class="ink-menu" bind:this={rootEl} onkeydown={key}>
+<div class="ink-menu" class:palette bind:this={rootEl} onkeydown={key}>
   <button
     type="button"
     class="ink-trigger"
@@ -69,6 +69,7 @@
     aria-expanded={open}
     title={palette ? undefined : noteLabel}
     data-tip={palette ? paletteTip : undefined}
+    data-note-icon={palette ? '' : undefined}
     data-testid={testId}
     style:--swatch-color={palette ? undefined : (NOTE_COLORS[ink] ?? NOTE_COLORS[0])}
     bind:this={triggerEl}
@@ -116,7 +117,7 @@
     content: '';
     width: 1.6rem;
     height: 1.6rem;
-    border-radius: 0.4rem;
+    border-radius: var(--radius-field);
     background: var(--swatch-color);
     box-shadow: var(--shadow-paper);
     rotate: -2deg;
@@ -160,6 +161,12 @@
     color: var(--color-base-content);
   }
 
+  /* A card's palette sits at the card's right edge: open the popover inwards so it never
+     widens the board's scroll area. */
+  .ink-menu.palette .ink-pop {
+    left: auto;
+    right: 0;
+  }
   .ink-pop :global(.ink-swatch) {
     width: 2rem;
     height: 2rem;

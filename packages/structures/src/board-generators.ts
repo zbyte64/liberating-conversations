@@ -47,7 +47,7 @@ const ZONE_STATE_CSS = [
   '[data-zone][data-occupied] .zone { fill-opacity: 0.08; stroke-opacity: 0.36; }',
   '[data-zone][data-lit] .zone { fill: var(--accent); fill-opacity: 0.16; stroke: var(--accent); stroke-opacity: 0.78; }',
   '[data-zone][data-active] .zone { fill: var(--accent); fill-opacity: 0.24; stroke: var(--accent); stroke-opacity: 0.92; }',
-  '.zone-label { fill: var(--ink); fill-opacity: 0.78; font-size: 18px; font-weight: 700; letter-spacing: 0.08em; }',
+  '.zone-label { fill: var(--ink); fill-opacity: 0.78; font-size: 25px; font-weight: 700; letter-spacing: 0.02em; }',
 ];
 
 /** Options for {@link gridBoard}. */
@@ -182,14 +182,14 @@ export function planeBoard({ x, y, quadrants, centre }: PlaneBoardOptions): stri
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-plane">
 ${style('libcon-plane', [
   ...ZONE_STATE_CSS,
-  '.spot { fill: var(--accent); fill-opacity: 0.1; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }',
-  '[data-zone][data-occupied] .spot { fill-opacity: 0.18; stroke-opacity: 0.58; }',
+  '.spot { fill: var(--ink); fill-opacity: 0.05; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }',
+  '[data-zone][data-occupied] .spot { fill-opacity: 0.1; stroke-opacity: 0.58; }',
   '[data-zone][data-lit] .spot { fill: var(--accent); fill-opacity: 0.24; stroke-opacity: 0.85; }',
   '[data-zone][data-active] .spot { fill: var(--accent); fill-opacity: 0.34; stroke: var(--ink); stroke-opacity: 0.9; stroke-width: 3; stroke-dasharray: none; }',
-  '.spot-label { fill: var(--ink); fill-opacity: 0.74; font-size: 16px; font-weight: 700; letter-spacing: 0.08em; }',
+  '.spot-label { fill: var(--ink); fill-opacity: 0.74; font-size: 24px; font-weight: 700; letter-spacing: 0.04em; }',
   '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.58; stroke-width: 2.6; stroke-linecap: round; }',
-  '.axis-word { fill: var(--ink); fill-opacity: 0.68; font-size: 16px; font-weight: 600; letter-spacing: 0.05em; }',
-  '.axis-name { fill: var(--ink); fill-opacity: 0.6; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 600; letter-spacing: 0.03em; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 700; letter-spacing: 0.06em; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
 ${zones.length > 0 ? `${zones.join('\n')}\n` : ''}  <path class="axis" data-axis="${x}" d="M ${left} ${round(midY)} L ${right} ${round(midY)}" />
@@ -235,8 +235,8 @@ ${style('libcon-spectrum', [
   ...ZONE_STATE_CSS,
   '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.82; stroke-width: 5; stroke-linecap: round; }',
   '.tick { fill: none; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2.4; stroke-linecap: round; }',
-  '.axis-word { fill: var(--ink); fill-opacity: 0.82; font-size: 20px; font-weight: 700; }',
-  '.axis-name { fill: var(--ink); fill-opacity: 0.62; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.82; font-size: 26px; font-weight: 700; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 700; letter-spacing: 0.06em; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="26" />
   <path class="axis" data-axis="${axis}" d="M ${left} ${lineY} L ${right} ${lineY}" />
@@ -297,13 +297,13 @@ ${style('libcon-radial', [
   '.rim { fill: none; stroke: var(--ink); stroke-opacity: 0.34; stroke-width: 2.5; stroke-dasharray: 8 8; stroke-linecap: round; }',
   '.rim-inner { stroke-opacity: 0.2; stroke-dasharray: 4 10; }',
   '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.78; stroke-width: 3.4; stroke-linecap: round; }',
-  '.scale-word { fill: var(--ink); fill-opacity: 0.42; font-size: 11px; font-weight: 600; }',
-  '.compass-label { fill: var(--ink); fill-opacity: 0.86; font-size: 19px; font-weight: 700; }',
+  '.scale-word { fill: var(--ink); fill-opacity: 0.72; font-size: 18px; font-weight: 600; }',
+  '.compass-label { fill: var(--ink); fill-opacity: 0.86; font-size: 26px; font-weight: 700; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="38" />
   <circle class="rim" cx="${centre}" cy="${centre}" r="${radius}" />
   <circle class="rim rim-inner" cx="${centre}" cy="${centre}" r="${radius / 2}" />
-  <circle cx="${centre}" cy="${centre}" r="8" fill="var(--accent)" stroke="var(--ink)" stroke-opacity="0.4" stroke-width="2" />
+  <circle cx="${centre}" cy="${centre}" r="8" fill="var(--ink)" fill-opacity="0.72" stroke="var(--ink)" stroke-opacity="0.4" stroke-width="2" />
 ${axes.join('\n')}
 ${labels.join('\n')}
 </svg>`;
@@ -414,11 +414,11 @@ export function balanceBoard({ goal, for: forZones, against }: BalanceBoardOptio
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" class="libcon-balance">
 ${style('libcon-balance', [
   ...ZONE_STATE_CSS,
-  '.spot { fill: var(--accent); fill-opacity: 0.1; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }',
-  '[data-zone][data-occupied] .spot { fill-opacity: 0.18; stroke-opacity: 0.58; }',
+  '.spot { fill: var(--ink); fill-opacity: 0.05; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }',
+  '[data-zone][data-occupied] .spot { fill-opacity: 0.1; stroke-opacity: 0.58; }',
   '[data-zone][data-lit] .spot { fill: var(--accent); fill-opacity: 0.24; stroke-opacity: 0.85; }',
   '[data-zone][data-active] .spot { fill: var(--accent); fill-opacity: 0.34; stroke: var(--ink); stroke-opacity: 0.9; stroke-width: 3; stroke-dasharray: none; }',
-  '.spot-label { fill: var(--ink); fill-opacity: 0.74; font-size: 16px; font-weight: 700; letter-spacing: 0.08em; }',
+  '.spot-label { fill: var(--ink); fill-opacity: 0.74; font-size: 24px; font-weight: 700; letter-spacing: 0.04em; }',
   '.flow { fill: none; stroke: var(--ink); stroke-opacity: 0.3; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
@@ -526,11 +526,11 @@ export function storyArcBoard({ time, fortune, beats, arc = 'dip' }: StoryArcBoa
 ${style('libcon-story-arc', [
   ...ZONE_STATE_CSS,
   '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.58; stroke-width: 2.6; stroke-linecap: round; }',
-  '.axis-word { fill: var(--ink); fill-opacity: 0.68; font-size: 16px; font-weight: 600; letter-spacing: 0.05em; }',
-  '.axis-name { fill: var(--ink); fill-opacity: 0.6; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 600; letter-spacing: 0.03em; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 700; letter-spacing: 0.06em; }',
   '.arc { fill: none; stroke: var(--ink); stroke-opacity: 0.35; stroke-width: 3; stroke-dasharray: 12 10; stroke-linecap: round; }',
   '.beat-dot { fill: var(--ink); fill-opacity: 0.55; }',
-  '.beat-label { fill: var(--ink); fill-opacity: 0.78; font-size: 15px; font-weight: 700; }',
+  '.beat-label { fill: var(--ink); fill-opacity: 0.78; font-size: 24px; font-weight: 700; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
   <path class="axis" data-axis="${time}" d="M ${left} ${bottom} L ${right} ${bottom}" />
@@ -595,8 +595,8 @@ ${style('libcon-lanes', [
   ...ZONE_STATE_CSS,
   '.axis { fill: none; stroke: var(--ink); stroke-opacity: 0.82; stroke-width: 4; stroke-linecap: round; }',
   '.tick { fill: none; stroke: var(--ink); stroke-opacity: 0.4; stroke-width: 2.2; stroke-linecap: round; }',
-  '.axis-word { fill: var(--ink); fill-opacity: 0.82; font-size: 18px; font-weight: 700; }',
-  '.axis-name { fill: var(--ink); fill-opacity: 0.62; font-size: 15px; font-weight: 700; letter-spacing: 0.12em; }',
+  '.axis-word { fill: var(--ink); fill-opacity: 0.82; font-size: 24px; font-weight: 700; }',
+  '.axis-name { fill: var(--ink); fill-opacity: 0.72; font-size: 24px; font-weight: 700; letter-spacing: 0.06em; }',
 ])}
   <rect class="paper" x="4" y="4" width="${width - 8}" height="${height - 8}" rx="28" />
 ${zones.join('\n')}

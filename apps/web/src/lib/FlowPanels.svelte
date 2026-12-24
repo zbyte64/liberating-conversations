@@ -12,6 +12,8 @@
   import { refusalSentence } from '#lib/room/refusal';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { isNextStepStep } from '#lib/surfaces/boards';
+  import type { BoardCard } from '#lib/surfaces/board';
+  import { asCard } from '#lib/surfaces/props';
   import { openSeatsState } from '#lib/surfaces/spotlight';
   import GridBoard from '#lib/surfaces/GridBoard.svelte';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
@@ -355,6 +357,106 @@
     ),
   );
 
+  /**
+   * A generic step whose notes hang on another notes artifact (Picture Forming's ideas on its
+   * dimensions, Proposal Forming's on its questions): each target note stays a card with its
+   * author, and the cards attached to it sit under it, so every note renders once and remains
+   * visible as the note it is.
+   */
+  const attachedNotes = $derived.by(() => {
+    const candidate = genericArtifacts.find(
+      (artifact) =>
+        artifact.kind === 'notes' &&
+        artifact.attachTo !== undefined &&
+        artifact.artifactId !== artifact.attachTo,
+    );
+    if (candidate?.attachTo === undefined) return undefined;
+    const targets = genericArtifacts.filter(
+      (artifact) => artifact.artifactId === candidate.attachTo && artifact.kind === 'notes',
+    );
+    return targets.length > 0 && targets.every((target) => target.readOnly === true)
+      ? candidate
+      : undefined;
+  });
+  const attachedGroups = $derived.by(() => {
+    if (attachedNotes === undefined) return [];
+    const targetId = attachedNotes.attachTo;
+    const targets = view.artifacts.filter(
+      (artifact) =>
+        artifact.artifactId === targetId &&
+        artifact.noteId !== undefined &&
+        artifact.text.trim() !== '',
+    );
+    const attachedValues = view.artifacts.filter(
+      (artifact) => artifact.artifactId === attachedNotes.artifactId,
+    );
+    const cardsOf = (targetNoteId: string): BoardCard[] =>
+      attachedValues
+        .filter((value) => value.attachedTo === targetNoteId)
+        .map(asCard)
+        .filter((card): card is BoardCard => card !== null);
+    const groups = targets.map((target) => {
+      const targetCard = asCard(target);
+      return {
+        id: target.noteId as string,
+        label: target.text.trim(),
+        target: targetCard ?? undefined,
+        cards: cardsOf(target.noteId as string),
+      };
+    });
+    const loose = attachedValues
+      .filter(
+        (value) =>
+          value.attachedTo === undefined ||
+          !targets.some((target) => target.noteId === value.attachedTo),
+      )
+      .map(asCard)
+      .filter((card): card is BoardCard => card !== null);
+    return loose.length > 0
+      ? [...groups, { id: 'loose', label: attachedNotes.label, target: undefined, cards: loose }]
+      : groups;
+  });
+  const attachedNoun = $derived.by(() => {
+    if (attachedNotes === undefined) return 'note';
+    const raw = (attachedNotes.declarationLabel ?? attachedNotes.label ?? 'note')
+      .trim()
+      .toLowerCase();
+    return raw.endsWith('s') ? raw.slice(0, -1) : raw;
+  });
+  /** A later step can carry the attached notes read-only (a drafting step). */
+  const attachedReadOnly = $derived(attachedNotes?.readOnly === true);
+  /** What ArtifactPanels renders once the attached groups take their target and cards. */
+  const panelArtifacts = $derived(
+    attachedNotes === undefined
+      ? genericArtifacts
+      : genericArtifacts.filter(
+          (artifact) =>
+            artifact.artifactId !== attachedNotes.artifactId &&
+            artifact.artifactId !== attachedNotes.attachTo,
+        ),
+  );
+  /**
+   * Whether the generic board region draws anything a person can see. A participant-scope note
+   * with no text yet draws nothing (ArtifactPanels keeps an empty card out of the board), so a
+   * step whose only artifacts are those (or whose only artifact is the pinned role) would be a
+   * blank board unless it says so instead (contract §13).
+   */
+  const panelShown = $derived(
+    panelArtifacts.some(
+      (artifact) =>
+        !(
+          artifact.kind === 'notes' &&
+          artifact.scope === 'participant' &&
+          artifact.text.trim() === ''
+        ),
+    ) ||
+      attachedGroups.length > 0 ||
+      view.scores.length > 0 ||
+      view.placements.length > 0 ||
+      view.choices.length > 0 ||
+      view.clusters.length > 0,
+  );
+
   /** The display name of a peer in the roster. */
   function nameOf(peer: string): string {
     return view.roster.find((member) => member.peer === peer)?.name ?? peer;
@@ -363,21 +465,50 @@
   /** The Next Step screen reviews the string's side boards below the commitments. */
   const boardReview = $derived(isNextStepStep(view) && !boardsOpen && view.boards.length > 0);
 
+  /** The running step's surface element: its rendered cards name their note ids. */
+  let surfaceHost = $state<HTMLElement | null>(null);
+  /** The note ids the surface already draws, read from its `[data-note]` cards. */
+  let surfaceNoteIds = $state<readonly string[]>([]);
+  const surfaceScanKey = $derived(
+    [
+      view.stepId,
+      view.surface?.component ?? '',
+      view.artifacts.map((artifact) => artifact.noteId ?? '').join(','),
+      view.priorRungs
+        .map((rung) => rung.entries.map((entry) => entry.noteId ?? '').join(','))
+        .join('|'),
+      view.myNotesBoard.map((card) => card.noteId).join(','),
+    ].join('~'),
+  );
+  $effect(() => {
+    void surfaceScanKey;
+    const ids: string[] = [];
+    const host = surfaceHost;
+    if (host && host.isConnected) {
+      for (const element of host.querySelectorAll<HTMLElement>('[data-note]')) {
+        const id = element.dataset['note'];
+        if (id !== undefined && id !== '' && !ids.includes(id)) ids.push(id);
+      }
+    }
+    surfaceNoteIds = ids;
+  });
+
   /**
-   * This person's own cards from earlier steps of the structure, on a step that does not
-   * render that card as a current artifact. Filter by noteId, not artifactId: a step can
-   * declare the artifact while dropping or carrying only some of its cards (spiral-journal
-   * share, troika consult), and the cards it does render must not also appear here.
-   * Card-mill and chatterfall show the whole myNotesBoard (or their own earlier section)
-   * themselves, so the extra area is skipped there.
+   * This person's own cards from earlier steps of the structure that the running step's
+   * surface does not already draw. A card is shown once per page: every note card a surface
+   * renders carries `data-note`, so the surface itself tells us what it already shows (the
+   * current step's artifacts included). Card-mill draws the whole myNotesBoard without
+   * `data-note` markers, so its extra area stays skipped.
    */
   const earlierNotes = $derived.by(() => {
     if (view.summary || view.stopped || view.stepId === '') return [];
-    const component = view.surface?.component;
-    if (component === 'card-mill' || component === 'chatterfall') return [];
-    const shown = view.artifacts.flatMap((artifact) =>
-      artifact.noteId === undefined ? [] : [artifact.noteId],
-    );
+    if (view.surface?.component === 'card-mill') return [];
+    const shown = [...surfaceNoteIds];
+    for (const artifact of view.artifacts) {
+      if (artifact.noteId !== undefined && !shown.includes(artifact.noteId)) {
+        shown.push(artifact.noteId);
+      }
+    }
     return view.myNotesBoard.filter((card) => !shown.includes(card.noteId));
   });
 </script>
@@ -404,7 +535,7 @@
 
 {#if view.stopped && !view.summary}
   <section class="flex flex-col gap-3 px-4 pt-8 pb-4 md:px-8 md:pt-14" data-testid="string-over">
-    <h1 class="font-display text-[clamp(2.75rem,7vw,6rem)]">The string is over</h1>
+    <h1 class="font-display text-[2rem]">The string is over</h1>
     <p class="max-w-[48ch] text-lg opacity-80">
       Every structure has run. The room can still read what it produced.
     </p>
@@ -488,7 +619,7 @@
         aria-labelledby="open-seats-heading"
         data-testid="open-seats"
       >
-        <h3 id="open-seats-heading" class="label-caps opacity-80">Seats</h3>
+        <h2 id="open-seats-heading" class="label-caps opacity-80">Seats</h2>
         <p class="text-sm" data-testid="open-seats-count">
           {seatState.filled} of {seatState.seats} seated · {seatState.seatsLeft}
           {seatState.seatsLeft === 1 ? 'seat' : 'seats'} left
@@ -507,7 +638,7 @@
           <p>
             <button
               type="button"
-              class="btn btn-sm"
+              class="btn btn-sm min-h-[2.75rem]"
               data-testid="leave-seat"
               onclick={() => onLeaveSeat()}
             >
@@ -518,7 +649,7 @@
           <p>
             <button
               type="button"
-              class="btn btn-sm btn-primary"
+              class="btn btn-sm btn-primary min-h-[2.75rem]"
               data-testid="take-seat"
               disabled={!seatState.canTake}
               onclick={() => onTakeSeat()}
@@ -545,7 +676,12 @@
           {@const Surface = surface}
           <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
            usable minimum height and the board region scrolls instead of collapsing to nothing. -->
-          <div class="flex-1 min-h-[16rem]" data-column={column ? '' : undefined}>
+          <div
+            class="surface-host"
+            data-surface-cell
+            bind:this={surfaceHost}
+            data-column={column ? '' : undefined}
+          >
             <Surface
               {view}
               {timeLeft}
@@ -601,7 +737,7 @@
               data-column={column ? '' : undefined}
             >
               <ArtifactPanels
-                artifacts={genericArtifacts}
+                artifacts={panelArtifacts}
                 structureId={view.structureId}
                 dots={view.dots}
                 placements={view.placements}
@@ -621,7 +757,54 @@
                 {onScore}
                 {onJoinCommitment}
                 {onMarkCommitment}
+                {onEditNote}
+                {onDeleteNote}
               />
+              {#each attachedGroups as group (group.id)}
+                <section
+                  class="prompt-stack"
+                  data-testid="attached-group"
+                  data-target={group.id === 'loose' ? undefined : group.id}
+                >
+                  {#if group.target}
+                    <NoteBoard
+                      cards={[group.target]}
+                      {ownPeerId}
+                      roster={view.roster}
+                      stepId={view.stepId}
+                      readOnly
+                      testId={`attached-target:${group.id}`}
+                    />
+                  {/if}
+                  <ZonePrompt
+                    structureId={view.structureId}
+                    groupId={`${attachedNotes?.artifactId ?? 'attached'}:${group.id}`}
+                    label={attachedNotes?.label ?? group.label}
+                    count={group.cards.length}
+                    noun={attachedNoun}
+                    answers={false}
+                    testId="attached-label"
+                  />
+                  <NoteBoard
+                    cards={group.cards}
+                    {ownPeerId}
+                    roster={view.roster}
+                    stepId={view.stepId}
+                    readOnly={attachedReadOnly}
+                    testId={`attached-board:${group.id}`}
+                    emptyText="No ideas here yet."
+                    onEdit={attachedReadOnly
+                      ? undefined
+                      : (card, text) => onEditNote(card.artifactId, card.noteId, text)}
+                    onDelete={attachedReadOnly
+                      ? undefined
+                      : (card) => onDeleteNote(card.artifactId, card.noteId)}
+                  />
+                </section>
+              {/each}
+              {#if !panelShown}
+                <p class="board-empty" data-testid="board-empty">No cards here yet.</p>
+              {/if}
             </div>
           {/if}
         {/if}
@@ -632,6 +815,7 @@
               groupId="earlier-notes"
               label="Your notes"
               count={earlierNotes.length}
+              level={2}
               answers={false}
             />
             <NoteBoard
@@ -669,8 +853,10 @@
     />
 
     {#if boardReview}
+      <!-- Grows with its boards and lets the stage board scroll: as a shrinkable flex item it
+           was squeezed to its padding under the poster and clipped every note to a sliver. -->
       <section
-        class="flex max-h-[45%] min-h-0 flex-col gap-2 overflow-y-auto rounded-box bg-base-200 p-4"
+        class="flex flex-none flex-col gap-2 rounded-box bg-base-200 p-4"
         aria-label="Side boards to review"
         data-testid="next-step-review"
       >
@@ -694,7 +880,7 @@
     {/if}
 
     {#if view.refusal}
-      <p class="text-sm opacity-70" role="status" data-testid="flow-refusal">
+      <p class="text-sm text-base-content/70" role="status" data-testid="flow-refusal">
         {refusalText}
       </p>
     {/if}

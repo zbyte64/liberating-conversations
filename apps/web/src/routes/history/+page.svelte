@@ -280,7 +280,7 @@
   <div class="flex flex-col gap-10">
     <section class="flex flex-col gap-4">
       <h1 class="font-display text-5xl md:text-6xl">Local history</h1>
-      <p class="text-[1.0625rem] leading-7 text-base-content/75">
+      <p class="text-[1.125rem] leading-7 text-base-content/75">
         Sessions saved on this device from your rooms. Nothing here ever leaves the browser: search
         it, review it, export it again, or delete it. Deleting is local and complete.
       </p>

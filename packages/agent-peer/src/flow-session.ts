@@ -775,6 +775,8 @@ export interface ArtifactView {
   readonly readOnly?: boolean;
   /** The statuses a card of this artifact may carry (the declaration's `statuses`). */
   readonly statuses?: readonly string[];
+  /** The statuses a card must carry to travel into this step (the declaration's `carryStatus`). */
+  readonly carryStatus?: readonly string[];
   /** Who may mark a card: its author, or its group (the declaration's `marker`). */
   readonly marker?: 'author' | 'group';
   /** A position artifact's axes, in declaration order. */
@@ -3067,6 +3069,25 @@ export class FlowSession {
             ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
             ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
           });
+          /**
+           * The label a summary card carries. Normally the artifact's last declaration names the
+           * harvest; a card that a later declaration's `carryStatus`/`dropStatus` left behind is
+           * named by the declaration it actually reached (a way never marked to stop stays
+           * "Ways to fail", not "What we stop").
+           */
+          const summaryLabel = (value: Artifact): string => {
+            const last = info.last;
+            const excluded =
+              (last.carryStatus !== undefined &&
+                (value.status === undefined || !last.carryStatus.includes(value.status))) ||
+              (last.dropStatus !== undefined &&
+                value.status !== undefined &&
+                last.dropStatus.includes(value.status));
+            if (value.stepId !== info.lastStepId && excluded) {
+              return declarationAt(value.stepId, info.id)?.label ?? declarationLabelOf(info);
+            }
+            return declarationLabelOf(info);
+          };
           const addCards = (
             target: SummaryArtifactView[],
             declaredValues: readonly Artifact[],
@@ -3081,7 +3102,7 @@ export class FlowSession {
                   if (items.length === 0) continue;
                   const parent = value.attachedTo;
                   target.push({
-                    label: labelFor(declarationLabelOf(info), value.owner),
+                    label: labelFor(summaryLabel(value), value.owner),
                     ownerName: nameOfOwner(value.owner),
                     items,
                     ...fieldsOf(value),
@@ -3093,7 +3114,7 @@ export class FlowSession {
               return;
             }
             for (const value of declaredValues) {
-              const label = labelFor(declarationLabelOf(info), value.owner);
+              const label = labelFor(summaryLabel(value), value.owner);
               const ownerName = nameOfOwner(value.owner);
               if (info.last.kind === 'list') {
                 for (const line of linesFor([value])) {
@@ -3405,12 +3426,27 @@ export class FlowSession {
                   ],
             );
             const assembled = assembleStatement(declared.sentence, declared.slots ?? [], cards);
-            curated.push({
-              label: 'Assembled statement',
-              ownerName: '',
-              items: [assembled.sentence],
-              ...(onlyYou ? { onlyYou: true } : {}),
-            });
+            // A complete sentence reads as one line; an unassembled one omits the template
+            // tokens and lists each slot's part instead (contract #14).
+            if (assembled.complete) {
+              curated.push({
+                label: 'Assembled statement',
+                ownerName: '',
+                items: [assembled.sentence],
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            } else {
+              curated.push({
+                label: 'Statement parts',
+                ownerName: '',
+                items: assembled.slots.map((pick) =>
+                  pick.winner !== null
+                    ? `${pick.label}: ${pick.winner.text}`
+                    : `${pick.label}: not chosen yet`,
+                ),
+                ...(onlyYou ? { onlyYou: true } : {}),
+              });
+            }
             addCards(raw, artifactValues);
             return;
           }
@@ -3634,6 +3670,7 @@ export class FlowSession {
           ...(artifact.rules !== undefined ? { rules: [...artifact.rules] } : {}),
           ...(value?.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
           ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
+          ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
           ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
           ...(artifact.writer !== undefined ? { writer: artifact.writer } : {}),
           ...(statementReadOnly(state, artifact) || artifact.readOnly === true

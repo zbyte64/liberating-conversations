@@ -11,6 +11,7 @@ import {
   FlowHost,
   FlowPeer,
   fixedClock,
+  isVisibleTo,
   summarizeScores,
   type FlowInbound,
   type FlowTransport,
@@ -101,6 +102,68 @@ function surveyPlan(anonymous: boolean): StructurePlan {
             carry: 'none',
             held: true,
             reveal: 'release',
+          },
+        ],
+        visibility: 'all',
+      },
+    ],
+  });
+}
+
+function heldNotesPlan(): StructurePlan {
+  return oneStep({
+    id: 'held-notes',
+    steps: [
+      {
+        id: 'write',
+        title: 'Write',
+        prompt: 'Write a note.',
+        grouping: { kind: 'all' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'pulse',
+            kind: {
+              kind: 'score',
+              questions: [{ id: 'q1', label: 'Question one' }],
+              scale: 'rag',
+              anonymous: true,
+            },
+            label: 'Pulse',
+            scope: 'participant',
+            carry: 'none',
+            held: true,
+            reveal: 'step-end',
+          },
+          {
+            id: 'notes',
+            kind: { kind: 'notes' },
+            label: 'Notes',
+            scope: 'participant',
+            carry: 'group',
+            multiple: true,
+            held: true,
+            reveal: 'step-end',
+          },
+        ],
+        visibility: 'all',
+      },
+      {
+        id: 'read',
+        title: 'Read',
+        prompt: 'Read the notes.',
+        grouping: { kind: 'all' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'notes',
+            kind: { kind: 'notes' },
+            label: 'Notes',
+            scope: 'participant',
+            carry: 'group',
+            multiple: true,
+            held: false,
+            readOnly: true,
           },
         ],
         visibility: 'all',
@@ -272,6 +335,35 @@ describe('anonymous survey flow redaction (ADR 0042, amended)', () => {
     expect(postedToP2?.event.type === 'artifactPosted' && postedToP2.event.artifact.text).toBe(
       'hello',
     );
+  });
+
+  it('keeps a held note off the wire, then delivers its writing on release', () => {
+    const plan = heldNotesPlan();
+    const { net, host, sessions } = room(['p1', 'p2', 'p3'], 'held-notes-room');
+    host.setDeputy('p1');
+    host.run('host', { type: 'start', string: stringFor(plan) });
+    net.flush();
+    sessions
+      .get('p2')!
+      .command({ type: 'postNote', artifactId: 'notes', text: 'shared after release' });
+    net.flush();
+    // While held, another member's copy has no writing at all — not even hidden by the view.
+    const reader = sessions.get('p3')!;
+    const hidden = reader.state.outputs.find((value) => value.artifactId === 'notes');
+    expect(hidden?.held).toBe(true);
+    expect(hidden?.text).toBe('');
+    expect(JSON.stringify(reader.state)).not.toContain('shared after release');
+    expect(isVisibleTo(reader.state, hidden!, 'p3')).toBe(false);
+    // The author keeps their own writing while it is held.
+    const own = sessions.get('p2')!.state.outputs.find((value) => value.artifactId === 'notes');
+    expect(own?.text).toBe('shared after release');
+
+    host.run('host', { type: 'advanceStep' });
+    net.flush();
+    // The release opens the value on every member's copy without ever putting it on the wire early.
+    const revealed = reader.state.outputs.find((value) => value.artifactId === 'notes');
+    expect(revealed).toMatchObject({ text: 'shared after release', held: false });
+    expect(isVisibleTo(reader.state, revealed!, 'p3')).toBe(true);
   });
 
   it('keeps the ordinary broadcast path for a room without an anonymous survey', () => {

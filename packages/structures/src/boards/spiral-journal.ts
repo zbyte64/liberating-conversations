@@ -39,7 +39,7 @@ function spiralBoard(labelled: boolean): string {
     @media (prefers-reduced-motion: reduce) { .spiral { animation: none; stroke-dashoffset: 0; } }
     .centre { fill: var(--ink); fill-opacity: 0.62; }
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.36; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .zone-label { fill: var(--ink); fill-opacity: 0.78; font-size: 22px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
+    .zone-label { fill: var(--ink); fill-opacity: 0.86; font-size: 24px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-opacity: 0.85; stroke-linejoin: round; }
   </style>
   <rect class="paper" x="4" y="4" width="792" height="492" rx="26" />
   <g${zone('top-left')}><rect class="quarter" x="0" y="0" width="400" height="250" /></g>

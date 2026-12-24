@@ -173,11 +173,7 @@ export const pictureForming: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 5 * MINUTE,
       rounds: 1,
-      artifacts: [
-        { ...DIMENSIONS, held: false, readOnly: true },
-        { ...DIMENSIONS_CONSENT, held: false, readOnly: true },
-        IDEAS,
-      ],
+      artifacts: [{ ...DIMENSIONS, held: false, readOnly: true }, IDEAS],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
     },
@@ -195,7 +191,6 @@ export const pictureForming: StructureInput = {
       roles: { round: 1, pick: 'open', seats: 2 },
       artifacts: [
         { ...DIMENSIONS, held: false, readOnly: true },
-        { ...DIMENSIONS_CONSENT, held: false, readOnly: true },
         { ...IDEAS, held: false, readOnly: true },
         PROPOSALS,
       ],

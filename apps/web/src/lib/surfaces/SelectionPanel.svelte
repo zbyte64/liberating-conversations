@@ -87,7 +87,7 @@
     gap: 0.5rem;
     padding: 0.75rem 1rem;
     border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
-    border-radius: var(--radius-box, 0.75rem);
+    border-radius: var(--radius-box);
     min-width: 0;
   }
   .selection-head {
@@ -114,10 +114,10 @@
     display: inline-flex;
     align-items: baseline;
     gap: 0.3rem;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
   }
   .selection-self {
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     opacity: 0.75;
   }
   .selection-method {

@@ -77,6 +77,8 @@
     readonly roster?: readonly InkMember[];
     /** The running step: a change ends any open tear's undo window. */
     readonly stepId?: string;
+    /** Identity of the sitting (`structureIndex:stepId:round`): a change clears any draft. */
+    readonly stepKey?: string;
     /** The rung label a provenance mark shows for a born-step id. */
     readonly rungLabel?: (stepId: string) => string;
     readonly onAdd?: (text: string) => void;
@@ -140,6 +142,7 @@
     ownPeerId,
     roster,
     stepId = '',
+    stepKey = '',
     rungLabel,
     onAdd,
     onEdit,
@@ -199,6 +202,22 @@
    * diagram with no move path stays a template so no card is stranded.
    */
   const column = $derived(viewPrefs.column);
+  /** Coarse pointers have no Enter habit: placeholders drop the "Enter to …" suffix. */
+  let coarsePointer = $state(false);
+  $effect(() => {
+    const query = window.matchMedia('(pointer: coarse)');
+    const update = () => {
+      coarsePointer = query.matches;
+    };
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  });
+  function forPointer(placeholder: string): string {
+    if (!column && !coarsePointer) return placeholder;
+    return placeholder.replace(/\s*Enter to\b.*$/i, '').trim();
+  }
+  const shownPlaceholder = $derived(forPointer(composerPlaceholder));
   const diagram = $derived(backdrop !== undefined);
   const flowDiagram = $derived(diagram && column && !ranked && onMove !== undefined);
   const flowing = $derived(ranked || (column && (!diagram || flowDiagram)));
@@ -422,6 +441,19 @@
     });
     onAdd(card.text);
   }
+
+  // A sitting change (structure, step or round) clears unsent drafts, as the writing dock does.
+  const sitting = $derived(stepKey !== '' ? stepKey : stepId);
+  let previousSitting = untrack(() => sitting);
+  $effect(() => {
+    if (sitting === previousSitting) return;
+    previousSitting = sitting;
+    draft = '';
+    editingId = null;
+    editDraft = '';
+    replyingId = null;
+    replyDraft = '';
+  });
 
   // A step change ends the undo window: the tear commits against the step the card was torn
   // from, so the next rung's carry never resurrects it (and undo cannot re-post it there).
@@ -818,7 +850,7 @@
     {#if geometry && (tray.length > 0 || shown.length === 0)}
       <div class="board-tray" data-testid="board-tray">
         <p class="tray-hint">{shown.length === 0 ? emptyText : trayHint}</p>
-        <div class="tray-cards">
+        <div class="tray-cards" data-scroll-x>
           {#each tray as root (root.noteId)}
             {@render stack(root)}
           {/each}
@@ -828,7 +860,10 @@
     {#if flowDiagram}
       <p class="board-hint" data-testid="board-hint">Use Move to… to place each card</p>
     {/if}
-    <div class={geometry ? 'diagram-scroll' : 'board-wrap'}>
+    <div
+      class={geometry ? 'diagram-scroll' : 'board-wrap'}
+      data-scroll-x={geometry ? '' : undefined}
+    >
       <DropZone
         id="board:{testId}"
         class={geometry ? 'note-board diagram' : 'note-board'}
@@ -904,11 +939,12 @@
               <textarea
                 class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
                 data-testid="note-input"
+                data-artifact={composerArtifact}
                 data-note-composer={composerArtifact}
                 bind:this={composerEl}
                 bind:value={draft}
                 onkeydown={composerKey}
-                placeholder={composerPlaceholder}
+                placeholder={shownPlaceholder}
                 maxlength="2000"
                 rows="1"></textarea>
               <EmojiPicker
@@ -971,11 +1007,11 @@
   {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
     {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
     <span
-      class="note-tag"
+      class="note-provenance"
       data-testid="note-born"
       title={card.bornStructure ? `From ${card.bornStructure}` : `Born in ${origin}`}
     >
-      {origin}
+      From {origin}
     </span>
   {/if}
 {/snippet}
@@ -989,6 +1025,7 @@
     <div
       class="note-unit"
       class:placed={positioned}
+      data-testid="note-unit"
       style:left={positioned
         ? `min(${place.x * 100}%, calc(100% - var(--placed-card-width, 0px)))`
         : undefined}
@@ -1030,6 +1067,7 @@
           class="note-edit-field"
           data-testid="note-edit"
           data-note-edit
+          data-note-icon
           aria-label="Edit note"
           value={editDraft}
           bind:this={editEl}
@@ -1048,6 +1086,7 @@
         >
           <EmojiPicker
             target={() => editEl}
+            noteIcon
             onInput={(value) => {
               editDraft = value;
             }}
@@ -1059,6 +1098,7 @@
         type="button"
         class="note-body"
         data-testid="note-body"
+        data-note-icon
         onclick={() => startEdit(card)}
         onkeydown={(event) => cardKey(event, card, index)}
       >
@@ -1103,6 +1143,7 @@
       <button
         type="button"
         class="note-more"
+        data-note-icon
         aria-expanded={expanded.has(card.noteId)}
         onclick={() => toggleExpanded(card.noteId)}
       >
@@ -1131,7 +1172,9 @@
           type="button"
           class="note-reply tip"
           data-testid="note-reply"
+          data-note-icon
           data-tip="Reply"
+          data-tip-align="end"
           aria-label={`Reply to ${card.ownerName}'s card`}
           aria-expanded={replyingId === card.noteId}
           onclick={(event) => {
@@ -1149,9 +1192,11 @@
         <button
           type="button"
           class="note-dot tip"
+          data-note-icon
           class:on={dotted}
           data-testid="note-dot"
           data-tip={dotted ? 'Take your dot back' : 'Put a dot on this note'}
+          data-tip-align="end"
           aria-pressed={dotted}
           aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
           disabled={!dotted && (dotsLeft ?? 0) <= 0}
@@ -1173,6 +1218,7 @@
           type="button"
           class="note-tear tip"
           data-testid="note-tear"
+          data-note-icon
           data-tip="Set aside"
           data-tip-side="left"
           aria-label="Set this note aside"
@@ -1197,9 +1243,10 @@
         <textarea
           class="textarea textarea-sm note-reply-input"
           data-testid="reply-input"
+          data-note-icon
           data-reply-to={card.noteId}
           aria-label={`Reply to ${card.ownerName}`}
-          placeholder={`Reply to ${card.ownerName}… Enter to post`}
+          placeholder={forPointer(`Reply to ${card.ownerName}… Enter to post`)}
           rows="1"
           maxlength="2000"
           bind:this={replyEl}
@@ -1207,6 +1254,7 @@
           onkeydown={(event) => replyKey(event, card)}></textarea>
         <EmojiPicker
           target={() => replyEl}
+          noteIcon
           onInput={(value) => {
             replyDraft = value;
           }}
@@ -1215,6 +1263,7 @@
           type="submit"
           class="btn btn-primary btn-circle btn-sm"
           data-testid="reply-save"
+          data-note-icon
           aria-label="Post reply"
         >
           <Reply size={15} aria-hidden="true" />
@@ -1272,6 +1321,17 @@
     min-height: 2.25rem;
   }
 
+  /* The author line shares the row with the card's controls: it shrinks and ellipsizes so a
+     control never sits over the name and the note keeps one shape whether or not the surface
+     shows per-note icons. */
+  .note-foot {
+    row-gap: 0.35rem;
+  }
+  .note-author {
+    flex: 1 1 0;
+    max-width: 100%;
+  }
+
   .note-composer {
     flex-wrap: wrap;
   }
@@ -1299,5 +1359,59 @@
   /* The second row: who will see the card. */
   .composer-meta {
     flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  /* On a narrow board the field takes the whole row and the swatch, emoji, symbols and send
+     sit on one row beneath it, so the writing space is not squeezed by three icons (the
+     placeholder stays on one line). The audience line sits in the spare fifth column of that
+     row rather than adding a third row, so the composer stays short enough to dock at a
+     phone's lower edge and be seen without scrolling. Flattening the main/field wrappers into
+     the form grid keeps the DOM order: swatch, field, pickers, send, audience. */
+  .board-frame[data-column] .note-composer {
+    display: grid;
+    grid-template-columns: auto auto auto auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.35rem;
+    row-gap: 0.35rem;
+  }
+  .board-frame[data-column] .note-composer .composer-main,
+  .board-frame[data-column] .note-composer .composer-field {
+    display: contents;
+  }
+  .board-frame[data-column] .note-composer :global(.textarea) {
+    grid-row: 1;
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+  .board-frame[data-column] .note-composer .composer-meta {
+    grid-row: 2;
+    grid-column: 5;
+    align-self: center;
+  }
+  @media (max-width: 47.99rem) {
+    .note-composer {
+      display: grid;
+      grid-template-columns: auto auto auto auto minmax(0, 1fr);
+      align-items: center;
+      column-gap: 0.35rem;
+      row-gap: 0.35rem;
+    }
+    .note-composer .composer-main,
+    .note-composer .composer-field {
+      display: contents;
+    }
+    .note-composer :global(.textarea) {
+      grid-row: 1;
+      grid-column: 1 / -1;
+      width: 100%;
+      min-width: 0;
+    }
+    .note-composer .composer-meta {
+      grid-row: 2;
+      grid-column: 5;
+      align-self: center;
+    }
   }
 </style>

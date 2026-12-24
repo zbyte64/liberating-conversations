@@ -17,14 +17,16 @@
   display: flex;
   flex: 0 0 55%;
   flex-direction: column;
-  min-height: 16rem;
+  min-height: 17rem;
   min-width: 0;
 }
 
 .nm-flow {
   position: relative;
   flex: 1 1 0;
-  min-height: 0;
+  /* The square holds its three ring labels (Immediate sits 0.86 of the side down plus its
+   * text); below about 11rem the labels spill out of the map into the legend. */
+  min-height: 11rem;
   width: 100%;
   --xy-background-color: transparent;
   --xy-edge-stroke: var(--color-base-content);
@@ -61,10 +63,10 @@
   gap: 0.5rem;
   margin: 0;
   padding: 0.25rem 0.35rem 0.25rem 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 9999px);
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 25%, transparent);
   background: var(--color-base-100);
-  box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.5);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .nm-legend {
@@ -77,14 +79,21 @@
   list-style: none;
 }
 
+/* A long role (or many roles) scrolls inside the legend instead of crushing the map: the map
+ * keeps its square and the legend never sits on the ring labels. */
+.nm-map > .nm-legend {
+  max-height: 6rem;
+  overflow-y: auto;
+}
+
 .nm-legend-item {
   display: inline-flex;
   align-items: center;
   padding: 0.15rem 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-field, 0.625rem);
   background: var(--swatch);
   color: var(--color-ink-text);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -100,10 +109,10 @@
   left: 50%;
   transform: translate(-50%, calc(-100% - 4px));
   font-family: var(--font-display);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   white-space: nowrap;
 }
 
@@ -132,9 +141,9 @@
   width: 100%;
   height: 100%;
   padding: 0 0.75rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 9999px);
   color: var(--color-ink-text);
-  box-shadow: 0 6px 14px -10px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-paper);
   text-align: center;
 }
 
@@ -153,7 +162,7 @@
 
 .nm-name {
   min-width: 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -214,10 +223,10 @@
 .nm-mini-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 }
 
 .nm-mini-square {
@@ -225,7 +234,7 @@
   width: 100%;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-field, 0.625rem);
   background: color-mix(in oklab, var(--color-base-100) 80%, transparent);
 }
 
@@ -250,13 +259,13 @@
   justify-content: center;
   box-sizing: border-box;
   padding: 0 0.25rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 9999px);
   color: var(--color-ink-text);
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
   overflow: hidden;
-  box-shadow: 0 2px 6px -3px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-paper);
 }
 
 .nm-mini-name {
@@ -273,7 +282,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 
 .nm-mini-links .nm-commitments {
@@ -284,8 +293,8 @@
 
 .nm-mini-empty {
   margin: 0;
-  font-size: 0.8rem;
-  color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+  font-size: 0.875rem;
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 }
 
 .nm-introductions {
@@ -299,7 +308,7 @@
 
 .nm-intro-by {
   font-size: 0.75rem;
-  color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 }
 
 /* ---------------------------------------------------- the ledger beneath the map */
@@ -314,9 +323,8 @@
 
 /* On a phone, and on a landscape phone (short), the map is as tall as it is wide: the rings'
    square then fills the board, which is the most room a 20-name map can have. The root grows
-   with its lists instead of filling the board, so the composers' dock (a sticky board-composer)
-   stays pinned at the board's lower edge while the map and lists scroll under it. The ledger
-   lets the stage scroll instead of becoming a nested scroller. */
+   with its lists and composer instead of filling the board; the ledger lets the stage scroll
+   instead of becoming a nested scroller. */
 @media (max-width: 47.99rem), (max-height: 500px) {
   .network-map {
     height: auto;
@@ -382,7 +390,9 @@
   width: 100%;
 }
 
-/* The role and person forms share one dock: a board-composer, stacked. */
+/* The role and person forms share one dock: a board-composer, stacked. On a phone the stage pins
+   it at the board's lower edge (sticky); the board reserves its height so the map, the legend
+   and the lists scroll clear of it. */
 .nm-dock {
   flex-direction: column;
   align-items: stretch;
@@ -401,4 +411,14 @@
 .nm-composer .input {
   flex: 1 1 8rem;
   min-width: 0;
+}
+
+/* On a phone every control on the map is a main action: full-height targets with the same
+   outline as the rest of the app (the column-view rule does not reach this surface). */
+@media (max-width: 47.99rem), (pointer: coarse) {
+  .network-map .btn,
+  .network-map .input,
+  .network-map .select {
+    min-height: 2.75rem;
+  }
 }

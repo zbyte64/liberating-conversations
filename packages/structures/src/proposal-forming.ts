@@ -218,7 +218,7 @@ export const proposalForming: StructureInput = {
       prompt:
         'Write one card for each part of the driver sentence: the conditions we observe now, the effect they lead to, and why that matters to us. Choose the slot for each card before you write.',
       facilitatorNote:
-        'Everyone writes the three slots in parallel. Keep each piece short and factual; the sentence will read “{conditions} leading to {effect}, which matters because {relevance}”.',
+        'Everyone writes the three slots in parallel. Keep each piece short and factual; the sentence will read “[Conditions] leading to [Effect], which matters because [Relevance]”.',
       say: 'Write the driver in three parts: what is happening now, what it leads to, and why it matters to us. One card per part.',
       grouping: { kind: 'solo', source: 'own' },
       durationMs: 5 * MINUTE,

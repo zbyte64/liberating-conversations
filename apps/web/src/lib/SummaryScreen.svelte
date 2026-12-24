@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { FlowView, SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
   import type { CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
@@ -75,18 +76,29 @@
   let pickerPanel = $state<HTMLElement | null>(null);
   let footer = $state<HTMLElement | null>(null);
 
-  // Only the facilitator's action ("go on", or "start the next run" at the end of a recurring
-  // string) needs to stay reachable while the cards scroll. Static text (the string's closing
-  // line, or "waiting") must not pin over the cards. The picker is tall, so it unpins the
-  // footer while it is open.
+  /** Summary card items that run past the clamp, and cards opened in full. */
+  const clippedItems = new SvelteSet<string>();
+  const expandedCards = new SvelteSet<string>();
+
+  function clipWatch(itemKey: string) {
+    return (node: HTMLElement) => {
+      const measure = () => {
+        if (node.scrollHeight > node.clientHeight + 1) clippedItems.add(itemKey);
+        else clippedItems.delete(itemKey);
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+    };
+  }
+
+  function toggleCard(key: string): void {
+    if (expandedCards.has(key)) expandedCards.delete(key);
+    else expandedCards.add(key);
+  }
+
   const hasExpansion = $derived(proposals.length > 0);
-  const pinned = $derived(
-    canFacilitate &&
-      !pickerOpen &&
-      !hasExpansion &&
-      summary.nextBlocked === undefined &&
-      (!summary.last || (cadence !== null && onStartNextRun !== undefined)),
-  );
 
   /** The picker's two groups: what goes well next, then every other structure, minus the current next. */
   const choices = $derived.by(() => {
@@ -200,34 +212,64 @@
     </p>
   </header>
 
-  {#snippet summaryCard(artifact: SummaryArtifactView, prefix: string)}
+  {#snippet summaryCard(artifact: SummaryArtifactView, prefix: string, cardKey: string)}
+    {@const key = `${prefix}:${cardKey}`}
     {@const ink =
       artifact.ink !== undefined || artifact.owner !== undefined
         ? inkOfCard({ owner: artifact.owner ?? '', ink: artifact.ink }, roster)
         : undefined}
-    <article
-      class="note-face summary-card"
-      class:neutral={ink === undefined}
-      data-testid={prefix}
-      style:background={ink ?? 'var(--color-base-200)'}
-      style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
-    >
-      <ul class="flex flex-col gap-1" data-testid="{prefix}-items">
-        {#each artifact.items as item, itemIndex (itemIndex)}
-          <li class="note-text" data-testid="{prefix}-text">{item}</li>
-        {/each}
-      </ul>
-      <footer class="note-foot">
-        <strong class="note-author" data-testid="{prefix}-owner">{artifact.ownerName}</strong>
-        <span class="opacity-75">{artifact.label}</span>
-        {#if artifact.badge !== undefined}
-          <span class="note-tag" data-testid="summary-badge">{artifact.badge}</span>
+    <div class="summary-unit">
+      <article
+        class="note-face summary-card"
+        class:neutral={ink === undefined}
+        data-testid={prefix}
+        data-note-id={artifact.noteId}
+        style:background={ink ?? 'var(--color-base-200)'}
+        style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
+      >
+        <ul class="flex flex-col gap-1" data-testid="{prefix}-items">
+          {#each artifact.items as item, itemIndex (itemIndex)}
+            {@const itemKey = `${key}:${itemIndex}`}
+            <li
+              class="note-text"
+              class:clamped={!expandedCards.has(key)}
+              data-testid="{prefix}-text"
+              {@attach clipWatch(itemKey)}
+            >
+              {item}
+            </li>
+          {/each}
+        </ul>
+        {#if expandedCards.has(key) || artifact.items.some( (_, itemIndex) => clippedItems.has(`${key}:${itemIndex}`) )}
+          <button
+            type="button"
+            class="note-more"
+            aria-expanded={expandedCards.has(key)}
+            onclick={() => toggleCard(key)}
+          >
+            {expandedCards.has(key) ? 'Show less' : 'Read all of it'}
+          </button>
         {/if}
-        {#if artifact.onlyYou}
-          <AudienceTag audience="you" testId="summary-private" />
-        {/if}
-      </footer>
-    </article>
+        <footer class="note-foot">
+          <strong class="note-author" data-testid="{prefix}-owner" title={artifact.ownerName}>
+            {artifact.ownerName}
+          </strong>
+          {#if artifact.onlyYou}
+            <AudienceTag audience="you" testId="summary-private" />
+          {/if}
+        </footer>
+      </article>
+      {#if artifact.label !== '' || artifact.badge !== undefined}
+        <div class="note-strip summary-strip">
+          {#if artifact.label !== ''}
+            <span class="summary-label">{artifact.label}</span>
+          {/if}
+          {#if artifact.badge !== undefined}
+            <span class="note-tag" data-testid="summary-badge">{artifact.badge}</span>
+          {/if}
+        </div>
+      {/if}
+    </div>
   {/snippet}
 
   {#snippet artifactCards(artifacts: readonly SummaryArtifactView[], prefix: string)}
@@ -248,9 +290,9 @@
     >
       {#each stacks as stack (stack.root.noteId)}
         <li class="note-stack">
-          {@render summaryCard(stack.root.artifact, prefix)}
+          {@render summaryCard(stack.root.artifact, prefix, stack.root.noteId)}
           {#each stack.replies as reply (reply.noteId)}
-            {@render summaryCard(reply.artifact, prefix)}
+            {@render summaryCard(reply.artifact, prefix, reply.noteId)}
           {/each}
         </li>
       {/each}
@@ -343,10 +385,10 @@
     {/if}
   {/snippet}
 
+  <!-- The footer stays in flow at the end of the summary: a sticky action bar would cover the
+       last card's text on a phone instead of scrolling clear with it. -->
   <footer
     bind:this={footer}
-    class:sticky={pinned}
-    class:bottom-0={pinned}
     class:shrink-0={!hasExpansion}
     class="-mx-4 flex flex-col gap-3 bg-base-100 px-4 pt-2 pb-3 md:-mx-8 md:px-8"
   >
@@ -488,5 +530,19 @@
   /* The summary takes focus so screen readers land on it; it is not a control, so no box. */
   .summary-title:focus {
     outline: none;
+  }
+  /* A summary card face holds only the note; its artifact label and badge sit in the strip under
+     it, so the same note keeps the same face as on every step (Note Size Rule, Face Rule). */
+  .summary-unit {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .summary-label {
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
   }
 </style>

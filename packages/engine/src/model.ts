@@ -1051,6 +1051,12 @@ export interface SessionState {
    */
   readonly outputs: readonly Artifact[];
   readonly timer: TimerState | null;
+  /**
+   * The round (1-based) the running step is on. Kept on the state, not only on the timer,
+   * because ending a round's clock early (`skipTimer`) clears the timer without ending the
+   * round: the count must survive so the next round is `round + 1`, not 1.
+   */
+  readonly stepRound?: number;
   /** The gate of the current async step; null on a sync step, before start and on a summary. */
   readonly gate: GateState | null;
   /**

@@ -89,8 +89,10 @@
     pending = Object.fromEntries(Object.entries(pending).filter(([id]) => id !== axisId));
   }
 
+  /** The step whose axes these are: a new step drops any place still in flight. */
+  const stepKey = $derived(`${view.stepId}\u0000${positionId ?? ''}`);
   $effect(() => {
-    void view.stepId;
+    void stepKey;
     pending = {};
   });
 
@@ -217,6 +219,14 @@
   let editing = $state(false);
   let draft = $state('');
 
+  // A new statement is a new draft: never carry the previous step's editor text into it.
+  const statementKey = $derived(`${view.stepId}\u0000${statementId ?? ''}`);
+  $effect(() => {
+    void statementKey;
+    editing = false;
+    draft = '';
+  });
+
   function startEdit(): void {
     draft = ownStatement?.text ?? '';
     editing = true;
@@ -340,6 +350,15 @@
     )}rem), calc(-50% + ${offset.y.toFixed(3)}rem))`;
   }
 
+  /** A dot's name sits just below it (0.8rem from centre) and above the dots in paint order. */
+  function labelStyle(axis: BoardAxis, value: number, lane: number): string {
+    const point = axisPointOf(axis.id, value) ?? { x: 0.5, y: 0.5 };
+    const offset = laneOffset(axis.id, lane);
+    return `left: ${point.x * 100}%; top: ${point.y * 100}%; transform: translate(calc(-50% + ${offset.x.toFixed(
+      3,
+    )}rem), calc(0.8rem + ${offset.y.toFixed(3)}rem))`;
+  }
+
   function percent(value: number): string {
     return `${Math.round(value * 100)}%`;
   }
@@ -385,11 +404,7 @@
                 Save statement
               </button>
               {#if ownStatement !== undefined}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-sm"
-                  onclick={() => (editing = false)}
-                >
+                <button type="button" class="btn btn-sm" onclick={() => (editing = false)}>
                   Cancel
                 </button>
               {/if}
@@ -398,7 +413,11 @@
         {:else if statements.length > 0}
           {#each statements as card (card.noteId)}
             {@const symbols = symbolsOf(card.text)}
-            <blockquote class="axis-statement-text">
+            <blockquote
+              class="axis-statement-text"
+              data-note={card.noteId}
+              data-note-id={card.noteId}
+            >
               {#if symbols}
                 <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
                 <span class="sr-only">{card.text}</span>
@@ -408,9 +427,7 @@
             </blockquote>
           {/each}
           {#if view.canFacilitate}
-            <button type="button" class="btn btn-ghost btn-sm" onclick={startEdit}>
-              Edit statement
-            </button>
+            <button type="button" class="btn btn-sm" onclick={startEdit}>Edit statement</button>
           {/if}
         {:else}
           <p class="text-base-content/70">Waiting for the statement.</p>
@@ -434,31 +451,50 @@
                     ? [axis.low, axis.high].filter((word) => word !== undefined).join(' → ')
                     : undefined}
                   count={placing.length + (value === undefined ? 0 : 1)}
+                  noun="placement"
                   answers={false}
                 />
-                <label class="axis-slider">
+                <div class="axis-slider" class:unplaced={value === undefined}>
                   <span class="axis-slider-value">
                     {axisTitle(axis)}:
                     {value === undefined ? 'Not placed yet' : percent(value)}
                   </span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={value === undefined ? 50 : Math.round(value * 100)}
-                    data-testid="axis-dot-mine"
-                    data-axis={axis.id}
-                    aria-label={axisTitle(axis)}
-                    aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
-                    oninput={(event) => setLive(axis, Number(event.currentTarget.value) / 100)}
-                    onchange={(event) => {
-                      setLive(axis, Number(event.currentTarget.value) / 100);
-                      commit(axis);
-                    }}
-                    onkeydown={(event) => keyOn(event, axis)}
-                  />
-                </label>
+                  {#if value === undefined}
+                    <div class="axis-slider-row">
+                      <span class="axis-slider-track" aria-hidden="true"></span>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline"
+                        data-testid="axis-place"
+                        data-axis={axis.id}
+                        onclick={() => {
+                          setLive(axis, 0.5);
+                          commit(axis);
+                        }}
+                      >
+                        Place
+                      </button>
+                    </div>
+                  {:else}
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={Math.round(value * 100)}
+                      data-testid="axis-dot-mine"
+                      data-axis={axis.id}
+                      aria-label={axisTitle(axis)}
+                      aria-valuetext={percent(value)}
+                      oninput={(event) => setLive(axis, Number(event.currentTarget.value) / 100)}
+                      onchange={(event) => {
+                        setLive(axis, Number(event.currentTarget.value) / 100);
+                        commit(axis);
+                      }}
+                      onkeydown={(event) => keyOn(event, axis)}
+                    />
+                  {/if}
+                </div>
                 {#if placing.length > 0}
                   <ul class="axis-others" aria-label="Other people on {axisTitle(axis)}">
                     {#each placing as person (person.owner)}
@@ -497,6 +533,8 @@
                   label="Not placed yet"
                   prompt="Axes still waiting for your dot."
                   count={axes.filter((axis) => myValue(axis) === undefined).length}
+                  noun="axis"
+                  nouns="axes"
                   answers={false}
                 />
                 <ul class="axis-unplaced-list">
@@ -520,11 +558,11 @@
             {/if}
           </div>
         {:else}
-          <div class="axis-field" class:zoomed>
+          <div class="axis-field" class:zoomed style:--board-aspect={aspect}>
             <div class="zoom-row">
               <button
                 type="button"
-                class="btn btn-sm btn-ghost"
+                class="btn btn-sm"
                 aria-pressed={zoomed}
                 data-testid="diagram-zoom"
                 onclick={() => (zoomed = !zoomed)}
@@ -571,6 +609,7 @@
                     {#each axes as axis (axis.id)}
                       {@const value = valueOf(person, axis)}
                       {#if value !== undefined}
+                        {@const lane = lanes.get(axis.id)?.[index] ?? 0}
                         <div
                           class="axis-dot other"
                           data-testid="axis-dot"
@@ -580,23 +619,25 @@
                           aria-label="{view.visibility === 'all'
                             ? person.ownerName
                             : 'Someone'}: {axisTitle(axis)}, {percent(value)}"
-                          style="{dotStyle(
-                            axis,
-                            value,
-                            lanes.get(axis.id)?.[index] ?? 0,
-                          )}; --dot-ink: {view.visibility === 'all'
+                          style="{dotStyle(axis, value, lane)}; --dot-ink: {view.visibility ===
+                          'all'
                             ? inkOf(person.owner, view.roster)
                             : 'var(--color-base-content)'}"
                           style:transition={reduced ? 'none' : undefined}
                           {@attach settleMotion(value)}
-                        >
-                          {#if view.visibility === 'all'}
-                            <span class="axis-dot-name">
-                              {person.ownerName}
-                              <RelayedBy name={person.relayedBy} />
-                            </span>
-                          {/if}
-                        </div>
+                        ></div>
+                        {#if view.visibility === 'all'}
+                          <span
+                            class="axis-dot-name"
+                            style="{labelStyle(axis, value, lane)}; --dot-ink: {inkOf(
+                              person.owner,
+                              view.roster,
+                            )}"
+                          >
+                            {person.ownerName}
+                            <RelayedBy name={person.relayedBy} />
+                          </span>
+                        {/if}
                       {/if}
                     {/each}
                   {/each}
@@ -632,6 +673,38 @@
               </div>
             </div>
           </div>
+          {#if axes.some((axis) => myValue(axis) === undefined)}
+            <div class="prompt-stack axis-group axis-unplaced" data-testid="axis-unplaced">
+              <ZonePrompt
+                structureId={view.structureId}
+                groupId="axis-unplaced-board"
+                label="Not placed yet"
+                prompt="Axes still waiting for your dot."
+                count={axes.filter((axis) => myValue(axis) === undefined).length}
+                noun="axis"
+                nouns="axes"
+                answers={false}
+              />
+              <ul class="axis-unplaced-list" aria-label="Axes not placed yet">
+                {#each axes.filter((axis) => myValue(axis) === undefined) as axis (axis.id)}
+                  <li>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline"
+                      data-testid="axis-place"
+                      data-axis={axis.id}
+                      onclick={() => {
+                        setLive(axis, 0.5);
+                        commit(axis);
+                      }}
+                    >
+                      Place {axisTitle(axis)} at the middle
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
         {/if}
         {#if partners.length > 0 && axes.some((axis) => myValue(axis) !== undefined)}
           <p class="axis-fold text-base-content/70" data-testid="axis-fold">
@@ -694,3 +767,35 @@
     </p>
   {/if}
 </section>
+
+<style>
+  /* The fold's statement is the main text of the board, not a caption: padded, display face,
+     and comfortably above the axis end-words. */
+  .axis-statement {
+    padding: 0.25rem 0 0.5rem;
+  }
+  .axis-statement-text {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .axis-slider-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .axis-slider-track {
+    flex: 1 1 auto;
+    height: 0.375rem;
+    border-radius: var(--radius-pill, 9999px);
+    background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  }
+  .axis-slider input[type='range'] {
+    width: 100%;
+    min-height: 2.75rem;
+    accent-color: var(--color-base-content);
+  }
+</style>

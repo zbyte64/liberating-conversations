@@ -980,12 +980,12 @@ function landingFrom(state: SessionState, structure: StructurePlan, following: n
   return runnableFrom(structure, following, state.roster, state.groups, seats);
 }
 
-/** The round the running step is on (1-based). `skipTimer` leaves the timer null, so see below. */
+/** The round the running step is on (1-based), from the state that keeps it across the clock. */
 export function runningRound(state: SessionState): number {
-  // `skipTimer` ends the round's clock (the timer becomes null) without ending the round, so the
-  // timer alone cannot say it: a rotation keeps its own count of rounds played, which is the
-  // durable answer, and every other step falls back to the timer (a step without rounds is
-  // always round 1).
+  // `skipTimer` ends the round's clock (the timer becomes null) without ending the round, so
+  // the timer alone cannot say it: `stepRound` is the durable answer. A snapshot from before
+  // it existed falls back to the rotation's count or the timer (a step without rounds is 1).
+  if (state.stepRound !== undefined) return state.stepRound;
   return state.rotation?.round !== undefined ? state.rotation.round + 1 : (state.timer?.round ?? 1);
 }
 
@@ -1063,6 +1063,9 @@ function missingFacilitatorSetup(state: SessionState, step: StepPlan): string | 
     if (artifact.writer !== 'facilitator' || artifact.kind === 'none' || artifact.kind === 'grid') {
       continue;
     }
+    // A read-only copy carried into this step cannot be written here; warn only about setup the
+    // facilitator can still fix in the step being left.
+    if (artifact.readOnly === true) continue;
     if (hasLiveSetup(state, artifact.id)) continue;
     return `No ${setupNoun(artifact)} set yet — participants are waiting.`;
   }
@@ -1107,35 +1110,26 @@ function missingStatement(state: SessionState, step: StepPlan): string | undefin
 }
 
 /**
- * A soft warning about setup the running step or the advance out of it needs: a chosen round's
- * client, a facilitator-written card (worst result, purpose, question), or a complete assembled
- * statement. Unlike {@link advanceHold}, this never refuses the advance: the console asks for a
- * confirm on the first press so the facilitator can fix the step or deliberately move on.
+ * A soft warning about setup the running step is missing or the advance out of it needs: a
+ * chosen round's client, a facilitator-written card (worst result, purpose, question), or a
+ * complete assembled statement. It checks only the step being left: a next step's own setup is
+ * written once the room arrives there, so warning about it now would be inaccurate and would
+ * ask for an extra confirm press for nothing. Unlike {@link advanceHold}, this never refuses
+ * the advance: the console asks for a confirm on the first press so the facilitator can fix
+ * the step or deliberately move on.
  */
 export function advanceWarning(state: SessionState): string | undefined {
   if (state.cohorts) return undefined;
   const entry = state.string.steps[state.stringIndex ?? 0];
-  const structure = currentStructure(state);
   const step = currentStep(state);
-  if (!entry || !structure || !step || state.summary) return undefined;
+  if (!entry || !step || state.summary) return undefined;
   const votesHere = step.artifacts.some(
     (artifact) => artifact.kind === 'votes' && artifact.perSlot === true,
   );
-  const own =
+  return (
     missingClient(state, step) ??
     missingFacilitatorSetup(state, step) ??
-    (votesHere ? missingStatement(state, step) : undefined);
-  if (own !== undefined) return own;
-  if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return undefined;
-  const following = (state.current?.stepIndex ?? 0) + 1;
-  if (entry.run === 'next-step' || following >= structure.steps.length) return undefined;
-  const nextIndex = landingFrom(state, structure, following).index;
-  const next = structure.steps[nextIndex];
-  if (next === undefined) return undefined;
-  return (
-    missingClient(state, next) ??
-    missingFacilitatorSetup(state, next) ??
-    (votesHere ? missingStatement(state, next) : undefined)
+    (votesHere ? missingStatement(state, step) : undefined)
   );
 }
 

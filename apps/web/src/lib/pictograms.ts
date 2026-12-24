@@ -10,6 +10,7 @@
 import type { FlowView } from '@libcon/agent-peer';
 
 import type { IconRole } from './icon-roles';
+import { stepIsPrivate } from './surfaces/audience';
 
 export type PictogramId =
   | 'alone'
@@ -193,11 +194,11 @@ function isPrivate(
   visibility: string | undefined,
   artifacts: readonly PictogramArtifact[],
 ): boolean {
-  if (artifacts.some((artifact) => artifact.held === true || artifact.reveal === 'never')) {
-    return true;
-  }
-  // A solo step whose material stays with the group is the engine's private-to-author case.
-  return groupingKind === 'solo' && visibility === 'group';
+  return stepIsPrivate({
+    visibility: (visibility ?? 'group') as FlowView['visibility'],
+    groupingKind,
+    artifacts,
+  });
 }
 
 function durationPictogram(ms: number | undefined): Pictogram | undefined {

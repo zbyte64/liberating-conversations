@@ -10,12 +10,16 @@
   } from '@libcon/agent-peer';
   import type { ScoreValue } from '@libcon/engine';
 
+  import { SvelteSet } from 'svelte/reactivity';
+
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
+  import OwnCardEditor from '#lib/room/OwnCardEditor.svelte';
+  import { canEditOwnCard } from '#lib/room/composer';
   import {
     budgetState,
     canAddOn,
@@ -108,6 +112,20 @@
       artifactId: string,
       status: 'done' | 'dropped' | null,
     ) => void;
+    /** Edit one of this person's own note cards from the strip under its face. */
+    readonly onEditNote?: (
+      artifactId: string,
+      noteId: string,
+      text: string,
+      attachedTo?: string,
+      options?: {
+        readonly review?: string | null;
+        readonly driver?: string | null;
+        readonly rule?: 'lazy-consent' | null;
+      },
+    ) => void;
+    /** Tear one of this person's own note cards off from the strip under its face. */
+    readonly onDeleteNote?: (artifactId: string, noteId: string) => void;
   }
 
   let {
@@ -131,10 +149,42 @@
     onScore = () => undefined,
     onJoinCommitment,
     onMarkCommitment = () => undefined,
+    onEditNote,
+    onDeleteNote,
   }: Props = $props();
+
+  /** The edit forms of this person's own cards, keyed by note id, so a face tap starts editing. */
+  let ownEditors = $state<Record<string, { startEditing: () => void } | undefined>>({});
+
+  /** Notes whose text runs past the card's clamp: only those get a "Read all of it" control. */
+  const clipped = new SvelteSet<string>();
+  /** Notes the reader has opened in full. */
+  const expanded = new SvelteSet<string>();
+
+  /** Keeps `clipped` true for a card whose text is taller than its clamp (re-measured on resize). */
+  function clipWatch(key: string) {
+    return (node: HTMLElement) => {
+      const measure = () => {
+        if (node.scrollHeight > node.clientHeight + 1) clipped.add(key);
+        else clipped.delete(key);
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+    };
+  }
+
+  function toggleExpanded(key: string): void {
+    if (expanded.has(key)) expanded.delete(key);
+    else expanded.add(key);
+  }
 
   /** The votes artifact of this step, when it declares one. */
   const votesArtifact = $derived(artifacts.find((artifact) => artifact.kind === 'votes'));
+
+  /** Notes artifacts whose cards a choice panel already draws once, with their options. */
+  const choiceTargets = $derived(new Set(choices.map((choice) => choice.of)));
 
   /** The votes artifact of this step, when it is still sealed. */
   const sealedVotesId = $derived(sealed.find((entry) => entry.kind === 'votes')?.artifactId);
@@ -203,7 +253,7 @@
     if (choice.hidden === true) return 'This choice is hidden from you this step.';
     if (choice.readOnly !== true) return undefined;
     if (choice.writer === 'facilitator') return 'Only the facilitator writes this.';
-    if (choice.writer !== 'role') return 'Read-only in this step.';
+    if (choice.writer !== 'role') return undefined;
     const names = roleHolders
       .map((peer) => roster?.find((member) => member.peer === peer)?.name ?? nameOf(peer))
       .filter((name, index, list) => list.indexOf(name) === index);
@@ -245,7 +295,7 @@
 </script>
 
 {#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
-  {#if artifact.kind !== 'votes' && artifact.kind !== 'choice' && artifact.kind !== 'placement' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text)}
+  {#if artifact.kind !== 'votes' && artifact.kind !== 'choice' && artifact.kind !== 'placement' && !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text) && !(artifact.kind === 'notes' && choiceTargets.has(artifact.artifactId))}
     {@const groupId = `${artifact.artifactId}:${artifact.owner}:${index}`}
     <section
       class="artifact flex min-w-0 flex-col gap-4"
@@ -262,9 +312,7 @@
         testId="artifact-label"
       >
         {#if artifact.scope === 'participant'}
-          <span data-testid="artifact-owner">
-            {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
-          </span>
+          <span data-testid="artifact-owner">{artifact.ownerName}</span>
         {:else if artifact.scope === 'group' && artifact.ownerName}
           <span data-testid="artifact-owner">— {artifact.ownerName}</span>
         {/if}
@@ -274,14 +322,51 @@
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
           {@const valueSymbols = symbolsOf(artifact.text)}
+          {@const ownEditable =
+            canEditOwnCard(artifact, ownPeerId) &&
+            onEditNote !== undefined &&
+            onDeleteNote !== undefined}
           <article
             class="note-face panel-note"
             class:held={artifact.held}
             data-testid="artifact-value-card"
+            data-note-id={artifact.noteId}
             style:background={inkOfCard(artifact, roster)}
             style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
           >
-            {#if valueSymbols !== null}
+            {#if ownEditable}
+              <button
+                type="button"
+                class="note-body"
+                data-testid="composer-card-edit-start"
+                data-note={artifact.noteId}
+                aria-label={`Edit ${artifact.label}: ${artifact.text}`}
+                onclick={() => {
+                  if (artifact.noteId !== undefined) ownEditors[artifact.noteId]?.startEditing();
+                }}
+              >
+                {#if valueSymbols !== null}
+                  <span class="note-text symbol-text" data-testid="artifact-value">
+                    <span class="symbol-glyphs" aria-hidden="true">
+                      {#each valueSymbols as symbol, symbolIndex (symbolIndex)}
+                        <span>{symbol}</span>
+                      {/each}
+                    </span>
+                    <span class="sr-only">{artifact.text}</span>
+                  </span>
+                {:else}
+                  <span
+                    class="note-text"
+                    class:clamped={!expanded.has(groupId)}
+                    data-testid="artifact-value"
+                    {@attach clipWatch(groupId)}
+                  >
+                    {artifact.text}
+                  </span>
+                {/if}
+                <span class="sr-only"> Edit</span>
+              </button>
+            {:else if valueSymbols !== null}
               <p class="note-text symbol-text" data-testid="artifact-value">
                 <span class="symbol-glyphs" aria-hidden="true">
                   {#each valueSymbols as symbol, symbolIndex (symbolIndex)}
@@ -291,12 +376,27 @@
                 <span class="sr-only">{artifact.text}</span>
               </p>
             {:else}
-              <p class="note-text" data-testid="artifact-value">{artifact.text}</p>
+              <p
+                class="note-text"
+                class:clamped={!expanded.has(groupId)}
+                data-testid="artifact-value"
+                {@attach clipWatch(groupId)}
+              >
+                {artifact.text}
+              </p>
+            {/if}
+            {#if valueSymbols === null && (clipped.has(groupId) || expanded.has(groupId))}
+              <button
+                type="button"
+                class="note-more"
+                aria-expanded={expanded.has(groupId)}
+                onclick={() => toggleExpanded(groupId)}
+              >
+                {expanded.has(groupId) ? 'Show less' : 'Read all of it'}
+              </button>
             {/if}
             <footer class="note-foot">
-              <span class="note-author">
-                {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
-              </span>
+              <span class="note-author">{artifact.ownerName}</span>
               <RelayedBy name={artifact.relayedBy} />
               {#if artifact.held}
                 <AudienceTag audience="you" />
@@ -307,7 +407,20 @@
           <p class="sr-only" data-testid="artifact-empty">Nothing yet.</p>
         {/if}
         {#if artifact.kind === 'notes' && artifact.slot !== undefined}
-          <p class="text-sm opacity-70" data-testid="artifact-slot">Slot: {artifact.slot}</p>
+          <p class="text-sm text-base-content/70" data-testid="artifact-slot">
+            Slot: {artifact.slot}
+          </p>
+        {/if}
+        {#if canEditOwnCard(artifact, ownPeerId) && onEditNote !== undefined && onDeleteNote !== undefined}
+          <div class="note-strip">
+            <OwnCardEditor
+              bind:this={ownEditors[artifact.noteId ?? '']}
+              {artifact}
+              card={artifact}
+              {onEditNote}
+              {onDeleteNote}
+            />
+          </div>
         {/if}
         {#if artifact.kind === 'commitment' && artifact.dueDate !== undefined}
           <p class="text-sm opacity-75" data-testid="commitment-due">By {artifact.dueDate}</p>
@@ -381,6 +494,7 @@
           <ol class="flex flex-col gap-2" data-testid="artifact-entries">
             {#each artifact.entries as entry, position (position)}
               {@const entrySymbols = symbolsOf(entry)}
+              {@const entryKey = `${groupId}:entry:${position}`}
               <li
                 class="note-face panel-note"
                 data-testid="artifact-entry"
@@ -397,12 +511,26 @@
                     <span class="sr-only">{entry}</span>
                   </p>
                 {:else}
-                  <p class="note-text">{entry}</p>
+                  <p
+                    class="note-text"
+                    class:clamped={!expanded.has(entryKey)}
+                    {@attach clipWatch(entryKey)}
+                  >
+                    {entry}
+                  </p>
+                {/if}
+                {#if entrySymbols === null && (clipped.has(entryKey) || expanded.has(entryKey))}
+                  <button
+                    type="button"
+                    class="note-more"
+                    aria-expanded={expanded.has(entryKey)}
+                    onclick={() => toggleExpanded(entryKey)}
+                  >
+                    {expanded.has(entryKey) ? 'Show less' : 'Read all of it'}
+                  </button>
                 {/if}
                 <footer class="note-foot">
-                  <span class="note-author">
-                    {artifact.owner === ownPeerId ? 'You' : artifact.ownerName}
-                  </span>
+                  <span class="note-author">{artifact.ownerName}</span>
                 </footer>
               </li>
             {/each}
@@ -419,8 +547,7 @@
         <p class="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            class="btn btn-sm"
-            class:btn-primary={votesBudget.budget && dotted}
+            class="btn btn-sm artifact-vote"
             aria-pressed={dotted}
             data-testid="artifact-vote"
             data-artifact={artifact.artifactId}
@@ -493,13 +620,15 @@
       </p>
     {/if}
     {#if choice.cards.length === 0}
-      <p class="opacity-70" data-testid="choice-empty">Nothing to choose yet.</p>
+      <p class="text-base-content/70" data-testid="choice-empty">Nothing to choose yet.</p>
     {:else}
       {#each choice.cards as card (card.noteId)}
         {@const cardSymbols = symbolsOf(card.text)}
+        {@const choiceKey = `choice:${card.noteId}`}
         <div class="note-unit" data-testid="choice-card" data-note={card.noteId}>
           <article
             class="note-face panel-note min-w-0"
+            data-note-id={card.noteId}
             style:background={inkOfCard(card, roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
@@ -513,10 +642,27 @@
                 <span class="sr-only">{card.text}</span>
               </p>
             {:else}
-              <p class="note-text" data-testid="choice-card-text">{card.text}</p>
+              <p
+                class="note-text"
+                class:clamped={!expanded.has(choiceKey)}
+                data-testid="choice-card-text"
+                {@attach clipWatch(choiceKey)}
+              >
+                {card.text}
+              </p>
+            {/if}
+            {#if cardSymbols === null && (clipped.has(choiceKey) || expanded.has(choiceKey))}
+              <button
+                type="button"
+                class="note-more"
+                aria-expanded={expanded.has(choiceKey)}
+                onclick={() => toggleExpanded(choiceKey)}
+              >
+                {expanded.has(choiceKey) ? 'Show less' : 'Read all of it'}
+              </button>
             {/if}
             <footer class="note-foot">
-              <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+              <span class="note-author">{card.ownerName}</span>
             </footer>
           </article>
           <div class="note-strip">
@@ -524,8 +670,7 @@
               {#each choice.options as option (option.id)}
                 <button
                   type="button"
-                  class="btn btn-sm"
-                  class:btn-primary={card.mine === option.id}
+                  class="btn btn-sm choice-option"
                   aria-pressed={card.mine === option.id}
                   disabled={choice.readOnly === true || choice.hidden === true}
                   data-testid="choice-option"
@@ -603,13 +748,15 @@
       </p>
     {/if}
     {#if placement.cards.length === 0}
-      <p class="opacity-70" data-testid="placement-empty">Nothing to place yet.</p>
+      <p class="text-base-content/70" data-testid="placement-empty">Nothing to place yet.</p>
     {:else}
       {#each placement.cards as card (card.noteId)}
         {@const cardSymbols = symbolsOf(card.text)}
+        {@const placementKey = `placement:${card.noteId}`}
         <div class="note-unit" data-testid="placement-card" data-note={card.noteId}>
           <article
             class="note-face panel-note min-w-0"
+            data-note-id={card.noteId}
             style:background={inkOfCard(card, roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
@@ -623,10 +770,27 @@
                 <span class="sr-only">{card.text}</span>
               </p>
             {:else}
-              <p class="note-text" data-testid="placement-card-text">{card.text}</p>
+              <p
+                class="note-text"
+                class:clamped={!expanded.has(placementKey)}
+                data-testid="placement-card-text"
+                {@attach clipWatch(placementKey)}
+              >
+                {card.text}
+              </p>
+            {/if}
+            {#if cardSymbols === null && (clipped.has(placementKey) || expanded.has(placementKey))}
+              <button
+                type="button"
+                class="note-more"
+                aria-expanded={expanded.has(placementKey)}
+                onclick={() => toggleExpanded(placementKey)}
+              >
+                {expanded.has(placementKey) ? 'Show less' : 'Read all of it'}
+              </button>
             {/if}
             <footer class="note-foot">
-              <span class="note-author">{card.owner === ownPeerId ? 'You' : card.ownerName}</span>
+              <span class="note-author">{card.ownerName}</span>
             </footer>
           </article>
           <div class="note-strip">
@@ -635,7 +799,7 @@
               <label class="flex min-w-0 flex-col gap-1">
                 <span class="text-sm font-semibold">
                   {axis}
-                  <span class="opacity-70" data-testid="placement-value">
+                  <span class="text-base-content/70" data-testid="placement-value">
                     {percent(card.mine?.[axis])}
                   </span>
                 </span>
@@ -699,6 +863,7 @@
           <ul class="flex flex-col gap-2">
             {#each cluster.members as member, memberIndex (memberIndex)}
               {@const memberSymbols = symbolsOf(member.text)}
+              {@const memberKey = `cluster:${grouping.artifactId}:${cluster.label}:${memberIndex}:${member.ownerName}`}
               <li
                 class="note-face panel-note"
                 data-testid="cluster-member"
@@ -724,7 +889,24 @@
                     <span class="sr-only">{member.text}</span>
                   </p>
                 {:else}
-                  <p class="note-text" data-testid="cluster-member-text">{member.text}</p>
+                  <p
+                    class="note-text"
+                    class:clamped={!expanded.has(memberKey)}
+                    data-testid="cluster-member-text"
+                    {@attach clipWatch(memberKey)}
+                  >
+                    {member.text}
+                  </p>
+                {/if}
+                {#if memberSymbols === null && (clipped.has(memberKey) || expanded.has(memberKey))}
+                  <button
+                    type="button"
+                    class="note-more"
+                    aria-expanded={expanded.has(memberKey)}
+                    onclick={() => toggleExpanded(memberKey)}
+                  >
+                    {expanded.has(memberKey) ? 'Show less' : 'Read all of it'}
+                  </button>
                 {/if}
                 <footer class="note-foot">
                   <span class="note-author">{member.ownerName}</span>
@@ -754,7 +936,7 @@
       </p>
     {/if}
     {#if votables().length === 0}
-      <p class="opacity-70" data-testid="dots-empty">Nothing to vote for yet.</p>
+      <p class="text-base-content/70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
       <ul class="flex flex-col gap-2" data-testid="dots">
         {#each votables() as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
@@ -765,40 +947,26 @@
                 ? []
                 : [candidate.text]}
           {#each entries as entry, entryIndex (entryIndex)}
-            {@const entrySymbols = symbolsOf(entry)}
+            <!-- A tally line, not a second copy of the card: the card and its vote control
+                 already live in the artifact strip above. -->
             <li
-              class="note-face panel-note"
+              class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm"
               data-testid="dot-entry"
-              style:background={inkOfCard(candidate, roster)}
-              style:--tilt="{tiltOf(
-                `${candidate.owner}:${candidate.artifactId}:${entryIndex}:${entry}`,
-              )}deg"
             >
-              {#if entrySymbols !== null}
-                <p class="note-text symbol-text" data-testid="dot-entry-text">
-                  <span class="symbol-glyphs" aria-hidden="true">
-                    {#each entrySymbols as symbol, symbolIndex (symbolIndex)}
-                      <span>{symbol}</span>
-                    {/each}
-                  </span>
-                  <span class="sr-only">{entry}</span>
-                </p>
-              {:else}
-                <p class="note-text" data-testid="dot-entry-text">{entry}</p>
-              {/if}
-              <footer class="note-foot">
-                <span class="note-author">{candidate.ownerName}</span>
+              <span class="min-w-0 break-words" data-testid="dot-entry-text">{entry}</span>
+              <span class="flex shrink-0 items-baseline gap-2">
+                <span class="font-semibold">{candidate.ownerName}</span>
                 {#if candidate.relayedBy}
-                  <span class="opacity-60">· relayed by {candidate.relayedBy}</span>
+                  <span>· relayed by {candidate.relayedBy}</span>
                 {/if}
                 {#if entryIndex === 0 && (sealedVotesId === undefined || myDotsOn(candidate) > 0)}
-                  <strong class="note-tag" data-testid="dot-count">
+                  <strong class="tabular-nums" data-testid="dot-count">
                     {votesBudget.budget
                       ? formatPoints(pointsOnEntry(candidate))
                       : dotsOn(candidate)}
                   </strong>
                 {/if}
-              </footer>
+              </span>
             </li>
           {/each}
         {/each}
@@ -816,3 +984,25 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  .artifact-vote,
+  .choice-option {
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .artifact-vote:hover,
+  .choice-option:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .artifact-vote[aria-pressed='true'],
+  .artifact-vote[aria-pressed='true']:hover,
+  .choice-option[aria-pressed='true'],
+  .choice-option[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
+  }
+</style>

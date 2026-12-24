@@ -172,6 +172,7 @@
         class="station-slip note-face"
         data-testid="feedback-slip"
         data-note={slip.noteId}
+        data-note-id={slip.noteId}
         style:background={inkOfCard(slip, view.roster)}
         style:--tilt="{tiltOf(slip.noteId)}deg"
         in:scale={popIn()}
@@ -194,8 +195,10 @@
             type="button"
             class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
             data-testid="feedback-tear"
+            data-note-icon
             aria-label="Set this feedback aside"
             data-tip="Set this feedback aside"
+            data-tip-side="left"
             {@attach longPressTip}
             onclick={() => onDeleteNote(FEEDBACK, slip.noteId)}
           >
@@ -222,6 +225,7 @@
         class="station-card station-card-big note-face"
         data-testid="station-card"
         data-note={myStation.noteId}
+        data-note-id={myStation.noteId}
         style:background={inkOfCard(myStation, view.roster)}
         style:--tilt="{tiltOf(myStation.noteId)}deg"
       >
@@ -379,6 +383,7 @@
           class="station-plenary-card prompt-stack"
           data-testid="plenary-station"
           data-note={card.noteId}
+          data-note-id={card.noteId}
         >
           <ZonePrompt
             structureId={view.structureId}
@@ -438,6 +443,7 @@
               class="station-slip note-face"
               data-testid="inspired-entry"
               data-note={card.noteId}
+              data-note-id={card.noteId}
               style:background={inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId)}deg"
               in:scale={popIn()}
@@ -500,84 +506,93 @@
     <ul class="station-stack" data-testid="station-stack">
       {#each stationCards as card (card.noteId)}
         <li
-          class="station-plenary-card note-face"
+          class="station-setup-unit note-unit"
           data-testid="station-setup-card"
           data-note={card.noteId}
-          style:background={inkOfCard(card, view.roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
           in:scale={popIn()}
           out:fly={tearOut()}
         >
-          {#if editingId === card.noteId}
-            <textarea
-              class="station-edit"
-              data-testid="station-edit"
-              data-note-edit
-              rows="2"
-              maxlength="280"
-              aria-label="Edit your station"
-              bind:value={editDraft}
-              onkeydown={(event) => onEditKey(event, () => saveEdit(card))}
-              onblur={() => {
-                // Escape and Enter close the editor first, so only a still-open edit saves here.
-                if (editingId === card.noteId) saveEdit(card);
-              }}></textarea>
-          {:else if card.owner === ownPeerId}
-            <button
-              type="button"
-              class="station-topic station-topic-own note-text"
-              data-testid="station-text-own"
-              onclick={() => beginEdit(card)}
-            >
-              {#if symbolsOf(card.text)}
-                <span class="note-symbol" aria-hidden="true">
-                  {symbolsOf(card.text)?.join(' ')}
-                </span>
-                <span class="sr-only">{card.text}</span>
-              {:else}
-                {card.text}
-              {/if}
-            </button>
-          {:else}
-            <p class="station-topic note-text">
-              {#if symbolsOf(card.text)}
-                <span class="note-symbol" aria-hidden="true">
-                  {symbolsOf(card.text)?.join(' ')}
-                </span>
-                <span class="sr-only">{card.text}</span>
-              {:else}
-                {card.text}
-              {/if}
-            </p>
-          {/if}
+          <article
+            class="station-plenary-card note-face"
+            data-note-id={card.noteId}
+            style:background={inkOfCard(card, view.roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            {#if editingId === card.noteId}
+              <textarea
+                class="station-edit"
+                data-testid="station-edit"
+                data-note-edit
+                rows="2"
+                maxlength="280"
+                aria-label="Edit your station"
+                bind:value={editDraft}
+                onkeydown={(event) => onEditKey(event, () => saveEdit(card))}
+                onblur={() => {
+                  // Escape and Enter close the editor first, so only a still-open edit saves here.
+                  if (editingId === card.noteId) saveEdit(card);
+                }}></textarea>
+            {:else if card.owner === ownPeerId}
+              <button
+                type="button"
+                class="station-topic station-topic-own note-text"
+                data-testid="station-text-own"
+                onclick={() => beginEdit(card)}
+              >
+                {#if symbolsOf(card.text)}
+                  <span class="note-symbol" aria-hidden="true">
+                    {symbolsOf(card.text)?.join(' ')}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                {:else}
+                  {card.text}
+                {/if}
+              </button>
+            {:else}
+              <p class="station-topic note-text">
+                {#if symbolsOf(card.text)}
+                  <span class="note-symbol" aria-hidden="true">
+                    {symbolsOf(card.text)?.join(' ')}
+                  </span>
+                  <span class="sr-only">{card.text}</span>
+                {:else}
+                  {card.text}
+                {/if}
+              </p>
+            {/if}
+            {#if card.owner === ownPeerId}
+              <button
+                type="button"
+                class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
+                data-testid="station-tear"
+                data-note-icon
+                aria-label="Set your station card aside"
+                data-tip="Set your station card aside"
+                data-tip-side="left"
+                {@attach longPressTip}
+                onclick={() => onDeleteNote(STATIONS, card.noteId)}
+              >
+                <X size={14} strokeWidth={1.5} class="icon-negate" />
+              </button>
+            {/if}
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+              <RelayedBy name={card.relayedBy} />
+            </footer>
+          </article>
           {#if card.owner !== ownPeerId && view.canFacilitate}
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs station-make-listener"
-              data-testid="station-make-listener"
-              aria-label="Make {card.ownerName} a listener"
-              onclick={() => onMakeListener(STATIONS, card.noteId)}
-            >
-              Make listener
-            </button>
+            <div class="note-strip station-strip">
+              <button
+                type="button"
+                class="btn btn-sm station-make-listener"
+                data-testid="station-make-listener"
+                aria-label="Make {card.ownerName} a listener"
+                onclick={() => onMakeListener(STATIONS, card.noteId)}
+              >
+                Make listener
+              </button>
+            </div>
           {/if}
-          {#if card.owner === ownPeerId}
-            <button
-              type="button"
-              class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
-              data-testid="station-tear"
-              aria-label="Set your station card aside"
-              data-tip="Set your station card aside"
-              {@attach longPressTip}
-              onclick={() => onDeleteNote(STATIONS, card.noteId)}
-            >
-              <X size={14} strokeWidth={1.5} class="icon-negate" />
-            </button>
-          {/if}
-          <footer class="note-foot">
-            <span class="note-author">{card.ownerName}</span>
-            <RelayedBy name={card.relayedBy} />
-          </footer>
         </li>
       {/each}
     </ul>
@@ -621,6 +636,11 @@
     text-align: left;
     cursor: pointer;
   }
+  .station-plenary-card .station-topic,
+  .station-plenary-card .note-text,
+  .station-slip .note-text {
+    padding-right: 2rem;
+  }
   .station-rail {
     position: relative;
     display: flex;
@@ -645,8 +665,17 @@
   .station-map.column-view .station-stack {
     grid-template-columns: minmax(0, 1fr);
   }
+  .station-map.column-view .station-setup-unit {
+    width: min(100%, var(--note-col-w));
+    margin-inline: auto;
+  }
   .station-map.column-view .station-slip {
     max-width: 100%;
+  }
+  .station-map.column-view .station-plenary-card .station-topic,
+  .station-map.column-view .station-plenary-card .note-text,
+  .station-map.column-view .station-slip .note-text {
+    padding-right: 2.75rem;
   }
   .station-map.column-view .btn,
   .station-map.column-view .station-slip-tear {
@@ -659,9 +688,9 @@
     flex: 1 1 0;
     min-width: 0;
     padding: 0.45rem 0.55rem;
-    border-radius: 0.6rem;
+    border-radius: var(--radius-field, 0.625rem);
     color: var(--color-ink-text);
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     box-shadow: var(--shadow-paper);
   }
   /* The tile the viewer is seated at: the ink outline, the marker's amber below it. */
@@ -676,7 +705,11 @@
     white-space: nowrap;
   }
   .station-tile-count {
-    opacity: 0.7;
+    color: color-mix(in oklab, var(--color-ink-text) 78%, transparent);
+  }
+  /* In the column rail the tile sits on the field, not on an ink paper. */
+  .station-rail-column .station-tile-count {
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   /* "You are here" is now: the amber marker under the tile. */
   .station-marker {
@@ -692,7 +725,7 @@
     border-radius: 999px;
     background: var(--color-accent);
     color: var(--color-accent-content);
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 700;
     white-space: nowrap;
   }
@@ -719,13 +752,34 @@
   .station-slip {
     max-width: 16rem;
   }
-  .station-slip .station-slip-tear {
+  .station-slip .station-slip-tear,
+  .station-plenary-card .station-slip-tear {
     position: absolute;
     top: 0.3rem;
     right: 0.3rem;
+    width: 1.75rem;
+    height: 1.75rem;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: 0;
+  }
+  .station-setup-unit {
+    min-width: 0;
+  }
+  .station-strip {
+    width: min(100%, var(--note-w));
+    margin-inline: 0;
   }
   .station-make-listener {
     justify-self: start;
+    font-size: 0.875rem;
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .station-make-listener:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   }
   .station-stack {
     display: grid;
@@ -743,7 +797,7 @@
   }
   .station-fold-summary {
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: 0.875rem;
     font-weight: 600;
   }
   .station-wall {
@@ -763,7 +817,7 @@
     width: 100%;
     font: inherit;
     border: 1px solid color-mix(in oklab, var(--color-ink-text) 70%, transparent);
-    border-radius: 0.35rem;
+    border-radius: var(--radius-field, 0.625rem);
     padding: 0.2rem 0.3rem;
     resize: vertical;
   }

@@ -469,7 +469,7 @@ may scale them.
 - `countdown` · **Countdown** · all · 5 min · `all`
   - **Prompt:** Everyone’s scores are added up. The countdown runs from 25 down, and the top ten cards are read out.
   - **Say:** Everyone’s scores are added up. We will count down from 25 and read out the top ten cards.
-  - **Note:** Press “Count down” once the last round has ended. Skip to the result if the room is short on time.
+  - **Note:** When the last round has scored something, press “Count down”; if no card has a score yet, the board says so and nothing is released. Skip to the result if the room is short on time.
 - `wrap-up` · **Wrap-up** · all · 2 min · `all`
   - **Prompt:** Is there a wild card you are holding that did not score high but is intriguing? Where might these ideas take root and gather momentum?
   - **Say:** Is there a wild card you are holding that did not score high but intrigues you? Where might it take root?
@@ -1634,7 +1634,7 @@ may scale them.
 - `driver` · **Write the driver pieces** · solo · 5 min · `all`
   - **Prompt:** Write one card for each part of the driver sentence: the conditions we observe now, the effect they lead to, and why that matters to us. Choose the slot for each card before you write.
   - **Say:** Write the driver in three parts: what is happening now, what it leads to, and why it matters to us. One card per part.
-  - **Note:** Everyone writes the three slots in parallel. Keep each piece short and factual; the sentence will read “{conditions} leading to {effect}, which matters because {relevance}”.
+  - **Note:** Everyone writes the three slots in parallel. Keep each piece short and factual; the sentence will read “[Conditions] leading to [Effect], which matters because [Relevance]”.
 - `driver-choose` · **Choose the driver pieces** · all · 4 min · `all`
   - **Prompt:** Read the columns together, then spend your three dots in each slot separately: which conditions, effect and relevance should compose our driver sentence? Votes stay hidden until the step ends.
   - **Say:** Vote in each slot separately for the condition, the effect and the relevance that say our driver best.

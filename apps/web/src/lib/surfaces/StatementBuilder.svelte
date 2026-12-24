@@ -6,6 +6,7 @@
   // slot; a tie goes to the card written first, and an empty slot leaves its placeholder visible.
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
+  import PurposeBanner from './PurposeBanner.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -22,7 +23,6 @@
     slotAllocation,
     slotFullText,
     slotPrefix,
-    slotTail,
     type SlotLike,
     type SlotPick,
     type StatementCardInput,
@@ -34,6 +34,16 @@
   const notesDecl = $derived(
     view.artifacts.find(
       (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
+    ),
+  );
+  /** The facilitator's recorded sentence beside a slotted template (Proposal Forming's driver). */
+  const facilitatorNote = $derived(
+    view.artifacts.find(
+      (artifact) =>
+        artifact.kind === 'notes' &&
+        artifact.writer === 'facilitator' &&
+        artifact.readOnly !== true &&
+        artifact.slots === undefined,
     ),
   );
   const notesId = $derived(notesDecl?.artifactId);
@@ -126,22 +136,29 @@
   const missingLabels = $derived(
     assembled.missing.map((id) => slots.find((slot) => slot.id === id)?.label ?? id),
   );
+  /** The sentence in parts: a missing slot is a visible gap carrying its label, never `{id}`. */
+  const sentenceParts = $derived(assembled.parts);
 
-  /** What each slot's composer holds, keyed by slot id. */
+  /**
+   * What each slot's new-card composer holds, keyed by slot id. The composer starts blank at
+   * every step and clears after a save; a saved card lives in its slot and is edited on the
+   * card itself, never by leaving the last saved text sitting in the composer.
+   */
   let drafts = $state<Record<string, string>>({});
+  /** Slots where a save just landed, for the "Saved." line. */
+  let saved = $state<Record<string, boolean>>({});
+  /** The author's own card open in its inline editor, and its text. */
+  let editingNote = $state<string | null>(null);
+  let editDraft = $state('');
 
+  /** The step and artifact whose composers these are: a new step resets the local drafts. */
+  const resetKey = $derived(`${view.stepId}\u0000${notesId ?? ''}`);
   $effect(() => {
-    void view.stepId;
-    void notesId;
+    void resetKey;
     drafts = {};
-  });
-
-  $effect(() => {
-    for (const slot of slots) {
-      if (drafts[slot.id] !== undefined) continue;
-      const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id);
-      if (mine !== undefined) drafts[slot.id] = slotTail(mine.text, prefixFor(slot.id));
-    }
+    saved = {};
+    editingNote = null;
+    editDraft = '';
   });
 
   function prefixFor(slotId: string): string {
@@ -190,13 +207,21 @@
     const typed = (drafts[slot.id] ?? '').trim();
     if (typed === '') return;
     const full = slotFullText(typed, prefix);
-    drafts[slot.id] = slotTail(full, prefix);
-    const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id);
-    if (mine !== undefined) {
-      if (mine.text !== full) onEditNote(notesId, mine.noteId, full);
-    } else {
-      onSaveNote(notesId, full, undefined, undefined, { slot: slot.id });
+    drafts[slot.id] = '';
+    saved[slot.id] = true;
+    onSaveNote(notesId, full, undefined, undefined, { slot: slot.id });
+  }
+
+  /** Save an edit made on one of the author's own cards; the slot composer stays blank. */
+  function saveEdit(event: SubmitEvent, card: StatementCardInput): void {
+    event.preventDefault();
+    if (notesId === undefined) return;
+    const text = editDraft.trim();
+    if (text !== '' && text !== card.text) {
+      onEditNote(notesId, card.noteId, slotFullText(text, prefixFor(card.slot)));
     }
+    editingNote = null;
+    editDraft = '';
   }
 
   function sealedText(cast: number, reveal: SealedView['reveal'] | undefined): string {
@@ -210,14 +235,16 @@
   function leaderLine(pick: SlotPick): string {
     if (pick.winner === null) return '';
     if (pick.winner.dots === 0) return 'No votes yet — showing the first card written.';
-    return `Leading: “${pick.winner.text}” (${pick.winner.dots} ${
+    const lead = pick.tied.length > 0 ? 'Tied for lead' : 'Leading';
+    return `${lead}: “${pick.winner.text}” (${pick.winner.dots} ${
       pick.winner.dots === 1 ? 'dot' : 'dots'
     })`;
   }
 
   function tieLine(pick: SlotPick): string {
     if (pick.tied.length === 0) return '';
-    if (pick.winner?.dots === 0) return 'The card written first leads.';
+    // No votes yet: the first card is shown as a placeholder, not as a tie for the lead.
+    if (pick.winner?.dots === 0) return '';
     const others = pick.tied
       .slice(1)
       .map((card) => `“${card.text}”`)
@@ -233,6 +260,21 @@
   aria-labelledby="statement-heading"
 >
   <h2 id="statement-heading" class="sr-only">Build the statement</h2>
+
+  {#if facilitatorNote !== undefined}
+    <PurposeBanner
+      {view}
+      artifactId={facilitatorNote.artifactId}
+      pinnedArtifact
+      prefix="driver"
+      label="Driver sentence:"
+      prompt="Record the assembled sentence, changing no words"
+      waiting="The facilitator is recording the driver sentence."
+      saveLabel="Record driver sentence"
+      onSave={(text) => onSaveNote(facilitatorNote.artifactId, text)}
+      onEdit={(noteId, text) => onEditNote(facilitatorNote.artifactId, noteId, text)}
+    />
+  {/if}
 
   {#if notesDecl === undefined || slots.length === 0}
     <p class="text-base-content/70" data-testid="statement-missing">
@@ -264,7 +306,14 @@
       aria-live="polite"
     >
       <p class="statement-sentence">
-        {assembled.sentence || 'The sentence appears here as cards fill each slot.'}
+        {#if sentenceParts.length === 0}
+          The sentence appears here as cards fill each slot.
+        {:else}
+          {#each sentenceParts as part, index (index)}{#if part.kind === 'slot'}
+              <span class="sentence-gap" class:missing={part.missing}>
+                {part.text}
+              </span>{:else}{part.text}{/if}{/each}
+        {/if}
       </p>
       {#if !assembled.complete}
         <p class="text-sm opacity-75" data-testid="statement-missing">
@@ -272,7 +321,7 @@
         </p>
       {/if}
       {#if sealed}
-        <p class="text-xs opacity-70" data-testid="statement-preview-note">
+        <p class="text-xs text-base-content/70" data-testid="statement-preview-note">
           Until the dots open, this preview counts only your own dots.
         </p>
       {/if}
@@ -316,14 +365,14 @@
                 data-note={pick.winner.noteId}
               >
                 {leaderLine(pick)}
-                {#if pick.tied.length > 0}
+                {#if pick.tied.length > 0 && (pick.winner?.dots ?? 0) > 0}
                   <span data-testid="slot-tie">{tieLine(pick)}</span>
                 {/if}
               </p>
             {/if}
 
             {#if pick === undefined || pick.cards.length === 0}
-              <p class="text-sm opacity-70" data-testid="slot-empty">
+              <p class="text-sm text-base-content/70" data-testid="slot-empty">
                 No cards in this column yet.
               </p>
             {:else}
@@ -334,30 +383,71 @@
                   {@const myDot = myOnCard > 0}
                   {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
                   <li
-                    class="statement-card"
+                    class="statement-card note-unit"
                     data-testid="slot-card"
                     data-note={card.noteId}
                     data-slot={slot.id}
                   >
                     <article
                       class="statement-note note-face"
+                      data-note-id={card.noteId}
                       style:background={inkOfCard(card, view.roster)}
                       style:--tilt="{tiltOf(card.noteId)}deg"
                     >
-                      <p class="statement-text note-text">
-                        {#if symbols}
-                          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                          <span class="sr-only">{card.text}</span>
-                        {:else}
-                          {card.text}
-                        {/if}
-                      </p>
+                      {#if editingNote === card.noteId}
+                        <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
+                          <textarea
+                            class="textarea w-full"
+                            data-testid="slot-edit-input"
+                            data-note-edit
+                            rows="2"
+                            maxlength="2000"
+                            aria-label="Edit {slot.label}"
+                            bind:value={editDraft}></textarea>
+                          <button
+                            type="submit"
+                            class="btn btn-primary btn-sm"
+                            data-testid="slot-edit-save"
+                          >
+                            Save
+                          </button>
+                        </form>
+                      {:else if !readOnly && card.owner === ownPeerId}
+                        <button
+                          type="button"
+                          class="spec-text spec-text-own note-text"
+                          data-testid="slot-card-text"
+                          aria-label="Edit: {card.text}"
+                          onclick={() => {
+                            editingNote = card.noteId;
+                            editDraft = card.text;
+                          }}
+                        >
+                          {#if symbols}
+                            <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                            <span class="sr-only">{card.text}</span>
+                          {:else}
+                            {card.text}
+                          {/if}
+                        </button>
+                      {:else}
+                        <p class="statement-text note-text">
+                          {#if symbols}
+                            <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+                            <span class="sr-only">{card.text}</span>
+                          {:else}
+                            {card.text}
+                          {/if}
+                        </p>
+                      {/if}
                       <footer class="statement-foot note-foot">
-                        <span class="note-author">
-                          {card.owner === ownPeerId ? 'You' : card.ownerName}
-                        </span>
+                        <span class="note-author">{card.ownerName}</span>
                         <RelayedBy name={relayedByNote.get(card.noteId)} />
-                        {#if pick.winner?.noteId === card.noteId}
+                      </footer>
+                    </article>
+                    {#if (pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0) || votesDecl !== undefined}
+                      <div class="note-strip statement-strip">
+                        {#if pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0}
                           <span class="note-tag" data-testid="slot-leading">
                             {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
                           </span>
@@ -365,8 +455,7 @@
                         {#if votesDecl !== undefined}
                           <button
                             type="button"
-                            class="btn btn-xs"
-                            class:btn-primary={myDot}
+                            class="btn btn-sm slot-dot"
                             aria-pressed={myDot}
                             aria-label={myDot
                               ? `Take your dot off “${card.text}”`
@@ -380,8 +469,8 @@
                             {total}
                           </button>
                         {/if}
-                      </footer>
-                    </article>
+                      </div>
+                    {/if}
                   </li>
                 {/each}
               </ol>
@@ -405,11 +494,12 @@
                     class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
                     rows="1"
                     maxlength="2000"
-                    placeholder="Write it… Enter to save"
+                    placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
                     data-testid="slot-input"
                     data-slot={slot.id}
                     data-note-composer={notesId}
                     bind:value={drafts[slot.id]}
+                    oninput={() => (saved[slot.id] = false)}
                     onkeydown={submitOnEnter}></textarea>
                 </span>
               </label>
@@ -423,12 +513,8 @@
                 Save
               </button>
             </form>
-            {#if mine !== undefined}
-              <p class="text-xs opacity-70" data-testid="slot-saved">
-                {mine.text === slotFullText(drafts[slot.id] ?? '', prefix)
-                  ? 'Saved.'
-                  : 'Enter saves the change.'}
-              </p>
+            {#if mine !== undefined && saved[slot.id]}
+              <p class="text-xs opacity-75" role="status" data-testid="slot-saved">Saved.</p>
             {/if}
           {/if}
         </section>
@@ -448,26 +534,38 @@
   }
   .statement-sentence {
     margin: 0;
-    font-size: clamp(1.1rem, 2.2vw, 1.5rem);
+    font-size: clamp(1.125rem, 2.2vw, 1.5rem);
     font-weight: 600;
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
+  .sentence-gap.missing {
+    display: inline-block;
+    padding: 0 0.35rem;
+    border: 1px dashed color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+    font-weight: 500;
+  }
   .statement-columns {
+    /* Columns wrap instead of squeezing notes below the shared note width: at tablet width the
+       third slot drops to the next row and every note keeps --note-w. */
     display: grid;
-    grid-template-columns: repeat(var(--slots, 2), minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--note-w)), 1fr));
     align-items: start;
     gap: 1rem;
     min-height: 0;
-    overflow-x: auto;
     padding-bottom: 0.25rem;
   }
   .statement-builder.column-view .statement-columns {
     grid-template-columns: minmax(0, 1fr);
-    overflow-x: visible;
   }
   .statement-builder.column-view .statement-cards {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .statement-builder.column-view .statement-card {
+    width: min(100%, var(--note-col-w));
+    margin-inline: auto;
   }
   @media (width < 40rem) {
     .statement-columns {
@@ -489,11 +587,31 @@
     list-style: none;
   }
   .statement-card {
+    width: min(100%, var(--note-w));
     min-width: 0;
   }
   .statement-note {
-    width: min(100%, var(--note-w));
+    width: 100%;
     min-height: var(--note-min-h);
+  }
+  .statement-strip {
+    width: 100%;
+    margin-inline: 0;
+  }
+  .slot-dot {
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .slot-dot:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .slot-dot[aria-pressed='true'],
+  .slot-dot[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
   }
   .statement-foot {
     justify-content: space-between;
@@ -512,10 +630,10 @@
     align-self: flex-start;
     padding-top: 0.45rem;
     padding-right: 0.25rem;
-    font-size: 0.95rem;
+    font-size: 0.875rem;
     line-height: 1.3;
     white-space: pre;
-    opacity: 0.75;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
     user-select: none;
   }
 </style>

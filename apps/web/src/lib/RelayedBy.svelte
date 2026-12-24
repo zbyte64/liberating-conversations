@@ -11,8 +11,8 @@
 {#if name}
   <span
     class={block
-      ? 'block text-xs font-normal tracking-normal opacity-60'
-      : 'text-[0.7rem] font-normal tracking-normal opacity-60'}
+      ? 'block text-xs font-normal tracking-normal'
+      : 'text-xs font-normal tracking-normal'}
     data-testid="relayed-by"
   >
     relayed by {name}

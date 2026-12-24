@@ -667,7 +667,7 @@ test.describe('democratic primitives in the browser', () => {
         'false',
       );
       await expect(room.page.getByTestId('statement-assembled')).toContainText(
-        'every team will ship a weekly changelog so that {why}',
+        'every team will ship a weekly changelog so that [Why]',
       );
       await expect(room.page.getByTestId('statement-missing')).toContainText('Why');
       await expect(slot(room.page, 'who').getByTestId('slot-leader')).toContainText('every team');
@@ -810,6 +810,9 @@ test.describe('democratic primitives in the browser', () => {
         for (const text of texts) {
           await page.getByTestId('note-input').fill(text);
           await page.getByTestId('note-input').press('Enter');
+          await expect(
+            page.getByTestId('artifact-value-card').filter({ hasText: text }),
+          ).toHaveCount(1);
           await expect(page.getByTestId('composer-card').filter({ hasText: text })).toHaveCount(1);
         }
         await expect(page.getByTestId('composer-card')).toHaveCount(2);
@@ -900,7 +903,8 @@ test.describe('democratic primitives in the browser', () => {
       await expect(parking).toBeVisible();
       await parking.getByTestId('board-input').fill('Revisit onboarding next week');
       await parking.getByTestId('board-add').click();
-      const note = parking.getByTestId('board-note');
+      const noteUnit = parking.getByTestId('board-note-unit');
+      const note = noteUnit.getByTestId('board-note');
       await expect(note).toHaveCount(1);
       await expect(note).toContainText('Revisit onboarding next week');
       await expect(note).toHaveAttribute('data-status', 'open');
@@ -916,7 +920,7 @@ test.describe('democratic primitives in the browser', () => {
       );
 
       // The group closes its own loop: the guest marks it addressed and both pages update.
-      await note.getByTestId('board-mark').click();
+      await noteUnit.getByTestId('board-mark').click();
       await expect(note).toHaveAttribute('data-status', 'addressed');
       await expect(note.getByTestId('board-note-status')).toContainText('addressed');
       await expect(parking.getByTestId('board-open-count')).toHaveText('0 open');

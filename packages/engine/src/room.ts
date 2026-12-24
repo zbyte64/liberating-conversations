@@ -622,6 +622,7 @@ export class FlowHost {
       for (const sequenced of events) {
         if (sequenced.event.type === 'kicked') kicked.add(sequenced.event.peer);
       }
+      const released = events.some((sequenced) => sequenced.event.type === 'released');
       for (const member of this.#host.state.roster) {
         if (isGuestMember(member) || !isReachableMember(member)) continue;
         if (this.#host.state.banned.includes(member.peer)) continue;
@@ -630,6 +631,15 @@ export class FlowHost {
           type: 'flow-event',
           events: this.#eventsFor(member.peer, events, anonymous),
         });
+        // A release opens held values whose writing was redacted from this member's events
+        // while they were held (`released` itself carries no writing). Hand back the redacted
+        // state now that they are open, so their copy has the writing the release revealed.
+        if (anonymous && released && !this.#rawFor(member.peer)) {
+          this.sendTo(member.peer, {
+            type: 'flow-snapshot',
+            snapshot: snapshotOf(this.#stateFor(member.peer, member), this.#host.state.updatedAt),
+          });
+        }
       }
       // A kicked member leaves the roster in the same apply, so the loop above no longer sees
       // it: send it its own kicked event before the transport closes its path.

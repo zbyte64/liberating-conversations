@@ -9,6 +9,7 @@ import {
   dotsUsedInSlot,
   myCardDots,
   rankSlotCards,
+  sentenceParts,
   slotAllocation,
   slotFullText,
   slotPicks,
@@ -160,15 +161,21 @@ describe('assembling the sentence', () => {
     const result = assembleStatement('{who} do {what}', SLOTS, cards);
     expect(result.slots[0]?.winner?.noteId).toBe('first');
     expect(result.tiedSlots).toEqual(['who']);
-    expect(result.sentence).toBe('Ada do {what}');
+    expect(result.sentence).toBe('Ada do [What]');
   });
 
-  it('keeps the placeholder for an empty slot and marks the statement incomplete', () => {
+  it('shows the slot label as a gap for an empty slot, never a raw token', () => {
     const cards = [card('b', 'who', 'Bo', 2)];
     const result = assembleStatement('We will {who} do {what}', SLOTS, cards);
     expect(result.complete).toBe(false);
     expect(result.missing).toEqual(['what']);
-    expect(result.sentence).toBe('We will Bo do {what}');
+    expect(result.sentence).toBe('We will Bo do [What]');
+    expect(result.parts).toEqual([
+      { kind: 'text', text: 'We will ' },
+      { kind: 'slot', slot: 'who', label: 'Who', text: 'Bo', missing: false },
+      { kind: 'text', text: ' do ' },
+      { kind: 'slot', slot: 'what', label: 'What', text: '[What]', missing: true },
+    ]);
     expect(result.slots[1]?.winner).toBeNull();
     expect(result.slots[1]?.cards).toEqual([]);
   });
@@ -178,7 +185,22 @@ describe('assembling the sentence', () => {
     expect(result.complete).toBe(false);
     expect(result.missing).toEqual(['who', 'what']);
     expect(result.tiedSlots).toEqual([]);
-    expect(result.sentence).toBe('We will {who} do {what}');
+    expect(result.sentence).toBe('We will [Who] do [What]');
+  });
+
+  it('splits a templated sentence into text and slot parts', () => {
+    const picks = slotPicks(SLOTS, [card('a', 'who', 'Ada', 1), card('b', 'what', 'run', 1)]);
+    expect(sentenceParts('We will {who} do {what}', picks)).toEqual([
+      { kind: 'text', text: 'We will ' },
+      { kind: 'slot', slot: 'who', label: 'Who', text: 'Ada', missing: false },
+      { kind: 'text', text: ' do ' },
+      { kind: 'slot', slot: 'what', label: 'What', text: 'run', missing: false },
+    ]);
+    expect(
+      sentenceParts(undefined, picks)
+        .map((part) => part.text)
+        .join(''),
+    ).toBe('Ada run');
   });
 
   it('ignores cards in slots the statement does not declare', () => {

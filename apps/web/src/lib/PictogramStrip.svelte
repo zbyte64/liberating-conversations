@@ -19,6 +19,8 @@
     Vote,
   } from '@lucide/svelte';
 
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
+  import type { CategoryId } from '#lib/categories';
   import { iconClass } from '#lib/icon-roles';
   import type { Pictogram, PictogramId } from '#lib/pictograms';
   import { longPressTip } from '#lib/ui/tip';
@@ -36,9 +38,20 @@
     readonly captions?: boolean;
     /** The list's accessible name ("What this step asks", "Next step"). */
     readonly label?: string;
+    /**
+     * The structure's category: its glyph and name head the strip as the first item, so the
+     * category is written once on the page and never as a kicker above the heading.
+     */
+    readonly category?: { readonly id: CategoryId; readonly name: string };
   }
 
-  let { pictograms, size = 'md', captions = true, label = 'What this step asks' }: Props = $props();
+  let {
+    pictograms,
+    size = 'md',
+    captions = true,
+    label = 'What this step asks',
+    category,
+  }: Props = $props();
 
   function nameOf(pictogram: Pictogram): string {
     return pictogram.detail !== undefined
@@ -65,9 +78,17 @@
   };
 </script>
 
-{#if pictograms.length > 0}
+{#if pictograms.length > 0 || category !== undefined}
   <ul class="pictogram-strip" role="list" aria-label={label} data-size={size}>
-    {#each pictograms as pictogram (pictogram.id)}
+    {#if category !== undefined}
+      <li class="pictogram pictogram-category" role="listitem" data-testid="prompt-category">
+        <CategoryGlyph id={category.id} size={size === 'sm' ? 20 : 28} />
+        <span class="pictogram-caption pictogram-category-caption">
+          <span class="pictogram-label">{category.name}</span>
+        </span>
+      </li>
+    {/if}
+    {#each pictograms as pictogram, index (pictogram.id)}
       {@const Icon = ICONS[pictogram.id]}
       <li
         class="pictogram"
@@ -75,6 +96,7 @@
         role="listitem"
         aria-label={nameOf(pictogram)}
         data-tip={!captions ? nameOf(pictogram) : undefined}
+        data-tip-align={!captions ? (index === 0 ? 'start' : 'end') : undefined}
         {@attach captions ? undefined : longPressTip}
       >
         <Icon
@@ -106,6 +128,8 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 0.5rem 1rem;
+    min-width: 0;
+    max-width: 100%;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -116,6 +140,7 @@
     flex-direction: column;
     align-items: center;
     gap: 0.3rem;
+    min-width: 0;
     max-width: 7rem;
     margin: 0;
     padding: 0;
@@ -127,16 +152,43 @@
     flex-direction: column;
     align-items: center;
     gap: 0.0625rem;
+    max-width: 100%;
     font-size: 0.875rem;
     line-height: 1.2;
     font-weight: 650;
     text-align: center;
+    overflow-wrap: anywhere;
   }
   .pictogram-detail {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 500;
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
+  }
+  /* The category opens the strip as its own full-width row above the glyphs: the tracked-caps
+     word is wide, and sharing a line with the pictograms pushed the last one (Time) onto a
+     line of its own on a narrow board. It follows the display heading, never sits above it. */
+  .pictogram-category {
+    flex: 1 0 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    max-width: none;
+  }
+  .pictogram-category .pictogram-caption {
+    flex-direction: row;
+    align-items: baseline;
+    text-align: left;
+  }
+  /* The category item speaks the same glyph-and-label vocabulary as the pictograms, in its hue. */
+  .pictogram-category-caption {
+    color: var(--cat);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
   }
 
   /* The small strip (the "Next:" line) is one row: each glyph with its caption beside it. */
@@ -152,7 +204,7 @@
     flex-direction: row;
     align-items: baseline;
     gap: 0.25rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
   }
   .pictogram-strip[data-size='sm'] .pictogram-detail {
     font-size: 0.75rem;

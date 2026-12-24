@@ -1527,3 +1527,77 @@ describe('focus-review bound sum-up seat view', () => {
     expect(host.view().summary).toBeDefined();
   });
 });
+
+describe('composer attachments and accurate summaries', () => {
+  it('lets an idea hang on a dimension in Picture Forming', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('picture-forming');
+    p1.saveNote('dimensions', 'budget?');
+    const dimension = p1.view().artifacts.find((artifact) => artifact.artifactId === 'dimensions');
+    if (dimension?.noteId === undefined) throw new Error('the dimension card is on the board');
+    advanceTo(sessions, 'dimensions-consent');
+    advanceTo(sessions, 'ideas');
+    const view = p1.view();
+    const ideas = view.artifacts.find((artifact) => artifact.artifactId === 'ideas');
+    expect(ideas).toMatchObject({ kind: 'notes', attachTo: 'dimensions' });
+    expect(view.artifacts.some((artifact) => artifact.artifactId === 'dimensions-consent')).toBe(
+      false,
+    );
+    p1.saveNote('ideas', 'Set a cap per quarter', dimension.noteId);
+    expect(
+      p1
+        .view()
+        .artifacts.find((artifact) => artifact.artifactId === 'ideas' && artifact.text !== '')
+        ?.attachedTo,
+    ).toBe(dimension.noteId);
+  });
+
+  it('labels a way by the declaration it reached, and exposes carried statuses', () => {
+    const sessions = roomOf(2);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('creative-destruction');
+    advanceTo(sessions, 'list');
+    p1.saveNote('ways', 'Skip the review');
+    p1.saveNote('ways', 'Ignore the logs');
+    advanceTo(sessions, 'combine');
+    advanceTo(sessions, 'reckoning');
+    const stop = p1.view().myNotesBoard.find((card) => card.text === 'Skip the review');
+    if (stop === undefined) throw new Error('the way to stop is on the board');
+    host.markNote('ways', stop.noteId, 'we-do');
+    advanceTo(sessions, 'destruction');
+    host.markNote('ways', stop.noteId, 'stop');
+    advanceTo(sessions, 'share');
+    const shareView = p1.view();
+    expect(
+      shareView.artifacts.find((artifact) => artifact.artifactId === 'ways')?.carryStatus,
+    ).toEqual(['stop']);
+    host.finishStructure();
+    const summary = host.view().summary;
+    const ignored = summary?.artifacts.find((artifact) =>
+      artifact.items.includes('Ignore the logs'),
+    );
+    expect(ignored).toBeUndefined();
+    const own = p1
+      .view()
+      .summary?.artifacts.find((artifact) => artifact.items.includes('Ignore the logs'));
+    expect(own?.label).toBe('My ways to fail');
+  });
+
+  it('lists the parts of an incomplete statement instead of raw template tokens', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.start('statement-builder');
+    p1.saveNote('pieces', 'Ada', undefined, undefined, { slot: 'who' });
+    advanceTo(sessions, 'choose');
+    advanceTo(sessions, 'assemble');
+    host.finishStructure();
+    const summary = host.view().summary;
+    const parts = summary?.artifacts.find((artifact) => artifact.label === 'Statement parts');
+    expect(parts?.items).toEqual(['Who: Ada', 'What: not chosen yet', 'Why: not chosen yet']);
+    expect(JSON.stringify(summary)).not.toContain('{what}');
+  });
+});

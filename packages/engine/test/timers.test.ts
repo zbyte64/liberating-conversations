@@ -15,10 +15,11 @@ import {
   formatRemaining,
   remainingForClient,
   remainingOnHostClock,
+  runningRound,
   SessionHost,
   type TimerState,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
+import { ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
 
 /** One simulated peer: a wall clock that is `skewMs` off the host's, and a network delay. */
 interface Peer {
@@ -171,5 +172,62 @@ describe('timers agree across peers to within one second', () => {
     expect(after - before).toBe(60_000);
     host.run('host', { type: 'skipTimer' });
     expect(remainingForClient(host.state.timer, peer.offset, peer.localNow())).toBe(0);
+  });
+
+  it('skipping a round timer keeps the round: the next advance is round 2, not round 1 again', () => {
+    const plan = oneStep({
+      id: 'rounds-fixture',
+      steps: [
+        {
+          id: 'why',
+          title: 'Ask why',
+          prompt: 'Ask why again.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          rounds: 3,
+          artifacts: [
+            {
+              id: 'notes',
+              kind: { kind: 'notes' },
+              label: 'Notes',
+              scope: 'participant',
+              carry: 'none',
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    });
+    const host = new SessionHost({
+      sessionId: 'rounds',
+      stateHost: 'host',
+      clock: fixedClock(0),
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: ['facilitate', 'host:settings'],
+      agent: false,
+      joinedAt: 0,
+    });
+    host.run('host', {
+      type: 'start',
+      structureId: plan.id,
+      string: {
+        id: 'rounds',
+        title: plan.title,
+        summary: plan.summary,
+        invitation: plan.invitation,
+        steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+        structures: [plan],
+      },
+    });
+    expect(runningRound(host.state)).toBe(1);
+    expect(host.run('host', { type: 'skipTimer' }).accepted).toBe(true);
+    expect(host.state.timer).toBeNull();
+    expect(host.state.stepRound).toBe(1);
+    expect(host.run('host', { type: 'advanceStep' }).accepted).toBe(true);
+    expect(runningRound(host.state)).toBe(2);
+    expect(host.state.timer?.round).toBe(2);
   });
 });

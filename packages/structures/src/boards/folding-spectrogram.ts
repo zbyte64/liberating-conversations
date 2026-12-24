@@ -6,16 +6,16 @@
  */
 export const FOLDING_SPECTROGRAM_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300" role="img" aria-label="A line from strongly disagree to strongly agree, folding at the middle" class="spectrum-board">
   <style>
-    .spectrum-board { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); --accent: var(--libcon-accent, #ffc21a); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
+    .spectrum-board { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }
     .paper { fill: var(--paper); fill-opacity: 0.42; stroke: var(--ink); stroke-opacity: 0.14; stroke-width: 1.5; }
     .line { fill: none; stroke: var(--ink); stroke-opacity: 0.82; stroke-width: 5; stroke-linecap: round; }
     .tick { fill: none; stroke: var(--ink); stroke-opacity: 0.34; stroke-width: 2; stroke-linecap: round; }
     .fold { fill: none; stroke: var(--ink); stroke-opacity: 0.28; stroke-width: 2; stroke-dasharray: 5 7; stroke-linecap: round; }
-    .arc { fill: none; stroke: var(--accent); stroke-opacity: 0.82; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 9; }
+    .arc { fill: none; stroke: var(--ink); stroke-opacity: 0.32; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 9; }
     .doodle { fill: none; stroke: var(--ink); stroke-opacity: 0.32; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .end-word { fill: var(--ink); fill-opacity: 0.86; font-size: 22px; font-weight: 700; }
-    .axis-title { fill: var(--ink); fill-opacity: 0.52; font-size: 13px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
-    .fold-label { fill: var(--ink); fill-opacity: 0.42; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+    .end-word { fill: var(--ink); fill-opacity: 0.9; font-size: 22px; font-weight: 700; }
+    .axis-title { fill: var(--ink); fill-opacity: 0.74; font-size: 15px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    .fold-label { fill: var(--ink); fill-opacity: 0.72; font-size: 14px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
   </style>
   <rect class="paper" x="4" y="4" width="792" height="292" rx="26" />
   <path class="arc" d="M 58 206 C 160 238 320 244 400 236 C 500 226 642 228 744 200" />
@@ -30,5 +30,5 @@ export const FOLDING_SPECTROGRAM_BOARD_SVG = `<svg xmlns="http://www.w3.org/2000
   <text class="fold-label" x="400" y="102" text-anchor="middle">the fold</text>
   <circle cx="40" cy="186" r="7" fill="var(--ink)" fill-opacity="0.72" />
   <circle cx="760" cy="186" r="7" fill="var(--ink)" fill-opacity="0.72" />
-  <circle cx="400" cy="186" r="5" fill="var(--accent)" />
+  <circle cx="400" cy="186" r="5" fill="var(--ink)" fill-opacity="0.72" />
 </svg>`;

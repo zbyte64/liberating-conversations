@@ -107,10 +107,22 @@
 
 <style>
   .range-tolerance {
-    font-size: 0.85rem;
+    font-size: 0.875rem;
   }
   .range-tolerance > summary {
+    min-height: 1.75rem;
+    padding-block: 0.25rem;
     cursor: pointer;
+  }
+  @media (pointer: coarse) {
+    .range-tolerance > summary {
+      min-height: 2.75rem;
+      padding-block: 0.65rem;
+    }
+  }
+  :global(.stage[data-column]) .range-tolerance > summary {
+    min-height: 2.75rem;
+    padding-block: 0.65rem;
   }
   .range-figure {
     display: flex;
@@ -130,6 +142,6 @@
   }
   .range-text {
     max-width: 46ch;
-    opacity: 0.85;
+    color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
   }
 </style>

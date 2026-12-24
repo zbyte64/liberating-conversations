@@ -151,6 +151,11 @@
   const priorDrafts = $derived(latestDrafts(view.priorRungs, drawingsFrom));
   const priorMine = $derived(priorDrafts.get(ownPeerId));
   const partner = $derived(view.myGroup?.members.find((member) => member !== ownPeerId));
+  const partnerName = $derived(
+    partner === undefined
+      ? undefined
+      : (view.roster.find((member) => member.peer === partner)?.name ?? 'your partner'),
+  );
   const partnerDraft = $derived(partner === undefined ? undefined : priorDrafts.get(partner));
   const notesId = $derived(view.surface?.artifacts?.[0]);
   const themeCards = $derived(view.artifacts.flatMap((artifact) => asCard(artifact) ?? []));
@@ -295,7 +300,7 @@
           {#each SIZES as step (step)}
             <button
               type="button"
-              class="btn btn-sm btn-square btn-ghost"
+              class="btn btn-sm btn-square"
               class:btn-active={size === step}
               data-testid="size-{step}"
               aria-label="Size {step}"
@@ -384,6 +389,11 @@
     {/if}
 
     {#if mode === 'read'}
+      <p class="drawing-lead" data-testid="drawing-partner">
+        {partnerName === undefined
+          ? 'Reading each other’s drawings'
+          : `Reading ${partnerName}’s drawing`}
+      </p>
       <div class="drawing-row">
         {#if partnerDraft !== undefined && partner !== undefined}
           <figure class="partner-draft" data-testid="partner-draft">
@@ -397,14 +407,28 @@
         {#if priorMine !== undefined}
           <figure class="my-draft-small" data-testid="my-draft-small">
             <DrawingArt marks={decodeMarks(priorMine.text) ?? []} label="Your drawing" />
-            <figcaption class="text-sm text-base-content/70">Yours</figcaption>
+            <figcaption class="text-sm text-base-content/70">Your drawing</figcaption>
           </figure>
+        {/if}
+        {#if partnerDraft === undefined && priorMine === undefined}
+          <p class="drawing-empty" data-testid="drawing-read-empty">
+            No drawings yet. They appear here as people finish.
+          </p>
+        {:else if partnerDraft === undefined && partnerName !== undefined}
+          <p class="drawing-empty" data-testid="drawing-partner-empty">
+            No drawing from {partnerName} yet.
+          </p>
         {/if}
       </div>
     {/if}
 
     {#if mode === 'gallery'}
       <ul class="gallery-grid" data-testid="gallery-grid">
+        {#if priorDrafts.size === 0}
+          <li class="drawing-empty" data-testid="gallery-empty">
+            No drawings yet. They appear here as people finish.
+          </li>
+        {/if}
         {#each [...priorDrafts] as [owner, draft] (owner)}
           <li
             class="gallery-draft text-sm text-base-content/70"
@@ -424,6 +448,7 @@
             groupId={notesId}
             label={themesLabel}
             count={themeCards.length}
+            noun="card"
           />
           <NoteBoard
             cards={themeCards}
@@ -446,3 +471,43 @@
     {/if}
   </section>
 </DragDropProvider>
+
+<style>
+  .drawing-lead {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  .drawing-empty {
+    width: 100%;
+    margin: 0;
+    padding: 1rem;
+    text-align: center;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+  }
+  .gallery-grid .drawing-empty {
+    grid-column: 1 / -1;
+  }
+  /* Tool swatches carry a visible boundary even when unselected; the selected one is ringed. */
+  .swatch {
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  }
+  .drawing-tools .btn[aria-pressed='true'] {
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+  }
+  /* On a phone every drawing tool is a primary target (≥44px), including the colour swatches
+     and the brush-size dots. */
+  @media (max-width: 47.99rem), (pointer: coarse) {
+    .drawing-tools .swatch {
+      width: 2.75rem;
+      height: 2.75rem;
+    }
+    .drawing-tools .btn {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+    }
+  }
+</style>

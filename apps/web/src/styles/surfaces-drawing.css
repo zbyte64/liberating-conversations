@@ -48,7 +48,7 @@
   height: 3rem;
   padding: 0;
   border: 1px solid color-mix(in oklch, var(--color-base-content) 25%, transparent);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: var(--color-base-100);
   cursor: grab;
   touch-action: none;
@@ -72,7 +72,7 @@
 .drawing-page {
   width: min(100cqw, calc(100cqh * 4 / 3));
   aspect-ratio: 4 / 3;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: var(--color-base-100);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--color-base-content) 20%, transparent);
   overflow: hidden;
@@ -165,7 +165,7 @@
   }
   .drawing-surface.gallery .board-wrap > .note-board {
     flex: none;
-    min-height: 8rem;
+    min-height: var(--note-min-h);
     overflow: visible;
   }
 }

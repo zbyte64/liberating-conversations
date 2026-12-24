@@ -29,8 +29,7 @@
       {#each commitments as commitment (commitment.artifactId)}
         {@const closed = commitment.status === 'done' || commitment.status === 'dropped'}
         <li
-          class="flex flex-col gap-1"
-          class:opacity-70={closed}
+          class="flex flex-col gap-1 {closed ? 'border-l-2 border-base-300 pl-2' : ''}"
           data-testid="open-commitment"
           data-artifact={commitment.artifactId}
           data-status={commitment.status ?? 'open'}

@@ -92,6 +92,7 @@ export function createSession(options: {
     artifacts: [],
     outputs: [],
     timer: null,
+    stepRound: 1,
     gate: null,
     cohorts: null,
     summary: null,
@@ -1036,6 +1037,11 @@ export function applyEvent(state: SessionState, event: Event, at: number): Sessi
       if (event.from === 'next' || event.from === 'start') next.entryStartedAt = at;
       next.stringIndex = event.stringIndex;
       next.current = position;
+      // The round outlives its timer: skipping the clock clears `timer`, never the round.
+      const roundBefore =
+        next.stepRound ??
+        (next.rotation?.round !== undefined ? next.rotation.round + 1 : (next.timer?.round ?? 1));
+      next.stepRound = event.from === 'round' ? roundBefore + 1 : 1;
       markReached(next, event.stringIndex, event.stepIndex);
       if (event.from !== 'round' && event.from !== 'repeat') {
         const stepId = stepIdAt(next.string, event.structureId, event.stepIndex);

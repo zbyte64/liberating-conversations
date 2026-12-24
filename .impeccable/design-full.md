@@ -61,6 +61,11 @@ typography:
     fontWeight: 600
     lineHeight: 1rem
     letterSpacing: "0.14em"
+  small:
+    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.4
 rounded:
   field: "0.625rem"
   note: "0.9rem"
@@ -228,7 +233,10 @@ Archivo is used in two widths. The condensed heavy width (wdth 62, weight 800, u
 - **Time** (800 weight, condensed, tabular figures, about 1.5rem on a phone and 1.875rem wide): the one time display on the stage, inside a pill.
 - **Prompt** (400 weight, about 1.125rem on a phone and clamp(1.125rem, 1.45vw, 1.5rem) wide, line-height 1.4, measure capped at 40ch): the step's words. The step's only prose on the stage.
 - **Body** (400 weight, 1rem, line-height 1.5): sheets, chat, summaries and home copy.
-- **Label** (600 weight, 0.75rem, tracking 0.14em, uppercase): section labels in sheets and the rail's glyph captions (about 0.625rem there).
+- **Small** (400 weight, 0.875rem, line-height 1.4): secondary prose on the stage: meta rows, counts, hints, audience cues, empty states.
+- **Label** (600 weight, 0.75rem, tracking 0.14em, uppercase): section labels in sheets, and the rail's glyph captions (0.75rem there too, tracked 0.06em to fit the 6rem rail).
+
+These six sizes are the whole ramp: 0.75, 0.875, 1, 1.125, 1.5 and 2rem, and a fluid size clamps between two of them. Nothing a person reads or presses is smaller than 0.75rem. The one exception is a figure scaled with its container (the 25/10 countdown numeral), which says so in an inline detector comment. Secondary text is a base-content mix that passes 4.5:1 in both themes, never an opacity utility. Placeholders pass 4.5:1 as well.
 
 ## Layout
 Narrow first. While a step runs the stage is a top line of progress, the board and the rail. The
@@ -258,6 +266,20 @@ width, so a wide screen gets fewer and larger cards, never a scatter of small on
 
 Templates (fixed diagrams) keep their aspect and fit the screen whole; zoom in to read them at full
 size, then scroll sideways. They never reflow. A place means the same zone on every screen.
+A diagram's labels render at 12px or more wherever it is drawn: where a phone would shrink them
+below that (the value chain map, proposal board previews), the diagram keeps a minimum width inside
+its own sideways scroller (`data-scroll-x`) with a "Scroll sideways for the whole map." cue, and
+the page itself never scrolls sideways. Board frames are sandboxed documents; they embed Archivo's
+Latin variable subset as a `data:` font (encoded once per page), so diagram labels are Archivo too.
+A frame declares the parent's colour scheme, so its canvas stays transparent and its ink and paper
+follow the theme at night.
+
+**Growth, not spill.** Every region that holds notes has a floor of one note (`--note-min-h`, or
+`--note-col-min-h` in the column view) plus its composer, and grows with its content: the poster
+and the stage scroll; a surface never clips a card to a sliver, never spills past the poster's
+edge, and never prints over the disclosures or the console under it. The stage reserves the
+console's and the docked composer's height at its foot, and its scrollers carry a top scroll
+padding equal to the top line, so nothing scrolled into view lands under the bar.
 
 ## Elevation & Depth
 Depth is tonal first. The field is the lowest layer; sheets and inputs lift a step above it with
@@ -268,7 +290,7 @@ finger or a pointer) use the lifted shadow. Both shadows are theme tokens: their
 between day and night, so the card reads the same in both.
 
 **Shadow Vocabulary:**
-- **Paper** (`--shadow-paper`): every note card at rest and every sheet-style container; small contact shadow plus a broad soft drop.
+- **Paper** (`--shadow-paper`): every note card at rest and every sheet-style container; small contact shadow plus a broad soft drop. The console pill, toasts and bands cast none.
 - **Lifted** (`--shadow-lifted`): a card while it is dragged; a deeper and wider drop than paper.
 
 ### Named Rules
@@ -293,7 +315,7 @@ the tear-off strip, and only while a card is dragged over it. Focus is a 2px ink
 2px; a field's focus sits on its own border as one line.
 
 ## Components
-**Rail glyphs** are the always-there actions: Instructions, Chat, Undo and History, plus Lobby (a
+**Rail glyphs** are the always-there actions: Guide (the step's instructions), Chat, Undo and History, plus Lobby (a
 door) for the host once the session runs. Each is a 2.75rem circle with a 1px hairline ring that
 fills with ink (inverted to field) when its sheet is open. Each glyph takes its Fitzgerald colour
 (Instructions and Boards things, Chat social, Agent and Lobby people, Undo an action, View
@@ -305,9 +327,20 @@ anchor column, where the host admits people next to Start.
 
 **Composer** is one line that grows with its text: a field and a round + (or ✓) button, Enter to
 post, Shift+Enter for a new line. No Save bars and no field labels on screen; the placeholder says
-what to write. On a phone the composer is pinned at the board's lower edge and opens the anchor
-strip: the strip's rule and shadow sit above the composer, so composer, prompt and step read as one
-strip under the board.
+what to write, in the artifact's own words ("My challenge…"), and adds "Enter to post" only for a
+fine pointer outside the column view. On a phone one note composer at most docks at the board's
+lower edge (sticky, never fixed): the last visible one, and only when it can genuinely sit at that
+edge without clamping over its own cards; any other composer stays in flow after its cards. Its
+band paints only while it is docked (`data-docked`), and the board's scroll padding includes its
+height, so every card can scroll fully clear of it. On a narrow board the field takes the whole
+row; the swatch, pickers, audience cue and + share one row beneath it. A step with several
+writable artifacts has one composer with a segmented choice of what to write ("Topic | Clarifying
+question"), never a stack of composers. A sentence starter ("We propose that")
+sits above a full-width field, and optional extras (driver, review date) take their own row. A
+step that hangs ideas on earlier cards adds a "Hang on" picker naming the target cards by their
+text. A step with nothing to write shows one "Read-only in this step." line, not one per card.
+Disabled fields are inert: field ground, a faint outline, muted text, never a white sheet that
+looks more active than an enabled one.
 
 **Time pill** is the single timer on the stage: a condensed, tabular numeral in a pill. While the
 timer runs the pill is solid amber; while paused it is an outlined pill with the word "Paused"
@@ -315,22 +348,33 @@ shown beside the time, so everyone in the room can see it. It sits at the right 
 
 **Progress line** is the top line: one segment per structure, the current structure subdivided
 into its steps, each filling with elapsed time. It replaces any "step N of M" prose on screen.
+Step names sit under their segments while every one fits whole; when they don't, only the current
+and next names show, wrapping rather than cutting mid-word. Upcoming names are a 60% ink mix, done
+70%, current full ink and semibold; every segment carries its name as a title. On a phone the
+names give way to the one "structure · step" line.
 
 **Step poster (the board)** is the running step's prompt card grown to be the board: the sheet
 colour, a 3px border in the structure's category hue, the note radius and the paper shadow. Its
-head is the prompt card's words, unframed: a head row with the category label (glyph and name in
-the hue, tracked caps) and the structure's glyph alone (the top line writes its name), the step
-title in display type, the round in tracked caps, the pictogram strip, the prompt, the step's
-target as progress pips with words ("1 of 2 dots placed"), who I am with (ink chips with names,
-shown only when the group is larger than one), the one-tap answers, and a "Next:" line with the
-next step's pictograms as glyphs alone. On a phone the prompt is clamped to three lines with
-"Read all of it", which opens Instructions. The head folds to its head row, title and pictograms;
-the fold is kept per device. Under a hairline the poster holds what the step collects.
+head is the prompt card's words, unframed: a head row with the structure's glyph alone (the top
+line writes its name) and the fold control, the step title in display type, the round in tracked
+caps, the pictogram strip (its first item is the category: glyph and name in the hue, tracked
+caps, on its own row above the glyphs so the glyph row never orphans; never a label above the
+title), the prompt, the step's target as progress pips with words
+("1 of 2 dots placed"; a budget vote counts in its own unit, "$30 of $100 placed", one pip per
+chip), who I am with (ink chips with names, shown only when the group is larger than one), the
+one-tap answers, and a "Next:" line with the next step's pictograms as glyphs alone. When the
+prompt is clamped (three lines on a phone, the banner's measure on a wide screen) "Read all of
+it" opens Instructions, at every width; it shows only while the text is actually cut. The head
+folds to its head row, title and pictograms; the fold is kept per device. Under a hairline the
+poster holds what the step collects.
 
 **Zone prompt card** heads each group of notes on a surface with zones, rungs, columns, places or
 slots, on the poster: the same frame at a 2px border, the category glyph alone (the poster named
 the category), the group's name and prompt, how many notes answer it, and the one-tap answers as
-glyphs and counts. The group's notes stack under it.
+glyphs and counts. The group's notes stack under it. Its count names what it counts (cards, ideas,
+questions, options, placements, axes), never "notes" for things that are not notes. Where a step
+hangs ideas on earlier cards (dimensions, questions), each target card heads its group by its own
+text.
 
 **Pictogram strip** says what a step asks without reading: two to four line glyphs in their
 Fitzgerald colours (who in people ochre, what in action green, how long and who sees in
@@ -349,21 +393,34 @@ the category hue and a ring in it.
 
 **Tooltip** names a glyph shown without its word: a small ink label above the glyph (or beside it
 in the rail) on hover, on keyboard focus and on a long press on touch; the long press does not
-press the control. The word is also the control's accessible name. A tooltip hides while its
-control's menu is open.
+press the control, and a tap elsewhere dismisses it. Hover tooltips don't open on coarse pointers.
+A tooltip near an edge aligns to that edge so it stays inside the viewport. The word is also the
+control's accessible name. A tooltip hides while its control's menu is open.
 
 **Facilitator card** ("Only you") holds the line to say, the step's advice and what comes next:
-the sheet colour, a dashed hairline and the eye-off "Only you" tag, in the poster's head beside
-or under the step's words. Participants never see it.
+an unframed region of the poster's head marked by the eye-off "Only you" tag, beside or under the
+step's words. It is not a card inside the card. Participants never see it.
 
 **Console** (facilitators only) is a pill at the board's lower left (above the composer on a
-phone): play or pause, Next step, and Controls. Controls opens the full console as a wide sheet
-over the board. The time itself shows once, in the time pill.
+phone): play or pause, Next step, and Controls. It casts no shadow; the stage reserves its height
+so nothing sits under it. Controls opens the full console as a wide sheet over the board. The time
+itself shows once, in the time pill. A warning on Next speaks only about the step being left.
 
 **Primary button** is a solid ink fill with paper text on the field radius; it is the one solid
-action per screen (Create a room, Start). **Outline button** (the console's Controls and the sheets) has a
-1px ink border on the field radius and inverts on press. Buttons are not uppercase: the tracked
-caps belong to labels.
+action per screen (Create a room, Start). **Outline button** is every other text button: a 1px
+ink-mix border on the field radius, transparent fill, inverting to solid ink when pressed or
+chosen (`aria-pressed`). daisyUI's default `.btn` is this outline, so no text button sits on the
+board without a boundary. A step's main action (consent choices, Add, Save, scores, tools) is at
+least 44px tall on a phone; every control is at least 24px everywhere. Ghost buttons are for
+glyph-only controls. Buttons are not uppercase: the tracked caps belong to labels.
+
+**Unplaced state.** A slider or placement with no value shows a neutral track and a Place action
+(which commits the midpoint); only a placed value shows a thumb, so "not placed" never looks like
+"neutral". Native controls take the ink as their accent colour, never the browser's blue.
+
+**Empty states.** Every region that can be empty says so in one plain sentence ("No drawings yet.
+They appear here as people finish.", "Nothing is circled yet.", "No lines yet.", "Open seat" on an
+empty chair). A blank field is never a state.
 
 **Sticky note** is the universal artifact: every structure, the summary and the result panels show a
 contribution as this card. Only the layout around it changes (grid, column, ladder, diagram). A
@@ -378,8 +435,12 @@ when the step does. A person's notes stay in view for the whole structure: on a 
 not show them, they appear read-only under "Your notes" on the poster. Where a layout needs a
 smaller footprint, the card shows fewer lines and opens on tap; its type never shrinks. One note
 is one card: results never
-merge several notes into one card. The provenance mark (the rung it was born on) sits in the card's
-foot. A card that another person has just added gets an amber ring until it is touched or about
+merge several notes into one card, and a page renders a note once (note roots carry
+`data-note-id`; "Your notes" leaves out what the surface already shows). The strip under the face
+aligns to the face's left edge and width. The author line shows the author's display name, also on
+your own cards (never "You", never "(you)" in the text). A card being scored blind (25/10) is
+neutral paper with no author line or ink until the scores are revealed. The provenance mark ("From"
+and the rung it was born on, a quiet Archivo label) sits in the card's foot. A card that another person has just added gets an amber ring until it is touched or about
 four seconds pass. A held or kept card has a dashed hairline and an "Only you" tag (an eye-off
 glyph with its label) in its foot. Tear-off is a quiet control in the card's corner, always
 reachable on touch. The foot carries the card's controls as glyphs alone, because they repeat on
@@ -393,7 +454,11 @@ Stacks are one level deep.
 **Composer** offers the six inks as swatches (the checked one carries a check glyph, not only its
 colour), an emoji button that inserts at the caret, and a Symbols button whose grid posts a symbol
 card in one tap. Beside it, a glyph and label say who will see the card: only you, your group, or
-the room.
+the room. A solo step whose notes are visible to the group is private to its author while it
+runs, so its cue reads "Only you, in this step.", matching the poster's "Only you" pictogram.
+The keyboard and touch way to place a card on a diagram is the "Move to…" menu, in the card's strip.
+A sentence slot nobody has filled shows as a dashed "[Label]" gap, never a raw "{id}"; a summary
+lists an unfinished statement's parts instead of the sentence.
 
 **Symbol card** is a note of one to three emoji and nothing else. It is the same card in its
 author's ink, with the symbols drawn large in its middle, so a person who answers without words
@@ -435,6 +500,11 @@ no marketing claim.
 - **Do** pair every colour that means something with a glyph: a category with its glyph (and its name once on the page), an ink with its author's name, a count with its noun.
 - **Do** say each step three ways: pictograms, a short prompt, and the full instructions one tap away.
 - **Do** keep every step's own affordance available in the column view.
+- **Do** give every text button a visible boundary, and every control at least 24px (44px for a step's main action on a phone).
+- **Do** let regions grow with their content and the stage scroll; never clip a card or print over the text below.
+- **Do** say what an empty region is waiting for, in one sentence.
+- **Do** use only the six ramp sizes and the five radii.
+- **Do** tint text selection with a light ink wash and give native controls the ink accent.
 
 ### Don't:
 - **Don't** draw a box around a region: separate regions by the field. The step poster is the one frame, because it is the prompt card itself.
@@ -450,3 +520,6 @@ no marketing claim.
 - **Don't** write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - **Don't** use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - **Don't** use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).
+- **Don't** put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.
+- **Don't** use amber in a diagram except on a zone that is lit or active now.
+- **Don't** show a raw template token, an internal id or "undefined" to a person.

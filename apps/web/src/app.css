@@ -171,6 +171,9 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
+    /* Native controls (ranges, checkboxes) take the theme's ink, not browser blue. */
+    accent-color: var(--color-base-content);
+    scroll-padding-top: var(--stage-top-h, 0px);
   }
 
   body {
@@ -182,9 +185,10 @@
     line-height: 1.5;
   }
 
+  /* Selection is a reading surface, never amber: amber means "now". */
   ::selection {
-    background: color-mix(in oklab, var(--color-accent) 70%, transparent);
-    color: var(--color-accent-content);
+    background: color-mix(in oklab, var(--color-base-content) 22%, transparent);
+    color: var(--color-base-content);
   }
 
   :focus-visible {
@@ -193,7 +197,8 @@
   }
 
   input,
-  textarea {
+  textarea,
+  [contenteditable] {
     caret-color: var(--color-base-content);
   }
 
@@ -233,6 +238,175 @@
 
 /* daisyUI's controls live in a sub-layer of `utilities`; rules directly in `utilities` win. */
 @layer utilities {
+  /* The default button is outlined (DESIGN button-outline): ink text and a 1px outline in
+   * base-content on the field radius. Primary, ghost, link, btn-outline and semantic colour
+   * buttons keep their own treatment. Specificity stays low so card rules win. */
+  .btn:where(
+    :not(
+      .btn-primary,
+      .btn-ghost,
+      .btn-link,
+      .btn-outline,
+      .btn-neutral,
+      .btn-secondary,
+      .btn-accent,
+      .btn-info,
+      .btn-success,
+      .btn-warning,
+      .btn-error
+    )
+  ) {
+    color: var(--color-base-content);
+    background-color: transparent;
+    border-color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+    box-shadow: none;
+  }
+  .btn:where(
+      :not(
+        .btn-primary,
+        .btn-ghost,
+        .btn-link,
+        .btn-outline,
+        .btn-neutral,
+        .btn-secondary,
+        .btn-accent,
+        .btn-info,
+        .btn-success,
+        .btn-warning,
+        .btn-error,
+        :disabled,
+        [aria-disabled='true']
+      )
+    ):hover {
+    background-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    border-color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+  }
+  .btn:where(
+      :not(
+        .btn-primary,
+        .btn-ghost,
+        .btn-link,
+        .btn-outline,
+        .btn-neutral,
+        .btn-secondary,
+        .btn-accent,
+        .btn-info,
+        .btn-success,
+        .btn-warning,
+        .btn-error
+      )
+    ):is([aria-pressed='true'], [aria-checked='true'], .btn-active) {
+    background-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+    border-color: var(--color-base-content);
+  }
+  .btn:where(
+      :not(
+        .btn-primary,
+        .btn-ghost,
+        .btn-link,
+        .btn-outline,
+        .btn-neutral,
+        .btn-secondary,
+        .btn-accent,
+        .btn-info,
+        .btn-success,
+        .btn-warning,
+        .btn-error
+      )
+    ):is(:disabled, [disabled], [aria-disabled='true'], .btn-disabled) {
+    color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    background-color: transparent;
+    border-color: color-mix(in oklab, var(--color-base-content) 24%, transparent);
+    box-shadow: none;
+  }
+
+  /* An outlined button keeps its outline in both themes and in every state. daisyUI's hover,
+   * active and focus rules fill any `.btn` with the theme's sheet ink; in the night theme that
+   * ink is the same colour as the poster behind the button, so the border disappears into the
+   * field. The outline keeps its 40% ink border and takes a faint ink tint instead of a solid
+   * fill (semantic variants keep their own colour through `--btn-color`). */
+  .btn-outline {
+    --btn-bg: transparent;
+    --btn-border: color-mix(in oklab, var(--btn-color, var(--color-base-content)) 40%, transparent);
+    --btn-border-style: solid;
+    --btn-shadow: 0 0 0 0 transparent;
+    --btn-inset: 0 0 0 0 transparent;
+    color: var(--btn-color, var(--color-base-content));
+    background-image: none;
+  }
+  .btn.btn-outline:hover,
+  .btn.btn-outline:active,
+  .btn.btn-outline:focus-visible {
+    --btn-bg: color-mix(in oklab, var(--btn-color, var(--color-base-content)) 8%, transparent);
+    --btn-border: color-mix(in oklab, var(--btn-color, var(--color-base-content)) 60%, transparent);
+    --btn-fg: var(--btn-color, var(--color-base-content));
+    --btn-shadow: 0 0 0 0 transparent;
+    --btn-inset: 0 0 0 0 transparent;
+  }
+
+  /* Placeholders carry the field's ink at AA contrast in both themes. */
+  ::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+    opacity: 1;
+  }
+
+  /* A disabled field looks inert in both themes: the field's own ground, a dim outline and
+   * muted text, never the white sheet. */
+  :is(.input, .textarea, .select):is(:disabled, [disabled], [aria-disabled='true']),
+  fieldset:disabled :where(.input, .textarea, .select, input, textarea, select) {
+    background-color: var(--color-base-100);
+    border-color: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+    color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    opacity: 1;
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+  :is(.input, .textarea, .select):is(:disabled, [disabled], [aria-disabled='true'])::placeholder,
+  fieldset:disabled :where(.input, .textarea, .select, input, textarea, select)::placeholder {
+    color: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+    opacity: 1;
+  }
+
+  /* A note card's ground is its own ink everywhere, in both themes: caret, native control
+   * fill and text selection. */
+  :is(
+    .sticky-note,
+    .spec-card,
+    .reckoning-slip,
+    .chain-card,
+    .statement-note,
+    .topic-card,
+    .station-slip,
+    .station-plenary-card
+  ) {
+    caret-color: var(--color-ink-text);
+    accent-color: var(--color-ink-text);
+  }
+  :is(
+    .sticky-note,
+    .spec-card,
+    .reckoning-slip,
+    .chain-card,
+    .statement-note,
+    .topic-card,
+    .station-slip,
+    .station-plenary-card
+  )::selection,
+  :is(
+      .sticky-note,
+      .spec-card,
+      .reckoning-slip,
+      .chain-card,
+      .statement-note,
+      .topic-card,
+      .station-slip,
+      .station-plenary-card
+    )
+    ::selection {
+    background: color-mix(in oklab, var(--color-ink-text) 24%, transparent);
+    color: var(--color-ink-text);
+  }
+
   /* A field's focus ring sits on its own border: one line, not a border and a ring. */
   .input:focus,
   .input:focus-within,
@@ -361,6 +535,24 @@
     )
     :focus-visible {
     outline-color: var(--color-ink-text);
+  }
+
+  /* A disclosure summary is a target of its own: 24px tall at every width, 44px in the column
+   * view and on coarse pointers (contract §5). The disclosure marker stays a list-item marker. */
+  .stage summary {
+    min-height: 1.75rem;
+    padding-block: 0.25rem;
+    cursor: pointer;
+  }
+  .stage[data-column] summary {
+    min-height: 2.75rem;
+    padding-block: 0.65rem;
+  }
+  @media (pointer: coarse) {
+    .stage summary {
+      min-height: 2.75rem;
+      padding-block: 0.65rem;
+    }
   }
 }
 

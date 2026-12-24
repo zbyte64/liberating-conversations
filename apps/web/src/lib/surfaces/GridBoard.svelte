@@ -4,9 +4,10 @@
   // artifact's live cards; the write rule says whose rows each person may fill. Every entry is
   // shown in its author's ink, so colour names the author, never the state. On a narrow screen
   // the table falls back to row-by-row cards; Arrow keys move between cells on the table.
-  import { Check, EyeOff } from '@lucide/svelte';
+  import { Check } from '@lucide/svelte';
   import type { GridView } from '@libcon/agent-peer';
 
+  import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -28,10 +29,6 @@
     return Array.from({ length: scale.max - scale.min + 1 }, (_, index) => scale.min + index);
   }
 
-  function who(owner: string, ownerName: string): string {
-    return owner === ownPeerId ? 'You' : ownerName;
-  }
-
   /** The human a person cell names, by peer id. */
   function personName(grid: GridView, peer: string): string {
     return (
@@ -41,10 +38,16 @@
     );
   }
 
-  /** Who writes a restricted grid, in words; undefined when anyone may. */
+  /** True when a row has no visible entry in any column. */
+  function rowIsEmpty(grid: GridView, rowId: string): boolean {
+    const cells = grid.cells[rowId];
+    if (cells === undefined) return true;
+    return grid.columns.every((column) => (cells[column.id] ?? []).length === 0);
+  }
+
+  /** Who writes a restricted grid, in words; undefined when anyone may or nothing is writable. */
   function writerCopy(grid: GridView): string | undefined {
-    if (readOnly) return undefined;
-    if (grid.readOnly === true) return 'Read-only in this step.';
+    if (readOnly || grid.readOnly === true) return undefined;
     if (grid.writer === undefined || grid.writable) return undefined;
     if (grid.writer === 'facilitator') return 'Only the facilitator writes these cells.';
     const names = view.roleHolders
@@ -105,7 +108,7 @@
 
 <section class="grid-board" class:column-view={column} data-testid="grid-board" aria-label="Grid">
   {#if grids.length === 0}
-    <p class="opacity-70" data-testid="grid-empty">No grid in this step.</p>
+    <p class="text-base-content/70" data-testid="grid-empty">No grid in this step.</p>
   {/if}
 
   {#each grids as grid (grid.artifactId)}
@@ -122,10 +125,7 @@
           </p>
         {/if}
         {#if grid.held && !grid.revealed}
-          <p class="grid-only-you" data-testid="grid-only-you">
-            <EyeOff size={14} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
-            Only you
-          </p>
+          <AudienceTag audience="you" testId="grid-only-you" />
           <p class="text-sm opacity-75" role="status" data-testid="grid-sealed">
             {#if grid.reveal === 'never'}
               Only you can see these cells.
@@ -142,17 +142,24 @@
         {/if}
       </header>
 
-      {#snippet cellBody(row: GridView['rows'][number], column: GridView['columns'][number])}
+      {#snippet cellBody(
+        row: GridView['rows'][number],
+        column: GridView['columns'][number],
+        showEmpty: boolean,
+      )}
         {@const entries = grid.cells[row.id]?.[column.id] ?? []}
         {@const mine = grid.mine[row.id]?.[column.id]}
         {@const writable = row.writable && !readOnly}
         <div class="grid-cell-body" data-cell-type={column.cell}>
+          {#if showEmpty && !writable && rowIsEmpty(grid, row.id)}
+            <p class="grid-row-empty" data-testid="grid-row-empty">No lines yet.</p>
+          {/if}
           {#if column.cell === 'tick'}
             {#if writable}
               <button
                 type="button"
                 class="btn btn-sm grid-tick tip"
-                class:btn-primary={mine === true}
+                class:on={mine === true}
                 aria-pressed={mine === true}
                 aria-label={`${row.label}: ${column.label}${mine === true ? ', ticked' : ''}`}
                 data-tip={mine === true ? 'Ticked' : 'Tick'}
@@ -163,12 +170,9 @@
                 onclick={() =>
                   onSetCell(grid.artifactId, row.id, column.id, mine === true ? null : true)}
               >
-                <Check
-                  size={14}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                  class={mine === true ? undefined : 'icon-action'}
-                />
+                {#if mine === true}
+                  <Check size={18} strokeWidth={2} aria-hidden="true" />
+                {/if}
               </button>
             {/if}
             {#if entries.some((entry) => entry.value === true)}
@@ -184,7 +188,7 @@
                       data-testid="grid-author"
                       data-owner={entry.owner}
                     >
-                      {who(entry.owner, entry.ownerName)}
+                      {entry.ownerName}
                     </li>
                   {/if}
                 {/each}
@@ -204,7 +208,7 @@
                     data-testid="grid-text-entry"
                     data-owner={entry.owner}
                   >
-                    <span class="grid-entry-author">{who(entry.owner, entry.ownerName)}</span>
+                    <span class="grid-entry-author">{entry.ownerName}</span>
                     <span class="grid-entry-text">
                       {#if entrySymbols}
                         <span class="note-symbol" aria-hidden="true">{entrySymbols.join(' ')}</span>
@@ -254,7 +258,7 @@
                     data-owner={entry.owner}
                     data-person={String(entry.value)}
                   >
-                    <span class="grid-entry-author">{who(entry.owner, entry.ownerName)}</span>
+                    <span class="grid-entry-author">{entry.ownerName}</span>
                     <span class="grid-entry-text">{personName(grid, String(entry.value))}</span>
                   </li>
                 {/each}
@@ -292,7 +296,7 @@
                     data-testid="grid-author"
                     data-owner={entry.owner}
                   >
-                    {who(entry.owner, entry.ownerName)}: <strong>{String(entry.value)}</strong>
+                    {entry.ownerName}: <strong>{String(entry.value)}</strong>
                   </li>
                 {/each}
               </ul>
@@ -366,7 +370,7 @@
                       data-column-id={column.id}
                       tabindex="-1"
                     >
-                      {@render cellBody(row, column)}
+                      {@render cellBody(row, column, columnIndex === 0)}
                     </td>
                   {/each}
                 </tr>
@@ -381,7 +385,7 @@
 
       {#if column}
         <div class="grid-columns" data-testid="grid-columns">
-          {#each grid.columns as column (column.id)}
+          {#each grid.columns as column, columnIndex (column.id)}
             <div
               class="prompt-stack grid-column-group"
               data-testid="grid-column-group"
@@ -400,7 +404,7 @@
                   <h4 class="grid-card-row-label">
                     {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
                   </h4>
-                  {@render cellBody(row, column)}
+                  {@render cellBody(row, column, columnIndex === 0)}
                 </div>
               {/each}
             </div>
@@ -415,7 +419,7 @@
               <h3 class="grid-card-row-label">
                 {row.kind === 'people' && row.owner === ownPeerId ? 'You' : row.label}
               </h3>
-              {#each grid.columns as column (column.id)}
+              {#each grid.columns as column, columnIndex (column.id)}
                 <div class="grid-card-field">
                   <ZonePrompt
                     structureId={view.structureId}
@@ -425,7 +429,7 @@
                     level={4}
                     answers={false}
                   />
-                  {@render cellBody(row, column)}
+                  {@render cellBody(row, column, columnIndex === 0)}
                 </div>
               {/each}
             </section>
@@ -457,23 +461,13 @@
     align-items: baseline;
     gap: 0.5rem 1rem;
   }
-  .grid-only-you {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    margin: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
   .grid-table-wrap {
     overflow-x: auto;
   }
   .grid-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.95rem;
+    font-size: 0.875rem;
   }
   .grid-table th,
   .grid-table td {
@@ -506,6 +500,35 @@
     gap: 0.4rem;
     min-width: 0;
   }
+  .grid-row-empty {
+    margin: 0;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+  }
+  /* A checkbox, not a lone tick glyph: an empty outlined square when unticked, filled ink
+     with the Check icon when ticked. */
+  .grid-tick {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: 0;
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .grid-tick:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .grid-tick[aria-pressed='true'],
+  .grid-tick[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
+  }
   .grid-authors,
   .grid-texts {
     display: flex;
@@ -519,7 +542,7 @@
   .grid-text-entry {
     border-radius: var(--radius-pill, 9999px);
     color: var(--color-ink-text);
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     line-height: 1.2;
     padding: 0.2rem 0.55rem;
   }
@@ -532,7 +555,7 @@
     max-width: 16rem;
   }
   .grid-entry-author {
-    font-size: 0.65rem;
+    font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -561,7 +584,7 @@
   }
   .grid-column-cell .grid-card-row-label {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     font-weight: 700;
   }
   .grid-board.column-view .grid-columns {
@@ -575,6 +598,9 @@
   .grid-board.column-view .grid-input,
   .grid-board.column-view .grid-select {
     min-height: 2.75rem;
+  }
+  .grid-board.column-view .grid-tick {
+    min-width: 2.75rem;
   }
   .grid-cards {
     display: none;
@@ -604,6 +630,10 @@
     }
     .grid-cards {
       display: flex;
+    }
+    .grid-tick {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
     }
   }
 </style>
