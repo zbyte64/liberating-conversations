@@ -5,7 +5,7 @@
  * - `peer.ts` — the peer itself: relay participant or room host, the flow session, the knock.
  * - `invite.ts` — parsing and minting invite links.
  * - `webrtc.ts` — the werift adapter (ADR 0027), loaded only when a direct path is attempted.
- * - `mcp.ts` — resources and tools over the peer.
+ * - `mcp/` — resources and tools over the peer.
  * - `http.ts` — the `--http` listener: streamable MCP at `/mcp` plus curl endpoints.
  * - `cli.ts` — the stdio/HTTP entry point (`pnpm bridge`).
  */
@@ -50,6 +50,6 @@ export {
   weriftWebRtcFactory,
   type WeriftModule,
 } from './webrtc.js';
-export { createMcpServer } from './mcp.js';
+export { createMcpServer } from './mcp/index.js';
 export { connectInProcess } from './client.js';
 export { onTrace, trace, traceTail, type TraceEntry } from '@libcon/agent-peer';

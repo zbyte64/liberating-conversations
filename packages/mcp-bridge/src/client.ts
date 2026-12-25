@@ -9,7 +9,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
-import { createMcpServer } from './mcp.js';
+import { createMcpServer } from './mcp/index.js';
 import type { BridgePeer } from './peer.js';
 
 /** Connect an in-process MCP client to `peer` and return it, ready for `listTools`/`callTool`. */

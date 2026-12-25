@@ -1,0 +1,590 @@
+/**
+ * MCP tools for notes, side boards, commitments, voting, prompts, scoring and placements.
+ */
+import { z } from 'zod';
+
+import { commandFields } from '@libcon/protocol';
+
+import { RELAY_RULE, type McpContext } from './shared.js';
+
+export function registerNotesTools(ctx: McpContext): void {
+  const { peer, server, run, ok } = ctx;
+
+  server.registerTool(
+    'post_note',
+    {
+      title: 'Post a note',
+      description:
+        'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
+        RELAY_RULE +
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051).',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        text: commandFields.text.optional(),
+        list: commandFields.list.optional(),
+        forOwner: commandFields.forOwner.optional(),
+        attachedTo: commandFields.attachedTo.optional(),
+        slot: commandFields.slot.optional(),
+        due: commandFields.due.optional(),
+        review: commandFields.review.optional(),
+        driver: commandFields.driver.optional(),
+        rule: commandFields.rule.optional(),
+        retires: commandFields.retires.optional(),
+        ink: commandFields.ink.optional(),
+        replyTo: commandFields.replyTo.optional(),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({
+      artifactId,
+      text,
+      list,
+      forOwner,
+      attachedTo,
+      slot,
+      due,
+      review,
+      driver,
+      rule,
+      retires,
+      ink,
+      replyTo,
+      onBehalfOf,
+    }) => {
+      const result = await run({
+        type: 'postNote',
+        artifactId,
+        ...(text !== undefined ? { text } : {}),
+        ...(list !== undefined ? { list } : {}),
+        ...(forOwner !== undefined ? { forOwner } : {}),
+        ...(attachedTo !== undefined ? { attachedTo } : {}),
+        ...(slot !== undefined ? { slot } : {}),
+        ...(due !== undefined ? { due } : {}),
+        ...(review !== undefined ? { review } : {}),
+        ...(driver !== undefined ? { driver } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+        ...(retires !== undefined ? { retires } : {}),
+        ...(ink !== undefined ? { ink } : {}),
+        ...(replyTo !== undefined ? { replyTo } : {}),
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ posted: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'edit_note',
+    {
+      title: 'Edit a note',
+      description:
+        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        text: commandFields.text,
+        review: commandFields.review.nullable().optional(),
+        driver: commandFields.driver.nullable().optional(),
+        rule: commandFields.rule.nullable().optional(),
+        retires: commandFields.retires.optional(),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ artifactId, noteId, text, review, driver, rule, retires, onBehalfOf }) => {
+      const result = await run({
+        type: 'editNote',
+        artifactId,
+        noteId,
+        text,
+        ...(review !== undefined ? { review } : {}),
+        ...(driver !== undefined ? { driver } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+        ...(retires !== undefined ? { retires } : {}),
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ edited: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'post_board_note',
+    {
+      title: 'Post a side-board note',
+      description:
+        'Write on one of the string’s side boards (contribute): the parking lot, agreements, decisions or governance backlog. Board notes stay visible through every step; an optional `review` date (YYYY-MM-DD, UTC) marks when a kept entry comes up for review. `rule` is refused here: a group-consented rule is recorded only by a consent decision (ADR 0051, ADR 0049).',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        text: commandFields.text,
+        review: commandFields.review.optional(),
+        rule: commandFields.rule.optional(),
+      },
+    },
+    async ({ boardId, text, review, rule }) => {
+      const known = new Set(
+        (peer.view.boards.find((board) => board.id === boardId)?.notes ?? []).map(
+          (note) => note.noteId,
+        ),
+      );
+      const result = await run({
+        type: 'postBoardNote',
+        boardId,
+        text,
+        ...(review !== undefined ? { review } : {}),
+        ...(rule !== undefined ? { rule } : {}),
+      });
+      if (!result.ok) return result.result;
+      const created = peer.view.boards
+        .find((board) => board.id === boardId)
+        ?.notes.find((note) => !known.has(note.noteId));
+      return ok({ posted: boardId, ...(created !== undefined ? { noteId: created.noteId } : {}) });
+    },
+  );
+
+  server.registerTool(
+    'edit_board_note',
+    {
+      title: 'Edit a side-board note',
+      description: 'Edit one of this agent’s own notes on a side board (contribute).',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        text: commandFields.text,
+      },
+    },
+    async ({ boardId, noteId, text }) => {
+      const result = await run({ type: 'editBoardNote', boardId, noteId, text });
+      return result.ok ? ok({ edited: boardId, noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'delete_board_note',
+    {
+      title: 'Delete a side-board note',
+      description: 'Tear one of this agent’s own notes off a side board (contribute).',
+      inputSchema: { boardId: commandFields.boardId, noteId: commandFields.noteId },
+    },
+    async ({ boardId, noteId }) => {
+      const result = await run({ type: 'deleteBoardNote', boardId, noteId });
+      return result.ok ? ok({ deleted: boardId, noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'mark_board_note',
+    {
+      title: 'Mark a side-board note addressed or retired',
+      description:
+        'Mark a board note “addressed” or “retired”, or clear the mark with null (contribute; ADR 0035 §5, ADR 0051). Retiring means a policy is no longer active; it stays in the ledger as record. The group closes its own loops and retires only by consent; a consent rule card can be retired only by a consent decision. An agent may retire or restore only by relaying a named person with onBehalfOf (`relay`).',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        status: commandFields.boardNoteStatus.nullable(),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ boardId, noteId, status, onBehalfOf }) => {
+      const result = await run({
+        type: 'markBoardNote',
+        boardId,
+        noteId,
+        status,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ marked: boardId, noteId, status }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_board_review',
+    {
+      title: 'Set a side-board note’s review date',
+      description:
+        'Set a board note’s next review date (a real calendar date YYYY-MM-DD, compared in UTC) or clear it with null (contribute, ADR 0051). Use it to schedule a review the group agreed to; never invent a date for the group. An agent may set a date only by relaying a named person with onBehalfOf (`relay`).',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        review: commandFields.review.nullable(),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ boardId, noteId, review, onBehalfOf }) => {
+      const result = await run({
+        type: 'setBoardReview',
+        boardId,
+        noteId,
+        review,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ reviewed: boardId, noteId, review }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'move_board_note',
+    {
+      title: 'Move a side-board note to a zone',
+      description:
+        'Place a side-board note in a zone its board declares, or clear its zone with null (contribute, ADR 0051). A zone may cap how many active notes it holds; a full zone is refused with zone-full.',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        zone: commandFields.zone.nullable(),
+      },
+    },
+    async ({ boardId, noteId, zone }) => {
+      const result = await run({ type: 'moveBoardNote', boardId, noteId, zone });
+      return result.ok ? ok({ moved: boardId, noteId, zone }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'keep_board_note',
+    {
+      title: 'Keep a side-board note for next time',
+      description:
+        'Keep or unkeep one of this agent’s own entries on a ledger board (contribute, ADR 0046). Only the entry’s author marks Keep: never mark Keep for somebody else.',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        keep: commandFields.keep,
+      },
+    },
+    async ({ boardId, noteId, keep }) => {
+      const result = await run({ type: 'keepBoardNote', boardId, noteId, keep });
+      return result.ok ? ok({ kept: boardId, noteId, keep }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'mark_commitment',
+    {
+      title: 'Mark a commitment done or dropped',
+      description:
+        'Mark this agent’s own commitment done or dropped, or clear it back to open with null (contribute, ADR 0046). A carried ledger commitment may also be marked by a facilitator; never mark somebody else’s promise.',
+      inputSchema: {
+        stepId: commandFields.stepId,
+        artifactId: commandFields.artifactId,
+        status: commandFields.commitmentStatus.nullable(),
+      },
+    },
+    async ({ stepId, artifactId, status }) => {
+      const result = await run({ type: 'markCommitment', stepId, artifactId, status });
+      return result.ok ? ok({ marked: artifactId, status }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'cluster_artifacts',
+    {
+      title: 'Cluster artifacts',
+      description: 'Gather this step’s values into labelled clusters (organize).',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        stepId: commandFields.stepId.optional(),
+        clusters: z.array(commandFields.cluster),
+      },
+    },
+    async ({ artifactId, stepId, clusters }) => {
+      const result = await run({
+        type: 'cluster',
+        artifactId,
+        ...(stepId !== undefined ? { stepId } : {}),
+        clusters,
+      });
+      return result.ok ? ok({ clustered: artifactId, clusters: clusters.length }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'tag_artifact',
+    {
+      title: 'Tag an artifact value',
+      description: 'Tag one value of this step (organize); an empty list clears its tags.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        owner: commandFields.owner,
+        stepId: commandFields.stepId.optional(),
+        tags: commandFields.tags,
+      },
+    },
+    async ({ artifactId, owner, stepId, tags }) => {
+      const result = await run({
+        type: 'tag',
+        artifactId,
+        owner,
+        ...(stepId !== undefined ? { stepId } : {}),
+        tags,
+      });
+      return result.ok ? ok({ tagged: artifactId, owner, tags }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'release',
+    {
+      title: 'Release a held artifact',
+      description:
+        'Reveal every held value of an artifact to the room (facilitate). Releasing twice is accepted and changes nothing.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        stepId: commandFields.stepId.optional(),
+      },
+    },
+    async ({ artifactId, stepId }) => {
+      const result = await run({
+        type: 'release',
+        artifactId,
+        ...(stepId !== undefined ? { stepId } : {}),
+      });
+      return result.ok ? ok({ released: artifactId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'vote',
+    {
+      title: 'Relay a dot',
+      description:
+        'Relay one member’s own dot in the current step’s vote artifact (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy. Agents never vote for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        forOwner: commandFields.forOwner,
+        forId: commandFields.forId,
+        noteFor: commandFields.noteFor.optional(),
+        side: commandFields.side.optional(),
+        allocation: commandFields.allocation.int().positive().optional(),
+        remove: commandFields.remove.optional(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
+      const result = await run({
+        type: 'vote',
+        artifactId,
+        forOwner,
+        forId,
+        side: side ?? 'yes',
+        ...(noteFor !== undefined ? { noteFor } : {}),
+        ...(allocation !== undefined ? { allocation } : {}),
+        ...(remove !== undefined ? { remove } : {}),
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ voted: forId, forOwner }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'answer_prompt',
+    {
+      title: 'Answer a prompt card',
+      description:
+        'Give, change or withdraw this agent’s own one-tap answer on the running step’s prompt card (contribute, ADR 0056). `target` is `step` or `zone:<id>`; `answer` is `agree`, `unsure`, `disagree`, `heart`, or `null` to withdraw. One answer per agent per card; the room sees counts, never names. Refused on an agents-excluded step.',
+      inputSchema: {
+        target: commandFields.target,
+        answer: commandFields.promptAnswer.nullable(),
+      },
+    },
+    async ({ target, answer }) => {
+      const result = await run({ type: 'answerPrompt', target, answer });
+      return result.ok ? ok({ answered: target, answer }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'choose',
+    {
+      title: 'Relay a choice',
+      description:
+        'Relay one member’s own option for one card of a choice artifact (consent included), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never choose or consent for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE +
+        ' Never consent, object or choose for someone who gave no answer.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        option: commandFields.option.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, noteId, option, onBehalfOf }) => {
+      const result = await run({
+        type: 'choose',
+        artifactId,
+        noteId,
+        option,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ chosen: noteId, option }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'confirm_proposal',
+    {
+      title: 'Relay a proposer’s confirmation',
+      description:
+        'Relay the proposal author’s own confirmation of an amended proposal’s current text (consent round, `relay`): onBehalfOf is the author’s peer id. An amendment is resolved only when the objector clears their objection and the proposer confirms the current version. ' +
+        RELAY_RULE +
+        ' Never confirm amended text the proposer did not confirm in their own words.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        version: commandFields.version.optional(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, noteId, version, onBehalfOf }) => {
+      const result = await run({
+        type: 'confirmProposal',
+        artifactId,
+        noteId,
+        ...(version !== undefined ? { version } : {}),
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ confirmed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'record_decisions',
+    {
+      title: 'Record agreed decisions',
+      description:
+        'Record the consent round’s agreed proposals as decisions (facilitate): onto the room’s Decisions board when it has one, else the current step’s decisions list. Idempotent; only proposals that reached consent are recorded. The Consent Round does this automatically when its Record decisions step opens. A proposal card’s own `retires` list (where its notes artifact enables `retires`) supersedes earlier board entries through the consent-decision path; that is the only way to retire a consent rule card (ADR 0051).',
+      inputSchema: {
+        proposals: commandFields.proposals,
+        boardId: commandFields.boardId.optional(),
+      },
+    },
+    async ({ proposals, boardId }) => {
+      const result = await run({
+        type: 'recordDecisions',
+        proposals,
+        ...(boardId !== undefined ? { boardId } : {}),
+      });
+      return result.ok ? ok({ recorded: proposals }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'score',
+    {
+      title: 'Score a card or answer a survey',
+      description:
+        'Score one card on one criterion of a `score` artifact, or answer one survey question on its scale (ADR 0042). One call per object/criterion (or per question); a second call replaces the earlier value. With onBehalfOf (a member peer id) this relays that member’s own score (`relay`). ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId.optional(),
+        criterion: commandFields.text.optional(),
+        question: commandFields.text.optional(),
+        value: z.union([commandFields.scoreValue, z.string()]),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ artifactId, noteId, criterion, question, value, onBehalfOf }) => {
+      const result = await run({
+        type: 'score',
+        artifactId,
+        ...(noteId !== undefined ? { noteId } : {}),
+        ...(criterion !== undefined ? { criterion } : {}),
+        ...(question !== undefined ? { question } : {}),
+        value: value as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 'red' | 'amber' | 'green',
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ scored: noteId ?? question ?? artifactId, value }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'place_card',
+    {
+      title: 'Relay a placement',
+      description:
+        'Relay one member’s own placement of a card on a placement artifact’s axes, or lift it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never place for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        values: commandFields.placementValues.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, noteId, values, onBehalfOf }) => {
+      const result = await run({
+        type: 'placeCard',
+        artifactId,
+        noteId,
+        values: values === null ? null : { ...values },
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ placed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_cell',
+    {
+      title: 'Relay a grid cell',
+      description:
+        'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text, a score, or a human peer id from the roster for a `person` column (never an agent or guest), matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        row: commandFields.row,
+        column: commandFields.column,
+        value: commandFields.cellValue,
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, row, column, value, onBehalfOf }) => {
+      const result = await run({
+        type: 'setCell',
+        artifactId,
+        row,
+        column,
+        value,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ cell: `${row}:${column}`, value }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'place_in_zone',
+    {
+      title: 'Place a card in a zone',
+      description:
+        'Move one of this peer’s own note cards into a zone its notes artifact declares (contribute; ADR 0040 §7). Sends moveNote with only the zone, so the card’s drawn position stays; the engine refuses a zone the artifact does not declare, an agents-excluded step and cards you do not own. Agents never move another member’s card: use place_card with onBehalfOf to relay a member’s own axis placement.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        zone: commandFields.zone,
+      },
+    },
+    async ({ artifactId, noteId, zone }) => {
+      const result = await run({ type: 'moveNote', artifactId, noteId, zone });
+      return result.ok ? ok({ placed: noteId, artifactId, zone }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'markDone',
+    {
+      title: 'Mark done',
+      description:
+        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
+        RELAY_RULE,
+      inputSchema: { done: commandFields.done, onBehalfOf: commandFields.relayFor.optional() },
+    },
+    async ({ done, onBehalfOf }) => {
+      const result = await run({
+        type: 'markDone',
+        done,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ markedDone: done }) : result.result;
+    },
+  );
+}

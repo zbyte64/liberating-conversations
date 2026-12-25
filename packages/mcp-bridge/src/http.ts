@@ -14,7 +14,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { connectInProcess } from './client.js';
-import { createMcpServer } from './mcp.js';
+import { createMcpServer } from './mcp/index.js';
 import type { BridgePeer } from './peer.js';
 
 /** The resource names the plain HTTP surface serves (the registered `libcon://` resources). */
