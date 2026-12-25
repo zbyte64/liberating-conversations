@@ -39,6 +39,9 @@
     readonly testId?: string;
     /** True for a facilitator, who may delete an imported ledger entry. */
     readonly canFacilitate?: boolean;
+    /** True when the boards are the step's own work (the side-boards surface), so their inputs
+     * are the step's participation controls; a review panel beside another step's work is not. */
+    readonly participate?: boolean;
   }
 
   let {
@@ -49,6 +52,7 @@
     openFirst = false,
     testId = 'side-boards',
     canFacilitate = false,
+    participate = false,
   }: Props = $props();
 
   /** What a person is typing on each side board, keyed by board id. */
@@ -347,7 +351,7 @@
         type="text"
         placeholder="Add a note…"
         data-testid="board-input"
-        data-participate
+        data-participate={participate || undefined}
         data-board={board.id}
         data-note-composer={board.id}
         bind:value={boardDrafts[board.id]}

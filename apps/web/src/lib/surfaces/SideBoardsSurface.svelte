@@ -15,6 +15,7 @@
     structureId={view.structureId}
     roster={view.roster}
     canFacilitate={view.canFacilitate}
+    participate
   />
 </section>
 
