@@ -9,11 +9,10 @@
   import { tick } from 'svelte';
 
   import { iconClass } from '#lib/icon-roles';
+  import { PROMPT_ANSWER_ICONS, PROMPT_ANSWER_ROLES } from '#lib/prompt-answer-icons';
   import {
     EMPTY_TALLY,
-    PROMPT_ANSWER_ICONS,
     PROMPT_ANSWER_LABELS,
-    PROMPT_ANSWER_ROLES,
     PROMPT_ANSWERS,
     type PromptAnswer,
   } from '#lib/prompt-answers';
