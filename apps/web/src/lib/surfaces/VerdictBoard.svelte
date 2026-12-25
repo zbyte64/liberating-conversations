@@ -331,7 +331,7 @@
             No proposals to decide yet.
           </p>
         {:else}
-          <ul class="verdict-list">
+          <ul class="verdict-list consent-list">
             {#each model.cards as card (card.noteId)}
               <VerdictProposalCard {view} {ownPeerId} {choice} {card} {strategyChoice} />
             {/each}
@@ -357,6 +357,16 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  /* A consent card sets its verdict strip beside its face on a wide board (VerdictProposalCard),
+     so each column holds a face and a strip. */
+  @media (width >= 64rem) {
+    .verdict-board:not(.column-view) .consent-list {
+      grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(100%, calc(var(--note-w) * 2 + 1.25rem)), 1fr)
+      );
+    }
   }
   .verdict-board.column-view .verdict-list {
     grid-template-columns: minmax(0, 1fr);

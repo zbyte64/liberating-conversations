@@ -348,6 +348,24 @@
     gap: 0.75rem;
     min-width: 0;
   }
+  /* On a wide board the verdict strip stands beside the face, so the options sit level with
+     the proposal's top rather than under it (and under the fold). The face keeps its size. */
+  @media (width >= 64rem) {
+    :global(.verdict-board:not(.column-view)) .verdict-card {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 1.25rem;
+    }
+    :global(.verdict-board:not(.column-view)) .verdict-card > .proposal-sheet {
+      flex: none;
+    }
+    :global(.verdict-board:not(.column-view)) .verdict-card > .note-strip {
+      flex: 1 1 0;
+      width: auto;
+      max-width: 32rem;
+      gap: 0.6rem;
+    }
+  }
   .verdict-option {
     color: var(--color-base-content);
     background: transparent;

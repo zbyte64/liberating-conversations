@@ -254,13 +254,13 @@ button.spec-text-own {
   align-self: flex-start;
 }
 
-/* The commitment step: the first steps already written, and the form for mine. */
+/* The commitment step: the form for mine, then the first steps already written. It sits under
+   the purpose, above the minimum list, so the field never falls below a long list. */
 .commit-block {
   display: grid;
   gap: 0.75rem;
-  margin-top: auto;
-  padding-top: 0.75rem;
-  border-top: 1px solid color-mix(in oklch, var(--color-base-content) 20%, transparent);
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid color-mix(in oklch, var(--color-base-content) 20%, transparent);
 }
 .commit-list {
   display: flex;
