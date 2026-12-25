@@ -15,7 +15,7 @@ import {
   exportSessionJson,
   exportSessionMarkdown,
   importSessionJson,
-} from '../src/lib/session-export.js';
+} from '../src/lib/session-export/index.js';
 import {
   TOPIC_OUTCOME_OPTIONS,
   effectiveTopicMeta,

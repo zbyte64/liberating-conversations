@@ -5,11 +5,11 @@
     exportSessionJson,
     exportSessionMarkdown,
     sessionSummaryText,
-  } from '#lib/session-export.js';
+  } from '#lib/session-export';
 
   // The session export panel (ROADMAP Phase 5): Markdown and JSON downloads, a clipboard
   // summary, and the opt-in save to this device's history. All the text is built by
-  // `lib/session-export.ts`; this component only wires buttons and status.
+  // `lib/session-export/`; this component only wires buttons and status.
   //
   // It also states the host's local-saving choice plainly. The switch is a social contract,
   // not a technical block — every peer already holds every artifact — so the note says so

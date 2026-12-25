@@ -1,0 +1,122 @@
+/**
+ * One declared artifact of one step as Markdown bullets, plus the assembled sentence a slotted
+ * statement adds once on its last step.
+ */
+import {
+  linesOf,
+  ownerLabel,
+  type Artifact,
+  type ArtifactPlan,
+  type SessionState,
+  type StepPlan,
+  type StructurePlan,
+} from '@libcon/engine';
+import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
+
+import {
+  chainBullets,
+  lastDeclaration,
+  reachedStep,
+  slotDots,
+  slottedCards,
+  zoneLabelsFor,
+} from './values.js';
+
+/** The assembled sentence of a slotted statement, emitted once under the structure's last step. */
+function assembledStatement(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  stepIndex: number,
+  declared: ArtifactPlan,
+  instance: readonly Artifact[],
+): string | undefined {
+  if (
+    declared.kind !== 'notes' ||
+    declared.slots === undefined ||
+    declared.slots.length === 0 ||
+    declared.sentence === undefined ||
+    !lastDeclaration(structure, stepIndex, declared.id) ||
+    !reachedStep(state, entryIndex, structure, stepIndex)
+  ) {
+    return undefined;
+  }
+  const cards = slottedCards(structure, declared, instance);
+  const dots = slotDots(structure, declared.id, instance);
+  const inputs: StatementCardInput[] = cards.flatMap((card) => {
+    if (card.noteId === undefined || card.slot === undefined) return [];
+    return [
+      {
+        artifactId: declared.id,
+        noteId: card.noteId,
+        owner: card.owner,
+        ownerName: ownerLabel(state, card.owner),
+        text: card.text,
+        slot: card.slot,
+        dots: dots.get(card.noteId) ?? 0,
+      },
+    ];
+  });
+  if (inputs.length === 0) return undefined;
+  const sentence = assembleStatement(declared.sentence, declared.slots, inputs).sentence;
+  return `#### Assembled statement\n\n${sentence}`;
+}
+
+/**
+ * One declared artifact of one step, as Markdown bullets under its heading; none when nothing
+ * live was recorded. `instance` is the structure instance's values, so a card reads its text.
+ * A slotted statement adds its assembled sentence before the cards, once, on its last step.
+ */
+export function declaredBlock(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  stepIndex: number,
+  instance: readonly Artifact[],
+  outputs: readonly Artifact[],
+  step: StepPlan,
+  declared: ArtifactPlan,
+  values: readonly Artifact[],
+): string | undefined {
+  const statement = assembledStatement(state, structure, entryIndex, stepIndex, declared, instance);
+  // A reply (ADR 0041) follows the card it answers, one level in; an orphan stays a root.
+  const shown = new Set(values.map((value) => value.noteId));
+  const isReply = (value: Artifact): boolean =>
+    value.replyTo !== undefined && shown.has(value.replyTo);
+  const ordered = values.flatMap((value) =>
+    isReply(value)
+      ? []
+      : [value, ...values.filter((reply) => isReply(reply) && reply.replyTo === value.noteId)],
+  );
+  const bullets =
+    declared.kind === 'votes' ||
+    declared.kind === 'score' ||
+    (declared.kind === 'choice' && declared.consent === true)
+      ? linesOf(state, declared, values, instance, step.artifacts, outputs).map(
+          (line) => `- ${line}`,
+        )
+      : declared.kind === 'notes' && declared.attachTo === declared.id
+        ? chainBullets(state, structure, stepIndex, declared, instance, values)
+        : ordered.flatMap((value) => {
+            const who = ownerLabel(state, value.owner);
+            const indent = isReply(value) ? '  ' : '';
+            const relayed =
+              value.relayedBy === undefined
+                ? ''
+                : ` (relayed by ${ownerLabel(state, value.relayedBy)})`;
+            const zones = declared.kind === 'notes' ? zoneLabelsFor(step, declared, value) : [];
+            const suffix = zones.length > 0 ? ` — ${zones.join(', ')}` : '';
+            const lines = linesOf(state, declared, [value], instance, step.artifacts, outputs).map(
+              (line) => `${line}${suffix}`,
+            );
+            if (declared.kind === 'list') {
+              return lines.length === 0
+                ? []
+                : [`- ${who}${relayed}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
+            }
+            return lines.map((line) => `${indent}- ${who}${relayed}: ${line}`);
+          });
+  if (bullets.length === 0) return statement;
+  const cards = `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
+  return statement === undefined ? cards : `${statement}\n\n${cards}`;
+}
