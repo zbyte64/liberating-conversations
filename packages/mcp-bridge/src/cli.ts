@@ -31,7 +31,7 @@ import {
   type BridgeInvite,
   type HostedRoom,
 } from './invite.js';
-import { createMcpServer } from './mcp.js';
+import { createMcpServer } from './mcp/index.js';
 import { readLedgerFile } from './ledger-file.js';
 import { BridgePeer, type BridgeLedger, type BridgePersistence } from './peer.js';
 import {
