@@ -549,32 +549,21 @@
 }
 
 /* In the column view every card's text and foot keep a 44px row whether or not the card has
- * controls, so the same note is the same height on a board, in a generic panel and in the
- * summary. */
-:is(
-    .board-frame[data-column],
-    .artifacts-column,
-    .summary-screen[data-column],
-    .chatterfall[data-column],
-    .fifteen-card[data-column],
-    .side-boards[data-column]
-  )
-  :is(.sticky-note, .note-face)
-  .note-text {
+ * controls, so the same note is the same height on every board, in a generic panel and in the
+ * summary. Keyed off the stage's column state (not a list of surfaces) so no surface can miss
+ * it; a card placed on a kept diagram and the compact tray card keep their own geometry. */
+.stage[data-column]
+  :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *)
+  :is(.note-text, .note-foot) {
   min-height: 2.75rem;
 }
 
-:is(
-    .board-frame[data-column],
-    .artifacts-column,
-    .summary-screen[data-column],
-    .chatterfall[data-column],
-    .fifteen-card[data-column],
-    .side-boards[data-column]
-  )
-  :is(.sticky-note, .note-face)
-  .note-foot {
-  min-height: 2.75rem;
+/* The face's corner slot (tear, grip) grows with its 44px control in the column view, on every
+ * card alike, so a note wraps the same whether or not this step puts a control in the corner. */
+.stage[data-column]
+  :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *)
+  .note-text:not(.symbol-text) {
+  padding-right: 2.75rem;
 }
 
 /* In the column view every surface's own controls are 44px too. */
@@ -671,7 +660,9 @@
   display: block;
   margin: 0;
   padding-right: 1.25rem;
-  font-size: clamp(1rem, 1.5cqi, 1.125rem);
+  /* Scales with the card's own width token, never with the container that holds it, so one
+   * note wraps the same on every board, panel and summary at a given viewport. */
+  font-size: clamp(1rem, calc(var(--note-w) * 0.051), 1.125rem);
   font-weight: 550;
   line-height: 1.3;
   white-space: pre-wrap;
@@ -744,6 +735,13 @@
   gap: 0.4rem;
   margin-top: auto;
   font-size: 0.75rem;
+}
+
+/* The foot always keeps the row its controls (reply, colour, dot: 1.75rem at most) need, so a
+ * card is the same height whether this step gives it controls or not (a board on a touch
+ * screen against the summary). The column view raises it to 44px (above). */
+:is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *) .note-foot {
+  min-height: 1.75rem;
 }
 
 .note-author {

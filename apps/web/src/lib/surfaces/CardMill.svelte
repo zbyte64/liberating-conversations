@@ -189,6 +189,9 @@
               {view.myCard.text}
             {/if}
           </p>
+          <!-- The routed paper is anonymous: no author, but the same foot row, so the card keeps
+               the shape it has once the results name its author. -->
+          <footer class="note-foot" aria-hidden="true"></footer>
         </article>
       {/key}
       <div class="mill-scale" role="group" aria-label="Score this idea from 1 to 5">
@@ -368,7 +371,6 @@
     flex: 0 1 auto;
     width: min(100%, var(--note-w));
     min-height: var(--note-min-h);
-    justify-content: center;
   }
   .mill-line {
     margin: 0;
@@ -457,7 +459,6 @@
   .mill.column-view .mill-result {
     width: 100%;
     max-width: 100%;
-    min-height: 0;
   }
   .mill.column-view .mill-score {
     min-width: 2.75rem;

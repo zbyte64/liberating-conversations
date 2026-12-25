@@ -422,7 +422,12 @@
     cursor: grab;
   }
 
+  /* The grip sits in the face's corner slot (the note text keeps its right inset for it), so a
+   * card offered for dragging keeps the same box as on every other step. */
   .rung-note :global(.grip) {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.5rem;
     color: var(--color-ink-text);
     opacity: 0.6;
   }
