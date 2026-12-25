@@ -179,3 +179,33 @@ export function verdictBoardModel(
     ),
   };
 }
+
+/** One attached note and the replies hanging under it, in write order. */
+export interface AttachedThread {
+  readonly note: ArtifactView;
+  readonly replies: readonly ArtifactView[];
+}
+
+/**
+ * Attached notes (questions or reactions) hanging on one proposal card, each with its replies.
+ * Only notes with an id and visible text are threads; a reply is a note naming its question
+ * through `replyTo`.
+ */
+export function attachedNotesOf(
+  artifacts: readonly ArtifactView[],
+  artifactId: string,
+  cardId: string,
+): AttachedThread[] {
+  const notes = artifacts.filter(
+    (artifact) =>
+      artifact.artifactId === artifactId &&
+      artifact.kind === 'notes' &&
+      artifact.noteId !== undefined &&
+      artifact.text.trim() !== '',
+  );
+  const roots = notes.filter((note) => note.attachedTo === cardId);
+  return roots.map((note) => ({
+    note,
+    replies: notes.filter((reply) => reply.replyTo === note.noteId),
+  }));
+}

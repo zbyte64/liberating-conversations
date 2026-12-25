@@ -5,27 +5,22 @@
 
   import { Handle, Position, type Node, type NodeProps } from '@xyflow/svelte';
 
+  import { arrowVector } from './interaction/keyboard';
   import type { MapNodeData } from './network';
 
   let { data }: NodeProps<Node<MapNodeData>> = $props();
 
   const STEP = 0.05;
-  const STEPS: Record<string, readonly [number, number]> = {
-    ArrowLeft: [-STEP, 0],
-    ArrowRight: [STEP, 0],
-    ArrowUp: [0, -STEP],
-    ArrowDown: [0, STEP],
-  };
 
   /** Keys on the chip's wrapper, the element that holds focus. */
   function arrowKeys(element: HTMLElement) {
     const wrapper = element.closest<HTMLElement>('.svelte-flow__node');
     if (wrapper === null) return;
     const onKey = (event: KeyboardEvent) => {
-      const step = STEPS[event.key];
+      const step = arrowVector(event.key);
       if (step === undefined || !data.movable) return;
       event.preventDefault();
-      data.nudge(step[0], step[1]);
+      data.nudge(step[0] * STEP, step[1] * STEP);
     };
     wrapper.addEventListener('keydown', onKey);
     return () => wrapper.removeEventListener('keydown', onKey);
