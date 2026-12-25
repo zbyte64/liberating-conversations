@@ -13,7 +13,8 @@
  */
 import { CRITICAL_UNCERTAINTIES_BOARD_SVG } from './boards/critical-uncertainties.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Critical Uncertainties. */
 export const CRITICAL_UNCERTAINTIES_URL =

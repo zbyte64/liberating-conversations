@@ -15,9 +15,8 @@ import {
   summarizeStructure,
   type StructureDefinition,
   type StructureInput,
-  type StructurePlan,
 } from '@libcon/structures';
-import type { LsStringPlan, StepPlan } from '../src/index.js';
+import type { LsStringPlan, StepPlan, StructurePlan } from '../src/index.js';
 
 /** A definition, as the engine reads it. */
 export function planOf(structure: StructureDefinition): StructurePlan {

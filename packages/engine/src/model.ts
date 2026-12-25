@@ -15,9 +15,30 @@
  * string vocabulary below (plans, entries, the summary between two structures, the four artifact
  * kinds) without naming any structure.
  */
-import type { Command as WireCommand } from '@libcon/protocol';
+import type { z } from 'zod';
 
-import type { ScoreCriterion, ScoreQuestion, ScoreScale, ScoreTotal } from './score.js';
+import type {
+  Command as WireCommand,
+  DeepReadonly,
+  artifactPlanSchema,
+  boardAxisSchema,
+  boardPlanSchema,
+  boardSchema,
+  boardSlotSchema,
+  expansionSchema,
+  gateSchema,
+  gridColumnSchema,
+  gridPlanSchema,
+  gridRowsSchema,
+  gridWriteSchema,
+  groupingPlanSchema,
+  stepPlanSchema,
+  structurePlanSchema,
+  tempoSchema,
+  timerPlanSchema,
+  topicOutcomeSchema,
+  zoneSchema,
+} from '@libcon/protocol';
 
 /** One person's role in the session, per ROADMAP §3. */
 export interface SessionMember {
@@ -112,192 +133,36 @@ export interface SkippedStep {
 }
 
 /** One column of a `grid` artifact, as the engine needs it (ADR 0043). */
-export interface GridColumnPlan {
-  readonly id: string;
-  readonly label: string;
-  readonly prompt?: string;
-  /** What a cell holds: a tick (`true`), a short text, a score on the grid's scale, or a person peer id. */
-  readonly cell: 'tick' | 'text' | 'score' | 'person';
-}
+export type GridColumnPlan = DeepReadonly<z.infer<typeof gridColumnSchema>>;
 
 /** A labelled row of a `grid` artifact. */
-export interface GridLabelPlan {
-  readonly id: string;
-  readonly label: string;
-}
+export type GridLabelPlan = DeepReadonly<
+  Extract<z.infer<typeof gridRowsSchema>, { kind: 'labels' }>['labels'][number]
+>;
 
 /** Where a `grid` artifact's rows come from (ADR 0043). */
-export type GridRowsPlan =
-  | { readonly kind: 'people' }
-  | { readonly kind: 'labels'; readonly labels: readonly GridLabelPlan[] }
-  | { readonly kind: 'notes'; readonly of: string };
+export type GridRowsPlan = DeepReadonly<z.infer<typeof gridRowsSchema>>;
 
 /** Who may write in which row of a `grid`: own row, any row, or everyone's but their own. */
-export type GridWritePlan = 'own-row' | 'any' | 'others-rows';
+export type GridWritePlan = DeepReadonly<z.infer<typeof gridWriteSchema>>;
 
 /** A `grid` artifact's declaration: rows, columns, optional score scale and write rule (ADR 0043). */
-export interface GridPlan {
-  readonly rows: GridRowsPlan;
-  readonly columns: readonly GridColumnPlan[];
-  readonly scale?: { readonly min: number; readonly max: number };
-  readonly write: GridWritePlan;
-}
+export type GridPlan = DeepReadonly<z.infer<typeof gridPlanSchema>>;
 
 /** What one artifact declares, as the engine needs it (never the whole definition). */
-export interface ArtifactPlan {
-  readonly id: string;
-  /** `notes`, `list`, `votes`, `choice`, `placement`, `commitment`, `rating`, `grid`, `score` or `none`. */
-  readonly kind: string;
-  /** `participant` or `group`: who a value belongs to. */
-  readonly scope: 'participant' | 'group';
-  /** `none`, `own` or `group`: how it travels into later steps of the same structure. */
-  readonly carry: 'none' | 'own' | 'group';
-  /** `votes`: how many points each voter may place (the plan's allocation; 3 when absent). */
-  readonly jar?: number;
-  /** `votes`: the points one dot is worth (ADR 0035 §12); absent means 1. */
-  readonly step?: number;
-  /** `votes`: the points allowed on one entry, in points (ADR 0035 §12). */
-  readonly maxPerEntry?: number;
-  /** `votes`: apply the allocation to each slot separately (ADR 0035 §8). */
-  readonly perSlot?: boolean;
-  /** The definition's label ("My 15%"); absent means the client shows the artifact id. */
-  readonly label?: string;
-  /** Values stay private to their author until a facilitator releases the artifact. */
-  readonly held?: boolean;
-  /** When held values open (ADR 0035 §3): `step-end` also opens them when the step is left; `gate` opens them when an async step's gate closes; `never` keeps them private to their author. */
-  readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
-  /** `choice` / `placement` / `score`: the notes artifact of this step whose cards are chosen, placed or scored. */
-  readonly of?: string;
-  /** `score`: the scale every value takes: 1–3, 1–5, 0–10 or RAG (ADR 0042). */
-  readonly scale?: ScoreScale;
-  /** `score`: the criteria each card is scored on, in display order (one to three; ADR 0042). */
-  readonly criteria?: readonly ScoreCriterion[];
-  /** `score`: the fixed survey questions answered once each (one to twelve; ADR 0042). */
-  readonly questions?: readonly ScoreQuestion[];
-  /** `score`: derived sort key per card (`sum` or first-minus-second; ADR 0042). */
-  readonly total?: ScoreTotal;
-  /** `score`: a survey reveals aggregate totals only, never per-person values (ADR 0042). */
-  readonly anonymous?: true;
-  /** `choice`: the options a card may take, in declaration order (ADR 0035 §12). */
-  readonly options?: readonly { readonly id: string; readonly label: string }[];
-  /** `choice`: the options are the fixed per-card consent set (ADR 0035 §7). */
-  readonly consent?: true;
-  /** `notes`: topic cards (ADR 0053) whose author may set an outcome and a time box. */
-  readonly topic?: true;
-  /** `notes`: the sentence-composer starter (ADR 0035 §8). */
-  readonly prefix?: string;
-  /** `notes`: the columns a slot card fills (2–6, unique ids; ADR 0035 §8). */
-  readonly slots?: readonly {
-    readonly id: string;
-    readonly label: string;
-    readonly prefix?: string;
-  }[];
-  /** `notes`: the assembled sentence template with `{slotId}` placeholders (ADR 0035 §8). */
-  readonly sentence?: string;
-  /** A notes artifact whose cards each hang on a card of this artifact (the step's `attachTo`). */
-  readonly attachTo?: string;
-  /** A self-attaching notes artifact's maximum chain depth, the root counting as 1 (ADR 0035 §4). */
-  readonly depth?: number;
-  /** `notes`: an edit that changes the text creates a new version (ADR 0049). */
-  readonly versioned?: boolean;
-  /** `notes`: cards may carry a review date (`YYYY-MM-DD`, ADR 0049). */
-  readonly review?: boolean;
-  /** `notes`: cards may carry a driver line (ADR 0049). */
-  readonly driver?: boolean;
-  /** `notes`: rule tags a card may carry (`lazy-consent`, ADR 0049). */
-  readonly rules?: readonly string[];
-  /** `notes`: cards may declare earlier board entries their decision retires (ADR 0049, ADR 0051). */
-  readonly retires?: boolean;
-  /** A commitment that asks for a by-when date (ADR 0035 §11). */
-  readonly due?: boolean;
-  /** A commitment others may join as helpers (ADR 0035 §11). */
-  readonly joinable?: boolean;
-  /** `facilitator`: only a peer with `facilitate` may write it; `role`: only the step's role holders may. */
-  readonly writer?: 'facilitator' | 'role';
-  /** `client`: the step's client cannot see or write these values; `role`: the step's role holders cannot. */
-  readonly hiddenFrom?: 'client' | 'role';
-  /** True: a frozen record read in this step and written by nobody (ADR 0050). */
-  readonly readOnly?: boolean;
-  /** `position` / `placement`: the axes a value places on, in declaration order. */
-  readonly axes?: readonly string[];
-  /** `links`: the notes artifact whose cards a link joins, and the relations a link may name. */
-  readonly between?: string;
-  readonly relations?: readonly string[];
-  /** `notes`: the statuses a card may carry in this step (circled, kept/struck); absent: none. */
-  readonly statuses?: readonly string[];
-  /** `notes` with `statuses`: who may set a card's status; absent means `author`. */
-  readonly marker?: 'author' | 'group';
-  /** `notes`: the zones a card may be placed in (ADR 0040 §6), by id and label. */
-  readonly zones?: readonly {
-    readonly id: string;
-    readonly label?: string;
-    readonly prompt?: string;
-    /** Most cards the zone holds (1–50, ADR 0044); absent means no limit. */
-    readonly capacity?: number;
-  }[];
-  /** `notes`: many cards per person (`multiple: true`); absent means one answer. */
-  readonly multiple?: boolean;
-  /** `notes` carried with a status filter: only cards whose status is listed travel into the step. */
-  readonly carryStatus?: readonly string[];
-  /** `notes` carried: cards whose status is listed do not travel into the step (`carryStatus`'s inverse). */
-  readonly dropStatus?: readonly string[];
-  /** `grid`: the rows, columns, scale and write rule (ADR 0043). */
-  readonly grid?: GridPlan;
-}
+export type ArtifactPlan = DeepReadonly<z.infer<typeof artifactPlanSchema>>;
 
 /** A grouping rule, as the engine needs it: the kind and the numbers that shape it. */
-export interface GroupingPlan {
-  /** `solo`, `pairs`, `groupsOf`, `merge`, `rotatePairs`, `exact`, `callout`, `fold`, `stations` or `all`. */
-  readonly kind: string;
-  /** `groupsOf`: the smallest group. */
-  readonly min?: number;
-  /** `groupsOf` / `merge`: the largest group. */
-  readonly max?: number;
-  /** `merge` / `exact`: the target size. */
-  readonly size?: number;
-  /** `callout`: how many people make the call. */
-  readonly count?: number;
-  /** `fold`: the position artifact of the step being left whose values order the line. */
-  readonly from?: string;
-  /** `fold`: which of that artifact's axes orders the line (absent: its first axis). */
-  readonly axis?: string;
-  /** `stations`: the round (1-based) whose seating the rule makes. */
-  readonly round?: number;
-  /**
-   * `groupsOf`, a refinement that needs the step's `roles`: the round's spotlight (its client
-   * and consultants) is left out of the groups, and each is seated in no group.
-   */
-  readonly without?: 'spotlight';
-}
+export type GroupingPlan = DeepReadonly<z.infer<typeof groupingPlanSchema>>;
 
 /** Which timer actions a step allows (a definition declares it; the engine obeys it). */
-export interface TimerPlan {
-  readonly pausable: boolean;
-  readonly extendable: boolean;
-  readonly skippable: boolean;
-}
+export type TimerPlan = DeepReadonly<z.infer<typeof timerPlanSchema>>;
 
 /** What an asynchronous step's gate waits for (the plan's own copy; the engine names no structure). */
-export interface Gate {
-  /** An absolute instant (ISO-8601) the gate closes at; per run in practice. */
-  readonly deadline?: string;
-  /** A deadline relative to the step's start, from one minute to thirty days. */
-  readonly afterMs?: number;
-  /** How many contributors close the gate: a count, everyone, or everyone but a few. */
-  readonly quorum?: number | 'all' | { readonly allBut: number };
-  /** Close when every eligible member has marked themself done. */
-  readonly whenAllDone?: boolean;
-  /** True: a closed gate stays on its step until a facilitator advances it. */
-  readonly hand?: boolean;
-  /** What a deadline means for a member who has not contributed. */
-  readonly silence: 'abstain' | 'not-yet';
-}
+export type Gate = DeepReadonly<z.infer<typeof gateSchema>>;
 
 /** How a step runs: `sync` (a step timer), `async` (a gate), or `cohort` (a gate per node). */
-export type Tempo =
-  | { readonly kind: 'sync' }
-  | { readonly kind: 'async'; readonly gate: Gate; readonly personalTimerMs?: number }
-  | { readonly kind: 'cohort'; readonly gate: Gate };
+export type Tempo = DeepReadonly<z.infer<typeof tempoSchema>>;
 
 /** Why a step's gate closed. */
 export type GateCloseReason = 'deadline' | 'quorum' | 'all-done' | 'hand';
@@ -359,161 +224,19 @@ export interface GateState {
  * One step of a structure, as the engine interprets it: a summary the caller supplies, so the
  * engine can run any structure without importing a definition.
  */
-export interface StepPlan {
-  readonly id: string;
-  readonly title: string;
-  readonly prompt: string;
-  /** Extra guidance for the facilitator, carried from the plan (ADR 0040 §1). */
-  readonly facilitatorNote?: string;
-  /** Words the facilitator reads aloud for this step, carried from the plan. */
-  readonly say?: string;
-  readonly grouping: GroupingPlan;
-  /** Length of one round. */
-  readonly durationMs: number;
-  /** How many rounds the step runs (a rotation of pairs may run three). */
-  readonly rounds: number;
-  /** Which timer actions the step allows; absent means every action is allowed. */
-  readonly timer?: TimerPlan;
-  /** How the step runs; absent means `{ kind: 'sync' }`. An async step has no running timer. */
-  readonly tempo?: Tempo;
-  /**
-   * Who may see what this step writes: everybody (`all`), each group its own values
-   * (`group`, the default), or everybody human (`agents-excluded`: an agent sees only its
-   * own values). Enforced in the view and in the snapshot an agent is served.
-   */
-  readonly visibility?: 'all' | 'group' | 'agents-excluded';
-  /**
-   * The purpose-built surface the step renders (Phase 7). Opaque data the engine carries and
-   * never reads: a client picks the component, the engine's behaviour is unchanged by it.
-   */
-  readonly surface?: {
-    readonly component: string;
-    readonly artifacts?: readonly string[];
-    /** The SVG board this step draws (ADR 0040 §4); an id declared on the structure's `boards`. */
-    readonly board?: string;
-    /** `template-board`: one journal page per zone rather than a board people fill (opaque). */
-    readonly pages?: true;
-    /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); opaque to the engine. */
-    readonly direction?: 'down' | 'up' | 'left';
-    readonly highlight?: readonly string[];
-    /** `drawing-board`: the drawing artifacts of earlier steps the board shows. */
-    readonly drawingsFrom?: readonly string[];
-    /** `network-map`: the step whose links the map weaves. */
-    readonly weaveFrom?: string;
-    /** `template-board`: the one zone this step lights; the others dim. */
-    readonly activeZone?: string;
-    /** Client-only: draw the surface read-only (a chain's share step). */
-    readonly readOnly?: boolean;
-  };
-  /**
-   * The step's client part. `rotate` (a consulting trio): in round `round` the group's
-   * `round`-th member is the client, in group order. `chosen` (a spotlight): the facilitator
-   * and the client pick the round's spotlight (see {@link Spotlight}); `round` 0 marks the step
-   * that chooses every round's client, and any other `round` marks the step that runs that
-   * round. Absent: the step has no client.
-   */
-  readonly roles?: {
-    readonly round: number;
-    readonly pick: 'rotate' | 'chosen' | 'open' | 'derived';
-    /** `pick: 'open'`: how many seats the circle holds (1–8; ADR 0035 §13). */
-    readonly seats?: number;
-    /** `pick: 'open'`: only a person who held that earlier step's seat when it ended may sit here (ADR 0055). */
-    readonly sameAs?: string;
-    /** `pick: 'derived'`: the grid artifact and person column tallied, with an optional fallback (ADR 0050). */
-    readonly from?: {
-      readonly artifact: string;
-      readonly column: string;
-      readonly fallback?: { readonly artifact: string; readonly column: string };
-    };
-  };
-  /**
-   * Blind routing (the card mill): the notes artifact `of` whose cards this step hands out,
-   * and `round` (1 to 5), which sets the offset (see `routing.ts`). `action` is `rate` (the
-   * default: 25/10 scores) or `build` (a notes artifact attaching to `of` must hang on the card
-   * routed to the writer). `deal` is `rotate` (the seat shift) or `shuffle` (a deterministic
-   * derangement per round; ADR 0035 §9). Absent: no routing.
-   */
-  readonly routing?: {
-    readonly of: string;
-    readonly round: number;
-    readonly action?: 'rate' | 'build';
-    readonly deal?: 'rotate' | 'shuffle';
-  };
-  /**
-   * A widening step (the next step's conversation in smaller groups): skipped when its groups
-   * and the next step's would both seat the whole room. Absent: the step always runs.
-   */
-  readonly skipWhenWhole?: boolean;
-  /** A spoken round the step asks for (ADR 0052), shown pre-armed in the companion. */
-  readonly speakingOrder?: {
-    readonly noPass?: boolean;
-    readonly seconds?: number;
-  };
-  /** The published re-consent loop rule (ADR 0049). */
-  readonly loop?: {
-    readonly while: 'consent-unresolved';
-    readonly proposals: string;
-    readonly questions?: string;
-    readonly resolve?: string;
-    readonly onlyUnresolved?: boolean;
-    /** Most times a looping step runs (passes); absent means 3. */
-    readonly max?: number;
-  };
-  /** Record agreed proposals of this notes artifact as decisions when the step starts (ADR 0049). */
-  readonly recordDecisions?: string;
-  readonly artifacts: readonly ArtifactPlan[];
-}
+export type StepPlan = DeepReadonly<z.infer<typeof stepPlanSchema>>;
 
 /** One axis line on an SVG board (ADR 0040 §6), opaque data the engine carries. */
-export interface SvgBoardAxis {
-  readonly id: string;
-  readonly label: string;
-  readonly low: string;
-  readonly high: string;
-}
+export type SvgBoardAxis = DeepReadonly<z.infer<typeof boardAxisSchema>>;
 
 /** One slot on an SVG board (ADR 0040 §6): fixed text or the rank-th voted card. */
-export type SvgBoardSlot =
-  | { readonly id: string; readonly text: string }
-  | { readonly id: string; readonly from: { readonly artifact: string; readonly rank: number } };
+export type SvgBoardSlot = DeepReadonly<z.infer<typeof boardSlotSchema>>;
 
 /** An SVG board a step draws (ADR 0040 §4), opaque data the engine carries and never reads. */
-export interface SvgBoardPlan {
-  readonly id: string;
-  readonly title: string;
-  readonly svg: string;
-  readonly axes?: SvgBoardAxis[];
-  readonly slots?: SvgBoardSlot[];
-}
+export type SvgBoardPlan = DeepReadonly<z.infer<typeof boardSchema>>;
 
 /** A structure, as a session and its LS string describe it. */
-export interface StructurePlan {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  /** One sentence on what the structure makes possible; carried from the plan for clients. */
-  readonly promise?: string;
-  /** Short tips: traps and variations; carried from the plan for clients. */
-  readonly tips?: readonly string[];
-  /** Team conditions the structure tends (ADR 0045); carried from the plan for clients. */
-  readonly tends?: readonly string[];
-  readonly invitation: string;
-  readonly attribution: {
-    readonly authors: string;
-    readonly url?: string;
-    readonly note?: string;
-  };
-  /** The screen shown between this structure and the next one in a string. */
-  readonly summaryScreen?: {
-    readonly title: string;
-    readonly prompt: string;
-  };
-  /** Topic expansion (ADR 0053): the published routing from consented topics to items. */
-  readonly expands?: ExpansionRulePlan;
-  /** The SVG boards the structure's steps draw, by id (ADR 0040 §4); opaque to the engine. */
-  readonly boards?: readonly SvgBoardPlan[];
-  readonly steps: readonly StepPlan[];
-}
+export type StructurePlan = DeepReadonly<z.infer<typeof structurePlanSchema>>;
 
 /** What one structure hands to the next: artifact `from` of the earlier one becomes `to`. */
 export interface CarryOver {
@@ -551,24 +274,10 @@ export interface CadenceStatus {
 }
 
 /** One zone column a side board or notes artifact declares (ADR 0040 §6, ADR 0051). */
-export interface ZonePlan {
-  readonly id: string;
-  readonly label: string;
-  readonly prompt?: string;
-  /** Most cards the zone holds (1–50, ADR 0044); absent means no limit. */
-  readonly capacity?: number;
-}
+export type ZonePlan = DeepReadonly<z.infer<typeof zoneSchema>>;
 
-/** One string-level side board (ADR 0035 §5): a label, optional prompt and ledger flag (ADR 0046). */
-export interface BoardPlan {
-  readonly id: string;
-  readonly label: string;
-  readonly prompt?: string;
-  /** A ledger board (ADR 0046): entries their author marks Keep outlive the run. */
-  readonly keep?: boolean;
-  /** Optional zone columns for the board's notes (ADR 0051). */
-  readonly zones?: ZonePlan[];
-}
+/** One string-level side board (ADR 0035 §5): a label, optional prompt, ledger flag and zones. */
+export type BoardPlan = DeepReadonly<z.infer<typeof boardPlanSchema>>;
 
 /** One kept entry whose review date has come (ADR 0051), recorded on the room's state. */
 export interface DueReview {
@@ -641,17 +350,10 @@ export interface LedgerProvenance {
 }
 
 /** The outcome a topic asks of the meeting (ADR 0053). */
-export type TopicOutcome = 'report' | 'explore' | 'decide';
+export type TopicOutcome = DeepReadonly<z.infer<typeof topicOutcomeSchema>>;
 
 /** The published rule that expands consented topics into one structure per agreed topic. */
-export interface ExpansionRulePlan {
-  readonly topics: string;
-  readonly consent: string;
-  readonly routes: Readonly<Record<TopicOutcome, string>>;
-  readonly defaultOutcome?: TopicOutcome;
-  readonly defaultMinutes?: number;
-  readonly minMinutes?: Readonly<Partial<Record<TopicOutcome, number>>>;
-}
+export type ExpansionRulePlan = DeepReadonly<z.infer<typeof expansionSchema>>;
 
 /** One entry of an LS string, as the session runs it. */
 export interface StringEntry {
@@ -1376,20 +1078,8 @@ export type Capability =
   | 'host:kick'
   | 'host:settings';
 
-/**
- * The wire command shape comes from the protocol's Zod command schema (`z.infer` there).
- * Until the structure plan schema moves into the protocol package, the four plan-carrying
- * fields are re-typed here to the engine's own model types.
- */
-type WithEnginePlans<C> = C extends { type: 'start' }
-  ? Omit<C, 'string'> & { readonly string?: LsStringPlan }
-  : C extends { type: 'proposeString' }
-    ? Omit<C, 'string'> & { readonly string: LsStringPlan }
-    : C extends { type: 'changeNext' | 'proposeProcessChange' }
-      ? Omit<C, 'structure'> & { readonly structure?: StructurePlan }
-      : C;
-
-export type Command = WithEnginePlans<WireCommand>;
+/** What one command asks for, derived from the protocol's Zod command schema. */
+export type Command = WireCommand;
 
 /** Session-wide settings the host may change (a `host:settings` capability). */
 export interface SessionSettings {

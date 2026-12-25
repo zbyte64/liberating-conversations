@@ -504,7 +504,11 @@ export class FlowHost {
     command: Command,
     options: { readonly commit?: boolean } = {},
   ): { readonly accepted: boolean; readonly reason?: string; readonly detail?: string } {
-    const result = this.#host.run(from, command);
+    const parsed = commandSchema.safeParse(command);
+    if (!parsed.success) {
+      return { accepted: false, reason: 'invalid', detail: 'the command payload is malformed' };
+    }
+    const result = this.#host.run(from, parsed.data);
     if (result.accepted) {
       if (options.commit === false) return { accepted: true };
       this.publish(result.events);
@@ -880,9 +884,7 @@ export class FlowHost {
           });
           return;
         }
-        // The command schema keeps plan fields opaque until the plan schema moves into the
-        // protocol package; the engine validates plans through its checkCommand hook.
-        const command = parsed.data as Command;
+        const command = parsed.data;
         if (this.#commit !== null) {
           // The commit rule: answer the sender (and the room) only after the deputy has it.
           void this.runRemote(from, command).then((outcome) => {

@@ -12,8 +12,8 @@ import {
   type StructureDefinition,
   type StructureInput,
   type StructureSource,
-  type Tempo,
 } from '@libcon/structures';
+import type { Tempo } from '@libcon/protocol';
 
 /**
  * The default duration scale of an entry: 1000 keeps the definition's own durations. The scale

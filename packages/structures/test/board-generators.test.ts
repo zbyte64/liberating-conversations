@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_BOARD_SVG_BYTES, boardSchema, type BoardAxis } from '@libcon/protocol';
+
 import {
-  MAX_BOARD_SVG_BYTES,
   balanceBoard,
-  boardSchema,
   gridBoard,
   lanesBoard,
   planeBoard,
@@ -11,7 +11,6 @@ import {
   ringsBoard,
   spectrumBoard,
   storyArcBoard,
-  type BoardAxis,
 } from '../src/index.js';
 
 /** Validate generator output as the `svg` of a schema-valid board declaration. */

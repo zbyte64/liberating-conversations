@@ -3,12 +3,11 @@
  * carries plans, not inline definitions; accepting one turns the plan back into the inline
  * definition the builder edits, keeping the custom structure usable after acceptance.
  */
+import { TEAM_CONDITIONS, type TeamCondition } from '@libcon/protocol';
 import {
   isCustomStructureId,
   structureDefinitionSchema,
-  TEAM_CONDITIONS,
   type StructureInput,
-  type TeamCondition,
 } from '@libcon/structures';
 
 /** The parts of a plan step the reconstruction reads (a resolved engine plan satisfies it). */

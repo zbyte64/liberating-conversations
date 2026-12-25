@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { structurePlanSchema } from '@libcon/protocol';
+
 import {
   findStructure,
   parseLsString,
@@ -13,7 +15,6 @@ import {
   selectionProcessDefinition,
   stepArtifactSchema,
   structureDefinitionSchema,
-  structurePlanSchema,
   structureStepSchema,
   summarizeStructure,
   toStringFile,

@@ -3,7 +3,7 @@
   // with everybody else's dots listed beside it and the unplaced axes gathered below. The
   // geometry and the gesture handlers stay in AxisBoard; this view only lays out the controls.
   import type { ArtifactView } from '@libcon/agent-peer';
-  import type { BoardAxis } from '@libcon/structures';
+  import type { BoardAxis } from '@libcon/protocol';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';

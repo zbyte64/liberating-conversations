@@ -16,7 +16,8 @@ import { CONSENT_ROUND_ID } from './consent-round.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
 import { READ_BACK_ID } from './read-back.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StepInput, StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** The structure id used in sessions, strings and exports. */
 export const AGENDA_ID = 'agenda';

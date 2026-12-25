@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Board, Zone } from '@libcon/structures';
+  import type { Board, Zone } from '@libcon/protocol';
 
   import SvgBoard from './surfaces/SvgBoard.svelte';
 

@@ -4,7 +4,7 @@
   // page, and cards that fall in no quarter listed loose below. The pure journal rules live
   // in `template-layout.ts`.
   import type { FlowView } from '@libcon/agent-peer';
-  import type { Board, Zone } from '@libcon/structures';
+  import type { Board, Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';

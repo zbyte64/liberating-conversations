@@ -3,6 +3,22 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-24 — structure plans share one schema in the protocol
+
+Additive for conforming peers, no version bump. No structure schema change.
+
+- **Plan schema in the protocol package.** `structurePlanSchema` and every subschema it needs
+  (`artifactId`, boards, zones, grids, expansion, tempo/gate, team conditions, visibility) now
+  live in `@libcon/protocol` (`plan.ts`, `structure-schema.ts`). `@libcon/structures` imports
+  them for its definition schema; the duplicate plan-schema file and hand-written engine plan
+  types are gone. The engine's `StructurePlan`, `StepPlan` and nested plan types are derived
+  from the protocol schemas, and the command payloads now validate real plans in `start`,
+  `proposeString`, `changeNext` and `proposeProcessChange`. Host plan checks keep their
+  semantic rules (library-plan equality, duration scale, board budgets). The published
+  `structure-plan.schema.json` keeps its URL and shape; its source is the protocol package.
+- **Consumers.** Structures no longer re-exports the moved schemas or types; packages and the
+  web app import them from `@libcon/protocol`.
+
 ## 2026-12-24 — flow commands are validated at the boundary
 
 Additive for conforming peers, no version bump. No structure schema change.

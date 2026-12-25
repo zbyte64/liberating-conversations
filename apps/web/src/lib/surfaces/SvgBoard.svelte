@@ -8,7 +8,7 @@
   import type { Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
 
-  import type { Board, Zone } from '@libcon/structures';
+  import type { Board, Zone } from '@libcon/protocol';
 
   import { boardFontFace, boardSrcdoc, loadBoardFont } from './board-frame';
   import {

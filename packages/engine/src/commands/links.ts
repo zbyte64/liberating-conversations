@@ -56,7 +56,7 @@ export function link(
   }
   const refused = writerRefusal(state, step, declared, sender, from);
   if (refused) return refused;
-  if (declared.relations?.includes(command.relation) !== true) {
+  if ((declared.relations as readonly string[] | undefined)?.includes(command.relation) !== true) {
     return reject('invalid', `${command.relation} is not a relation of ${declared.id}`);
   }
   if (command.from === command.to) return reject('invalid', 'a link joins two different cards');

@@ -4,7 +4,7 @@
   // sliders, so a card can be placed without touching the geometric board.
   import type { FlowView, PlacementCardView, PlacementView } from '@libcon/agent-peer';
   import type { Snippet } from 'svelte';
-  import type { Zone } from '@libcon/structures';
+  import type { Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import PlacementCardRow from './PlacementCardRow.svelte';

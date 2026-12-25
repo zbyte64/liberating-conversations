@@ -9,6 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { TEAM_CONDITIONS } from '@libcon/protocol';
+
 import {
   BRAINWRITING_ROUND_ID,
   CONSENT_ROUND_ID,
@@ -42,7 +44,6 @@ import {
   ONE_TWO_FOUR_ALL_URL,
   SPIRAL_JOURNAL_ID,
   STRUCTURES,
-  TEAM_CONDITIONS,
   WHAT_SO_WHAT_NOW_WHAT_ID,
   WHAT_SO_WHAT_NOW_WHAT_URL,
   artifactKindSchema,

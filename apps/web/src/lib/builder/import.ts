@@ -14,8 +14,8 @@ import {
   type CarryOver,
   type SideBoard,
   type StructureInput,
-  type Tempo,
 } from '@libcon/structures';
+import type { Tempo } from '@libcon/protocol';
 
 import { structureDefinitionFromPlan, type PlanStructureLike } from '#lib/plan-definition';
 

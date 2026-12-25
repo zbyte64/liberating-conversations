@@ -6,6 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { structurePlanSchema } from '@libcon/protocol';
+
 import {
   FOCUS_REVIEW_ID,
   FOCUS_REVIEW_TEMPLATE_ID,
@@ -19,7 +21,6 @@ import {
   findTemplate,
   plansFor,
   structureDefinitionSchema,
-  structurePlanSchema,
   summarizeStructure,
   type StructureDefinition,
 } from '../src/index.js';

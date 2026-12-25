@@ -3,7 +3,7 @@
  * reference from the definition or the run, so a board draws every word as a reference and the
  * definition stays the single source of its labels.
  */
-import type { Board, Zone } from './schema.js';
+import type { Board, Zone } from '@libcon/protocol';
 
 /** Where {@link resolveBoardText} reads its words from: the step's zones, its board and its slots. */
 export interface BoardTextContext {

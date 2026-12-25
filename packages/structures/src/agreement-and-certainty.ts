@@ -12,7 +12,8 @@
  */
 import { AGREEMENT_CERTAINTY_BOARD_SVG } from './boards/agreement-certainty.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Agreement & Certainty. */
 export const AGREEMENT_AND_CERTAINTY_URL =

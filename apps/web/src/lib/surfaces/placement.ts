@@ -5,7 +5,7 @@
  * arithmetic here lets the pointer and keyboard paths share one rule and lets the node tests
  * check it without a DOM.
  */
-import type { BoardAxis } from '@libcon/structures';
+import type { BoardAxis } from '@libcon/protocol';
 
 /** The placement's axes in the order they are shown: the first horizontal, the second vertical. */
 export interface AxisPair {

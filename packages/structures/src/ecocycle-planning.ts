@@ -14,7 +14,8 @@
  */
 import { ECOCYCLE_BOARD_SVG } from './boards/ecocycle.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Ecocycle Planning. */
 export const ECOCYCLE_PLANNING_URL = 'https://www.liberatingstructures.com/ecocycle-planning';

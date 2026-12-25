@@ -15,15 +15,14 @@
  */
 import { z } from 'zod';
 
+import { consentTempoIssue, tempoSchema, zoneSchema } from '@libcon/protocol';
+
 import {
   MAX_STRING_BOARD_BYTES,
   boardsBytes,
   cohortEligibilityIssue,
-  consentTempoIssue,
   isCustomStructureId,
   structureDefinitionSchema,
-  tempoSchema,
-  zoneSchema,
   type StructureInput,
 } from './schema.js';
 
@@ -106,7 +105,7 @@ export const sideBoardSchema = z
      * Optional columns for the board's notes (ADR 0051), reusing the zones a notes artifact
      * declares: one to twelve unique ids, with optional WIP limits. A note carries its zone id.
      */
-    zones: z.array(zoneSchema).min(1).max(12).optional(),
+    zones: z.array(zoneSchema).min(1).max(12).readonly().optional(),
   })
   .refine(
     (board) =>

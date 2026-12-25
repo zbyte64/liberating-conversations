@@ -20,11 +20,12 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
+import { structurePlanSchema } from '@libcon/protocol';
+
 import {
   consentRoundDefinition,
   findStructure,
   structureDefinitionSchema,
-  structurePlanSchema,
   summarizeStructure,
 } from '@libcon/structures';
 import { lookup } from './fixtures.js';

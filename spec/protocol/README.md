@@ -137,8 +137,9 @@ per command type, discriminated on `type`. A malformed payload is refused with
 `flow-refusal { reason: 'invalid' }` instead of reaching the engine; a well-formed command is
 still validated against the session state (capabilities, step, artifact and so on) and may be
 refused for any of the reasons in `spec/agent-interface/README.md`. Structure plans carried in
-`start`, `proposeString`, `changeNext` and `proposeProcessChange` are validated by the host
-until the plan schema moves into the protocol package.
+`start`, `proposeString`, `changeNext` and `proposeProcessChange` are validated by the plan
+schema in this package (`structurePlanSchema`, also published as
+[`../schemas/structure-plan.schema.json`](../schemas/structure-plan.schema.json)).
 
 **Agent vocabulary (0.2).** Agent peers arrive with five more commands and five more events;
 they ride the same bodies, so a peer that ignores them still interoperates. The commands are

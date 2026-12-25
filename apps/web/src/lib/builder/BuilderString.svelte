@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { StuckRung, TeamCondition } from '@libcon/structures';
+  import type { TeamCondition } from '@libcon/protocol';
+  import type { StuckRung } from '@libcon/structures';
 
   import BuilderEntry from '#lib/builder/BuilderEntry.svelte';
   import BuilderPicker from '#lib/builder/BuilderPicker.svelte';

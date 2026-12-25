@@ -17,15 +17,14 @@
  * 7. export → import round-trips to a deeply equal draft, and a foreign document is refused;
  * 8. the two starter templates load into the builder ready to build.
  */
+import { TEAM_CONDITIONS, type Tempo } from '@libcon/protocol';
 import {
   GOVERNANCE_BOARD,
   SHIPPED_BOARDS,
   SIDE_BOARD_PRESETS,
   STUCK_RUNGS,
-  TEAM_CONDITIONS,
   parseLsString,
   toStringFile,
-  type Tempo,
 } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 

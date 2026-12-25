@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { structurePlanSchema } from '@libcon/protocol';
+
 import {
   ONE_TWO_FOUR_ALL_ID,
   STRUCTURES,
@@ -10,7 +12,6 @@ import {
   readStringFile,
   resolveStructure,
   structureDefinitionSchema,
-  structurePlanSchema,
   summarizeStructure,
   toExpandedString,
   toStringFile,

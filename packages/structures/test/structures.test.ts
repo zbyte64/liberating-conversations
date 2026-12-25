@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { zoneSchema } from '@libcon/protocol';
+
 import {
   ONE_TWO_FOUR_ALL_ID,
   AGREEMENT_AND_CERTAINTY_ID,
@@ -23,7 +25,6 @@ import {
   stepBoard,
   structureDefinitionSchema,
   surfaceSchema,
-  zoneSchema,
   type StructureInput,
 } from '../src/index.js';
 

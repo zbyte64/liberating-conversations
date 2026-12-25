@@ -13,7 +13,8 @@
  */
 import { SPIRAL_JOURNAL_BOARD_SVG, SPIRAL_PAGE_BOARD_SVG } from './boards/spiral-journal.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StructureInput } from './schema.js';
 
 /** Canonical Liberating Structures page for Spiral Journal. */
 export const SPIRAL_JOURNAL_URL = 'https://www.liberatingstructures.com/spiral-journal';

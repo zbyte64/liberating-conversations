@@ -1,8 +1,8 @@
 /**
  * The resolved structure plan schema (ADR 0040 §2): the shape a host receives in `start`,
- * `proposeString` and `changeNext` commands, and the shape a string file records. The engine
- * stays structure-agnostic; this schema lives beside the definitions so hosts can check every
- * plan before handing it to the engine.
+ * `proposeString`, `changeNext` and `proposeProcessChange` commands, and the shape an LS
+ * string file records. The engine stays structure-agnostic; it derives its plan types from
+ * this schema, and every transport validates a plan against it.
  */
 import { z } from 'zod';
 
@@ -10,18 +10,20 @@ import {
   artifactIdSchema,
   boardIdSchema,
   boardSchema,
+  consentTempoIssue,
+  type DeepReadonly,
   expansionSchema,
   gridColumnSchema,
   gridRowsSchema,
   gridScaleSchema,
-  consentTempoIssue,
   gridWriteSchema,
   stepVisibilitySchema,
   teamConditionSchema,
   tempoSchema,
   zoneSchema,
-} from './schema.js';
+} from './structure-schema.js';
 
+/** Step ids are lower-case kebab-case (`solo`, `pair-share`). */
 const stepIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,31}$/, 'step ids are lower-case kebab-case');
@@ -32,7 +34,7 @@ const planAttributionSchema = z.object({
   note: z.string().min(1).max(400).optional(),
 });
 
-const groupingPlanSchema = z.object({
+export const groupingPlanSchema = z.object({
   kind: z.enum([
     'solo',
     'pairs',
@@ -63,12 +65,13 @@ const planSlotsSchema = z
       prefix: z.string().min(1).max(60).optional(),
     }),
   )
-  .max(8);
+  .max(8)
+  .readonly();
 
-const gridPlanSchema = z
+export const gridPlanSchema = z
   .object({
     rows: gridRowsSchema,
-    columns: z.array(gridColumnSchema).min(1).max(8),
+    columns: z.array(gridColumnSchema).min(1).max(8).readonly(),
     scale: gridScaleSchema.optional(),
     write: gridWriteSchema,
   })
@@ -86,7 +89,7 @@ const gridPlanSchema = z
     message: 'own-row and others-rows need people rows',
   });
 
-const artifactPlanSchema = z.object({
+export const artifactPlanSchema = z.object({
   id: artifactIdSchema,
   kind: z.enum([
     'none',
@@ -125,11 +128,13 @@ const artifactPlanSchema = z.object({
     )
     .min(1)
     .max(3)
+    .readonly()
     .optional(),
   questions: z
     .array(z.object({ id: artifactIdSchema, label: z.string().min(1).max(160) }))
     .min(1)
     .max(12)
+    .readonly()
     .optional(),
   total: z.enum(['sum', 'difference']).optional(),
   anonymous: z.literal(true).optional(),
@@ -137,6 +142,7 @@ const artifactPlanSchema = z.object({
     .array(z.object({ id: artifactIdSchema, label: z.string().min(1).max(64) }))
     .min(2)
     .max(8)
+    .readonly()
     .optional(),
   consent: z.literal(true).optional(),
   topic: z.literal(true).optional(),
@@ -150,17 +156,18 @@ const artifactPlanSchema = z.object({
   writer: z.enum(['facilitator', 'role']).optional(),
   hiddenFrom: z.enum(['client', 'role']).optional(),
   readOnly: z.boolean().optional(),
-  axes: z.array(artifactIdSchema).min(1).max(4).optional(),
+  axes: z.array(artifactIdSchema).min(1).max(4).readonly().optional(),
   between: artifactIdSchema.optional(),
   relations: z
     .array(z.enum(['knows', 'influences', 'advises', 'depends-on']))
     .max(3)
+    .readonly()
     .optional(),
-  statuses: z.array(z.string()).max(4).optional(),
+  statuses: z.array(z.string()).max(4).readonly().optional(),
   marker: z.enum(['author', 'group']).optional(),
-  zones: z.array(zoneSchema).max(12).optional(),
-  carryStatus: z.array(z.string()).max(4).optional(),
-  dropStatus: z.array(z.string()).max(4).optional(),
+  zones: z.array(zoneSchema).max(12).readonly().optional(),
+  carryStatus: z.array(z.string()).max(4).readonly().optional(),
+  dropStatus: z.array(z.string()).max(4).readonly().optional(),
   multiple: z.boolean().optional(),
   versioned: z.boolean().optional(),
   review: z.boolean().optional(),
@@ -169,25 +176,32 @@ const artifactPlanSchema = z.object({
     .array(z.enum(['lazy-consent']))
     .min(1)
     .max(4)
+    .readonly()
     .optional(),
   retires: z.boolean().optional(),
   grid: gridPlanSchema.optional(),
 });
 
-const surfacePlanSchema = z.object({
+export const timerPlanSchema = z.object({
+  pausable: z.boolean(),
+  extendable: z.boolean(),
+  skippable: z.boolean(),
+});
+
+export const surfacePlanSchema = z.object({
   component: z.string().min(1).max(64),
-  artifacts: z.array(artifactIdSchema).max(8).optional(),
+  artifacts: z.array(artifactIdSchema).max(8).readonly().optional(),
   board: boardIdSchema.optional(),
   pages: z.literal(true).optional(),
   direction: z.enum(['down', 'up', 'left']).optional(),
-  highlight: z.array(z.string()).max(8).optional(),
-  drawingsFrom: z.array(artifactIdSchema).min(1).max(4).optional(),
+  highlight: z.array(z.string()).max(8).readonly().optional(),
+  drawingsFrom: z.array(artifactIdSchema).min(1).max(4).readonly().optional(),
   weaveFrom: stepIdSchema.optional(),
   activeZone: z.string().min(1).max(32).optional(),
   readOnly: z.boolean().optional(),
 });
 
-const stepPlanSchema = z.object({
+export const stepPlanSchema = z.object({
   id: stepIdSchema,
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(600),
@@ -196,13 +210,7 @@ const stepPlanSchema = z.object({
   grouping: groupingPlanSchema,
   durationMs: z.number().int().min(1_000),
   rounds: z.number().int().min(1).max(20).default(1),
-  timer: z
-    .object({
-      pausable: z.boolean(),
-      extendable: z.boolean(),
-      skippable: z.boolean(),
-    })
-    .optional(),
+  timer: timerPlanSchema.optional(),
   tempo: tempoSchema.optional(),
   visibility: stepVisibilitySchema.optional(),
   roles: z
@@ -252,7 +260,7 @@ const stepPlanSchema = z.object({
     .optional(),
   recordDecisions: artifactIdSchema.optional(),
   surface: surfacePlanSchema.optional(),
-  artifacts: z.array(artifactPlanSchema).max(8).default([]),
+  artifacts: z.array(artifactPlanSchema).max(8).readonly().default([]),
 });
 
 /** One structure plan as a host or string file receives it. */
@@ -262,7 +270,7 @@ export const structurePlanSchema = z
     title: z.string().min(1).max(80),
     summary: z.string().min(1).max(400),
     promise: z.string().min(1).max(160).optional(),
-    tips: z.array(z.string().min(1).max(240)).max(3).optional(),
+    tips: z.array(z.string().min(1).max(240)).max(3).readonly().optional(),
     tends: z
       .array(teamConditionSchema)
       .min(1)
@@ -270,6 +278,7 @@ export const structurePlanSchema = z
       .refine((conditions) => new Set(conditions).size === conditions.length, {
         message: 'tends must be unique',
       })
+      .readonly()
       .optional(),
     invitation: z.string().min(1).max(600),
     attribution: planAttributionSchema,
@@ -287,8 +296,9 @@ export const structurePlanSchema = z
       .refine((boards) => new Set(boards.map((board) => board.id)).size === boards.length, {
         message: 'board ids must be unique',
       })
+      .readonly()
       .optional(),
-    steps: z.array(stepPlanSchema).min(1).max(24),
+    steps: z.array(stepPlanSchema).min(1).max(24).readonly(),
   })
   .superRefine((plan, ctx) => {
     for (const [index, step] of plan.steps.entries()) {
@@ -404,4 +414,10 @@ export const structurePlanSchema = z
     description: 'A resolved structure plan a host runs: the summary and boards its steps need.',
   });
 
-export type StructurePlanData = z.infer<typeof structurePlanSchema>;
+export type GroupingPlan = DeepReadonly<z.infer<typeof groupingPlanSchema>>;
+export type GridPlan = DeepReadonly<z.infer<typeof gridPlanSchema>>;
+export type ArtifactPlan = DeepReadonly<z.infer<typeof artifactPlanSchema>>;
+export type SurfacePlan = DeepReadonly<z.infer<typeof surfacePlanSchema>>;
+export type TimerPlan = DeepReadonly<z.infer<typeof timerPlanSchema>>;
+export type StepPlan = DeepReadonly<z.infer<typeof stepPlanSchema>>;
+export type StructurePlan = DeepReadonly<z.infer<typeof structurePlanSchema>>;

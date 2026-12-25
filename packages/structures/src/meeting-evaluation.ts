@@ -8,7 +8,8 @@
  */
 import { gridBoard } from './board-generators.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StructureInput } from './schema.js';
 
 /** The structure id used in sessions, strings and exports. */
 export const MEETING_EVALUATION_ID = 'meeting-evaluation';

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@libcon/engine": "workspace:*",
+    "@libcon/protocol": "workspace:*",
     "@libcon/structures": "workspace:*"
   },
   "devDependencies": {

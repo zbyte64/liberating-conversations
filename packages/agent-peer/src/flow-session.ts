@@ -45,10 +45,10 @@ import {
   migrateLegacyTempoOverrides,
   plansFor,
   resolveStructure,
-  structurePlanSchema,
   type LsString,
   type StructureDefinition,
 } from '@libcon/structures';
+import { structurePlanSchema, type StructurePlan } from '@libcon/protocol';
 
 import { trace } from './diagnostics.js';
 import {
@@ -306,19 +306,12 @@ function durationScaleOf(
   return undefined;
 }
 
-/** Check one plan: schema-valid, and a library id must match the library up to overrides. */
+/** Check one plan's semantics: a library id must match the library up to overrides. */
 function checkStructurePlan(
-  input: unknown,
+  plan: StructurePlan,
   string?: LsStringPlan,
   entry?: LsStringPlan['steps'][number],
 ): string | undefined {
-  const parsed = structurePlanSchema.safeParse(input);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const where = issue?.path.length ? `${issue.path.join('.')}: ` : '';
-    return `invalid structure plan: ${where}${issue?.message ?? 'malformed'}`;
-  }
-  const plan = parsed.data;
   const planBytes = boardsBytes(plan.boards ?? []);
   if (planBytes > MAX_STRING_BOARD_BYTES) {
     return `the plan's boards total ${planBytes} bytes, over the ${MAX_STRING_BOARD_BYTES}-byte limit`;
@@ -381,7 +374,7 @@ function boardBudgetIssue(
     : undefined;
 }
 
-/** Validate every plan a command carries (`start`, `proposeString`, `changeNext`). */
+/** Check the semantic plan rules a command carries (`start`, `proposeString`, `changeNext`). */
 export function checkCommandPlans(state: SessionState, command: Command): string | undefined {
   if (command.type === 'start') {
     if (command.string === undefined) return undefined;

@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-import { zoneSchema } from './schema.js';
+import { zoneSchema } from '@libcon/protocol';
 
 /** True for a real calendar date written `YYYY-MM-DD`. */
 function isCalendarDate(value: string): boolean {
