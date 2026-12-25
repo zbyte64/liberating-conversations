@@ -109,7 +109,7 @@ carries the state host, its deputy and the rest of the room through a host loss.
 
 | `type`                  | Fields                                  | Sent by                     | Meaning                                                                                                         |
 | ----------------------- | --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command. `payload` is a `Command` object (see below), validated at the boundary.                       |
+| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command. `payload` is a `Command` object (see below), validated at the boundary.                        |
 | `flow-event`            | `events: [SequencedEvent]`              | state host → room           | Committed events, in seq order.                                                                                 |
 | `flow-snapshot-request` | `afterSeq`                              | peer → state host           | "Send me the state; I am behind."                                                                               |
 | `flow-snapshot`         | `snapshot: { seq, at, state }`          | state host → peer / room    | The whole state.                                                                                                |

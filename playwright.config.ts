@@ -25,7 +25,8 @@ export default defineConfig({
   testDir: './e2e',
   // Random by design: run with `pnpm fuzz`. Pinned fuzz cases (`e2e/fuzz/cases.spec.ts`) stay in.
   // The gallery spec needs the dev server (`playwright.gallery.config.ts`, `pnpm e2e:gallery`).
-  testIgnore: ['**/fuzz/random.spec.ts', '**/gallery.spec.ts'],
+  // Vitest files (`*.test.ts`, e.g. the fuzz probe helpers) are not Playwright specs.
+  testIgnore: ['**/fuzz/random.spec.ts', '**/gallery.spec.ts', '**/*.test.ts'],
   fullyParallel: true,
   forbidOnly: Boolean(process.env['CI']),
   retries: process.env['CI'] ? 2 : 0,
