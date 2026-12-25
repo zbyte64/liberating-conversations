@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { useRoomControls } from '#lib/room-controls';
+
   import type { RoomState } from './environment';
 
   /**
@@ -15,24 +17,12 @@
     readonly nameMissing: boolean;
     readonly inviteArrival: boolean;
     readonly lobbyPatience: boolean;
-    readonly onNameChange?: (name: string) => void;
-    readonly onChooseRole?: (isHost: boolean) => void;
-    readonly onSubmit?: (event: SubmitEvent) => void;
   }
 
-  let {
-    room,
-    displaced,
-    removed,
-    isHost,
-    name,
-    nameMissing,
-    inviteArrival,
-    lobbyPatience,
-    onNameChange,
-    onChooseRole,
-    onSubmit,
-  }: Props = $props();
+  let { room, displaced, removed, isHost, name, nameMissing, inviteArrival, lobbyPatience }: Props =
+    $props();
+
+  const controls = useRoomControls();
 
   /** Focuses the element it is attached to when it mounts (a phase's one field). */
   function focusOnMount(node: HTMLElement): void {
@@ -41,7 +31,7 @@
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    onSubmit?.(event);
+    void controls.startForm(event);
   }
 </script>
 
@@ -95,7 +85,7 @@
           maxlength="64"
           value={name}
           autocomplete="nickname"
-          oninput={(event) => onNameChange?.(event.currentTarget.value)}
+          oninput={(event) => controls.setName(event.currentTarget.value)}
           {@attach focusOnMount}
         />
       </label>
@@ -115,7 +105,7 @@
               class:btn-outline={isHost}
               aria-pressed={!isHost}
               data-testid="join-button"
-              onclick={() => onChooseRole?.(false)}
+              onclick={() => controls.chooseRole(false)}
             >
               Join as a guest
             </button>
@@ -126,7 +116,7 @@
               class:btn-outline={!isHost}
               aria-pressed={isHost}
               data-testid="host-button"
-              onclick={() => onChooseRole?.(true)}
+              onclick={() => controls.chooseRole(true)}
             >
               Host the room
             </button>

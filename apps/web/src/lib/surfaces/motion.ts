@@ -1,25 +1,16 @@
 /**
  * The motion grammar (catalog §2.3, VISUAL_LIBRARIES.md §4.2): only state changes move
  * things, every glide uses one curve, and `prefers-reduced-motion` is read here and nowhere
- * else. A view change goes through `transition()`, which lets Motion glide every
- * `[data-layout-id]` card from where it was to where the new view puts it — or, under
- * reduced motion, applies the change instantly and briefly highlights what moved.
+ * else. A view change goes through `useLayoutMotion` (`layout-motion.svelte.ts`), which
+ * measures where every `[data-layout-id]` card sat before the update and glides it to where
+ * the new view puts it — or, under reduced motion, briefly highlights what moved.
  *
  * The surfaces' own moments live here too, each started by the state change behind it: the
  * Chatterfall release cascade, the 15% share flip and its fly to the wall, the Impromptu
  * partner shuffle, and auto-animate for small lists that are not note cards.
  */
 import autoAnimate from '@formkit/auto-animate';
-import {
-  animate,
-  animateLayout,
-  flushLayoutSnapshots,
-  motionValue,
-  stagger,
-  styleEffect,
-  type AnimationOptions,
-} from 'motion';
-import { flushSync } from 'svelte';
+import { animate, motionValue, stagger, styleEffect, type AnimationOptions } from 'motion';
 import type { Attachment } from 'svelte/attachments';
 
 import { CASCADE_LAND_S, cascadeStep, type MotionKind } from './motion-kind';
@@ -49,33 +40,6 @@ let reduceQuery: MediaQueryList | undefined;
 export function reducedMotion(): boolean {
   reduceQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
   return reduceQuery.matches || document.documentElement.hasAttribute('data-calm');
-}
-
-/**
- * Apply a view change; animate it as `kind` says, or flash what moved under reduced motion.
- * Synchronous either way: the caller's next line sees the new view and the new DOM.
- */
-export function transition(scope: Element | null, update: () => void, kind: MotionKind): void {
-  if (kind === 'none' || scope === null) {
-    update();
-    return;
-  }
-  if (reducedMotion()) {
-    const before = layoutRects(scope);
-    update();
-    flushSync();
-    flashChanged(scope, before);
-    return;
-  }
-  animateLayout(
-    scope,
-    () => {
-      update();
-      flushSync();
-    },
-    GRAMMAR[kind],
-  );
-  flushLayoutSnapshots(); // snapshot + update + commit now, not on the next microtask
 }
 
 /** Where each `[data-layout-id]` card sits now, for `glideMoved` to measure a move against. */
@@ -110,9 +74,9 @@ function flash(elements: Iterable<HTMLElement>): void {
 }
 
 /**
- * A move inside one step (a mark that puts a card in another column): the cards that moved
- * glide from where they were, on the regroup grammar. Under reduced motion they flash instead.
- * A step change is `transition()`'s, not this one's.
+ * Glide every `[data-layout-id]` card that moved since `before` was measured on the regroup
+ * grammar; under reduced motion the moved cards flash instead. A step change measures in
+ * `useLayoutMotion` (`layout-motion.svelte.ts`), a move inside one step calls this directly.
  */
 export function glideMoved(scope: Element, before: Map<string, DOMRect>): void {
   if (reducedMotion()) {

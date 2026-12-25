@@ -25,6 +25,7 @@
   import { AGENT_TEXT_LIMIT } from '@libcon/agent-peer';
 
   import { agentPrompt } from '#lib/agent-prompt';
+  import { useRoomControls } from '#lib/room-controls';
   import type { KnockEntry } from '#lib/room-session';
   import { permissionWords } from '#lib/room/permission-words';
   import Door from '#lib/room/Door.svelte';
@@ -51,10 +52,6 @@
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
     readonly paused: string | null;
-    readonly onAdmit: (peerId: string, capabilities?: readonly string[]) => void;
-    readonly onDeny: (peerId: string) => void;
-    /** Sends one instruction; resolves to an error message, or null on success. */
-    readonly onSend: (agentName: string, text: string) => Promise<string | null>;
   }
 
   let {
@@ -67,10 +64,9 @@
     knocks,
     engineKnock,
     paused,
-    onAdmit,
-    onDeny,
-    onSend,
   }: Props = $props();
+
+  const controls = useRoomControls();
 
   let agentName = $state('Agent');
   const prompt = $derived(agentPrompt({ origin, invite, name: agentName }));
@@ -111,7 +107,7 @@
     sending = { ...sending, [agent]: true };
     let error: string | null;
     try {
-      error = await onSend(agent, text);
+      error = await controls.sendInstruction(agent, text);
     } catch (caught) {
       error = caught instanceof Error ? caught.message : 'Could not send the instruction.';
     } finally {
@@ -220,15 +216,7 @@
     {/if}
 
     {#if knocks.length > 0}
-      <Door
-        {knocks}
-        {engineKnock}
-        {onAdmit}
-        {onDeny}
-        {paused}
-        {started}
-        headingId="agent-lobby-heading"
-      />
+      <Door {knocks} {engineKnock} {paused} {started} headingId="agent-lobby-heading" />
     {/if}
 
     {#if agents.length === 0}

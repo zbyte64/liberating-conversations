@@ -3,6 +3,7 @@
   import { DoorOpen } from '@lucide/svelte';
   import type { CapabilityName } from '@libcon/engine';
 
+  import { useRoomControls } from '#lib/room-controls';
   import type { RoomState } from '#lib/room-session';
   import {
     agentKnockScopes,
@@ -20,8 +21,6 @@
     readonly engineKnock: (
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
-    readonly onAdmit: (peerId: string, capabilities?: readonly string[]) => void;
-    readonly onDeny: (peerId: string) => void;
     /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
     readonly paused?: string | null;
     /** A refusal of the last admission attempt (a knock whose socket had already left). */
@@ -35,13 +34,13 @@
   let {
     knocks,
     engineKnock,
-    onAdmit,
-    onDeny,
     paused = null,
     notice = null,
     headingId = 'lobby-heading',
     started = false,
   }: Props = $props();
+
+  const controls = useRoomControls();
 
   let section = $state<HTMLElement | null>(null);
   /** The knock being admitted, and where it sat, so focus can move once it leaves. */
@@ -77,7 +76,7 @@
 
   function admit(peerId: string, index: number, capabilities?: readonly CapabilityName[]): void {
     pendingFocus = { peerId, index };
-    onAdmit(peerId, capabilities);
+    void controls.admit(peerId, capabilities);
   }
 
   $effect(() => {
@@ -182,7 +181,7 @@
               type="button"
               class="btn btn-sm btn-outline"
               data-testid="deny"
-              onclick={() => onDeny(knock.peerId)}
+              onclick={() => void controls.deny(knock.peerId)}
             >
               Deny
             </button>

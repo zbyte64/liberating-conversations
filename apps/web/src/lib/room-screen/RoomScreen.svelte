@@ -3,7 +3,6 @@
   import { fly } from 'svelte/transition';
   import { quintOut } from 'svelte/easing';
 
-  import type { FlowView } from '@libcon/agent-peer';
   import { build as buildCommand } from '@libcon/engine';
   import type { Ledger } from '@libcon/structures';
 
@@ -18,9 +17,11 @@
   import StepComposer from '#lib/room/StepComposer.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
+  import { useLayoutMotion } from '#lib/surfaces/layout-motion.svelte';
   import { kindOf } from '#lib/surfaces/motion-kind';
-  import { reducedMotion, transition } from '#lib/surfaces/motion';
+  import { reducedMotion } from '#lib/surfaces/motion';
   import { setRoomActions } from '#lib/room-actions';
+  import { setRoomControls } from '#lib/room-controls';
   import {
     attachInkFlow,
     configureInkRoster,
@@ -56,6 +57,7 @@
     view,
     room,
     actions,
+    controls,
     clock,
     environment,
     sessionState = null,
@@ -66,39 +68,19 @@
     displaced = false,
     removed = false,
     rejoinClaimed = false,
-    restoreOn = false,
-    restored = null,
-    exportStatus = '',
-    lobbyNotice = '',
-    builderReady = true,
     isHost = undefined,
     name = undefined,
     nameMissing = false,
     inviteArrival = false,
-    personalLinks = [],
-    guestLinks = [],
-    adoptedDraft = null,
     agentThreads = {},
-    onNameChange,
-    onChooseRole,
-    onSubmitStart,
-    onAdmit,
-    onDeny,
-    onSendChat,
-    onSendInstruction,
-    onStartSession,
-    onInviteMember,
-    onInviteGuest,
-    onDecideProposal,
-    onKeepCopy,
-    onSaveHistory,
-    onSavingAllowed,
   }: RoomScreenProps = $props();
 
   // Everything a board or panel does goes through one context, set once at init from the
-  // `actions` prop: its closures read the reactive state when called.
+  // `actions` and `controls` props: their closures read the reactive state when called.
   // svelte-ignore state_referenced_locally
   setRoomActions(actions);
+  // svelte-ignore state_referenced_locally
+  setRoomControls(controls);
 
   /** One undo stack for the room; a step's actions are undone only within that step. */
   const undo = new UndoStack();
@@ -107,12 +89,19 @@
   /** The open overlay sheet, shared by the rail and the sheets. */
   const sheets = new SheetState();
 
-  /** The scope Motion measures when a view change moves cards (motion.ts `transition`). */
+  /** The scope Motion measures when a view change moves cards. */
   let surfaceRoot = $state<HTMLDivElement | null>(null);
 
-  /** The view actually on screen: a prop change glides to it through `transition`. */
-  // svelte-ignore state_referenced_locally
-  let shownView = $state<FlowView | null>(view);
+  /**
+   * A view change glides through the motion grammar: the old card positions are measured before
+   * the DOM updates, then the cards move to their new places once it has.
+   */
+  useLayoutMotion(
+    () => surfaceRoot,
+    () => view,
+    (previous, next) => (next === null ? 'none' : kindOf(previous, next)),
+  );
+
   /** When that view was measured, and the local clock the chrome renders countdowns with. */
   // svelte-ignore state_referenced_locally
   let measuredAt = $state(clock.now());
@@ -137,7 +126,6 @@
   let rejoinToast = $state(false);
   let runSheetTick = $state(0);
   let undoStep = '';
-  let localName = $state<string | null>(null);
   /** A ledger file the facilitator chose to bring into the coming run, and its one-line summary. */
   let ledgerSeed = $state<Ledger | null>(null);
   let ledgerImportSummary = $state('');
@@ -174,12 +162,12 @@
 
   /** This browser's peer id in the flow (the room's own after admission). */
   const ownPeerId = $derived(actions.ownPeerId || room.ownPeerId);
-  const doorName = $derived(localName ?? name ?? room.name);
+  const doorName = $derived(name ?? room.name);
   const doorIsHost = $derived(isHost ?? room.isHost);
   const hostIsAgent = $derived(
     roles?.entries.find((entry) => entry.peer === roles?.hostPeer)?.agent ?? false,
   );
-  const roleTitle = $derived(ownRoleTitle({ ownPeerId, view: shownView }));
+  const roleTitle = $derived(ownRoleTitle({ ownPeerId, view }));
 
   /** Mirrored knocks the engine lobby carries while this browser does not run the door. */
   const mirroredKnocks = $derived<readonly KnockEntry[]>(
@@ -203,8 +191,8 @@
 
   /** Agents this browser has seen, kept after the room removes one so its thread stays readable. */
   $effect(() => {
-    const roster = shownView?.roster ?? [];
-    if (!shownView) return;
+    const roster = view?.roster ?? [];
+    if (!view) return;
     const own = ownPeerId;
     // One member per display name before comparing: a bridge that dropped stays in the roster
     // (nothing removes a departed member), so a new bridge under the same name is a second
@@ -253,7 +241,7 @@
 
   const stage = $derived(
     stageModel({
-      view: shownView,
+      view,
       room,
       now: clockNow,
       wide,
@@ -343,9 +331,9 @@
    */
   $effect(() => {
     const active =
-      shownView?.timerRunning === true ||
-      (shownView?.turn?.remainingMs ?? null) !== null ||
-      (shownView?.timeBox ?? null) !== null;
+      view?.timerRunning === true ||
+      (view?.turn?.remainingMs ?? null) !== null ||
+      (view?.timeBox ?? null) !== null;
     if (!active) return;
     const timer = setInterval(() => {
       const now = clock.now();
@@ -354,36 +342,16 @@
     return () => clearInterval(timer);
   });
 
-  /**
-   * A view change glides through the motion grammar; a new view restarts the local clock.
-   * `transition()` flushes synchronously (and snapshots layout before the update), which must
-   * happen outside Svelte's own effect flush: calling it inside the effect re-enters the
-   * scheduler and corrupts its dependency bookkeeping. Defer one microtask instead.
-   */
-  let transitionQueued = false;
+  /** A new view restarts the local clock the chrome renders countdowns with. */
   $effect(() => {
-    const next = view;
-    if (next === shownView || transitionQueued) return;
-    transitionQueued = true;
-    queueMicrotask(() => {
-      transitionQueued = false;
-      const latest = view;
-      if (latest === shownView) return;
-      transition(
-        surfaceRoot,
-        () => {
-          shownView = latest;
-        },
-        latest === null ? 'none' : kindOf(shownView, latest),
-      );
-      measuredAt = clock.now();
-      clockNow = clock.now();
-    });
+    void view;
+    measuredAt = clock.now();
+    clockNow = clock.now();
   });
 
   /** The step on screen as a key: a change to it is announced and moves focus to its title. */
   $effect(() => {
-    const active = shownView;
+    const active = view;
     if (!stage.flags.running || !active) return;
     const key = `${active.structureIndex}:${active.stepId}:${active.round}:${active.cohort?.myNode ?? ''}`;
     if (key === shownStep) return;
@@ -475,7 +443,7 @@
 
   /** One undo stack for the room; a step's actions are undone only within that step. */
   $effect(() => {
-    const step = `${shownView?.stepId ?? ''}:${shownView?.cohort?.myNode ?? ''}`;
+    const step = `${view?.stepId ?? ''}:${view?.cohort?.myNode ?? ''}`;
     if (step === undoStep) return;
     undoStep = step;
     undo.clear();
@@ -534,44 +502,8 @@
     if (undo.undo()) event.preventDefault();
   }
 
-  function handleNameChange(value: string): void {
-    localName = value;
-    onNameChange?.(value);
-  }
-
-  function admit(peerId: string, capabilities?: readonly string[]): void {
-    onAdmit?.(peerId, capabilities);
-  }
-  function deny(peerId: string): void {
-    onDeny?.(peerId);
-  }
-  function inviteMember(memberName: string, secret: string): void {
-    onInviteMember?.(memberName, secret);
-  }
-  function inviteGuest(
-    memberName: string,
-    artifactId: string,
-    readBack?: { readonly stepId: string; readonly artifactId: string },
-  ): void {
-    onInviteGuest?.(memberName, artifactId, readBack);
-  }
-  function decideProposal(decision: 'acceptProposal' | 'rejectProposal', proposalId: string): void {
-    onDecideProposal?.(decision, proposalId);
-  }
-  function startSession(seed?: Ledger): void {
-    onStartSession?.(seed);
-  }
   function openAgentSheet(): void {
     sheets.show('agent');
-  }
-  function keepCopy(on: boolean): void {
-    onKeepCopy?.(on);
-  }
-  function saveHistory(): void {
-    onSaveHistory?.();
-  }
-  function savingAllowed(allowed: boolean): void {
-    onSavingAllowed?.(allowed);
   }
 
   /** The ink picker follows the RoomActions context (the flow session, or a preview's sink). */
@@ -591,8 +523,8 @@
   });
 
   $effect(() => {
-    if (shownView === null) return;
-    configureInkRoster(ownPeerId, shownView.roster);
+    if (view === null) return;
+    configureInkRoster(ownPeerId, view.roster);
     attachInkFlow(inkFlow);
   });
 </script>
@@ -645,7 +577,7 @@
     >
       <span
         class="size-3 shrink-0 rounded-full"
-        style:background-color={NOTE_COLORS[colorIndexOf(own, shownView?.roster)] ?? NOTE_COLORS[0]}
+        style:background-color={NOTE_COLORS[colorIndexOf(own, view?.roster)] ?? NOTE_COLORS[0]}
         data-ink-owner={own}
         aria-hidden="true"
       ></span>
@@ -668,9 +600,9 @@
   {#if room.phase === 'admitted' && room.ownPeerId}
     <code hidden data-testid="own-peer-id">{room.ownPeerId}</code>
   {/if}
-  {#if stage.flags.sessionStage && shownView}
+  {#if stage.flags.sessionStage && view}
     <ProgressLine
-      view={shownView}
+      {view}
       timeLeft={stage.timer.liveTimeLeft}
       liveMs={stage.timer.liveMs}
       timeUp={stage.timer.timeUp}
@@ -722,8 +654,7 @@
     </div>
   {:else if degradation?.degraded}
     {@const hostPerson =
-      shownView?.roster.find((member) => member.peer === shownView?.roomHost)?.name ??
-      roles?.hostName}
+      view?.roster.find((member) => member.peer === view?.roomHost)?.name ?? roles?.hostName}
     <div
       role="alert"
       class="alert alert-warning alert-soft mt-2 text-sm"
@@ -747,12 +678,12 @@
   {#if room.connectionNote}
     <p class="mt-1 text-sm opacity-75" data-testid="connection-note">{room.connectionNote}</p>
   {/if}
-  {#if !room.isHost && restoreOn && restored !== null}
+  {#if !room.isHost && controls.restoreOn && controls.restored !== null}
     <p class="mt-1 text-sm opacity-75" data-testid="restored-session">
-      This device still has the session you last saw: {restored.state &&
-      typeof restored.state === 'object' &&
-      'stepTitle' in restored.state
-        ? String((restored.state as { stepTitle?: string }).stepTitle ?? '')
+      This device still has the session you last saw: {controls.restored.state &&
+      typeof controls.restored.state === 'object' &&
+      'stepTitle' in controls.restored.state
+        ? String((controls.restored.state as { stepTitle?: string }).stepTitle ?? '')
         : ''}
     </p>
   {/if}
@@ -781,9 +712,9 @@
 {/snippet}
 
 {#snippet consolePill()}
-  {#if shownView && stage.flags.showConsole}
+  {#if view && stage.flags.showConsole}
     <Console
-      view={shownView}
+      {view}
       timeUp={stage.timer.timeUp}
       expanded={sheets.open === 'console'}
       onToggle={() => sheets.toggle('console')}
@@ -792,19 +723,19 @@
 {/snippet}
 
 {#snippet composerNode()}
-  {#if shownView}
+  {#if view}
     <StepComposer
-      artifacts={shownView.artifacts}
+      artifacts={view.artifacts}
       {ownPeerId}
       visibility={stage.stepVisibility}
-      groupingKind={shownView.groupingKind}
+      groupingKind={view.groupingKind}
       stepKey={stage.promptKey}
-      routing={shownView.routing}
-      myCard={shownView.myCard}
-      roleHolders={shownView.roleHolders}
-      canFacilitate={shownView.canFacilitate}
-      openSeat={shownView.openSeats !== undefined}
-      nameOf={(peer) => shownView?.roster.find((member) => member.peer === peer)?.name ?? peer}
+      routing={view.routing}
+      myCard={view.myCard}
+      roleHolders={view.roleHolders}
+      canFacilitate={view.canFacilitate}
+      openSeat={view.openSeats !== undefined}
+      nameOf={(peer) => view?.roster.find((member) => member.peer === peer)?.name ?? peer}
       excludeArtifacts={stage.pinnedRole ? [stage.pinnedRole.artifactId] : []}
     />
   {/if}
@@ -817,7 +748,7 @@
 {/snippet}
 
 {#snippet promptNode()}
-  {#if running && shownView}
+  {#if running && view}
     <div class="prompt-strip-inner">
       {#key stage.promptKey}
         <div
@@ -825,7 +756,7 @@
           in:fly={{ y: 24, duration: reducedMotion() ? 0 : 360, easing: quintOut }}
         >
           <PromptCard
-            view={shownView}
+            {view}
             {ownPeerId}
             onMore={() => sheets.show('instructions')}
             planStep={stage.currentPlanStep}
@@ -833,7 +764,7 @@
           />
         </div>
       {/key}
-      {#if stage.facilitatorGuide && shownView.canFacilitate}
+      {#if stage.facilitatorGuide && view.canFacilitate}
         <FacilitatorCard guide={stage.facilitatorGuide} />
       {/if}
     </div>
@@ -841,10 +772,10 @@
 {/snippet}
 
 {#snippet preStartNode(mode: 'panel' | 'setup' | 'print')}
-  {#if shownView}
+  {#if view}
     <PreStart
       {mode}
-      view={shownView}
+      {view}
       {room}
       {environment}
       {wide}
@@ -853,11 +784,7 @@
       doorKnocks={stage.doorKnocks}
       {engineKnock}
       doorShut={degradation !== null}
-      {lobbyNotice}
       started={stage.flags.started}
-      {builderReady}
-      {adoptedDraft}
-      {personalLinks}
       inviteUrl={environment.inviteUrl}
       {runSheetString}
       {runSheetStructures}
@@ -865,11 +792,6 @@
       {ledgerImportSummary}
       {ledgerImportError}
       onChooseLedger={chooseLedger}
-      onStart={startSession}
-      onAdmit={admit}
-      onDeny={deny}
-      onInviteMember={inviteMember}
-      onDecideProposal={decideProposal}
       onOpenAgent={openAgentSheet}
       onPrintRunSheet={printRunSheetHandler}
     />
@@ -882,7 +804,7 @@
 
 {#snippet overlayNode()}
   <RoomOverlay
-    view={shownView}
+    {view}
     {room}
     {stage}
     {sheets}
@@ -893,11 +815,6 @@
     {exportEvents}
     {removed}
     doorShut={degradation !== null}
-    {lobbyNotice}
-    {restoreOn}
-    {exportStatus}
-    {personalLinks}
-    {guestLinks}
     {agentPeers}
     {agentKnocks}
     {agentThreads}
@@ -905,15 +822,6 @@
     {runSheetString}
     {runSheetStructures}
     {identity}
-    onAdmit={admit}
-    onDeny={deny}
-    {onSendChat}
-    {onSendInstruction}
-    onInviteMember={inviteMember}
-    onInviteGuest={inviteGuest}
-    onKeepCopy={keepCopy}
-    onSaveHistory={saveHistory}
-    onSavingAllowed={savingAllowed}
     onPrintRunSheet={printRunSheetHandler}
   />
 {/snippet}
@@ -940,13 +848,10 @@
       {nameMissing}
       {inviteArrival}
       {lobbyPatience}
-      onNameChange={handleNameChange}
-      onChooseRole={(role) => onChooseRole?.(role)}
-      onSubmit={(event) => onSubmitStart?.(event)}
     />
   {:else if preStart}
     {@render preStartNode('setup')}
-  {:else if shownView}
+  {:else if view}
     <div
       class="surface-root surface-fill flex min-h-0 flex-col"
       class:overflow-y-auto={stage.flags.exportInBoard}
@@ -958,7 +863,7 @@
         inert={stage.flags.cohortWaiting}
       >
         <FlowPanels
-          view={shownView}
+          {view}
           timeLeft={stage.timer.liveTimeLeft}
           {ownPeerId}
           head={promptNode}
@@ -975,11 +880,11 @@
             viewer={ownPeerId}
             {clock}
             roomId={environment.roomId}
-            historyOn={restoreOn}
-            savingAllowed={!shownView.localSavingDisabled}
-            status={exportStatus}
-            onSaveHistory={saveHistory}
-            onKeepCopy={keepCopy}
+            historyOn={controls.restoreOn}
+            savingAllowed={!view.localSavingDisabled}
+            status={controls.exportStatus}
+            onSaveHistory={() => void controls.saveHistory()}
+            onKeepCopy={(on) => controls.setKeepCopy(on)}
           />
         </div>
       {/if}
@@ -987,7 +892,7 @@
   {/if}
 </Stage>
 
-{#if preStart && shownView && room.isHost && runSheetString && runSheetStructures.length > 0}
+{#if preStart && view && room.isHost && runSheetString && runSheetStructures.length > 0}
   {@render preStartNode('print')}
 {/if}
 

@@ -10,6 +10,7 @@
   import OpenCommitments from '#lib/surfaces/OpenCommitments.svelte';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import ActivityLog from '#lib/ActivityLog.svelte';
+  import { useRoomControls } from '#lib/room-controls';
   import SessionExport from '#lib/SessionExport.svelte';
   import Sheet from '#lib/ui/Sheet.svelte';
   import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
@@ -26,7 +27,6 @@
   import PreStart from './PreStart.svelte';
   import type { SheetState, StageSheet } from './sheets.svelte';
   import type { StageModel } from './stage-model.js';
-  import type { GuestLink, PersonalLink } from './types.js';
 
   interface Props {
     readonly view: FlowView | null;
@@ -40,11 +40,6 @@
     readonly exportEvents: () => readonly SequencedEvent[];
     readonly removed: boolean;
     readonly doorShut: boolean;
-    readonly lobbyNotice: string;
-    readonly restoreOn: boolean;
-    readonly exportStatus: string;
-    readonly personalLinks: readonly PersonalLink[];
-    readonly guestLinks: readonly GuestLink[];
     readonly agentPeers: readonly AgentPeer[];
     readonly agentKnocks: readonly KnockEntry[];
     readonly agentThreads: Readonly<Record<string, readonly AgentThreadEntry[]>>;
@@ -57,19 +52,6 @@
       readonly structure: StructureDefinition;
     }[];
     readonly identity: Snippet<[boolean]>;
-    readonly onAdmit?: (peerId: string, capabilities?: readonly string[]) => void;
-    readonly onDeny?: (peerId: string) => void;
-    readonly onSendChat?: (text: string) => Promise<void> | void;
-    readonly onSendInstruction?: (agentName: string, text: string) => Promise<string | null>;
-    readonly onInviteMember?: (name: string, secret: string) => void;
-    readonly onInviteGuest?: (
-      name: string,
-      artifactId: string,
-      readBack?: { readonly stepId: string; readonly artifactId: string },
-    ) => void;
-    readonly onKeepCopy?: (on: boolean) => void;
-    readonly onSaveHistory?: () => void;
-    readonly onSavingAllowed?: (allowed: boolean) => void;
     readonly onPrintRunSheet?: () => void;
   }
 
@@ -85,11 +67,6 @@
     exportEvents,
     removed,
     doorShut,
-    lobbyNotice,
-    restoreOn,
-    exportStatus,
-    personalLinks,
-    guestLinks,
     agentPeers,
     agentKnocks,
     agentThreads,
@@ -97,17 +74,10 @@
     runSheetString,
     runSheetStructures,
     identity,
-    onAdmit,
-    onDeny,
-    onSendChat,
-    onSendInstruction,
-    onInviteMember,
-    onInviteGuest,
-    onKeepCopy,
-    onSaveHistory,
-    onSavingAllowed,
     onPrintRunSheet,
   }: Props = $props();
+
+  const controls = useRoomControls();
 
   const CHAT_PAUSED =
     'Chat is paused while the room reconnects to its host; lines would not reach everyone.';
@@ -139,12 +109,7 @@
     event.preventDefault();
     const text = draft;
     draft = '';
-    await onSendChat?.(text);
-  }
-
-  async function sendInstruction(agentName: string, text: string): Promise<string | null> {
-    if (!onSendInstruction) return 'Sending is not available in this room right now.';
-    return onSendInstruction(agentName, text);
+    await controls.sendChat(text);
   }
 </script>
 
@@ -209,9 +174,6 @@
     knocks={agentKnocks}
     {engineKnock}
     paused={doorShut ? LOBBY_PAUSED : null}
-    onAdmit={(peerId, capabilities) => onAdmit?.(peerId, capabilities)}
-    onDeny={(peerId) => onDeny?.(peerId)}
-    onSend={sendInstruction}
   />
 </Sheet>
 
@@ -227,10 +189,8 @@
     <Door
       knocks={stage.doorKnocks}
       {engineKnock}
-      onAdmit={(peerId, capabilities) => onAdmit?.(peerId, capabilities)}
-      onDeny={(peerId) => onDeny?.(peerId)}
       paused={doorShut ? LOBBY_PAUSED : null}
-      notice={lobbyNotice || null}
+      notice={controls.lobbyNotice || null}
       started={flags.started}
     />
   </div>
@@ -296,15 +256,16 @@
     {#if canAdmit && environment.roomKey !== null && environment.roomKey !== ''}
       <div class="mb-8 flex flex-col gap-6">
         <PersonalLinks
-          links={personalLinks}
-          onInvite={(name, secret) => onInviteMember?.(name, secret)}
+          links={controls.personalLinks}
+          onInvite={(name, secret) => controls.inviteMember(name, secret)}
         />
         <GuestLinks
           artifacts={stage.guestArtifacts}
           answerStepId={stage.guestAnswerStepId}
           readBackOptions={stage.guestReadBackOptions}
-          links={guestLinks}
-          onInvite={(name, artifactId, readBack) => onInviteGuest?.(name, artifactId, readBack)}
+          links={controls.guestLinks}
+          onInvite={(name, artifactId, readBack) =>
+            controls.inviteGuest(name, artifactId, readBack)}
         />
       </div>
     {/if}
@@ -366,11 +327,11 @@
         viewer={ownPeerId}
         {clock}
         roomId={environment.roomId}
-        historyOn={restoreOn}
+        historyOn={controls.restoreOn}
         savingAllowed={!view.localSavingDisabled}
-        status={exportStatus}
-        onSaveHistory={() => onSaveHistory?.()}
-        onKeepCopy={(on) => onKeepCopy?.(on)}
+        status={controls.exportStatus}
+        onSaveHistory={() => void controls.saveHistory()}
+        onKeepCopy={(on) => controls.setKeepCopy(on)}
       />
     {/if}
 
@@ -381,14 +342,14 @@
           type="checkbox"
           class="checkbox checkbox-sm mt-0.5"
           data-testid="restore-toggle"
-          checked={restoreOn}
-          onchange={(event) => onKeepCopy?.(event.currentTarget.checked)}
+          checked={controls.restoreOn}
+          onchange={(event) => controls.setKeepCopy(event.currentTarget.checked)}
         />
         <span>
           Keep a copy of this session on this device, so you can reopen it and save it to history
         </span>
       </label>
-      {#if restoreOn}
+      {#if controls.restoreOn}
         <p class="text-xs opacity-75" data-testid="keep-copy-on">
           A copy of this session is kept on this device.
         </p>
@@ -400,7 +361,7 @@
             class="checkbox checkbox-sm mt-0.5"
             data-testid="saving-consent"
             checked={!view.localSavingDisabled}
-            onchange={(event) => onSavingAllowed?.(event.currentTarget.checked)}
+            onchange={(event) => controls.setSavingAllowed(event.currentTarget.checked)}
           />
           <span>Allow everyone to keep a local copy of this session</span>
         </label>
