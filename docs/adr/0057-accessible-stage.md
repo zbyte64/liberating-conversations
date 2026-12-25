@@ -54,9 +54,11 @@ different strip can be given one later as an optional override; none does today.
 ### 4. Symbol cards
 
 A note of one to three emoji renders as a symbol card: its author's ink, the symbols drawn
-large. The composer gains a Symbols grid (feelings, answers, needs) where one tap posts such a
-note. This is a rendering rule over ordinary notes, so it needs no engine change and exports as
+large. This is a rendering rule over ordinary notes, so it needs no engine change and exports as
 the text it is.
+
+*Amended 2026-12-25:* the composer's Symbols grid (one tap posted a symbol note) was removed as
+redundant with the emoji button; an emoji-only note still renders as a symbol card.
 
 ### 5. Column view and calm mode are per-device choices
 

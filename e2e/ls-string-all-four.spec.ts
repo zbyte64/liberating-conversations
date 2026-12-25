@@ -226,7 +226,7 @@ test.describe('a string of all four structures in several browsers', () => {
         if (position === 0) {
           // Ada writes a note that must survive into later structures via the carry-over.
           await guests[0]?.page.getByTestId('note-input').first().fill('a note for the string');
-          await guests[0]?.page.getByTestId('save-note').first().click();
+          await guests[0]?.page.getByTestId('note-input').first().press('Enter');
         }
         // One script entry is consumed per advance: a round entry for each round, then the
         // step's next entry.

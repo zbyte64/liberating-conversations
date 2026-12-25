@@ -5,8 +5,8 @@ import { newRoom, openSheet, closeSheet, writeNote } from './helpers';
 /**
  * The accessible stage (ADR 0056, ADR 0057), end to end: one-tap answers on the step's prompt
  * card counted for the room without names, the phone's column view placing a card with
- * "Move to…" instead of a drag, a symbol card posted in one tap, and calm mode standing the
- * cards straight.
+ * "Move to…" instead of a drag, an emoji-only note drawn large as a symbol card, and calm mode
+ * standing the cards straight.
  */
 
 test.describe('the accessible stage', () => {
@@ -83,7 +83,7 @@ test.describe('the accessible stage', () => {
     }
   });
 
-  test('the Symbols grid posts a symbol card in one tap, and calm mode stands cards straight', async ({
+  test('an emoji-only note is a symbol card, and calm mode stands cards straight', async ({
     browser,
   }) => {
     test.setTimeout(120_000);
@@ -94,10 +94,8 @@ test.describe('the accessible stage', () => {
       await expect(page.getByTestId('step-title')).toBeVisible();
       await writeNote(page, 'End five minutes early');
 
-      await page.getByTestId('symbol-picker').first().click();
-      const choice = page.getByTestId('symbol-choice').first();
-      const symbol = (await choice.getAttribute('data-symbol')) ?? '';
-      await choice.click();
+      const symbol = '👍';
+      await writeNote(page, symbol);
       const symbolCard = page
         .getByTestId('note-card')
         .filter({ has: page.locator('.symbol-text') });

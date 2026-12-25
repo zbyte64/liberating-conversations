@@ -3,12 +3,14 @@
     ArtifactView,
     ChoiceView,
     DotCount,
+    FlowView,
     PlacementView,
     ScoreView,
     SealedView,
     SlotTally,
   } from '@libcon/agent-peer';
 
+  import ZonePrompt from '#lib/ZonePrompt.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import { budgetState, type BudgetDot } from '#lib/surfaces/budget';
   import type { InkMember } from '#lib/surfaces/board';
@@ -20,15 +22,17 @@
   import PlacementPanel from './artifact-panels/PlacementPanel.svelte';
   import { NoteExpansion } from './artifact-panels/note-expansion';
   import {
+    artifactGroups,
     artifactLabelOf,
-    shownArtifact,
+    inlineAnswerIds,
     type ArtifactVoteState,
     type ClusterGrouping,
   } from './artifact-panels/helpers';
 
   // What the current step collected, as cards on the board, by kind:
   //
-  // - `notes` — a sticky note: one line per person;
+  // - `notes` — a sticky note: one line per person; a one-answer note is written on the
+  //   person's own sticky (empty until they type), never in the dock;
   // - `list` — a short list: entries in the order they were added, each one can take a dot;
   // - `votes` — dot voting: each entry can take a dot (and the same click takes it back, which
   //   is the engine's own rule); the step's `allocation` is what limits a voter, and a `step`
@@ -37,7 +41,8 @@
   // - `choice` — one option per card, with consent outcomes (ADR 0035 §7, §12);
   // - `placement` — one labelled slider per axis per card (ADR 0035 §2).
   //
-  // Writing prose is not here: the step's composer sits in the anchor
+  // Every value of one declaration sits under one prompt head (`.prompt-stack`), one sticky per
+  // value, so a person's answer shows once. Other writing sits in the dock
   // (`room/StepComposer.svelte`). This dispatcher hands FlowView data and the hooks the page
   // passes to one panel per artifact kind. A value owned by a group is labelled by the group,
   // so nobody writes into another group's list by accident.
@@ -63,6 +68,13 @@
     readonly myDots?: readonly BudgetDot[];
     /** Resolves a peer id (a commitment helper) to a display name. */
     readonly nameOf?: (owner: string) => string;
+    /** Who sees what the step collects, for the own answer's audience line. */
+    readonly visibility: FlowView['visibility'];
+    readonly groupingKind?: FlowView['groupingKind'];
+    /** The step's routing: a routed build's cards are never written inline. */
+    readonly routing?: FlowView['routing'];
+    /** Identity of the sitting (`structureIndex:stepId:round`): a new one starts a fresh sticky. */
+    readonly stepKey: string;
   }
 
   let {
@@ -80,6 +92,10 @@
     roleHolders = [],
     myDots = [],
     nameOf = (owner) => owner,
+    visibility,
+    groupingKind,
+    routing,
+    stepKey,
   }: Props = $props();
 
   /** The shared clamp state of every card in the strip. */
@@ -90,6 +106,17 @@
 
   /** Notes artifacts whose cards a choice panel already draws once, with their options. */
   const choiceTargets = $derived(new Set(choices.map((choice) => choice.of)));
+
+  /** Each declaration's stickies under its one head, the person's own answer first. */
+  const groups = $derived(
+    artifactGroups(artifacts, choiceTargets, inlineAnswerIds(artifacts, routing, choices), {
+      peer: ownPeerId,
+      name:
+        artifacts.find((artifact) => artifact.owner === ownPeerId)?.ownerName ??
+        roster?.find((member) => member.peer === ownPeerId)?.name ??
+        'You',
+    }),
+  );
 
   /** The votes artifact of this step, when it is still sealed. */
   const sealedVotes = $derived(sealed.find((entry) => entry.kind === 'votes'));
@@ -105,20 +132,52 @@
   });
 </script>
 
-{#each artifacts as artifact, index (artifact.artifactId + ':' + artifact.owner + ':' + index)}
-  {#if shownArtifact(artifact, choiceTargets)}
-    {@const groupId = `${artifact.artifactId}:${artifact.owner}:${index}`}
-    <ArtifactPanel
-      {artifact}
-      {groupId}
+{#each groups as group (group.artifactId)}
+  <section
+    class="prompt-stack artifact-group"
+    aria-labelledby={`zone-prompt-${group.artifactId}`}
+    data-testid="artifact-group"
+    data-artifact={group.artifactId}
+  >
+    <ZonePrompt
       {structureId}
-      {votes}
-      {ownPeerId}
-      {roster}
-      {nameOf}
-      {expansion}
+      groupId={group.artifactId}
+      label={group.label}
+      count={group.count}
+      testId="artifact-label"
     />
-  {/if}
+    <div class="artifact-notes">
+      {#if group.own !== undefined}
+        {#key stepKey}
+          <ArtifactPanel
+            artifact={group.own}
+            groupId={`${group.artifactId}:own`}
+            inline
+            {visibility}
+            {groupingKind}
+            {votes}
+            {ownPeerId}
+            {roster}
+            {nameOf}
+            {expansion}
+          />
+        {/key}
+      {/if}
+      {#each group.values as value (value.key)}
+        <ArtifactPanel
+          artifact={value.artifact}
+          groupId={value.key}
+          {visibility}
+          {groupingKind}
+          {votes}
+          {ownPeerId}
+          {roster}
+          {nameOf}
+          {expansion}
+        />
+      {/each}
+    </div>
+  </section>
 {/each}
 
 {#each choices as choice (choice.artifactId)}
@@ -163,3 +222,23 @@
 {/each}
 
 <DotsPanel {votes} {sealedVotes} {artifacts} {slotTallies} />
+
+<style>
+  /* A declaration's stickies take the board's whole row under their head and wrap side by
+   * side, so every answer to one prompt reads as one stack; the column view keeps one column. */
+  .artifact-group {
+    grid-column: 1 / -1;
+  }
+  .artifact-notes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1rem 1.25rem;
+    min-width: 0;
+  }
+  :global(.artifacts-column) .artifact-notes {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+</style>

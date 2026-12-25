@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   artifactCount,
+  artifactGroups,
   artifactLabelOf,
   choiceWriterLabel,
   clusterMemberKey,
@@ -10,6 +11,7 @@ import {
   clusterMemberTiltKey,
   dotEntriesOf,
   dotsOn,
+  inlineAnswerIds,
   myDotsOn,
   optionLabel,
   percent,
@@ -96,6 +98,63 @@ describe('artifact strip filtering', () => {
     expect(artifactLabelOf(artifacts, 'dots')).toBe('Vote');
     expect(artifactLabelOf(artifacts, 'panel')).toBe('panel');
     expect(artifactLabelOf(artifacts, 'missing')).toBe('missing');
+  });
+});
+
+describe('one-answer notes written on the own sticky', () => {
+  const me = { peer: 'ada', name: 'Ada' };
+
+  it('writes inline only a plain one-answer participant note', () => {
+    const inline = inlineAnswerIds(
+      [
+        artifact({ artifactId: 'plain' }),
+        artifact({ artifactId: 'many', multiple: true }),
+        artifact({ artifactId: 'slotted', slots: [{ id: 's', label: 'S' }] }),
+        artifact({ artifactId: 'prefixed', prefix: 'We ' }),
+        artifact({ artifactId: 'hung', attachTo: 'plain' }),
+        artifact({ artifactId: 'role', writer: 'role' }),
+        artifact({ artifactId: 'room', scope: 'group' }),
+        artifact({ artifactId: 'picked' }),
+        artifact({ artifactId: 'routed' }),
+      ],
+      { action: 'build', of: 'routed' } as never,
+      [{ of: 'picked' }],
+    );
+    expect([...inline]).toEqual(['plain']);
+  });
+
+  it('gives me an empty sticky first when only others have answered', () => {
+    const [group] = artifactGroups(
+      [artifact({ owner: 'bo', ownerName: 'Bo', label: 'Answer', declarationLabel: 'My answer' })],
+      new Set(),
+      new Set(['notes-1']),
+      me,
+    );
+    expect(group?.label).toBe('My answer');
+    expect(group?.own).toMatchObject({ owner: 'ada', ownerName: 'Ada', text: '' });
+    expect(group?.own?.noteId).toBeUndefined();
+    expect(group?.values.map((value) => value.artifact.owner)).toEqual(['bo']);
+    expect(group?.count).toBe(1);
+  });
+
+  it('draws my answer born here once, as my own sticky', () => {
+    const mine = artifact({ noteId: 'n1', text: 'mine' });
+    const [group] = artifactGroups(
+      [mine, artifact({ owner: 'bo', noteId: 'n2' })],
+      new Set(),
+      new Set(['notes-1']),
+      me,
+    );
+    expect(group?.own).toBe(mine);
+    expect(group?.values.map((value) => value.artifact.noteId)).toEqual(['n2']);
+    expect(group?.count).toBe(2);
+  });
+
+  it('keeps a carried answer read-only and starts a fresh sticky beside it', () => {
+    const carried = artifact({ noteId: 'n0', text: 'earlier', bornStepId: 'step-0' });
+    const [group] = artifactGroups([carried], new Set(), new Set(['notes-1']), me);
+    expect(group?.own?.text).toBe('');
+    expect(group?.values.map((value) => value.artifact)).toEqual([carried]);
   });
 });
 

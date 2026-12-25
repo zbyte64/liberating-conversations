@@ -1,36 +1,38 @@
 <script lang="ts">
-  import type { ArtifactView } from '@libcon/agent-peer';
+  import type { ArtifactView, FlowView } from '@libcon/agent-peer';
 
   import { build } from '@libcon/engine';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
-  import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget, valueNoteId } from '#lib/prompt-answers';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import { canAddOn, formatPoints } from '#lib/surfaces/budget';
   import OwnCardEditor from '#lib/room/OwnCardEditor.svelte';
   import { canEditOwnCard } from '#lib/room/composer';
   import { useRoomActions } from '#lib/room-actions';
+  import { longPressTip } from '#lib/ui/tip';
 
-  import {
-    artifactCount,
-    dotsOn,
-    myDotsOn,
-    pointsOnEntry,
-    voteTargetOf,
-    type ArtifactVoteState,
-  } from './helpers';
+  import { dotsOn, myDotsOn, pointsOnEntry, voteTargetOf, type ArtifactVoteState } from './helpers';
   import NoteText from './NoteText.svelte';
+  import OwnAnswerFace from './OwnAnswerFace.svelte';
   import type { NoteExpansion } from './note-expansion';
 
-  /** One artifact of the step's strip: a note, a commitment, or a list, plus its vote control. */
+  /**
+   * One value of the step: a note, a commitment or a list, each a sticky with its author in the
+   * foot and its reactions on it, plus its vote control. The prompt head it answers is the
+   * group's (`ArtifactPanels`); this person's own one-answer note is written on its face.
+   */
   interface Props {
     readonly artifact: ArtifactView;
     /** The identity of this card in the strip (`artifactId:owner:index`). */
     readonly groupId: string;
-    /** The running structure, so the prompt card carries its category. */
-    readonly structureId: string;
+    /** True for this person's own one-answer note, written on its face (`OwnAnswerFace`). */
+    readonly inline?: boolean;
+    readonly visibility: FlowView['visibility'];
+    readonly groupingKind?: FlowView['groupingKind'];
     readonly votes: ArtifactVoteState;
     readonly ownPeerId: string;
     /** The room's replicated roster, for the author inks (names match cluster members). */
@@ -40,8 +42,18 @@
     readonly expansion: NoteExpansion;
   }
 
-  let { artifact, groupId, structureId, votes, ownPeerId, roster, nameOf, expansion }: Props =
-    $props();
+  let {
+    artifact,
+    groupId,
+    inline = false,
+    visibility,
+    groupingKind,
+    votes,
+    ownPeerId,
+    roster,
+    nameOf,
+    expansion,
+  }: Props = $props();
 
   const actions = useRoomActions();
 
@@ -52,29 +64,39 @@
   let ownEditor = $state<{ startEditing: () => void } | undefined>(undefined);
 </script>
 
+{#snippet owner()}
+  {#if artifact.scope === 'group'}
+    <!-- A group's owners are a list: the foot shows what fits, the tip the whole of it. -->
+    <span
+      class="owner-tip tip"
+      data-tip={artifact.ownerName}
+      data-tip-align="start"
+      {@attach longPressTip}
+    >
+      <span class="note-author" data-testid="artifact-owner">{artifact.ownerName}</span>
+    </span>
+  {:else}
+    <span class="note-author" data-testid="artifact-owner">{artifact.ownerName}</span>
+  {/if}
+{/snippet}
+
 <section
-  class="artifact flex min-w-0 flex-col gap-4"
-  aria-labelledby={`zone-prompt-${groupId}`}
-  data-testid="artifact"
+  class="artifact flex min-w-0 flex-col gap-2"
+  data-testid={inline && artifact.text === '' ? 'own-answer' : 'artifact'}
   data-artifact={artifact.artifactId}
   data-kind={artifact.kind}
 >
-  <ZonePrompt
-    {structureId}
-    {groupId}
-    label={artifact.label}
-    count={artifactCount(artifact)}
-    testId="artifact-label"
-  >
-    {#if artifact.scope === 'participant'}
-      <span data-testid="artifact-owner">{artifact.ownerName}</span>
-    {:else if artifact.scope === 'group' && artifact.ownerName}
-      <span data-testid="artifact-owner">— {artifact.ownerName}</span>
-    {/if}
-    <RelayedBy name={artifact.relayedBy} block />
-  </ZonePrompt>
-
-  {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
+  {#if inline}
+    <OwnAnswerFace
+      declaration={artifact}
+      card={artifact.text !== '' ? artifact : undefined}
+      {ownPeerId}
+      ownerName={artifact.ownerName}
+      {roster}
+      {visibility}
+      {groupingKind}
+    />
+  {:else if artifact.kind === 'notes' || artifact.kind === 'commitment'}
     {#if artifact.text}
       {@const valueSymbols = symbolsOf(artifact.text)}
       {@const ownEditable = canEditOwnCard(artifact, ownPeerId)}
@@ -148,11 +170,15 @@
           </button>
         {/if}
         <footer class="note-foot">
-          <span class="note-author">{artifact.ownerName}</span>
+          {@render owner()}
           <RelayedBy name={artifact.relayedBy} />
           {#if artifact.held}
             <AudienceTag audience="you" />
           {/if}
+          <NoteReactions
+            target={noteTarget(artifact.noteId ?? valueNoteId(artifact.artifactId, artifact.owner))}
+            about={artifact.ownerName}
+          />
         </footer>
       </article>
     {:else}
@@ -255,7 +281,11 @@
           >
             <NoteText text={entry} expandKey={entryKey} {expansion} />
             <footer class="note-foot">
-              <span class="note-author">{artifact.ownerName}</span>
+              {@render owner()}
+              <NoteReactions
+                target={noteTarget(valueNoteId(artifact.artifactId, artifact.owner, position))}
+                about={artifact.ownerName}
+              />
             </footer>
           </li>
         {/each}
@@ -325,6 +355,29 @@
 </section>
 
 <style>
+  /* A note's section is the note's width; a list lays its entries out side by side. */
+  .artifact {
+    width: min(100%, var(--note-w));
+  }
+  .artifact[data-kind='list'],
+  :global(.artifacts-column) .artifact {
+    width: 100%;
+  }
+  .artifact[data-kind='list'] :global([data-testid='artifact-entries']) {
+    flex-flow: row wrap;
+    gap: 1rem;
+    align-items: flex-start;
+  }
+  :global(.artifacts-column) .artifact[data-kind='list'] :global([data-testid='artifact-entries']) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* The owner list shrinks to what fits the foot and never wraps it. */
+  .owner-tip {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+  }
   .artifact-vote {
     color: var(--color-base-content);
     background: transparent;

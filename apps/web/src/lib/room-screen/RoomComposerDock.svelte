@@ -7,7 +7,8 @@
 
   /**
    * The running step's writing dock: the step composer for whichever declared artifacts take
-   * words, with a pinned card excluded because it takes no anchor composer.
+   * words, with a pinned card excluded because it takes no anchor composer, and one-answer
+   * notes excluded because each person writes those on their own sticky (`ArtifactPanels`).
    */
   interface Props {
     readonly view: FlowView;
@@ -30,5 +31,8 @@
   canFacilitate={view.canFacilitate}
   openSeat={view.openSeats !== undefined}
   nameOf={(peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer}
-  excludeArtifacts={stage.pinnedRole ? [stage.pinnedRole.artifactId] : []}
+  excludeArtifacts={[
+    ...(stage.pinnedRole ? [stage.pinnedRole.artifactId] : []),
+    ...stage.inlineAnswers,
+  ]}
 />

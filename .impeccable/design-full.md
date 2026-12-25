@@ -342,6 +342,17 @@ text. A step with nothing to write shows one "Read-only in this step." line, not
 Disabled fields are inert: field ground, a faint outline, muted text, never a white sheet that
 looks more active than an enabled one.
 
+**Own answer.** A step that asks each person for one plain answer has no composer: the person's
+own sticky heads the stack under the prompt, empty with a "Type your answer…" nudge, and they
+write on its face. Enter or leaving the note saves it, a tap on the saved text writes on it
+again, and one quiet line under it says "Saved." and who sees it. The field takes the face
+text's font and wrap, so the note is the same size empty, written, read and seen by others.
+Every value of one artifact sits under one prompt head, one sticky per person, with the author
+in the foot (a group's owner list truncates, the whole list in its tip) and the reactions on
+the note itself. A partner round shows the pair as their answers from the step before, two
+stickies joined by a line (a note-size name card for somebody who wrote none), with the round's
+notes under them in the same frame.
+
 **Time pill** is the single timer on the stage: a condensed, tabular numeral in a pill. While the
 timer runs the pill is solid amber; while paused it is an outlined pill with the word "Paused"
 shown beside the time, so everyone in the room can see it. It sits at the right of the top line.
@@ -452,18 +463,17 @@ indented and tuck slightly under the card above, at full card size, and the stac
 Stacks are one level deep.
 
 **Composer** offers the six inks as swatches (the checked one carries a check glyph, not only its
-colour), an emoji button that inserts at the caret, and a Symbols button whose grid posts a symbol
-card in one tap. Beside it, a glyph and label say who will see the card: only you, your group, or
-the room. A solo step whose notes are visible to the group is private to its author while it
-runs, so its cue reads "Only you, in this step.", matching the poster's "Only you" pictogram.
+colour) and an emoji button that inserts at the caret. Beside it, a glyph and label say who will
+see the card: only you, your group, or the room. A solo step whose notes are visible to the group
+is private to its author while it runs, so its cue reads "Only you, in this step.", matching the
+poster's "Only you" pictogram.
 The keyboard and touch way to place a card on a diagram is the "Move to…" menu, in the card's strip.
 A sentence slot nobody has filled shows as a dashed "[Label]" gap, never a raw "{id}"; a summary
 lists an unfinished statement's parts instead of the sentence.
 
 **Symbol card** is a note of one to three emoji and nothing else. It is the same card in its
 author's ink, with the symbols drawn large in its middle, so a person who answers without words
-is read at a glance. The Symbols grid is an adult set (feelings, answers, needs), never a sticker
-sheet.
+is read at a glance.
 
 **View sheet** (the View glyph in the rail) holds how this device shows a room: Simple view
 (Auto, On, Off), Calm mode, and the theme. Each choice stays on the device.
@@ -519,7 +529,7 @@ no marketing claim.
 - **Don't** colour a note with its prompt's category, or show a category hue without its glyph.
 - **Don't** write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - **Don't** use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
-- **Don't** use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).
+- **Don't** use emoji as interface icons; emoji are what people write (symbol cards).
 - **Don't** put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.
 - **Don't** use amber in a diagram except on a zone that is lit or active now.
 - **Don't** show a raw template token, an internal id or "undefined" to a person.

@@ -1,13 +1,12 @@
 <script lang="ts">
   // The note board's always-ready composer: a textarea where Enter posts (Shift+Enter starts
-  // a new line), the author's ink swatch, the emoji and symbol pickers, and the audience line.
+  // a new line), the author's ink swatch, the emoji picker, and the audience line.
   // The board decides who may post and what posting does; this form owns the unsent text.
   import { Plus } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
-  import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
 
   import AudienceTag, { type Audience } from './AudienceTag.svelte';
@@ -88,7 +87,6 @@
             draft = value;
           }}
         />
-        <SymbolPicker {disabled} onPick={(symbol) => onPost(symbol)} />
       </div>
     </div>
     <button
