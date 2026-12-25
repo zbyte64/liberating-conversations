@@ -11,7 +11,8 @@
  */
 import { LEAN_COFFEE_BOARD_SVG } from './boards/lean-coffee.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StepInput, StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** Canonical Lean Coffee site. */
 export const LEAN_COFFEE_URL = 'https://leancoffee.org/';

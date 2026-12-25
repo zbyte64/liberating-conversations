@@ -6,7 +6,7 @@
   import type { FlowView, PlacementCardView, PlacementView } from '@libcon/agent-peer';
   import type { Snippet } from 'svelte';
 
-  import type { Zone } from '@libcon/structures';
+  import type { Zone } from '@libcon/protocol';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { axisName, axisPairOf, summarizeSpread, type AxisWords } from './placement';

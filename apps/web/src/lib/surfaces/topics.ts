@@ -1,4 +1,4 @@
-import type { Zone } from '@libcon/structures';
+import type { Zone } from '@libcon/protocol';
 
 import type { BoardCard } from './board';
 

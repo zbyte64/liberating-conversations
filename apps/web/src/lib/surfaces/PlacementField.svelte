@@ -4,7 +4,7 @@
   // The board owns the queue and the drag controller; the field reads the axis paths through
   // the API handle and reports a drag/keyboard gesture with the card it belongs to.
   import type { FlowView, PlacementCardView, PlacementView } from '@libcon/agent-peer';
-  import type { Board, Zone } from '@libcon/structures';
+  import type { Board, Zone } from '@libcon/protocol';
 
   import { inkOf } from './template';
   import SvgBoard from './SvgBoard.svelte';

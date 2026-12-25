@@ -15,8 +15,8 @@ import {
   toStringFile,
   type StructureDefinition,
   type StructureInput,
-  type Tempo,
 } from '../src/index.js';
+import type { Tempo } from '@libcon/protocol';
 
 const GATE = { whenAllDone: true, silence: 'abstain' as const };
 

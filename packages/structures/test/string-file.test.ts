@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  MAX_BOARD_SVG_BYTES,
   PROTOCOL_VERSION,
   generateRoomKey,
   parseEnvelopeJson,
@@ -16,7 +17,6 @@ import {
   CRITICAL_UNCERTAINTIES_ID,
   ECOCYCLE_PLANNING_ID,
   FIFTEEN_PERCENT_SOLUTIONS_ID,
-  MAX_BOARD_SVG_BYTES,
   MAX_STRING_BOARD_BYTES,
   SPIRAL_JOURNAL_ID,
   STRING_FILE_FORMAT,

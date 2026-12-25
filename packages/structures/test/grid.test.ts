@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { structurePlanSchema } from '@libcon/protocol';
+
 import {
   artifactKindSchema,
   findStructure,
@@ -14,7 +16,6 @@ import {
   resolvedReveal,
   stepArtifactSchema,
   structureDefinitionSchema,
-  structurePlanSchema,
   summarizeStructure,
   toStringFile,
   type StructureInput,

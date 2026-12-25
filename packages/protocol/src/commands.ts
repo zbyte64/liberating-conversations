@@ -7,14 +7,14 @@
  * still decides what a command means against the session state and names those refusals
  * (`invalid`, `missing-capability`, `unknown-artifact`, …).
  *
- * A structure plan (`StructurePlan` in the engine) is carried as an opaque object until the
- * plan schema moves into this package in the next step; the rest of each command — including
- * the LS string, its entries, tempo and ledger — is validated here.
+ * A structure plan (`StructurePlan` in the engine) is carried with the real plan schema, so
+ * every transport validates plans in `start`, `proposeString`, `changeNext` and
+ * `proposeProcessChange` at the boundary.
  */
 import { z } from 'zod';
 
-/** The outcome an agenda topic asks of the meeting (ADR 0053). */
-const topicOutcomeSchema = z.enum(['report', 'explore', 'decide']).meta({ id: 'TopicOutcome' });
+import { structurePlanSchema } from './plan.js';
+import { tempoSchema, topicOutcomeSchema, zoneSchema } from './structure-schema.js';
 
 /** The four one-tap answers on a prompt card (ADR 0056). */
 const promptAnswerSchema = z
@@ -44,22 +44,14 @@ const commitmentStatusSchema = z.enum(['done', 'dropped']).meta({ id: 'Commitmen
 
 // ------------------------------------------------------------ shape helpers
 
-const zonePlanSchema = z
-  .object({
-    id: z.string(),
-    label: z.string(),
-    prompt: z.string().optional(),
-    capacity: z.number().optional(),
-  })
-  .meta({ id: 'ZonePlan' });
-
-const boardPlanSchema = z
+/** One string-level side board (ADR 0035 §5): a label, optional prompt, ledger flag and zones. */
+export const boardPlanSchema = z
   .object({
     id: z.string(),
     label: z.string(),
     prompt: z.string().optional(),
     keep: z.boolean().optional(),
-    zones: z.array(zonePlanSchema).optional(),
+    zones: z.array(zoneSchema).readonly().optional(),
   })
   .meta({ id: 'BoardPlan' });
 
@@ -70,29 +62,6 @@ const cadenceSchema = z
     asker: z.literal('rotate').optional(),
   })
   .meta({ id: 'Cadence' });
-
-const gateSchema = z
-  .object({
-    deadline: z.string().optional(),
-    afterMs: z.number().optional(),
-    quorum: z.union([z.number(), z.literal('all'), z.object({ allBut: z.number() })]).optional(),
-    whenAllDone: z.boolean().optional(),
-    hand: z.boolean().optional(),
-    silence: z.enum(['abstain', 'not-yet']),
-  })
-  .meta({ id: 'Gate' });
-
-const tempoSchema = z
-  .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('sync') }),
-    z.object({
-      kind: z.literal('async'),
-      gate: gateSchema,
-      personalTimerMs: z.number().optional(),
-    }),
-    z.object({ kind: z.literal('cohort'), gate: gateSchema }),
-  ])
-  .meta({ id: 'Tempo' });
 
 const carryOverSchema = z
   .object({
@@ -114,14 +83,6 @@ const stringEntrySchema = z
   })
   .meta({ id: 'StringEntry' });
 
-/**
- * A structure plan as it rides inside a command: an opaque JSON object for now. The plan
- * schema arrives here in the next step (it currently lives in `packages/structures`).
- */
-const structurePlanPlaceholderSchema = z
-  .record(z.string(), z.unknown())
-  .meta({ id: 'StructurePlanPlaceholder' });
-
 const lsStringPlanSchema = z
   .object({
     id: z.string(),
@@ -129,7 +90,7 @@ const lsStringPlanSchema = z
     summary: z.string(),
     invitation: z.string(),
     steps: z.array(stringEntrySchema).readonly(),
-    structures: z.array(structurePlanPlaceholderSchema).readonly(),
+    structures: z.array(structurePlanSchema).readonly(),
     cadence: cadenceSchema.optional(),
     boards: z.array(boardPlanSchema).readonly().optional(),
   })
@@ -158,7 +119,7 @@ const ledgerBoardSchema = z
     id: z.string(),
     label: z.string(),
     prompt: z.string().optional(),
-    zones: z.array(zonePlanSchema).optional(),
+    zones: z.array(zoneSchema).optional(),
     entries: z.array(ledgerEntrySchema).readonly(),
   })
   .meta({ id: 'LedgerBoard' });
@@ -418,7 +379,7 @@ const nextStructureCommandSchema = z.object({ type: z.literal('nextStructure') }
 const changeNextCommandSchema = z.object({
   type: z.literal('changeNext'),
   entry: stringEntrySchema,
-  structure: structurePlanPlaceholderSchema.optional(),
+  structure: structurePlanSchema.optional(),
   following: z.array(carryOverSchema).readonly().optional(),
 });
 
@@ -525,6 +486,7 @@ const editNoteCommandSchema = z.object({
   driver: f.driver.nullable().optional(),
   rule: f.rule.nullable().optional(),
   retires: f.retires.optional(),
+  relayFor: f.relayFor.optional(),
 });
 
 const colorNoteCommandSchema = z.object({
@@ -568,7 +530,7 @@ const proposeProcessChangeCommandSchema = z.object({
   minutes: f.minutes.optional(),
   text: f.text.optional(),
   entry: stringEntrySchema.optional(),
-  structure: structurePlanPlaceholderSchema.optional(),
+  structure: structurePlanSchema.optional(),
   following: z.array(carryOverSchema).readonly().optional(),
 });
 

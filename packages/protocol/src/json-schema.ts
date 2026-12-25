@@ -20,6 +20,18 @@ export const schemaEntries: ReadonlyArray<{ readonly file: string; readonly sche
   { file: 'server-frame.schema.json', schema: serverFrameSchema },
 ];
 
+/** Drop Zod's `readOnly` annotations: the published schemas describe input shapes. */
+function inputShape(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(inputShape);
+  if (value === null || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === 'readOnly' && entry === true) continue;
+    out[key] = inputShape(entry);
+  }
+  return out;
+}
+
 /** Convert one Zod schema to a draft 2020-12 JSON Schema document. */
 export function toJsonSchema(schema: z.ZodType, title: string): Record<string, unknown> {
   const json = z.toJSONSchema(schema, {
@@ -27,7 +39,11 @@ export function toJsonSchema(schema: z.ZodType, title: string): Record<string, u
     io: 'input',
     unrepresentable: 'throw',
   }) as Record<string, unknown>;
-  return { $schema: 'https://json-schema.org/draft/2020-12/schema', title, ...json };
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title,
+    ...(inputShape(json) as Record<string, unknown>),
+  };
 }
 
 /** All generated schema documents, keyed by file name, pretty-printed with a final newline. */

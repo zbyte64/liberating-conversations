@@ -18,6 +18,23 @@
  */
 import { z } from 'zod';
 
+import {
+  artifactIdSchema,
+  boardIdSchema,
+  boardSchema,
+  consentTempoIssue,
+  expansionSchema,
+  gridColumnSchema,
+  gridRowsSchema,
+  gridScaleSchema,
+  gridWriteSchema,
+  type Board,
+  stepVisibilitySchema,
+  teamConditionSchema,
+  tempoSchema,
+  zoneSchema,
+} from '@libcon/protocol';
+
 /** The scales a `score` artifact may declare (ADR 0042): whole-number ranges or RAG words. */
 export const SCORE_SCALES = ['1-3', '1-5', '0-10', 'rag'] as const;
 export const scoreScaleSchema = z.enum(SCORE_SCALES).meta({ id: 'ScoreScale' });
@@ -26,147 +43,14 @@ export function isScoreScale(value: unknown): value is ScoreScale {
   return typeof value === 'string' && (SCORE_SCALES as readonly string[]).includes(value);
 }
 
-/** The outcome an agenda topic asks of the meeting (ADR 0053). */
-export const TOPIC_OUTCOMES = ['report', 'explore', 'decide'] as const;
-export const topicOutcomeSchema = z.enum(TOPIC_OUTCOMES).meta({ id: 'TopicOutcome' });
-export type TopicOutcome = (typeof TOPIC_OUTCOMES)[number];
-
-/** The bounds of a topic's time box in minutes (ADR 0053). */
-export const TOPIC_MINUTES_MIN = 1;
-export const TOPIC_MINUTES_MAX = 120;
-
 /** A card status a notes artifact may carry, e.g. `circled` or `struck`. */
 export const statusIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,31}$/, 'status ids are lower-case kebab-case')
   .meta({ id: 'StatusId' });
 
-/** Stable identifier of an artifact carried from step to step, e.g. `notes`. */
-export const artifactIdSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'artifact ids are lower-case kebab-case')
-  .meta({ id: 'ArtifactId', description: 'Stable id of an artifact within one structure.' });
-
-/** A structure id, as a string entry or an expansion route names it. */
-const structureIdSchema = z
-  .string()
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'an identifier that is at least 2 characters long')
-  .min(2);
-
-/**
- * Agenda expansion (ADR 0053): when this structure finishes with a revealed consent choice
- * over its topic cards, the engine proposes one structure instance per agreed topic, in the
- * order the topics were written. Each outcome routes to a structure id by this published
- * table; the topic's outcome tag defaults to `defaultOutcome` (or `explore`) and its time box
- * defaults to `defaultMinutes` (or 5). The proposal is visible and any member may object
- * before it runs.
- */
-export const expansionSchema = z
-  .strictObject({
-    topics: artifactIdSchema,
-    consent: artifactIdSchema,
-    routes: z.strictObject({
-      report: structureIdSchema,
-      explore: structureIdSchema,
-      decide: structureIdSchema,
-    }),
-    defaultOutcome: topicOutcomeSchema.optional(),
-    defaultMinutes: z.number().int().min(TOPIC_MINUTES_MIN).max(TOPIC_MINUTES_MAX).optional(),
-    /** Per-outcome floors for a topic's time box (ADR 0053). */
-    minMinutes: z
-      .strictObject({
-        report: z.number().int().min(1).max(120).optional(),
-        explore: z.number().int().min(1).max(120).optional(),
-        decide: z.number().int().min(1).max(120).optional(),
-      })
-      .optional(),
-  })
-  .meta({ id: 'Expansion', description: 'The rule that expands a consented agenda into items.' });
-export type Expansion = z.infer<typeof expansionSchema>;
-
-/**
- * A zone a notes artifact declares (ADR 0040 §6): its stable id, its name, an optional prompt
- * and an optional card capacity (WIP limit, ADR 0044). Cards stored in the zone carry its id.
- */
-export const zoneSchema = z
-  .strictObject({
-    id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'zone ids are lower-case kebab-case'),
-    label: z.string().min(1).max(48),
-    prompt: z.string().min(1).max(160).optional(),
-    /**
-     * The most cards this zone holds (1–50, ADR 0044). `moveNote` refuses a card moving into a
-     * full zone; cards already there are never evicted if the limit is lowered.
-     */
-    capacity: z.number().int().min(1).max(50).optional(),
-  })
-  .meta({ id: 'Zone' });
-export type Zone = z.infer<typeof zoneSchema>;
-
 /** The longest text a grid cell holds, in characters (ADR 0043). */
 export const GRID_TEXT_MAX = 140;
-
-/** One column of a `grid` artifact: its id, its words and the kind of cell it holds. */
-export const gridColumnSchema = z
-  .strictObject({
-    id: artifactIdSchema,
-    label: z.string().min(1).max(64),
-    /** A short hint shown under the column label (optional). */
-    prompt: z.string().min(1).max(140).optional(),
-    /** What a cell in this column holds: a tick, a short text, a score on the grid's scale, or a person picked from the room roster. */
-    cell: z.enum(['tick', 'text', 'score', 'person']).default('tick'),
-  })
-  .meta({ id: 'GridColumn' });
-export type GridColumn = z.infer<typeof gridColumnSchema>;
-
-/** The small, declared scale a grid's score cells use (two to ten whole numbers; ADR 0043). */
-export const gridScaleSchema = z
-  .strictObject({
-    min: z.number().int().min(0).max(9),
-    max: z.number().int().min(1).max(10),
-  })
-  .refine((scale) => scale.min < scale.max, { message: 'scale min must be below max' })
-  .meta({ id: 'GridScale' });
-export type GridScale = z.infer<typeof gridScaleSchema>;
-
-/** How a `grid` artifact's rows are named: the room's people, fixed labels, or a notes artifact's cards. */
-export const gridRowsSchema = z
-  .discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('people') }).meta({ title: 'PeopleRows' }),
-    z
-      .strictObject({
-        kind: z.literal('labels'),
-        labels: z
-          .array(
-            z.strictObject({
-              id: artifactIdSchema,
-              label: z.string().min(1).max(80),
-            }),
-          )
-          .min(1)
-          .max(16),
-      })
-      .refine((rows) => new Set(rows.labels.map((label) => label.id)).size === rows.labels.length, {
-        message: 'row labels must be unique',
-      })
-      .meta({ title: 'LabelRows' }),
-    z
-      .strictObject({
-        kind: z.literal('notes'),
-        /** The notes artifact of the same step whose live cards are the rows. */
-        of: artifactIdSchema,
-      })
-      .meta({ title: 'NotesRows' }),
-  ])
-  .meta({ id: 'GridRows' });
-export type GridRows = z.infer<typeof gridRowsSchema>;
-
-/**
- * Who may write in which row of a `grid` (ADR 0043): `own-row` (a person writes only their own
- * row), `others-rows` (a person writes in everyone's row except their own: write-for-your-
- * neighbour), or `any` row. The first two need `people` rows.
- */
-export const gridWriteSchema = z.enum(['own-row', 'any', 'others-rows']).meta({ id: 'GridWrite' });
-export type GridWrite = z.infer<typeof gridWriteSchema>;
 
 /**
  * The "Where is the group stuck?" ladder (ADR 0035 §10): the situations a structure can serve,
@@ -188,128 +72,10 @@ export const STUCK_RUNGS = [
 /** One rung of the "Where is the group stuck?" ladder. */
 export const stuckRungSchema = z.enum(STUCK_RUNGS).meta({ id: 'StuckRung' });
 
-/**
- * The team-conditions ladder (ADR 0045): the operating conditions a structure can help with,
- * in the order a facilitator asks them when the question is "How is the team doing?" rather
- * than "Where is the group stuck?". The first "no" is where the work starts.
- */
-export const TEAM_CONDITIONS = [
-  'roles',
-  'direction',
-  'support',
-  'health',
-  'collaborate',
-  'communicate',
-  'recognition',
-] as const;
-
-/** One condition of the team-conditions ladder. */
-export const teamConditionSchema = z.enum(TEAM_CONDITIONS).meta({ id: 'TeamCondition' });
-export type TeamCondition = z.infer<typeof teamConditionSchema>;
-
 /** Milliseconds. Durations are always positive integers. */
 const durationMsSchema = z.number().int().min(1_000).max(3_600_000);
 // A structure's total is the sum of its steps, so it may run past one step's hour (Ecocycle: 75 min).
 const totalDurationMsSchema = z.number().int().min(1_000).max(7_200_000);
-
-/**
- * What an asynchronous step's gate waits for. A gate closes when any of its conditions is met
- * (quorum, everyone done) or when a facilitator closes or advances it; the deadline closes it
- * unless the step's `silence` is `not-yet` and a quorum is still unmet.
- */
-export const gateSchema = z
-  .object({
-    /** An absolute instant (ISO-8601) the gate closes at; per run in practice. */
-    deadline: z.iso.datetime({ offset: true }).optional(),
-    /** A deadline relative to the step's start, from one minute to thirty days. */
-    afterMs: z
-      .number()
-      .int()
-      .min(60_000)
-      .max(30 * 24 * 60 * 60 * 1_000)
-      .optional(),
-    /** How many contributors close the gate: a count, everyone, or everyone but a few. */
-    quorum: z
-      .union([
-        z.number().int().min(1).max(500),
-        z.literal('all'),
-        z.object({ allBut: z.number().int().min(0).max(500) }),
-      ])
-      .optional(),
-    /** Close when every eligible member has marked themself done. */
-    whenAllDone: z.boolean().optional(),
-    /** True: a closed gate stays on its step until a facilitator advances it. */
-    hand: z.boolean().optional(),
-    /** What a deadline means for a member who has not contributed: abstained or still pending. */
-    silence: z.enum(['abstain', 'not-yet']).default('abstain'),
-  })
-  .superRefine((gate, ctx) => {
-    const waits =
-      gate.deadline !== undefined ||
-      gate.afterMs !== undefined ||
-      gate.quorum !== undefined ||
-      gate.whenAllDone === true ||
-      gate.hand === true;
-    if (!waits) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'an async gate needs a deadline, a quorum, whenAllDone or hand',
-        path: [],
-      });
-    }
-    if (
-      gate.silence === 'not-yet' &&
-      (gate.deadline !== undefined || gate.afterMs !== undefined) &&
-      gate.quorum === undefined
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'silence not-yet with a deadline needs a quorum to wait for',
-        path: ['silence'],
-      });
-    }
-  })
-  .meta({ id: 'Gate' });
-
-/**
- * Why a step cannot run a consent choice at this tempo, or undefined when it can (ADR 0049):
- * an async or cohort consent step must use gate `silence: 'not-yet'` so silence can never be
- * recorded as consent by the gate itself.
- */
-export function consentTempoIssue(step: {
-  readonly artifacts: ReadonlyArray<{
-    readonly kind: { readonly kind: string; readonly consent?: true };
-  }>;
-  readonly tempo?: { readonly kind: string; readonly gate?: { readonly silence?: string } };
-}): string | undefined {
-  const hasConsent = step.artifacts.some(
-    (artifact) => artifact.kind.kind === 'choice' && artifact.kind.consent === true,
-  );
-  if (!hasConsent) return undefined;
-  if (step.tempo?.kind !== 'async' && step.tempo?.kind !== 'cohort') return undefined;
-  if (step.tempo.gate?.silence === 'not-yet') return undefined;
-  return 'a consent choice step with async or cohort tempo must use gate silence not-yet';
-}
-
-/**
- * How a step runs: `sync` (a running step timer), `async` (a gate that closes the step), or
- * `cohort` (a gate per cohort node in a span of consecutive steps; see ADR 0039).
- */
-export const tempoSchema = z
-  .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('sync') }),
-    z.object({
-      kind: z.literal('async'),
-      gate: gateSchema,
-      /** A personal timebox a participant may start themselves, 1 second to 1 hour. */
-      personalTimerMs: z.number().int().min(1_000).max(3_600_000).optional(),
-    }),
-    z.object({
-      kind: z.literal('cohort'),
-      gate: gateSchema,
-    }),
-  ])
-  .meta({ id: 'Tempo' });
 
 /** The grouping kinds a cohort-tempo step may use. */
 export const COHORT_GROUPING_KINDS = ['solo', 'pairs', 'groupsOf', 'merge'] as const;
@@ -1060,55 +826,10 @@ export const stepArtifactSchema = z
   })
   .meta({ id: 'StepArtifact' });
 
-/**
- * Who may see a step's artifacts. `all` is the shared harvest; `group` keeps small-group
- * material to the group (and to the state host, which holds the state); `agents-excluded`
- * keeps it away from agent peers (ROADMAP Phase 6 privacy control, recorded from Phase 2 on).
- */
-export const stepVisibilitySchema = z
-  .enum(['all', 'group', 'agents-excluded'])
-  .meta({ id: 'StepVisibility' });
-
 /** One declared view, so a client knows what to render without inferring it from the rule. */
 export const stepViewSchema = z
   .enum(['facilitator', 'participant', 'all'])
   .meta({ id: 'StepView' });
-
-/** Stable identifier of an SVG board within one structure (ADR 0040 §4). */
-export const boardIdSchema = z
-  .string()
-  .regex(/^[a-z][a-z0-9-]{0,31}$/, 'board ids are lower-case kebab-case')
-  .meta({ id: 'BoardId' });
-
-/** One axis a board draws (ADR 0040 §6): its id and the three words the definition gives it. */
-const boardAxisSchema = z
-  .strictObject({
-    id: boardIdSchema,
-    label: z.string().min(1).max(80),
-    low: z.string().min(1).max(80),
-    high: z.string().min(1).max(80),
-  })
-  .meta({ title: 'BoardAxis' });
-
-/** A slot on a board (ADR 0040 §6): fixed text, or the rank-th card of an earlier votes artifact. */
-const boardSlotSchema = z
-  .union([
-    z.strictObject({
-      id: boardIdSchema,
-      text: z.string().min(1).max(80),
-    }),
-    z.strictObject({
-      id: boardIdSchema,
-      from: z.strictObject({
-        artifact: artifactIdSchema,
-        rank: z.number().int().min(1).max(4),
-      }),
-    }),
-  ])
-  .meta({ title: 'BoardSlot' });
-
-/** The largest SVG board a definition may carry (ADR 0040 §8), in UTF-8 bytes. */
-export const MAX_BOARD_SVG_BYTES = 48 * 1024;
 
 /** The largest total SVG size a string's boards may carry (ADR 0040 §8), in UTF-8 bytes. */
 export const MAX_STRING_BOARD_BYTES = 192 * 1024;
@@ -1118,67 +839,6 @@ export function boardsBytes(boards: readonly { readonly svg: string }[]): number
   const encoder = new TextEncoder();
   return boards.reduce((total, board) => total + encoder.encode(board.svg).length, 0);
 }
-
-/** True when the markup starts with `<svg`, after optional whitespace, an XML declaration or comments. */
-function startsWithSvg(svg: string): boolean {
-  let rest = svg.startsWith('\uFEFF') ? svg.slice(1) : svg;
-  for (;;) {
-    rest = rest.trimStart();
-    if (rest.startsWith('<?xml')) {
-      const end = rest.indexOf('?>');
-      if (end < 0) return false;
-      rest = rest.slice(end + 2);
-      continue;
-    }
-    if (rest.startsWith('<!--')) {
-      const end = rest.indexOf('-->');
-      if (end < 0) return false;
-      rest = rest.slice(end + 3);
-      continue;
-    }
-    break;
-  }
-  return /^<svg(?:[\s/>]|$)/.test(rest);
-}
-
-/** An SVG board drawn as written inside a sandboxed frame (ADR 0040 §4–§6). */
-export const boardSchema = z
-  .strictObject({
-    id: boardIdSchema,
-    title: z.string().min(1).max(64),
-    /** The SVG markup, inserted verbatim into the board frame. */
-    svg: z
-      .string()
-      .refine((svg) => new TextEncoder().encode(svg).length <= MAX_BOARD_SVG_BYTES, {
-        message: `a board SVG may be at most ${MAX_BOARD_SVG_BYTES} UTF-8 bytes`,
-      })
-      .refine((svg) => startsWithSvg(svg), {
-        message:
-          'a board SVG must start with <svg (after optional whitespace, XML declaration or comments)',
-      }),
-    /** The axes this board draws, with the words `data-text` references (one to four). */
-    axes: z
-      .array(boardAxisSchema)
-      .min(1)
-      .max(4)
-      .refine((axes) => new Set(axes.map((axis) => axis.id)).size === axes.length, {
-        message: 'board axis ids must be unique',
-      })
-      .optional(),
-    /** The slots this board fills from fixed text or an earlier votes artifact (one to eight). */
-    slots: z
-      .array(boardSlotSchema)
-      .min(1)
-      .max(8)
-      .refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length, {
-        message: 'board slot ids must be unique',
-      })
-      .optional(),
-  })
-  .meta({ id: 'Board', description: 'An SVG board a step draws, with its axes and slots.' });
-export type Board = z.infer<typeof boardSchema>;
-export type BoardAxis = z.infer<typeof boardAxisSchema>;
-export type BoardSlot = z.infer<typeof boardSlotSchema>;
 
 /**
  * The board a step names (`surface.board`), or undefined when the step names none or the
@@ -2256,8 +1916,6 @@ function sameAxes(left: readonly string[], right: readonly string[]): boolean {
 }
 
 export type GroupingRule = z.infer<typeof groupingRuleSchema>;
-export type Gate = z.infer<typeof gateSchema>;
-export type Tempo = z.infer<typeof tempoSchema>;
 /** One rung of the "Where is the group stuck?" ladder. */
 export type StuckRung = z.infer<typeof stuckRungSchema>;
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;
@@ -2265,7 +1923,6 @@ export type ArtifactKindName = ArtifactKind['kind'];
 export type ArtifactScope = z.infer<typeof artifactScopeSchema>;
 export type ArtifactCarry = z.infer<typeof carrySchema>;
 export type StepArtifact = z.infer<typeof stepArtifactSchema>;
-export type StepVisibility = z.infer<typeof stepVisibilitySchema>;
 export type StepView = z.infer<typeof stepViewSchema>;
 export type StepSurface = z.infer<typeof surfaceSchema>;
 export type SummaryScreen = NonNullable<z.infer<typeof structureDefinitionSchema>['summaryScreen']>;

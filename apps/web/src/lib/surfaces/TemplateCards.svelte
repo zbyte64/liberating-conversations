@@ -5,7 +5,7 @@
   // which snippets decorate its cards; this component lays the boards out.
   import type { FlowView } from '@libcon/agent-peer';
   import type { Snippet } from 'svelte';
-  import type { Zone } from '@libcon/structures';
+  import type { Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import NoteBoard from './NoteBoard.svelte';

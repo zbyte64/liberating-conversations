@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { StructureDefinition, StructureStep, Zone } from '@libcon/structures';
+  import type { Zone } from '@libcon/protocol';
+  import type { StructureDefinition, StructureStep } from '@libcon/structures';
   import { stepBoard } from '@libcon/structures';
   import { Clock, Users } from '@lucide/svelte';
 

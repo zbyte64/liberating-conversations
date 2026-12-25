@@ -16,34 +16,42 @@
  * Everything here is pure; the builder UI and the room both call it.
  */
 import {
-  MAX_STRING_BOARD_BYTES,
+  TEAM_CONDITIONS,
   boardSchema,
-  boardsBytes,
-  cohortEligibilityIssue,
+  consentTempoIssue,
   expansionSchema,
   gridColumnSchema,
   gridRowsSchema,
   gridScaleSchema,
   gridWriteSchema,
-  consentTempoIssue,
+  structurePlanSchema,
+  tempoSchema,
+  type ArtifactPlan,
+  type Board,
+  type Expansion,
+  type GridColumn,
+  type GridPlan,
+  type GridRows,
+  type GridScale,
+  type GridWrite,
+  type GroupingPlan,
+  type StructurePlan,
+  type SurfacePlan,
+  type TeamCondition,
+  type Tempo,
+  type TimerPlan,
+  type Zone,
+} from '@libcon/protocol';
+
+import {
+  MAX_STRING_BOARD_BYTES,
+  boardsBytes,
+  cohortEligibilityIssue,
   isCustomStructureId,
   isScoreScale,
   resolvedHold,
   resolvedReveal,
-  TEAM_CONDITIONS,
-  tempoSchema,
-} from './schema.js';
-import type {
-  Board,
-  GridColumn,
-  GridRows,
-  GridScale,
-  Expansion,
-  GridWrite,
-  ScoreScale,
-  TeamCondition,
-  Tempo,
-  Zone,
+  type ScoreScale,
 } from './schema.js';
 import {
   deepFreeze,
@@ -53,7 +61,6 @@ import {
 } from './string.js';
 import type { LsString, StringStep } from './string.js';
 import { findStructure } from './library.js';
-import { structurePlanSchema } from './plan-schema.js';
 import { resolveStructure } from './resolve.js';
 
 /** The `format` written at the top of a string file. */
@@ -61,240 +68,6 @@ export const STRING_FILE_FORMAT = 'libcon.ls-string';
 
 /** The version of that file format (breaking changes bump the minor part before 1.0). */
 export const STRING_FILE_VERSION = '0.2';
-
-/** The recorded surface of a step (Phase 7; ADR 0040 §4–§6). */
-export interface StructureSurfaceSummary {
-  readonly component: string;
-  readonly artifacts?: readonly string[];
-  /** The SVG board this step draws (ADR 0040 §4), by id in the structure's `boards`. */
-  readonly board?: string;
-  /** Template-board pages: one journal page per zone rather than a board people fill. */
-  readonly pages?: true;
-  /** `chain-ladder`: the direction its chain grows (ADR 0040 §8); absent means down. */
-  readonly direction?: 'down' | 'up' | 'left';
-  readonly highlight?: readonly string[];
-  readonly drawingsFrom?: readonly string[];
-  readonly weaveFrom?: string;
-  readonly activeZone?: string;
-  /** Client-only: draw the surface read-only (a chain's share step). */
-  readonly readOnly?: boolean;
-}
-
-/** One step of a structure, as a string file records it. */
-export interface StructureStepSummary {
-  readonly id: string;
-  readonly title: string;
-  readonly prompt: string;
-  /** Extra guidance for the facilitator; absent when the definition declares none. */
-  readonly facilitatorNote?: string;
-  /** Words the facilitator reads aloud for the step; absent when the definition declares none. */
-  readonly say?: string;
-  /** The grouping rule: its kind and the numbers the engine's algorithm reads. */
-  readonly grouping: {
-    readonly kind: string;
-    readonly min?: number;
-    readonly max?: number;
-    readonly size?: number;
-    readonly count?: number;
-    /** A fold grouping's source position artifact and the axis it folds on; a stations grouping's notes artifact. */
-    readonly from?: string;
-    readonly axis?: string;
-    /** A stations grouping's round (1-based). */
-    readonly round?: number;
-    /** `groupsOf` left out of the groups: the round's spotlight (Wise Crowds). */
-    readonly without?: 'spotlight';
-  };
-  /** Length of one round. */
-  readonly durationMs: number;
-  /** How many rounds the step runs (a rotation of pairs may run three). */
-  readonly rounds: number;
-  /** Which timer actions the step allows; absent means every action is allowed. */
-  readonly timer?: {
-    readonly pausable: boolean;
-    readonly extendable: boolean;
-    readonly skippable: boolean;
-  };
-  /** How the step runs; absent means sync. Written only when the definition declares one. */
-  readonly tempo?: Tempo;
-  /** Who may see what this step writes; written explicitly by the summariser. */
-  readonly visibility?: 'all' | 'group' | 'agents-excluded';
-  /** The client role this step runs (rotate, chosen spotlight, open seats or derived holder); absent for none. */
-  readonly roles?: {
-    readonly round: number;
-    readonly pick: 'rotate' | 'chosen' | 'open' | 'derived';
-    /** `open`: the number of seats in the circle (ADR 0035 §13). */
-    readonly seats?: number;
-    /** `open`: the earlier open-seat step whose closed holders may sit here (ADR 0055). */
-    readonly sameAs?: string;
-    /** `derived`: the grid artifact and person column tallied (ADR 0050). */
-    readonly from?: {
-      readonly artifact: string;
-      readonly column: string;
-      readonly fallback?: { readonly artifact: string; readonly column: string };
-    };
-  };
-  /** The routing this step runs (25/10 rate, or build; ADR 0035 §9); absent for an ordinary step. */
-  readonly routing?: {
-    readonly of: string;
-    readonly round: number;
-    readonly action?: 'rate' | 'build';
-    readonly deal?: 'rotate' | 'shuffle';
-  };
-  /** A widening step the engine skips when the room is too small to split (written when true). */
-  readonly skipWhenWhole?: true;
-  /** A spoken round the step asks for (ADR 0052); written only when declared. */
-  readonly speakingOrder?: {
-    readonly noPass?: boolean;
-    readonly seconds?: number;
-  };
-  /** The published re-consent loop rule (ADR 0049); written only when declared. */
-  readonly loop?: {
-    readonly while: 'consent-unresolved';
-    readonly proposals: string;
-    readonly questions?: string;
-    readonly resolve?: string;
-    readonly onlyUnresolved?: boolean;
-    readonly max?: number;
-  };
-  /** Record agreed proposals as decisions when this step starts (ADR 0049). */
-  readonly recordDecisions?: string;
-  /**
-   * The purpose-built visual surface this step renders (Phase 27). Recorded only when the
-   * definition declares one, so an older plan and a generic step stay byte-identical.
-   */
-  readonly surface?: StructureSurfaceSummary;
-  /** What the step collects: id, kind, who owns a value, and how it carries. */
-  readonly artifacts: ReadonlyArray<{
-    readonly id: string;
-    readonly kind: string;
-    readonly scope: 'participant' | 'group';
-    readonly carry: 'none' | 'own' | 'group';
-    /** The definition's own label ("My 15%"), so a client need not render the raw id. */
-    readonly label?: string;
-    /** Held until released; always written resolved by the summariser (ADR 0035 §3). */
-    readonly held?: boolean;
-    /** When a held artifact's values open; always written resolved by the summariser. */
-    readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
-    /** A votes artifact's dot allocation in points (the engine's `jar`). */
-    readonly jar?: number;
-    /** A votes artifact's points per dot (ADR 0035 §12). */
-    readonly step?: number;
-    /** A votes artifact's points allowed on one entry (ADR 0035 §12). */
-    readonly maxPerEntry?: number;
-    /** A votes artifact that applies allocation per slot (ADR 0035 §8). */
-    readonly perSlot?: boolean;
-    /** A choice, placement or score artifact's notes artifact (ADR 0035 §2, §12; ADR 0042). */
-    readonly of?: string;
-    /** A score artifact's scale (ADR 0042); absent for other kinds. */
-    readonly scale?: ScoreScale;
-    /** A score artifact's criteria (ADR 0042); absent for other kinds. */
-    readonly criteria?: readonly {
-      readonly id: string;
-      readonly label: string;
-      readonly low?: string;
-      readonly high?: string;
-    }[];
-    /** A survey's fixed questions (ADR 0042); absent for other kinds. */
-    readonly questions?: readonly { readonly id: string; readonly label: string }[];
-    /** A score artifact's derived sort key (ADR 0042). */
-    readonly total?: 'sum' | 'difference';
-    /** A survey declaring anonymous aggregate-only reveal (ADR 0042). */
-    readonly anonymous?: true;
-    /** A choice artifact's options (ADR 0035 §12). */
-    readonly options?: readonly { readonly id: string; readonly label: string }[];
-    /** A consent choice: the options are agree, not-yet and object (ADR 0035 §7). */
-    readonly consent?: true;
-    /** Topic cards (ADR 0053): authors may set an outcome and a time box on their cards. */
-    readonly topic?: true;
-    /** A notes artifact's sentence-composer starter (ADR 0035 §8). */
-    readonly prefix?: string;
-    /** A notes artifact's sentence slots (ADR 0035 §8). */
-    readonly slots?: readonly {
-      readonly id: string;
-      readonly label: string;
-      readonly prefix?: string;
-    }[];
-    /** A notes artifact's assembled sentence template (ADR 0035 §8). */
-    readonly sentence?: string;
-    /** A notes artifact whose cards each hang on a card of this artifact (Ecocycle first steps). */
-    readonly attachTo?: string;
-    /** A self-attaching notes artifact's maximum chain depth, root counting as 1 (ADR 0035 §4). */
-    readonly depth?: number;
-    /** A commitment that asks for a by-when date (ADR 0035 §11). */
-    readonly due?: boolean;
-    /** A commitment others may join as helpers (ADR 0035 §11). */
-    readonly joinable?: boolean;
-    /** Who may write this artifact: only the facilitator, or only the step's role holders. */
-    readonly writer?: 'facilitator' | 'role';
-    /** Hidden from the step's client or role holder, and refused to them as a write. */
-    readonly hiddenFrom?: 'client' | 'role';
-    /** True: a frozen record read in this step and written by nobody (ADR 0050). */
-    readonly readOnly?: boolean;
-    /** A position or placement artifact's axes, in declaration order. */
-    readonly axes?: readonly string[];
-    /** A links artifact: the notes artifact its cards join, and the relations a link may name. */
-    readonly between?: string;
-    readonly relations?: readonly string[];
-    /** A notes artifact's card statuses, and who may mark them (`author` unless `group`). */
-    readonly statuses?: readonly string[];
-    readonly marker?: 'author' | 'group';
-    /** Proposal versioning: an edit that changes the text creates a new version (ADR 0049). */
-    readonly versioned?: boolean;
-    /** Notes cards may carry a review date (ADR 0049). */
-    readonly review?: boolean;
-    /** Notes cards may carry a driver line (ADR 0049). */
-    readonly driver?: boolean;
-    /** Rule tags a card may carry (`lazy-consent`, ADR 0049). */
-    readonly rules?: readonly string[];
-    /** Proposal cards may declare earlier entries their decision retires (ADR 0049, ADR 0051). */
-    readonly retires?: boolean;
-    /** A notes artifact's declared zones (ADR 0040 §6), in declaration order. */
-    readonly zones?: readonly Zone[];
-    /** Only the cards with one of these statuses carry into the step. */
-    readonly carryStatus?: readonly string[];
-    /** The cards with one of these statuses do not carry into the step. */
-    readonly dropStatus?: readonly string[];
-    /** A notes artifact takes many cards per person (`multiple: true`). */
-    readonly multiple?: boolean;
-    /** A grid artifact's rows, columns, scale and write rule (ADR 0043). */
-    readonly grid?: GridPlanSummary;
-  }>;
-}
-
-/**
- * The definition summary a string file records for every structure it uses: what the engine
- * needs, and enough metadata for a reader to know which structure it was.
- */
-export interface StructurePlan {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  /** One sentence on what the structure makes possible; absent on older plans. */
-  readonly promise?: string;
-  /** Short tips: traps and variations; absent on older plans. */
-  readonly tips?: readonly string[];
-  /** Team conditions this structure tends (ADR 0045); absent on older plans. */
-  readonly tends?: readonly TeamCondition[];
-  readonly invitation: string;
-  readonly attribution: {
-    readonly authors: string;
-    readonly url?: string;
-    readonly note?: string;
-  };
-  /**
-   * The screen shown between this structure and the next one (Phase 3). Optional: a structure
-   * that declares none gets the engine's own default wording.
-   */
-  readonly summaryScreen?: {
-    readonly title: string;
-    readonly prompt: string;
-  };
-  /** Agenda expansion (ADR 0053): the published routing from consented topics to items. */
-  readonly expands?: Expansion;
-  /** The SVG boards the structure's steps draw (ADR 0040 §4), by id. */
-  readonly boards?: readonly Board[];
-  readonly steps: ReadonlyArray<StructureStepSummary>;
-}
 
 /** What a resolver (the library, or a design-mode draft) hands back for an id. */
 export interface ResolvableStructure {
@@ -326,7 +99,7 @@ export interface ResolvableStructure {
     readonly facilitatorNote?: string;
     readonly say?: string;
     readonly grouping: {
-      readonly kind: string;
+      readonly kind: GroupingPlan['kind'];
       readonly min?: number;
       readonly max?: number;
       readonly size?: number;
@@ -386,11 +159,11 @@ export interface ResolvableStructure {
     /** Record agreed proposals as decisions when this step starts (ADR 0049). */
     readonly recordDecisions?: string;
     /** The purpose-built surface this step renders; absent means generic panels. */
-    readonly surface?: StructureSurfaceSummary;
+    readonly surface?: SurfacePlan;
     readonly artifacts: ReadonlyArray<{
       readonly id: string;
       readonly kind: {
-        readonly kind: string;
+        readonly kind: ArtifactPlan['kind'];
         readonly allocation?: number;
         readonly step?: number;
         readonly maxPerEntry?: number;
@@ -402,7 +175,7 @@ export interface ResolvableStructure {
         readonly versioned?: boolean;
         readonly review?: boolean;
         readonly driver?: boolean;
-        readonly rules?: readonly string[];
+        readonly rules?: readonly 'lazy-consent'[];
         readonly retires?: boolean;
         readonly prefix?: string;
         readonly slots?: readonly {
@@ -418,7 +191,7 @@ export interface ResolvableStructure {
         readonly joinable?: boolean;
         readonly axes?: readonly string[];
         readonly between?: string;
-        readonly relations?: readonly string[];
+        readonly relations?: ArtifactPlan['relations'];
         readonly statuses?: readonly string[];
         readonly marker?: 'author' | 'group';
         readonly rows?: GridRows;
@@ -484,7 +257,7 @@ export function surfaceUsesLayout(raw: unknown): boolean {
 }
 
 /** Normalise a recorded surface, dropping any removed layout or template fields. */
-function readSurface(raw: unknown): StructureSurfaceSummary | undefined {
+function readSurface(raw: unknown): SurfacePlan | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
   const component = record['component'];
@@ -638,7 +411,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(step.loop.questions !== undefined ? { questions: step.loop.questions } : {}),
               ...(step.loop.resolve !== undefined ? { resolve: step.loop.resolve } : {}),
               ...(step.loop.onlyUnresolved === true ? { onlyUnresolved: true } : {}),
-              ...(step.loop.max !== undefined ? { max: step.loop.max } : {}),
+              max: step.loop.max ?? 3,
             },
           }
         : {}),
@@ -827,21 +600,13 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
   };
 }
 
-/** The grid plan a string file records (ADR 0043): rows, columns, scale and write rule. */
-export interface GridPlanSummary {
-  readonly rows: GridRows;
-  readonly columns: readonly GridColumn[];
-  readonly scale?: GridScale;
-  readonly write: GridWrite;
-}
-
 /** Copy a grid declaration so the plan shares nothing mutable with the definition. */
 function copyGrid(kind: {
   readonly rows: GridRows;
   readonly columns: readonly GridColumn[];
   readonly scale?: GridScale | ScoreScale | 5;
   readonly write: GridWrite;
-}): GridPlanSummary {
+}): GridPlan {
   const rows: GridRows =
     kind.rows.kind === 'labels'
       ? { kind: 'labels', labels: kind.rows.labels.map((label) => ({ ...label })) }
@@ -862,7 +627,7 @@ function copyGrid(kind: {
 }
 
 /** Read a stored grid plan; undefined when malformed (the plan schema rejects the step). */
-function readGrid(raw: unknown): GridPlanSummary | undefined {
+function readGrid(raw: unknown): GridPlan | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
   const rows = gridRowsSchema.safeParse(record['rows']);
@@ -920,7 +685,7 @@ function readTempo(raw: unknown): Tempo | undefined {
 
 /** The numbers of a grouping rule, without the rule's own descriptive fields. */
 function groupingOf(rule: {
-  readonly kind: string;
+  readonly kind: GroupingPlan['kind'];
   readonly min?: number;
   readonly max?: number;
   readonly size?: number;
@@ -929,7 +694,7 @@ function groupingOf(rule: {
   readonly axis?: string;
   readonly round?: number;
   readonly without?: 'spotlight';
-}): StructureStepSummary['grouping'] {
+}): GroupingPlan {
   // Only the numbers the rule kind means; `exact` and `merge` use `size`, `groupsOf` `min`/`max`,
   // `fold` its `from` position artifact, the `axis` it folds on and its `size`, and `stations`
   // its `from` notes artifact and `round`.
@@ -1504,7 +1269,7 @@ function readPlans(
       plans.push(plan);
       continue;
     }
-    const plan: StructurePlan = {
+    const plan = {
       id,
       title: String(record['title'] ?? id),
       summary: String(record['summary'] ?? ''),
@@ -1557,7 +1322,7 @@ function readPlans(
         error: `The plan for ${id} does not validate: ${checked.error.issues[0]?.message ?? 'invalid'}`,
       };
     }
-    plans.push(plan);
+    plans.push(plan as StructurePlan);
   }
   return { plans, usedLayout };
 }
@@ -1566,7 +1331,7 @@ function readPlans(
  * The timer policy a step file records. A missing policy means every action is allowed — which
  * is what the writer means when it omits the field — and an explicitly `false` flag is kept.
  */
-function readTimer(raw: unknown): NonNullable<StructureStepSummary['timer']> {
+function readTimer(raw: unknown): TimerPlan {
   const value = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   return {
     pausable: value['pausable'] !== false,

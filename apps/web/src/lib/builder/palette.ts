@@ -3,7 +3,8 @@
  * two question-ladder filters (rung or team condition). Filtering ranks the structures that
  * name the rung or condition first before the rest, so the most direct answers lead.
  */
-import { STRUCTURES, type StuckRung, type TeamCondition } from '@libcon/structures';
+import type { TeamCondition } from '@libcon/protocol';
+import { STRUCTURES, type StuckRung } from '@libcon/structures';
 
 import { categoryOf, type CategoryId } from '#lib/categories';
 

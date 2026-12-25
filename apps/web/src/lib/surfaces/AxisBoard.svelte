@@ -11,7 +11,7 @@
   // modifiers.
 
   import type { ArtifactView } from '@libcon/agent-peer';
-  import type { BoardAxis } from '@libcon/structures';
+  import type { BoardAxis } from '@libcon/protocol';
 
   import { asPlacedCard, type SurfaceProps } from './props';
   import { audienceCue } from './audience';

@@ -9,7 +9,8 @@
  */
 import { IMPACT_EFFORT_BOARD_SVG } from './boards/impact-effort.js';
 import { structureDefinitionSchema } from './schema.js';
-import type { StepInput, StructureInput, Zone } from './schema.js';
+import type { Zone } from '@libcon/protocol';
+import type { StepInput, StructureInput } from './schema.js';
 
 /** The structure id used in sessions, strings and exports. */
 export const IMPACT_EFFORT_MAP_ID = 'impact-effort-map';

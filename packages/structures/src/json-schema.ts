@@ -9,10 +9,9 @@
  * The conversion helper is the protocol package's (`toJsonSchema`), so both halves of the
  * spec are draft 2020-12 documents with a relative `$id` and no baked-in origin.
  */
-import { toJsonSchema } from '@libcon/protocol';
+import { structurePlanSchema, toJsonSchema } from '@libcon/protocol';
 
 import { ledgerSchema } from './ledger.js';
-import { structurePlanSchema } from './plan-schema.js';
 import { structureDefinitionSchema } from './schema.js';
 import { expandedLsStringSchema, lsStringSchema } from './string.js';
 

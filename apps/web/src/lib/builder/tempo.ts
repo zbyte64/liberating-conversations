@@ -4,7 +4,8 @@
  * under each control. A step keeps the definition's own tempo unless the planner changes it,
  * so an entry records only the overrides that differ.
  */
-import { resolveStructure, type Gate, type StructureSource, type Tempo } from '@libcon/structures';
+import type { Gate, Tempo } from '@libcon/protocol';
+import { resolveStructure, type StructureSource } from '@libcon/structures';
 
 import { replaceEntry } from './draft.js';
 import type { BuilderDraft, DraftEntry } from './model.js';

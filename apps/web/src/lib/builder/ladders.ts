@@ -3,7 +3,8 @@
  * "How is the team doing?" (the seven team conditions, ADR 0045), with the short labels a
  * structure's glyph line shows.
  */
-import type { StuckRung, TeamCondition } from '@libcon/structures';
+import type { TeamCondition } from '@libcon/protocol';
+import type { StuckRung } from '@libcon/structures';
 
 /** One rung of the builder's question ladder: the rung id and the plain question asked. */
 export interface StuckQuestion {

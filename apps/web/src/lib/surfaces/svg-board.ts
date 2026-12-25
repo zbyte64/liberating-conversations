@@ -5,7 +5,8 @@
  * tests, `[data-axis]` nearest-point measurement, `[data-text]` resolution and the state
  * attributes plus `--libcon-*` theme properties the board's own CSS reads.
  */
-import { resolveBoardText, type Board, type Zone } from '@libcon/structures';
+import type { Board, Zone } from '@libcon/protocol';
+import { resolveBoardText } from '@libcon/structures';
 
 import { CARD_CENTRE } from './template';
 
