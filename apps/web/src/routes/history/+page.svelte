@@ -12,7 +12,8 @@
     type SessionResults,
   } from '#lib/history';
   import { clearRejoinToken, indexedDbSessionStore } from '#lib/rejoin';
-  import { clearAllOwnerState, clearOwnerState } from '#lib/owner-state';
+  import { clearAllOwnerState, clearOwnerState, indexedDbOwnerStateStore } from '#lib/owner-state';
+  import { browserDatabase, browserPreferences } from '#lib/storage-environment';
   import {
     exportSessionMarkdown,
     importSessionJson,
@@ -30,7 +31,7 @@
   // the saved sessions, the refresh-restore cache and the per-room opt-in switches, and it
   // asks once before doing it.
   //
-  // The site is prerendered, so IndexedDB and localStorage are touched after mount only.
+  // The site is prerendered, so browser storage is touched after mount only.
 
   let mounted = $state(false);
   let entries = $state<readonly HistoryEntry[]>([]);
@@ -45,8 +46,11 @@
   /** The two-step "delete everything": the first click only asks. */
   let confirmingClear = $state(false);
 
-  const historyStore = indexedDbHistoryStore();
-  const sessionStore = indexedDbSessionStore();
+  const storage = browserPreferences();
+  const database = browserDatabase();
+  const historyStore = indexedDbHistoryStore(database);
+  const sessionStore = indexedDbSessionStore(database);
+  const ownerStore = indexedDbOwnerStateStore(database);
 
   const filtered = $derived(entries.filter((entry) => matchesQuery(entry, query)));
 
@@ -118,8 +122,8 @@
       await refresh();
       const stillSaved = entries.some((saved) => saved.roomId === entry.roomId);
       if (!stillSaved) {
-        clearRejoinToken(entry.roomId, localStorage);
-        await clearOwnerState(entry.roomId);
+        clearRejoinToken(entry.roomId, storage);
+        await clearOwnerState(entry.roomId, ownerStore);
         if (new URLSearchParams(window.location.search).get('room') === entry.roomId) {
           window.history.replaceState(null, '', '/history');
         }
@@ -134,11 +138,13 @@
     try {
       await historyStore.clear();
       await sessionStore.clearAll();
-      await clearAllOwnerState();
-      for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-        const key = localStorage.key(index);
-        if (key?.startsWith('libcon.restore.') || key?.startsWith('libcon.session.')) {
-          localStorage.removeItem(key);
+      await clearAllOwnerState(ownerStore);
+      if (storage) {
+        for (let index = storage.length - 1; index >= 0; index -= 1) {
+          const key = storage.key(index);
+          if (key?.startsWith('libcon.restore.') || key?.startsWith('libcon.session.')) {
+            storage.removeItem(key);
+          }
         }
       }
       status = 'Deleted everything kept on this device.';

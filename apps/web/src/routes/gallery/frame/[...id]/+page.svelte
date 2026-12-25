@@ -62,7 +62,7 @@
     snapshot = next.snapshot();
   });
 
-  // The gallery supplies the frame's theme; it must not touch the parent page's localStorage.
+  // The gallery supplies the frame's theme; it must not touch the parent page's storage.
   $effect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.setAttribute('data-theme', themeName(data.screen.theme));

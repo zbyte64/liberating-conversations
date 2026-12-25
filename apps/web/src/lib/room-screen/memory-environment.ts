@@ -1,4 +1,5 @@
 import { memoryHistoryStore, type HistoryStore } from '#lib/history';
+import { memoryOwnerStateStore, type OwnerStateStore } from '#lib/owner-state';
 import { memorySessionStore, type SessionStore } from '#lib/rejoin';
 import { buildInviteUrl, rememberGuestSecret, toRoomWebSocketUrl } from '#lib/urls';
 
@@ -37,6 +38,7 @@ export interface MemoryEnvironmentOptions {
   readonly sessionStorage?: Storage;
   readonly sessionStore?: SessionStore;
   readonly historyStore?: HistoryStore;
+  readonly ownerStore?: OwnerStateStore;
   readonly hash?: string;
   readonly roomKey?: string | null;
   readonly memberSecret?: string | null;
@@ -63,6 +65,7 @@ export function memoryRoomEnvironment(options: MemoryEnvironmentOptions): RoomEn
     sessionStorage,
     sessionStore: options.sessionStore ?? memorySessionStore(),
     historyStore: options.historyStore ?? memoryHistoryStore(),
+    ownerStore: options.ownerStore ?? memoryOwnerStateStore(),
     hash: options.hash ?? '',
     roomKey,
     memberSecret: options.memberSecret ?? null,

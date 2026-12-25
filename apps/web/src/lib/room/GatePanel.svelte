@@ -33,16 +33,18 @@
    * An asynchronous step's gate, shown in place of the step timer: the deadline as a local date
    * and time with what is left, quorum and done progress, the closed state with its reason and
    * abstained names, the participant's own "I'm done" toggle, and a personal timebox the person
-   * starts on this device (sessionStorage only, never engine state).
+   * starts on this device (this tab's storage only, never engine state).
    */
   interface Props {
     readonly view: FlowView;
     readonly roomId: string;
     /** The local time when this view was measured (for the countdowns). */
     readonly measuredAt: number;
+    /** This tab's storage for the personal timebox. */
+    readonly storage: TimeboxStorage;
   }
 
-  let { view, roomId, measuredAt }: Props = $props();
+  let { view, roomId, measuredAt, storage }: Props = $props();
 
   const gate = $derived(view.gate);
   const personalMs = $derived(view.personalTimerMs ?? null);
@@ -55,18 +57,8 @@
   const timeboxKey = $derived(personalTimeboxKey(roomId, stepKey));
   const clock = $derived(Math.max(now, measuredAt));
 
-  function timeboxStorage(): TimeboxStorage | undefined {
-    try {
-      return typeof sessionStorage === 'undefined' ? undefined : sessionStorage;
-    } catch {
-      return undefined;
-    }
-  }
-
   $effect(() => {
-    const key = timeboxKey;
-    const storage = timeboxStorage();
-    timebox = storage ? readPersonalTimebox(storage, key) : null;
+    timebox = readPersonalTimebox(storage, timeboxKey);
     now = Date.now();
   });
 
@@ -96,14 +88,12 @@
     const next = { endsAt: Date.now() + durationMs, durationMs };
     timebox = next;
     now = Date.now();
-    const storage = timeboxStorage();
-    if (storage) writePersonalTimebox(storage, timeboxKey, next);
+    writePersonalTimebox(storage, timeboxKey, next);
   }
 
   function clearTimebox(): void {
     timebox = null;
-    const storage = timeboxStorage();
-    if (storage) clearPersonalTimebox(storage, timeboxKey);
+    clearPersonalTimebox(storage, timeboxKey);
   }
 </script>
 

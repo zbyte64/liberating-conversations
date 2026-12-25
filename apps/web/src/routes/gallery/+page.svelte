@@ -32,6 +32,7 @@
   import { loadPinMap, newPinId, savePinMap, type PinMap } from '#lib/gallery/pin-store';
   import GalleryCell from '#lib/gallery/GalleryCell.svelte';
   import PinPanel, { type PinDraft } from '#lib/gallery/PinPanel.svelte';
+  import { browserPreferences } from '#lib/storage-environment';
 
   /**
    * The design review gallery: every structure's example frames laid out as a grid of screens
@@ -113,6 +114,7 @@
 
   let query = $state('');
   let pinMode = $state(false);
+  const storage = browserPreferences();
   let pinMap = $state<PinMap>({});
   let draft = $state<PinDraft | null>(null);
   let copiedId = $state<string | null>(null);
@@ -364,7 +366,7 @@
 
   function commitPins(next: PinMap): void {
     pinMap = next;
-    savePinMap(next);
+    savePinMap(next, storage);
   }
 
   function saveDraft(values: {
@@ -535,7 +537,7 @@
   }
 
   onMount(() => {
-    pinMap = loadPinMap();
+    pinMap = loadPinMap(storage);
     syncUrl();
   });
 </script>

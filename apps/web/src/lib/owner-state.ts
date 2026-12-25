@@ -140,17 +140,12 @@ function openOwnerDatabase(factory: IDBFactory): Promise<IDBDatabase> {
 }
 
 /** Forget one room's saved owner state (a saved session deleted from this device). */
-export function clearOwnerState(
-  roomId: string,
-  store: OwnerStateStore = indexedDbOwnerStateStore(),
-): Promise<void> {
+export function clearOwnerState(roomId: string, store: OwnerStateStore): Promise<void> {
   return store.clear(roomId);
 }
 
 /** Forget every room's saved owner state ("delete everything kept on this device"). */
-export function clearAllOwnerState(
-  store: OwnerStateStore = indexedDbOwnerStateStore(),
-): Promise<void> {
+export function clearAllOwnerState(store: OwnerStateStore): Promise<void> {
   return store.clearAll();
 }
 
@@ -158,9 +153,7 @@ export function clearAllOwnerState(
  * The IndexedDB-backed owner-state store, or the in-memory one when IndexedDB is missing
  * (private windows, some embedded browsers) so nothing in the page has to branch.
  */
-export function indexedDbOwnerStateStore(
-  factory: IDBFactory | undefined = globalThis.indexedDB,
-): OwnerStateStore {
+export function indexedDbOwnerStateStore(factory: IDBFactory | undefined): OwnerStateStore {
   if (!factory) return memoryOwnerStateStore();
   const run = async <T>(
     mode: IDBTransactionMode,

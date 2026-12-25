@@ -12,11 +12,14 @@
     type HistoryStore,
   } from '#lib/history';
   import { loadDisplayName, markRoomCreated, saveDisplayName } from '#lib/identity';
+  import { browserDatabase, browserPreferences, browserTabStore } from '#lib/storage-environment';
   import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
 
   let { data } = $props();
 
   const SAVED_LIMIT = 5;
+  const storage = browserPreferences();
+  const tabStorage = browserTabStore();
 
   let name = $state('');
   /** Up to five newest sessions kept on this device, read after mount. */
@@ -34,12 +37,12 @@
   $effect(() => {
     // Local preferences only; nothing here leaves the browser.
     // A name typed before the page finished loading wins over the stored one.
-    if (untrack(() => name) === '') name = loadDisplayName();
+    if (untrack(() => name) === '') name = loadDisplayName(storage);
     insecure = typeof window !== 'undefined' && !window.isSecureContext;
   });
 
   onMount(() => {
-    historyStore = indexedDbHistoryStore();
+    historyStore = indexedDbHistoryStore(browserDatabase());
     void refreshSaved();
   });
 
@@ -76,12 +79,12 @@
     if (insecure) return;
     // The name is saved here so the room page never asks again; an empty name is ignored by
     // saveDisplayName and the room page shows its form once.
-    saveDisplayName(name);
+    saveDisplayName(name, storage);
     // Both values are generated here, in the browser: the room ID is public, the key never
     // leaves this page except in the invite fragment.
     const roomId = generateRoomId();
     const key = generateKey();
-    markRoomCreated(roomId);
+    markRoomCreated(roomId, tabStorage);
     // The invite uses the origin this browser actually opened, not the server's configured
     // PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
     const invite = new URL(buildInviteUrl(window.location.origin, roomId, key));
@@ -98,7 +101,7 @@
   <nav aria-label="Pages" class="flex items-center justify-end gap-1 px-4 py-3 md:px-6">
     <a href="/history" class="btn btn-ghost btn-sm">History</a>
     <a href="/about" class="btn btn-ghost btn-sm">About</a>
-    <ThemeSwitch />
+    <ThemeSwitch {storage} />
   </nav>
 
   <div

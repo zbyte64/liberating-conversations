@@ -20,6 +20,7 @@ import {
 import { rememberRoomKey, recallRoomKey, stripInviteSecretsFromHash } from './urls';
 import { loadDisplayName } from './identity';
 import { RoomSession, type RoomTransport } from './room-session';
+import { browserTabStore } from './storage-environment';
 
 /** Settings the page resolves from the instance and the invite link. */
 export interface RoomSetup {
@@ -31,7 +32,7 @@ export interface RoomSetup {
 export function resolveRoomKey(
   hash: string,
   roomId: string,
-  storage: Storage | undefined = globalThis.sessionStorage,
+  storage: Storage | undefined,
 ): string | null {
   const text = hash.startsWith('#') ? hash.slice(1) : hash;
   const fromHash = new URLSearchParams(text).get('k');
@@ -67,7 +68,7 @@ export function createHub(
 ): Hub {
   const hubOptions: HubOptions = {
     roomId: setup.roomId,
-    roomKey: resolveRoomKey(window.location.hash, setup.roomId) ?? '',
+    roomKey: resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? '',
     relayUrl: setup.relayUrl,
     displayName: name,
     forceRelay: options.forceRelay ?? false,
@@ -90,7 +91,7 @@ export function createParticipant(
 ): Participant {
   const participantOptions: ParticipantOptions = {
     roomId: setup.roomId,
-    roomKey: resolveRoomKey(window.location.hash, setup.roomId) ?? '',
+    roomKey: resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? '',
     relayUrl: setup.relayUrl,
     displayName: name,
     kind: options.kind ?? 'browser',
@@ -102,8 +103,8 @@ export function createParticipant(
 }
 
 /** The name field's starting value: what this device used last time. */
-export function defaultName(): string {
-  return loadDisplayName();
+export function defaultName(storage: Storage | undefined): string {
+  return loadDisplayName(storage);
 }
 
 /**

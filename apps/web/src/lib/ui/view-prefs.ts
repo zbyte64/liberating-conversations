@@ -1,7 +1,7 @@
 /**
- * How this device shows a room, chosen in the View sheet and kept in `localStorage` (never sent
- * anywhere). `app.html` applies both before first paint, as `data-simple` and `data-calm` on
- * <html>, so CSS can read them without a flash. The reactive singleton the UI reads lives in
+ * How this device shows a room, chosen in the View sheet and kept in browser storage (never
+ * sent anywhere). `app.html` applies both before first paint, as `data-simple` and `data-calm`
+ * on <html>, so CSS can read them without a flash. The reactive singleton the UI reads lives in
  * `view-prefs.svelte.ts`; these are the pure rules it applies.
  *
  * - Simple view (the column view): every step becomes one column of prompt cards, each followed
@@ -18,21 +18,19 @@ const CALM_KEY = 'libcon.calm';
 /** The width under which `auto` shows the column view (the stage's phone breakpoint). */
 export const COLUMN_QUERY = '(max-width: 47.99rem)';
 
-export function loadSimpleChoice(
-  storage: Storage | undefined = globalThis.localStorage,
-): SimpleChoice {
+export function loadSimpleChoice(storage: Storage | undefined): SimpleChoice {
   const value = storage?.getItem(SIMPLE_KEY);
   return value === 'on' || value === 'off' ? value : 'auto';
 }
 
-export function loadCalm(storage: Storage | undefined = globalThis.localStorage): boolean {
+export function loadCalm(storage: Storage | undefined): boolean {
   return storage?.getItem(CALM_KEY) === 'on';
 }
 
 /** Store a simple-view choice and mirror it on <html>. */
 export function applySimpleChoice(
   choice: SimpleChoice,
-  storage: Storage | undefined = globalThis.localStorage,
+  storage: Storage | undefined,
   root: HTMLElement = document.documentElement,
 ): void {
   if (choice === 'auto') {
@@ -47,7 +45,7 @@ export function applySimpleChoice(
 /** Store calm mode and mirror it on <html>. */
 export function applyCalm(
   calm: boolean,
-  storage: Storage | undefined = globalThis.localStorage,
+  storage: Storage | undefined,
   root: HTMLElement = document.documentElement,
 ): void {
   if (calm) {

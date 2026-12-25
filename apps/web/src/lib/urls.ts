@@ -214,7 +214,7 @@ export function readMemberSecretFromHash(hash: string): string | null {
 export function rememberGuestSecret(
   roomId: string,
   secret: string,
-  storage: Storage | undefined,
+  storage: Storage | null | undefined,
 ): void {
   try {
     storage?.setItem(`libcon.guestSecret.${roomId}`, secret);
@@ -224,7 +224,10 @@ export function rememberGuestSecret(
 }
 
 /** Read the guest secret this tab kept for a room, or null. */
-export function recallGuestSecret(roomId: string, storage: Storage | undefined): string | null {
+export function recallGuestSecret(
+  roomId: string,
+  storage: Storage | null | undefined,
+): string | null {
   try {
     const value = storage?.getItem(`libcon.guestSecret.${roomId}`) ?? null;
     return value !== null && /^[0-9a-f]{64}$/.test(value) ? value : null;
@@ -266,14 +269,18 @@ export function stripInviteSecretsFromHash(hash: string): string {
 
 /**
  * Reload the invite page without the key: the fragment is removed from the address bar as
- * soon as the key is stored in `sessionStorage`, so a refresh does not need the link again.
+ * soon as the key is stored in this tab's storage, so a refresh does not need the link again.
  */
 export function keyStorageName(roomId: string): string {
   return `libcon.roomKey.${roomId}`;
 }
 
 /** Store the key for this tab only; the server and other tabs never see it. */
-export function rememberRoomKey(roomId: string, key: string, storage: Storage | undefined): void {
+export function rememberRoomKey(
+  roomId: string,
+  key: string,
+  storage: Storage | null | undefined,
+): void {
   try {
     storage?.setItem(keyStorageName(roomId), key);
   } catch {
@@ -282,7 +289,7 @@ export function rememberRoomKey(roomId: string, key: string, storage: Storage | 
 }
 
 /** Read back the key stored for this tab. */
-export function recallRoomKey(roomId: string, storage: Storage | undefined): string | null {
+export function recallRoomKey(roomId: string, storage: Storage | null | undefined): string | null {
   try {
     return storage?.getItem(keyStorageName(roomId)) ?? null;
   } catch {

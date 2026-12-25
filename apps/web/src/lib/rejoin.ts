@@ -7,7 +7,7 @@ import { isSeatValue, seatSecretFromBytes } from '@libcon/engine';
  * stranger to everyone else: its member entry, its group and its notes would be orphaned
  * under the id it had. Three small pieces bridge that:
  *
- * 1. **localStorage** keeps `{ peerId, name, secret }` per room until the local history clears
+ * 1. **Browser storage** keeps `{ peerId, name, secret }` per room until the local history clears
  *    it. A refresh or a reopened invite link in the same browser returns the same person; the
  *    `secret` is a random seat secret: the room keeps only its hash, and a claim is accepted
  *    only with the secret.
@@ -42,7 +42,7 @@ export function newSeatSecret(): string {
   return seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-/** The localStorage key for one room. */
+/** The storage key for one room. */
 export function tokenKey(roomId: string): string {
   return `${TOKEN_PREFIX}${roomId}`;
 }
@@ -50,7 +50,7 @@ export function tokenKey(roomId: string): string {
 /** Read the identity this tab used in `roomId` (null when it never joined, or a new tab). */
 export function loadRejoinToken(
   roomId: string,
-  storage: Storage | null | undefined = globalThis.localStorage,
+  storage: Storage | null | undefined,
 ): RejoinToken | null {
   try {
     const raw = storage?.getItem(tokenKey(roomId));
@@ -83,7 +83,7 @@ export function saveRejoinToken(
     readonly at?: number;
     readonly secret?: string;
   },
-  storage: Storage | null | undefined = globalThis.localStorage,
+  storage: Storage | null | undefined,
 ): void {
   try {
     storage?.setItem(
@@ -101,10 +101,7 @@ export function saveRejoinToken(
 }
 
 /** Forget the room's identity (a deliberate leave, so a new visit is a new person). */
-export function clearRejoinToken(
-  roomId: string,
-  storage: Storage | null | undefined = globalThis.localStorage,
-): void {
+export function clearRejoinToken(roomId: string, storage: Storage | null | undefined): void {
   try {
     storage?.removeItem(tokenKey(roomId));
   } catch {
@@ -175,9 +172,7 @@ export function openLibconDatabase(factory: IDBFactory): Promise<IDBDatabase> {
  * The IndexedDB-backed store, or the in-memory one when IndexedDB is missing (private
  * windows, some embedded browsers) so nothing in the page has to branch.
  */
-export function indexedDbSessionStore(
-  factory: IDBFactory | undefined = globalThis.indexedDB,
-): SessionStore {
+export function indexedDbSessionStore(factory: IDBFactory | undefined): SessionStore {
   if (!factory) return memorySessionStore();
   const run = async <T>(
     mode: IDBTransactionMode,
@@ -231,10 +226,7 @@ export function indexedDbSessionStore(
 }
 
 /** The opt-in switch: off unless this browser turned it on for this room. */
-export function restoreEnabled(
-  roomId: string,
-  storage: Storage | null | undefined = globalThis.localStorage,
-): boolean {
+export function restoreEnabled(roomId: string, storage: Storage | null | undefined): boolean {
   try {
     return storage?.getItem(`libcon.restore.${roomId}`) === 'on';
   } catch {
@@ -245,7 +237,7 @@ export function restoreEnabled(
 export function setRestoreEnabled(
   roomId: string,
   enabled: boolean,
-  storage: Storage | null | undefined = globalThis.localStorage,
+  storage: Storage | null | undefined,
 ): void {
   try {
     if (enabled) storage?.setItem(`libcon.restore.${roomId}`, 'on');

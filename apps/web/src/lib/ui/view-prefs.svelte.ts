@@ -5,6 +5,7 @@
 
 import { MediaQuery } from 'svelte/reactivity';
 
+import { browserPreferences } from '#lib/storage-environment';
 import {
   applyCalm,
   applySimpleChoice,
@@ -18,12 +19,14 @@ import {
 class ViewPrefs {
   simple = $state<SimpleChoice>('auto');
   calm = $state(false);
+  #storage: Storage | undefined;
   #narrow: MediaQuery | undefined;
 
   constructor() {
     if (typeof window === 'undefined') return;
-    this.simple = loadSimpleChoice();
-    this.calm = loadCalm();
+    this.#storage = browserPreferences();
+    this.simple = loadSimpleChoice(this.#storage);
+    this.calm = loadCalm(this.#storage);
     this.#narrow = new MediaQuery(COLUMN_QUERY);
   }
 
@@ -34,12 +37,12 @@ class ViewPrefs {
 
   setSimple(choice: SimpleChoice): void {
     this.simple = choice;
-    applySimpleChoice(choice);
+    applySimpleChoice(choice, this.#storage);
   }
 
   setCalm(calm: boolean): void {
     this.calm = calm;
-    applyCalm(calm);
+    applyCalm(calm, this.#storage);
   }
 }
 

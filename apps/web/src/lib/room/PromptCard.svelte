@@ -44,15 +44,17 @@
     readonly planStep?: PictogramPlanStep | undefined;
     /** What comes after this step (the "Next:" line). */
     readonly next?: NextUp | undefined;
+    /** The device's local preferences storage. */
+    readonly storage: Storage;
   }
 
-  let { view, ownPeerId, onMore, planStep, next }: Props = $props();
+  let { view, ownPeerId, onMore, planStep, next, storage }: Props = $props();
 
   const FOLD_KEY = 'libcon.promptFolded';
 
   function loadFolded(): boolean {
     try {
-      return globalThis.localStorage?.getItem(FOLD_KEY) === '1';
+      return storage.getItem(FOLD_KEY) === '1';
     } catch {
       // Storage can be unavailable (private browsing): the card starts unfolded.
       return false;
@@ -65,8 +67,8 @@
   function toggleFold(): void {
     folded = !folded;
     try {
-      if (folded) globalThis.localStorage?.setItem(FOLD_KEY, '1');
-      else globalThis.localStorage?.removeItem(FOLD_KEY);
+      if (folded) storage.setItem(FOLD_KEY, '1');
+      else storage.removeItem(FOLD_KEY);
     } catch {
       // Storage can be unavailable: the fold still holds for this visit.
     }

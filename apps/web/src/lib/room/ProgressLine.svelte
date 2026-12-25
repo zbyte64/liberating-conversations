@@ -5,6 +5,7 @@
   import { cadenceEveryPhrase } from '#lib/cadence';
   import { categoryOf } from '#lib/categories';
   import GatePanel from '#lib/room/GatePanel.svelte';
+  import type { TimeboxStorage } from '#lib/room/personal-timebox';
   import TimerControl from '#lib/room/TimerControl.svelte';
   import type { TimerActions } from '#lib/room/timer-control';
   import { longPressTip } from '#lib/ui/tip';
@@ -41,6 +42,8 @@
     readonly roomId: string;
     /** The local time when the view was measured, for the gate countdown. */
     readonly measuredAt: number;
+    /** This tab's storage for the personal timebox. */
+    readonly storage: TimeboxStorage;
   }
 
   let {
@@ -55,6 +58,7 @@
     identity,
     roomId,
     measuredAt,
+    storage,
   }: Props = $props();
 
   // A step's full length is not in the view; the most remaining time seen for this step is.
@@ -278,7 +282,7 @@
   {/if}
 
   {#if !summaryUp && view.tempo === 'async' && view.gate}
-    <GatePanel {view} {roomId} {measuredAt} />
+    <GatePanel {view} {roomId} {measuredAt} {storage} />
   {/if}
 
   {#if !summaryUp}

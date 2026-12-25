@@ -1,7 +1,7 @@
 /**
  * Per-session local preferences. No accounts, no server: a display name typed once is kept
- * in `localStorage` so the next visit prefills it, and the host remembers the rooms it
- * created. Everything here can be wiped by clearing site data.
+ * in this device's local storage so the next visit prefills it, and the host remembers the
+ * rooms it created. Everything here can be wiped by clearing site data.
  */
 
 const NAME_KEY = 'libcon.displayName';
@@ -25,14 +25,11 @@ function write(storage: Storage | undefined, key: string, value: string): void {
 }
 
 /** The display name chosen last time on this device (free text, per session). */
-export function loadDisplayName(storage: Storage | undefined = globalThis.localStorage): string {
+export function loadDisplayName(storage: Storage | undefined): string {
   return read(storage, NAME_KEY) ?? '';
 }
 
-export function saveDisplayName(
-  name: string,
-  storage: Storage | undefined = globalThis.localStorage,
-): void {
+export function saveDisplayName(name: string, storage: Storage | undefined): void {
   const trimmed = name.trim().slice(0, 64);
   if (trimmed !== '') write(storage, NAME_KEY, trimmed);
 }
@@ -40,10 +37,7 @@ export function saveDisplayName(
 const CREATED_KEY_PREFIX = 'libcon.createdRoom.';
 
 /** Hand off "this tab just created this room" from the home page to the room page. */
-export function markRoomCreated(
-  roomId: string,
-  storage: Storage | null | undefined = globalThis.sessionStorage,
-): void {
+export function markRoomCreated(roomId: string, storage: Storage | null | undefined): void {
   try {
     storage?.setItem(`${CREATED_KEY_PREFIX}${roomId}`, '1');
   } catch {
@@ -52,10 +46,7 @@ export function markRoomCreated(
 }
 
 /** Read-and-clear the handoff: true once, only in the tab that created the room. */
-export function consumeRoomCreated(
-  roomId: string,
-  storage: Storage | null | undefined = globalThis.sessionStorage,
-): boolean {
+export function consumeRoomCreated(roomId: string, storage: Storage | null | undefined): boolean {
   try {
     const key = `${CREATED_KEY_PREFIX}${roomId}`;
     const marked = storage?.getItem(key) != null;
@@ -67,7 +58,7 @@ export function consumeRoomCreated(
 }
 
 /** Room IDs this browser hosted from this device (so it can reopen the lobby). */
-export function loadHostedRooms(storage: Storage | undefined = globalThis.localStorage): string[] {
+export function loadHostedRooms(storage: Storage | undefined): string[] {
   const raw = read(storage, HOSTED_KEY);
   if (!raw) return [];
   try {
@@ -80,10 +71,7 @@ export function loadHostedRooms(storage: Storage | undefined = globalThis.localS
   }
 }
 
-export function rememberHostedRoom(
-  roomId: string,
-  storage: Storage | undefined = globalThis.localStorage,
-): void {
+export function rememberHostedRoom(roomId: string, storage: Storage | undefined): void {
   const rooms = loadHostedRooms(storage).filter((entry) => entry !== roomId);
   rooms.unshift(roomId);
   write(storage, HOSTED_KEY, JSON.stringify(rooms.slice(0, 20)));

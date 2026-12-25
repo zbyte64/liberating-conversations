@@ -1,17 +1,17 @@
 /**
  * The participant's chosen note ink. It defaults to their roster ink (`colorIndexOf`), is
- * remembered per room in localStorage, and is mirrored onto the flow session so every note it
- * posts carries the chosen colour. A plain Svelte store (not component state) so both the
+ * remembered per room in browser storage, and is mirrored onto the flow session so every note
+ * it posts carries the chosen colour. A plain Svelte store (not component state) so both the
  * board's composer and the anchor's StepComposer read the same choice.
  */
 import { derived, get, writable } from 'svelte/store';
 
 import { colorIndexOf, NOTE_COLORS, type InkMember } from '#lib/surfaces/board';
 
-/** The localStorage key prefix; one entry per room, so a new room starts from the roster ink. */
+/** The storage key prefix; one entry per room, so a new room starts from the roster ink. */
 export const INK_STORAGE_PREFIX = 'libcon.ink.';
 
-/** The slice of `Storage` this module needs (a browser passes `localStorage`). */
+/** The slice of `Storage` this module needs (the environment passes its local store). */
 export interface InkStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -32,7 +32,7 @@ export interface InkChoiceState {
   readonly selfInk: number;
 }
 
-/** The localStorage key a room's ink choice lives under. */
+/** The storage key a room's ink choice lives under. */
 export function inkStorageKey(roomId: string): string {
   return `${INK_STORAGE_PREFIX}${roomId}`;
 }
@@ -70,14 +70,6 @@ export function writeStoredInk(
   }
 }
 
-function browserStorage(): InkStorage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
 const state = writable<InkChoiceState>({ roomId: '', chosen: null, selfInk: 0 });
 
 /** The raw ink-choice state (room, explicit choice, roster default). */
@@ -97,10 +89,7 @@ function applyToFlow(): void {
 }
 
 /** Load the room's remembered ink choice. Call once on mount (browser storage is required). */
-export function initInkChoice(
-  roomId: string,
-  target: InkStorage | undefined = browserStorage(),
-): number | null {
+export function initInkChoice(roomId: string, target: InkStorage | undefined): number | null {
   storage = target;
   const chosen = readStoredInk(target, roomId);
   state.update((current) => ({ ...current, roomId, chosen }));
