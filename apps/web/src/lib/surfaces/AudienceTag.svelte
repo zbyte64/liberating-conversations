@@ -39,7 +39,7 @@
   data-audience={audience}
 >
   <Icon size={plain ? 15 : 12} strokeWidth={1.5} aria-hidden="true" class={iconClass(role)} />
-  {label ?? LABELS[audience]}
+  <span class="audience-label">{label ?? LABELS[audience]}</span>
 </span>
 
 <style>
@@ -47,6 +47,17 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+  }
+  .audience-tag :global(svg) {
+    flex: none;
+  }
+  /* On a tight note foot the pill's word gives way before the glyph does. A plain line (under a
+     composer) wraps instead. */
+  .note-tag .audience-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* Inside the dark pill the eye glyph takes the pill's own text colour: the Fitzgerald hue
      would sit dark blue on dark ink and disappear. */
