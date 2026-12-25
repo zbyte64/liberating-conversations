@@ -7,7 +7,9 @@
  * 1. **No import of the library.** `src/` may not import `@libcon/structures` (or any relative
  *    path into it). The package is a *dev* dependency, used only by these tests to build the
  *    plans the engine is asked to run — so even if `src/` wanted the library, it could not
- *    resolve it in a production build.
+ *    resolve it in a production build. Its runtime dependency is `@libcon/protocol` (the wire
+ *    vocabulary: envelopes, message bodies and the command schema), which names no structure
+ *    either.
  * 2. **No structure ids.** No engine source file may mention a shipped structure's id. The
  *    engine sees ids only as opaque strings from the string a caller sends.
  * 3. **No structure-specific rule names.** The engine's vocabulary is generic (`merge`,

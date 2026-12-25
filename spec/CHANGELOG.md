@@ -3,6 +3,20 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-24 — flow commands are validated at the boundary
+
+Additive for conforming peers, no version bump. No structure schema change.
+
+- **Command payloads.** `flow-command.payload` is now the discriminated `Command` schema
+  (`type` plus the command's fields) instead of an opaque record, and the public JSON Schema
+  in `spec/protocol/schemas/message-body.schema.json` publishes it. A malformed command is
+  rejected at the wire boundary and answered with `flow-refusal { reason: 'invalid' }` rather
+  than reaching the engine. Structure plans carried in `start`, `proposeString`, `changeNext`
+  and `proposeProcessChange` remain opaque objects until the plan schema moves into the
+  protocol package.
+- **MCP tools.** Bridge tool input schemas reuse the protocol command field schemas; tool
+  names, descriptions and accepted inputs are unchanged.
+
 ## 2026-12-23 — a facilitator may recolour any note
 
 Additive, no version bump (ADR 0041, amended).

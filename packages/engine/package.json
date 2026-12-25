@@ -17,6 +17,9 @@
     "test": "vitest run",
     "build": "pnpm run typecheck"
   },
+  "dependencies": {
+    "@libcon/protocol": "workspace:*"
+  },
   "devDependencies": {
     "@libcon/structures": "workspace:*",
     "fast-check": "^4.11.0",
