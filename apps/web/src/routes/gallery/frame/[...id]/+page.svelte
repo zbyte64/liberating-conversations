@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
 
+  import LsBuilder from '#lib/LsBuilder.svelte';
+  import { builderScenario, memoryBuilderStorage } from '#lib/gallery/builder-scenarios';
   import { resolveScreenFrame } from '#lib/gallery/frames';
   import {
     createGalleryRuntime,
@@ -16,8 +18,16 @@
    * One gallery frame: the real room screen, full-bleed, for a single screen ID. The example
    * runs in-process and the local SessionHost adopts that frame's state; clicking around
    * dispatches commands as the screen ID's persona. Reloading resets to the authored frame.
+   *
+   * A builder screen renders the real LsBuilder on its scenario's draft, with in-memory storage
+   * so the gallery never touches the reviewer's own builder draft.
    */
   let { data }: { data: PageData } = $props();
+
+  const scenario = $derived(
+    data.screen.kind === 'builder' ? builderScenario(data.screen.scenario) : undefined,
+  );
+  const storage = memoryBuilderStorage();
 
   let snapshot = $state<GallerySnapshot | null>(null);
   let runtime = $state.raw<GalleryRuntime | null>(null);
@@ -27,6 +37,11 @@
     const key = `${formatScreenId(data.screen)}|${data.variant}`;
     if (key === currentKey) return;
     currentKey = key;
+    if (data.screen.kind !== 'room') {
+      runtime = null;
+      snapshot = null;
+      return;
+    }
     const resolved = resolveScreenFrame(data.screen, data.variant);
     if (resolved === undefined) {
       runtime = null;
@@ -61,11 +76,13 @@
     };
   });
 
-  // Screenshot clients wait for this attribute: set once the room screen has painted with its
-  // fonts loaded, rather than on iframe `load` when the first paint may still be settling.
+  // Screenshot clients wait for this attribute: set once the room screen (or the builder
+  // scenario) has painted with its fonts loaded, rather than on iframe `load` when the first
+  // paint may still be settling.
   let readyMarked = false;
   $effect(() => {
-    if (snapshot === null || readyMarked || typeof document === 'undefined') return;
+    const ready = data.screen.kind === 'builder' ? scenario !== undefined : snapshot !== null;
+    if (!ready || readyMarked || typeof document === 'undefined') return;
     readyMarked = true;
     const root = document.documentElement;
     const fonts = document.fonts?.ready ?? Promise.resolve();
@@ -79,7 +96,11 @@
   <title>{formatScreenId(data.screen)} — Gallery</title>
 </svelte:head>
 
-{#if snapshot && runtime}
+{#if data.screen.kind === 'builder'}
+  {#if scenario}
+    <LsBuilder {storage} roomId={`gallery-${scenario.id}`} initial={scenario.draft} />
+  {/if}
+{:else if snapshot && runtime}
   <RoomScreen
     view={snapshot.view}
     room={snapshot.room}

@@ -133,4 +133,14 @@ describe('feedback formatting', () => {
     expect(nextPinNumber([])).toBe(1);
     expect(nextPinNumber([pin({ number: 1 }), pin({ number: 4 })])).toBe(5);
   });
+
+  it('groups a builder screen under a Builder group', () => {
+    const groups = groupFeedback([
+      pin({ screenId: 'builder/empty/facilitator-desktop-light', id: 'builder-pin' }),
+    ]);
+    expect(groups.map((group) => group.structureId)).toEqual(['builder/empty']);
+    expect(groups[0]?.title).toBe('Builder: empty');
+    expect(groups[0]?.screens[0]?.screenId).toBe('builder/empty/facilitator-desktop-light');
+    expect(formatFeedbackMarkdown(groups[0]?.screens[0]?.pins ?? [])).toContain('Builder: empty');
+  });
 });

@@ -4,6 +4,7 @@ import { DEVICES, formatScreenId, parseScreenId, themeName, type ScreenId } from
 
 describe('screen IDs', () => {
   const base: ScreenId = {
+    kind: 'room',
     structureId: 'consent-round',
     stepIndex: 2,
     round: 1,
@@ -39,6 +40,18 @@ describe('screen IDs', () => {
     expect(parseScreenId(formatScreenId(screen))).toEqual(screen);
   });
 
+  it('formats and round-trips a builder screen ID', () => {
+    const screen: ScreenId = {
+      kind: 'builder',
+      scenario: 'one-structure',
+      viewer: 'facilitator',
+      device: 'desktop',
+      theme: 'light',
+    };
+    expect(formatScreenId(screen)).toBe('builder/one-structure/facilitator-desktop-light');
+    expect(parseScreenId(formatScreenId(screen))).toEqual(screen);
+  });
+
   it('uses the exact device viewports from the gallery brief', () => {
     expect(DEVICES.phone).toMatchObject({ width: 390, height: 844 });
     expect(DEVICES.tablet).toMatchObject({ width: 820, height: 1180 });
@@ -61,6 +74,12 @@ describe('screen IDs', () => {
     'consent-round/2.1/participant-watch-dark',
     'consent-round/2.1/participant-phone-sepia',
     'bad id/2.1/participant-phone-dark',
+    'builder',
+    'builder/empty',
+    'builder//facilitator-phone-dark',
+    'builder/empty/facilitator-phone-sepia',
+    'builder/empty/observer-phone-dark',
+    'builder/empty/extra/facilitator-phone-dark',
   ])('rejects malformed id %j', (raw) => {
     expect(parseScreenId(raw)).toBeNull();
   });

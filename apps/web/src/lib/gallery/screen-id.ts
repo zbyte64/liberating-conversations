@@ -1,10 +1,16 @@
 /**
  * The gallery's screen ID: one addressable screen in the design review gallery.
  *
- * The ID is plain text so it can be pasted into a note, a filename or a feedback export:
+ * The ID is plain text so it can be pasted into a note, a filename or a feedback export.
+ * Room screens name a structure, a step/round and the viewer/device/theme:
  *
  *   structureId/step.round/viewer-device-theme
  *   consent-round/2.1/participant-phone-dark
+ *
+ * Builder (design-mode) screens are a second, non-room kind: the builder itself, opened on
+ * one of the gallery's example drafts (`builder/<scenario>/<viewer>-<device>-<theme>`):
+ *
+ *   builder/one-structure/facilitator-desktop-light
  *
  * - `step` is the example frame's 0-based step index; `round` is its 1-based round.
  * - `viewer` is `facilitator`, `participant` (the first participant persona), or
@@ -52,8 +58,9 @@ export function themeName(theme: ThemeId): 'libcon-day' | 'libcon-night' {
   return theme === 'dark' ? 'libcon-night' : 'libcon-day';
 }
 
-/** A parsed screen ID. */
-export interface ScreenId {
+/** A room example frame: one step and round of a structure's example. */
+export interface RoomScreenId {
+  readonly kind: 'room';
   readonly structureId: string;
   readonly stepIndex: number;
   readonly round: number;
@@ -61,6 +68,18 @@ export interface ScreenId {
   readonly device: DeviceId;
   readonly theme: ThemeId;
 }
+
+/** A builder frame: one example draft rendered as the LS string builder. */
+export interface BuilderScreenId {
+  readonly kind: 'builder';
+  readonly scenario: string;
+  readonly viewer: ViewerId;
+  readonly device: DeviceId;
+  readonly theme: ThemeId;
+}
+
+/** A parsed screen ID: either a room example frame or a builder frame. */
+export type ScreenId = RoomScreenId | BuilderScreenId;
 
 const STRUCTURE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const STEP_ROUND = /^(\d+)\.(\d+)$/;
@@ -81,12 +100,33 @@ export function isThemeId(value: string): value is ThemeId {
   return (THEME_IDS as readonly string[]).includes(value);
 }
 
-/** Format a screen ID: `structureId/step.round/viewer-device-theme`. */
+/** Format a screen ID: `structureId/step.round/...` for a room, `builder/scenario/...` for the builder. */
 export function formatScreenId(screen: ScreenId): string {
-  return (
-    `${screen.structureId}/${screen.stepIndex}.${screen.round}/` +
-    `${screen.viewer}-${screen.device}-${screen.theme}`
-  );
+  const tail = `${screen.viewer}-${screen.device}-${screen.theme}`;
+  return screen.kind === 'builder'
+    ? `builder/${screen.scenario}/${tail}`
+    : `${screen.structureId}/${screen.stepIndex}.${screen.round}/${tail}`;
+}
+
+interface ScreenTail {
+  readonly viewer: ViewerId;
+  readonly device: DeviceId;
+  readonly theme: ThemeId;
+}
+
+/**
+ * Parse the shared `viewer-device-theme` tail. The viewer may contain hyphens
+ * (`participant-maya`), so take theme and device from the right and leave everything before
+ * them as the viewer.
+ */
+function parseTail(tail: string): ScreenTail | null {
+  const tokens = tail.split('-');
+  if (tokens.length < 3) return null;
+  const theme = tokens.at(-1) ?? '';
+  const device = tokens.at(-2) ?? '';
+  const viewer = tokens.slice(0, -2).join('-');
+  if (!isThemeId(theme) || !isDeviceId(device) || !isViewerId(viewer)) return null;
+  return { viewer, device, theme };
 }
 
 /**
@@ -97,22 +137,18 @@ export function parseScreenId(raw: string): ScreenId | null {
   const trimmed = raw.trim();
   const parts = trimmed.split('/');
   if (parts.length !== 3) return null;
-  const [structureId, stepPart, tail] = parts as [string, string, string];
-  if (!STRUCTURE_ID.test(structureId)) return null;
-  const stepMatch = STEP_ROUND.exec(stepPart);
+  const [head, middle, tail] = parts as [string, string, string];
+  const parsedTail = parseTail(tail);
+  if (parsedTail === null) return null;
+  if (head === 'builder') {
+    if (!STRUCTURE_ID.test(middle)) return null;
+    return { kind: 'builder', scenario: middle, ...parsedTail };
+  }
+  if (!STRUCTURE_ID.test(head)) return null;
+  const stepMatch = STEP_ROUND.exec(middle);
   if (stepMatch === null) return null;
   const stepIndex = Number(stepMatch[1]);
   const round = Number(stepMatch[2]);
   if (!Number.isSafeInteger(stepIndex) || !Number.isSafeInteger(round) || round < 1) return null;
-
-  // The viewer may contain hyphens (`participant-maya`), so take theme and device from the
-  // right and leave everything before them as the viewer.
-  const tokens = tail.split('-');
-  if (tokens.length < 3) return null;
-  const theme = tokens.at(-1) ?? '';
-  const device = tokens.at(-2) ?? '';
-  const viewer = tokens.slice(0, -2).join('-');
-  if (!isThemeId(theme) || !isDeviceId(device) || !isViewerId(viewer)) return null;
-
-  return { structureId, stepIndex, round, viewer, device, theme };
+  return { kind: 'room', structureId: head, stepIndex, round, ...parsedTail };
 }

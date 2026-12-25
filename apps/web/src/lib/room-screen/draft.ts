@@ -1,7 +1,8 @@
 import type { LsString, StructureDefinition } from '@libcon/structures';
 import { resolveStructure } from '@libcon/structures';
 
-import { build, loadLocally } from '#lib/builder';
+import { build } from '#lib/builder/build';
+import { loadLocally } from '#lib/builder/storage';
 
 /** The LS string the room's saved builder draft builds to, when there is one that reads back. */
 export function draftStringOf(storage: Storage, roomId: string): LsString | null {

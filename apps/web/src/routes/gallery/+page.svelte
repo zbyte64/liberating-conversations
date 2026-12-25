@@ -7,6 +7,7 @@
   import type { ExampleVariant } from '@libcon/examples';
 
   import { categoryOf } from '#lib/categories';
+  import { BUILDER_SCENARIOS, builderScenario } from '#lib/gallery/builder-scenarios';
   import { galleryCatalog, stepTitleOf } from '#lib/gallery/catalog';
   import { exampleFor, viewerLabel, viewerOptions, viewerPersona } from '#lib/gallery/frames';
   import {
@@ -52,6 +53,8 @@
     group.structures.map((structure) => structure.id),
   );
   const firstStructureId = allStructureIds[0] ?? '';
+  /** The sidebar selection prefix for a builder scenario, reserving the `builder/` kind. */
+  const BUILDER_PREFIX = 'builder/';
 
   function defaultViewersFor(valid: readonly ViewerId[]): ViewerId[] {
     const picked = valid.filter((id) => DEFAULT_VIEWERS.includes(id));
@@ -69,14 +72,29 @@
     return picked.length > 0 ? picked : [...fallback];
   }
 
+  function viewerOptionsFor(
+    id: string,
+    currentVariant: ExampleVariant,
+  ): readonly { readonly id: ViewerId; readonly label: string; readonly name: string }[] {
+    if (id.startsWith(BUILDER_PREFIX)) {
+      return [{ id: 'facilitator', label: 'Builder', name: 'Builder' }];
+    }
+    return viewerOptions(exampleFor(id, currentVariant)?.example.personas ?? []);
+  }
+
   function initialSelection() {
     const params = page.url.searchParams;
     const requested = params.get('s');
     const structureId =
-      requested !== null && allStructureIds.includes(requested) ? requested : firstStructureId;
+      requested !== null && requested.startsWith(BUILDER_PREFIX)
+        ? builderScenario(requested.slice(BUILDER_PREFIX.length)) !== undefined
+          ? requested
+          : firstStructureId
+        : requested !== null && allStructureIds.includes(requested)
+          ? requested
+          : firstStructureId;
     const variant: ExampleVariant = params.get('variant') === 'stress' ? 'stress' : 'base';
-    const personas = exampleFor(structureId, variant)?.example.personas ?? [];
-    const validViewers = viewerOptions(personas).map((option) => option.id);
+    const validViewers = viewerOptionsFor(structureId, variant).map((option) => option.id);
     return {
       structureId,
       variant,
@@ -103,8 +121,13 @@
 
   const example = $derived(exampleFor(structureId, variant));
   const structure = $derived(findStructure(structureId));
+  const builder = $derived(
+    structureId.startsWith(BUILDER_PREFIX)
+      ? builderScenario(structureId.slice(BUILDER_PREFIX.length))
+      : undefined,
+  );
   const personas = $derived(example?.example.personas ?? []);
-  const viewerChoices = $derived(viewerOptions(personas));
+  const viewerChoices = $derived(viewerOptionsFor(structureId, variant));
   const validViewerIds = $derived(viewerChoices.map((option) => option.id));
   const selectedViewers = $derived(validViewerIds.filter((id) => viewers.includes(id)));
   const selectedDevices = $derived(DEVICE_IDS.filter((id) => devices.includes(id)));
@@ -120,6 +143,9 @@
   }
 
   const rows = $derived.by<readonly RowModel[]>(() => {
+    if (builder !== undefined) {
+      return [{ key: 'builder', stepIndex: 0, round: 1, title: builder.label, multiRound: false }];
+    }
     const list = frames;
     return list.map((frame) => {
       const stepRounds = structure?.steps[frame.stepIndex]?.rounds ?? 1;
@@ -152,7 +178,7 @@
             viewer,
             device,
             theme,
-            label: viewerLabel(viewer, personas),
+            label: builder !== undefined ? 'Builder' : viewerLabel(viewer, personas),
           });
         }
       }
@@ -175,14 +201,24 @@
     return rows.map((row) => ({
       row,
       cells: columns.map((column) => {
-        const screen: ScreenId = {
-          structureId,
-          stepIndex: row.stepIndex,
-          round: row.round,
-          viewer: column.viewer,
-          device: column.device,
-          theme: column.theme,
-        };
+        const screen: ScreenId =
+          builder === undefined
+            ? {
+                kind: 'room',
+                structureId,
+                stepIndex: row.stepIndex,
+                round: row.round,
+                viewer: column.viewer,
+                device: column.device,
+                theme: column.theme,
+              }
+            : {
+                kind: 'builder',
+                scenario: builder.id,
+                viewer: column.viewer,
+                device: column.device,
+                theme: column.theme,
+              };
         const screenId = formatScreenId(screen);
         return {
           column,
@@ -211,6 +247,17 @@
       .filter((group) => group.structures.length > 0);
   });
 
+  const filteredBuilderScenarios = $derived.by(() => {
+    const needle = query.trim().toLowerCase();
+    return BUILDER_SCENARIOS.filter(
+      (scenario) =>
+        needle === '' ||
+        scenario.label.toLowerCase().includes(needle) ||
+        scenario.id.toLowerCase().includes(needle) ||
+        scenario.summary.toLowerCase().includes(needle),
+    );
+  });
+
   const allPins = $derived(Object.values(pinMap).flat());
 
   function syncUrl(): void {
@@ -230,9 +277,7 @@
   }
 
   function normalizeViewers(): void {
-    const valid = viewerOptions(exampleFor(structureId, variant)?.example.personas ?? []).map(
-      (option) => option.id,
-    );
+    const valid = viewerOptionsFor(structureId, variant).map((option) => option.id);
     const kept = valid.filter((id) => viewers.includes(id));
     viewers = kept.length > 0 ? kept : defaultViewersFor(valid);
   }
@@ -377,9 +422,37 @@
     status = `Deleted pin #${pin.number} from ${pin.screenId}.`;
   }
 
+  async function scrollToPin(pin: FeedbackPin): Promise<void> {
+    await tick();
+    const cell = [...document.querySelectorAll<HTMLElement>('[data-screen-id]')].find(
+      (element) => element.dataset.screenId === pin.screenId,
+    );
+    cell?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    highlightedId = pin.screenId;
+    window.setTimeout(() => {
+      if (highlightedId === pin.screenId) highlightedId = null;
+    }, 2000);
+  }
+
   async function jumpToPin(pin: FeedbackPin): Promise<void> {
     const screen = parseScreenId(pin.screenId);
-    if (screen === null || !allStructureIds.includes(screen.structureId)) return;
+    if (screen === null) return;
+    if (screen.kind === 'builder') {
+      if (builderScenario(screen.scenario) === undefined) return;
+      structureId = `${BUILDER_PREFIX}${screen.scenario}`;
+      if (!devices.includes(screen.device)) {
+        devices = DEVICE_IDS.filter((id) => devices.includes(id) || id === screen.device);
+      }
+      if (!themes.includes(screen.theme)) {
+        themes = THEME_IDS.filter((id) => themes.includes(id) || id === screen.theme);
+      }
+      normalizeViewers();
+      draft = null;
+      syncUrl();
+      await scrollToPin(pin);
+      return;
+    }
+    if (!allStructureIds.includes(screen.structureId)) return;
     if (
       viewerPersona(
         screen.viewer,
@@ -414,15 +487,7 @@
     }
     draft = null;
     syncUrl();
-    await tick();
-    const cell = [...document.querySelectorAll<HTMLElement>('[data-screen-id]')].find(
-      (element) => element.dataset.screenId === pin.screenId,
-    );
-    cell?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-    highlightedId = pin.screenId;
-    window.setTimeout(() => {
-      if (highlightedId === pin.screenId) highlightedId = null;
-    }, 2000);
+    await scrollToPin(pin);
   }
 
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -558,6 +623,33 @@
       </label>
 
       <nav aria-label="Structures" class="flex flex-col gap-3" data-testid="structure-list">
+        {#if filteredBuilderScenarios.length > 0}
+          <section data-testid="builder-list">
+            <h2 class="label-caps mb-1 opacity-70">Builder</h2>
+            <ul class="flex flex-col gap-0.5">
+              {#each filteredBuilderScenarios as scenario (scenario.id)}
+                {@const selection = `${BUILDER_PREFIX}${scenario.id}`}
+                <li>
+                  <button
+                    type="button"
+                    class="w-full rounded-field px-2 py-1 text-left text-sm transition-colors {structureId ===
+                    selection
+                      ? 'bg-base-content text-base-100'
+                      : 'hover:bg-base-300'}"
+                    aria-current={structureId === selection ? 'true' : undefined}
+                    onclick={() => selectStructure(selection)}
+                    data-testid={`builder-${scenario.id}`}
+                  >
+                    {scenario.label}
+                    <span class="block font-mono text-[10px] opacity-60">
+                      builder/{scenario.id}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
         {#each filteredCatalog as group (group.category.id)}
           <section>
             <h2 class="label-caps mb-1 opacity-70">{group.category.name}</h2>
@@ -582,7 +674,7 @@
             </ul>
           </section>
         {/each}
-        {#if filteredCatalog.length === 0}
+        {#if filteredCatalog.length === 0 && filteredBuilderScenarios.length === 0}
           <p class="text-sm opacity-70">No structures match “{query}”.</p>
         {/if}
       </nav>
@@ -642,11 +734,15 @@
     </aside>
 
     <main class="min-w-0 flex-1 p-3 md:overflow-auto" data-testid="gallery-main">
-      {#if structure}
+      {#if structure || builder}
         <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 class="font-display text-2xl">{structure.title}</h2>
-          <span class="font-mono text-xs opacity-60">{structureId}</span>
-          <span class="label-caps opacity-60">{categoryOf(structureId).name}</span>
+          <h2 class="font-display text-2xl">{builder ? builder.label : structure?.title}</h2>
+          <span class="font-mono text-xs opacity-60">
+            {builder ? `${BUILDER_PREFIX}${builder.id}` : structureId}
+          </span>
+          <span class="label-caps opacity-60">
+            {builder ? 'Builder' : categoryOf(structureId).name}
+          </span>
           <span class="text-xs opacity-60">{rows.length} frame{rows.length === 1 ? '' : 's'}</span>
           {#if pinMode}
             <span class="badge badge-accent badge-sm">Pin mode: click a preview to drop a pin</span>

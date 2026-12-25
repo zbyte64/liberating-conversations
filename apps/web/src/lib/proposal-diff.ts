@@ -11,7 +11,8 @@
  */
 import { isCustomStructureId, resolveStructure } from '@libcon/structures';
 
-import { FULL_DURATION, formatDuration, structureTimeMs } from '#lib/builder';
+import { formatDuration, structureTimeMs } from '#lib/builder/describe';
+import { FULL_DURATION } from '#lib/builder/model';
 
 /** One entry as a builder string or as an engine plan describes it. */
 export interface DiffableEntry {

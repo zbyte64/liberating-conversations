@@ -3,15 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { planForString } from '@libcon/agent-peer';
 import { parseLsString } from '@libcon/structures';
 
-import {
-  build,
-  draftFromPlan,
-  durationLabel,
-  exportDraft,
-  importDraft,
-  structureOf,
-  stringTimeMs,
-} from '#lib/builder';
+import { build, exportDraft } from '#lib/builder/build';
+import { durationLabel, stringTimeMs } from '#lib/builder/describe';
+import { draftFromPlan, importDraft } from '#lib/builder/import';
+import { structureOf } from '#lib/builder/model';
 import { diffStrings } from '#lib/proposal-diff';
 
 function customDefinition() {

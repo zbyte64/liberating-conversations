@@ -1,5 +1,5 @@
 /**
- * The LS string builder's store (`lib/builder.ts`), one rule per test.
+ * The LS string builder's store (`lib/builder/`), one rule per test.
  *
  * The builder is the piece of Phase 3 that most easily goes subtly wrong (a reordered entry
  * keeps a carry-over that no longer points at its neighbour; a duration scale is lost on
@@ -29,51 +29,26 @@ import {
 } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
+import { build, exportDraft } from '#lib/builder/build';
 import {
-  afterFromParts,
-  afterParts,
-  applyTemplate,
-  builderStorageKey,
-  canAdd,
-  DURATION_MAX,
-  MAX_BOARDS,
-  MAX_ENTRIES,
-  STUCK_LADDER,
-  TEAM_LADDER,
-  conditionLabels,
+  artifactsOf,
+  newMapping,
+  noCarryTargetsReason,
+  suggestCarryOvers,
+  suggestionFor,
+} from '#lib/builder/carry-over';
+import {
+  durationLabel,
+  formatDuration,
   stringTimeMs,
-  structureOf,
   structureTimeMs,
-  DURATION_MIN,
-  FULL_DURATION,
+} from '#lib/builder/describe';
+import {
   add,
   addAfter,
-  artifactsOf,
-  build,
-  clearLocally,
-  cohortUnavailableReason,
-  deadlineModeConsequence,
-  defaultCohortTempo,
-  draftFromPlan,
-  draftFromTemplate,
-  durationLabel,
-  exportDraft,
-  formatDuration,
-  importDraft,
-  isoToLocalInput,
-  loadLocally,
-  localInputToIso,
   move,
-  newBuilder,
-  newMapping,
-  nextSuggestions,
-  noCarryTargetsReason,
-  palette,
-  patchStepGate,
-  quorumConsequence,
   remove,
   renameBoard,
-  saveLocally,
   setBoard,
   setBoardPrompt,
   setCadenceAsker,
@@ -82,17 +57,50 @@ import {
   setCarryOver,
   setDuration,
   setInvitation,
-  setStepTempoMode,
   setStringField,
-  silenceConsequence,
+} from '#lib/builder/draft';
+import { draftFromPlan, importDraft } from '#lib/builder/import';
+import { conditionLabels, STUCK_LADDER, TEAM_LADDER } from '#lib/builder/ladders';
+import {
+  canAdd,
+  DURATION_MAX,
+  DURATION_MIN,
+  FULL_DURATION,
+  MAX_BOARDS,
+  MAX_ENTRIES,
+  newBuilder,
+  structureOf,
+} from '#lib/builder/model';
+import { palette } from '#lib/builder/palette';
+import {
+  builderStorageKey,
+  clearLocally,
+  loadLocally,
+  saveLocally,
+  type BuilderStorage,
+} from '#lib/builder/storage';
+import { nextSuggestions } from '#lib/builder/suggestions';
+import {
+  applyTemplate,
+  draftFromTemplate,
   startFresh,
-  suggestCarryOvers,
-  suggestionFor,
   templateDrafts,
+} from '#lib/builder/templates';
+import {
+  afterFromParts,
+  afterParts,
+  cohortUnavailableReason,
+  deadlineModeConsequence,
+  defaultCohortTempo,
+  isoToLocalInput,
+  localInputToIso,
+  patchStepGate,
+  quorumConsequence,
+  setStepTempoMode,
+  silenceConsequence,
   tempoConsequence,
   tempoOfStep,
-  type BuilderStorage,
-} from '#lib/builder';
+} from '#lib/builder/tempo';
 
 const ONE_TWO_FOUR_ALL = '1-2-4-all';
 const IMPROMPTU = 'impromptu-networking';

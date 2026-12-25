@@ -9,15 +9,14 @@
   import { iconClass } from '#lib/icon-roles';
   import {
     formatDuration,
-    FULL_DURATION,
     groupSizeOf,
     producesLabels,
-    rungLabels,
-    STUCK_LADDER,
     stepGroupingWords,
     structurePromise,
     structureTimeMs,
-  } from '#lib/builder';
+  } from '#lib/builder/describe';
+  import { rungLabels, STUCK_LADDER } from '#lib/builder/ladders';
+  import { FULL_DURATION } from '#lib/builder/model';
 
   /**
    * One structure told the way a card tells it: a choose face (promise, when to reach for it,

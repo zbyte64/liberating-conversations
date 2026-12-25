@@ -11,7 +11,9 @@
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { stackReplies } from '#lib/notes/reply-stack';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
-  import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
+  import { formatDuration } from '#lib/builder/describe';
+  import { palette, type PaletteEntry } from '#lib/builder/palette';
+  import { nextSuggestions } from '#lib/builder/suggestions';
   import { longPressTip } from '#lib/ui/tip';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { useRoomActions } from '#lib/room-actions';
