@@ -352,7 +352,7 @@ describe('Nine Whys (§4)', () => {
     expect(whyChain.rounds).toBe(8);
     for (const step of definition.steps) {
       expect(step.surface?.component).toBe('chain-ladder');
-      expect(step.surface?.direction).toBe('down');
+      expect(step.surface?.direction).toBe('up');
     }
     expect(stepOf(definition, 'share').surface).toMatchObject({ readOnly: true });
     const plan = planOf(NINE_WHYS_ID);
@@ -362,11 +362,11 @@ describe('Nine Whys (§4)', () => {
     });
     expect(plan.steps[0]?.surface).toMatchObject({
       component: 'chain-ladder',
-      direction: 'down',
+      direction: 'up',
     });
     expect(plan.steps.find((step) => step.id === 'share')?.surface).toMatchObject({
       component: 'chain-ladder',
-      direction: 'down',
+      direction: 'up',
       readOnly: true,
     });
     expect(definition.attribution.url).toBe('https://www.liberatingstructures.com/nine-whys');
