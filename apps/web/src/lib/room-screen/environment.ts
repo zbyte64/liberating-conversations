@@ -1,4 +1,5 @@
 import type { HistoryStore } from '#lib/history';
+import type { OwnerStateStore } from '#lib/owner-state';
 import type { SessionStore } from '#lib/rejoin';
 import type { KnockEntry, RoomState } from '#lib/room-session';
 
@@ -25,6 +26,8 @@ export interface RoomEnvironment {
   readonly sessionStore: SessionStore;
   /** Saved sessions on this device (IndexedDB in a browser). */
   readonly historyStore: HistoryStore;
+  /** The owner's last committed state, sealed on this device (IndexedDB in a browser). */
+  readonly ownerStore: OwnerStateStore;
   /** The address-bar fragment the page opened with (for the key and secret reads). */
   readonly hash: string;
   /** The key this tab holds for the room, or null when the link carried none. */

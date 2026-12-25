@@ -3,6 +3,7 @@
 
   import { page } from '$app/state';
 
+  import { browserPreferences } from '#lib/storage-environment';
   import ThemeSwitch from './ThemeSwitch.svelte';
 
   /**
@@ -18,6 +19,7 @@
   onMount(() => {
     browserOrigin = window.location.origin;
   });
+  const storage = browserPreferences();
   const current = $derived(page.url.pathname);
 </script>
 
@@ -41,7 +43,7 @@
       >
         About
       </a>
-      <ThemeSwitch />
+      <ThemeSwitch {storage} />
     </nav>
   </header>
 

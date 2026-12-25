@@ -4,6 +4,7 @@ import type { ResilientFlow } from '@libcon/agent-peer';
 import { fixedClock } from '@libcon/engine';
 
 import { memoryHistoryStore, type HistoryStore } from '#lib/history';
+import { memoryOwnerStateStore } from '#lib/owner-state';
 import { memorySessionStore, setRestoreEnabled, type SessionStore } from '#lib/rejoin.js';
 import { attachFlow } from '#lib/room-runtime.js';
 import { RoomSession } from '#lib/room-session';
@@ -42,7 +43,8 @@ async function attachedHostFlow(): Promise<AttachedFixture> {
     roomHostPeer: null,
     ownName: 'Hosty',
     context: { previousPeerId: '', restoreOn: false, restored: null },
-    stores: { localStorage: memoryStorage() },
+    stores: { localStorage: memoryStorage(), sessionStorage: memoryStorage() },
+    ownerStore: memoryOwnerStateStore(),
     roomKey: ROOM_KEY,
   });
   return { flow: attached.flow, session };

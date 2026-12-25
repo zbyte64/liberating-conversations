@@ -104,9 +104,7 @@ export function memoryHistoryStore(): HistoryStore & {
 }
 
 /** The IndexedDB-backed history, or the in-memory one when IndexedDB is missing. */
-export function indexedDbHistoryStore(
-  factory: IDBFactory | undefined = globalThis.indexedDB,
-): HistoryStore {
+export function indexedDbHistoryStore(factory: IDBFactory | undefined): HistoryStore {
   if (!factory) return memoryHistoryStore();
   /** One room record in the store: a single entry (older saves) or an entry per run. */
   const readRoom = async (roomId: string): Promise<readonly HistoryEntry[]> => {

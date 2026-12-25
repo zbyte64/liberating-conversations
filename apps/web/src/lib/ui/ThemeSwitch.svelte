@@ -8,8 +8,14 @@
   /**
    * The device's theme as a radio group of glyphs in the top line of every page: Light, Dark, or
    * Auto (follow the system), each with an accessible name and a title. A pin lives in
-   * localStorage (`theme.ts`) and never leaves the browser.
+   * browser storage (`theme.ts`) and never leaves the browser.
    */
+  interface Props {
+    /** The device's local preferences storage. */
+    readonly storage: Storage | undefined;
+  }
+
+  let { storage }: Props = $props();
   const groupName = $props.id();
   const options = [
     { value: 'libcon-day' as const, id: 'day', label: 'Light', hint: 'Light', icon: Sun },
@@ -25,12 +31,12 @@
 
   let choice = $state<ThemeChoice>('system');
   onMount(() => {
-    choice = loadThemeChoice();
+    choice = loadThemeChoice(storage);
   });
 
   function select(value: ThemeChoice): void {
     choice = value;
-    applyThemeChoice(value);
+    applyThemeChoice(value, storage);
   }
 </script>
 

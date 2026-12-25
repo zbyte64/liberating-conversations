@@ -40,7 +40,7 @@ export type ImportResult =
     };
 
 /**
- * Read a builder document (the JSON `exportDraft` writes, or a localStorage value) back into
+ * Read a builder document (the JSON `exportDraft` writes, or a stored browser value) back into
  * a draft. The document is the published string file: its string and its plans are checked,
  * and the draft is rebuilt from the string, so an import never carries anything the export
  * could not have written.

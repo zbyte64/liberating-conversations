@@ -89,7 +89,7 @@ export function builderScenario(id: string): BuilderScenario | undefined {
   return BUILDER_SCENARIOS.find((scenario) => scenario.id === id);
 }
 
-/** A fresh in-memory builder storage: an autosave copy that never touches localStorage. */
+/** A fresh in-memory builder storage: an autosave copy that never touches browser storage. */
 export function memoryBuilderStorage(): BuilderStorage {
   const values = new Map<string, string>();
   return {

@@ -1,5 +1,6 @@
 import { indexedDbHistoryStore } from '#lib/history';
 import { consumeRoomCreated, loadHostedRooms } from '#lib/identity';
+import { indexedDbOwnerStateStore } from '#lib/owner-state';
 import { indexedDbSessionStore } from '#lib/rejoin';
 import { resolveRoomKey, stripKeyFromAddress } from '#lib/room-client';
 import {
@@ -22,6 +23,7 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
   const hash = window.location.hash;
   const localStorage = window.localStorage;
   const sessionStorage = window.sessionStorage;
+  const indexedDb = window.indexedDB;
   const roomKey = resolveRoomKey(hash, roomId, sessionStorage);
   const secure = window.isSecureContext;
   const memberSecret = roomKey === null ? null : readMemberSecretFromHash(hash);
@@ -37,8 +39,9 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
     secure,
     localStorage,
     sessionStorage,
-    sessionStore: indexedDbSessionStore(),
-    historyStore: indexedDbHistoryStore(),
+    sessionStore: indexedDbSessionStore(indexedDb),
+    historyStore: indexedDbHistoryStore(indexedDb),
+    ownerStore: indexedDbOwnerStateStore(indexedDb),
     hash,
     roomKey,
     memberSecret,

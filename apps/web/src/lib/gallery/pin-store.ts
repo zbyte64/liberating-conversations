@@ -1,5 +1,5 @@
 /**
- * Pin persistence for the design review gallery: one localStorage entry, keyed by screen ID.
+ * Pin persistence for the design review gallery: one browser-storage entry, keyed by screen ID.
  * The gallery is a dev tool and pins are browser-local; nothing here leaves the device.
  */
 import {
@@ -39,9 +39,7 @@ function isPin(value: unknown): value is FeedbackPin {
 }
 
 /** Load the pin map, ignoring anything malformed so a stale entry cannot break the gallery. */
-export function loadPinMap(
-  storage: PinStorage | null | undefined = globalThis.localStorage,
-): PinMap {
+export function loadPinMap(storage: PinStorage | null | undefined): PinMap {
   if (!storage) return {};
   try {
     const raw = storage.getItem(PIN_STORAGE_KEY);
@@ -61,10 +59,7 @@ export function loadPinMap(
 }
 
 /** Persist the pin map. */
-export function savePinMap(
-  pins: PinMap,
-  storage: PinStorage | null | undefined = globalThis.localStorage,
-): void {
+export function savePinMap(pins: PinMap, storage: PinStorage | null | undefined): void {
   if (!storage) return;
   try {
     storage.setItem(PIN_STORAGE_KEY, JSON.stringify(pins));

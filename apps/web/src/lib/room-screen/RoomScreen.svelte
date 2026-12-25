@@ -612,6 +612,7 @@
       actions={stage.flags.showConsole ? timerActions : undefined}
       identity={identityChip}
       roomId={environment.roomId}
+      storage={environment.sessionStorage}
       {measuredAt}
     />
     <p class="sr-only">
@@ -630,7 +631,7 @@
           </span>
         </p>
       </div>
-      <ThemeSwitch />
+      <ThemeSwitch storage={environment.localStorage} />
     </div>
     {#if room.phase === 'admitted'}
       <div class="mt-1 text-sm">{@render identity(true)}</div>
@@ -761,6 +762,7 @@
             onMore={() => sheets.show('instructions')}
             planStep={stage.currentPlanStep}
             next={stage.nextUp}
+            storage={environment.localStorage}
           />
         </div>
       {/key}

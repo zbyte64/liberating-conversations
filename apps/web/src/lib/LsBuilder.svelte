@@ -18,7 +18,7 @@
   // This component only wires the storage and the outside draft in.
 
   interface Props {
-    /** The storage to autosave into (a page passes `localStorage`). */
+    /** The storage to autosave into (a page passes its local store). */
     readonly storage: BuilderStorage;
     /** The room whose draft is kept; each room has its own browser draft. */
     readonly roomId: string;

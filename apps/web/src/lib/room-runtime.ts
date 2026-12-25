@@ -32,7 +32,6 @@ import {
 } from '@libcon/agent-peer';
 import { seatHash } from '@libcon/engine';
 import type { OwnerStateStore } from './owner-state.js';
-import { indexedDbOwnerStateStore } from './owner-state.js';
 import type { RestoredSession, RejoinToken, SessionStore } from './rejoin.js';
 import { loadRejoinToken, newSeatSecret, restoreEnabled, saveRejoinToken } from './rejoin.js';
 import type { RoomState } from './room-session.js';
@@ -70,6 +69,7 @@ export interface RoleView {
 /** The browser stores the page's rejoin and restore features use (injectable for tests). */
 export interface RuntimeStores {
   readonly localStorage: Storage | null;
+  readonly sessionStorage: Storage | null;
 }
 
 /** A `ResilientFlow` options object without the fields the runtime decides. */
@@ -296,7 +296,7 @@ export function flowLinkFor(transport: {
 
 /** What the runtime remembers from before a refresh. */
 export interface RejoinContext {
-  /** The id this tab held in the room before a refresh (sessionStorage), if any. */
+  /** The id this tab held in the room before a refresh (this tab's storage), if any. */
   readonly previousPeerId: string;
   /** The seat secret this tab held before a refresh: the proof that the seat is its own. */
   readonly previousSecret?: string;
@@ -367,12 +367,12 @@ export interface AttachOptions {
   readonly options?: RuntimeFlowOptions;
   /**
    * The room key the owner's saved state is encrypted under. When omitted, the key this tab
-   * already resolved for the room (sessionStorage) is used; without either, no saved copy is
+   * already resolved for the room (its tab storage) is used; without either, no saved copy is
    * kept or restored.
    */
   readonly roomKey?: string;
   /** The store for the owner's saved state (injectable for tests). */
-  readonly ownerStore?: OwnerStateStore;
+  readonly ownerStore: OwnerStateStore;
 }
 
 /** The attached composition the page holds. */
@@ -382,7 +382,7 @@ export interface Attached {
   readonly roomHost: boolean;
   /** True when this session is (or starts as) the state host. */
   readonly isHostRole: boolean;
-  /** The seat secret this browser holds in the room (kept in localStorage, claimed per tab). */
+  /** The seat secret this browser holds in the room (kept in browser storage, claimed per tab). */
   readonly seat: string;
 }
 
@@ -483,8 +483,8 @@ export function attachFlow(options: AttachOptions): Attached {
   // reload alone (or with agents only) can take the room back instead of starting empty. A
   // fresh owner host drops any older copy; a returning owner loads it as a reclaim base.
   const owner = options.owner === true;
-  const roomKey = options.roomKey ?? recallRoomKey(options.roomId, globalThis.sessionStorage);
-  const ownerStore = options.ownerStore ?? indexedDbOwnerStateStore();
+  const roomKey = options.roomKey ?? recallRoomKey(options.roomId, options.stores.sessionStorage);
+  const ownerStore = options.ownerStore;
   if (owner && role === 'state-host') {
     void ownerStore.clear(options.roomId).catch(() => undefined);
   }

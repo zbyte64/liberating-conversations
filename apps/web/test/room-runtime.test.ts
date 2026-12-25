@@ -127,7 +127,7 @@ function storage(): Storage {
 }
 
 function stores(): RuntimeStores {
-  return { localStorage: storage() };
+  return { localStorage: storage(), sessionStorage: storage() };
 }
 
 const NO_REJOIN: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
@@ -184,6 +184,7 @@ describe('who is the host', () => {
       ownName: 'Hosty',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(attached.isHostRole).toBe(true);
     expect(attached.roomHost).toBe(true);
@@ -211,6 +212,7 @@ describe('who is the host', () => {
       ownName: 'Ada',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(attached.isHostRole).toBe(false);
     expect(attached.roomHost).toBe(false);
@@ -244,6 +246,7 @@ describe('who is the host', () => {
       ownName: 'Ada',
       context: { previousPeerId: 'p2', restoreOn: false, restored: null },
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(attached.isHostRole).toBe(false);
     expect(attached.roomHost).toBe(false);
@@ -273,6 +276,7 @@ describe('who is the host', () => {
       ownName: 'Hosty',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(attached.roomHost).toBe(false);
     expect(attached.isHostRole).toBe(false);
@@ -295,6 +299,7 @@ describe('who is the host', () => {
       ownName: 'Ada',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     // A heartbeat that names this guest as the deputy is not a promotion: it is somebody
     // else's election and it must not flip the role before a heartbeat from the real host.
@@ -365,6 +370,7 @@ describe('who is the host', () => {
       ownName: 'Hosty',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     wire.sessions.set('h1', host.flow);
     wire.settle();
@@ -388,6 +394,7 @@ describe('who is the host', () => {
       ownName: 'Ada',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
       options: { now: () => now },
     });
     wire.sessions.set('g2', guest.flow);
@@ -744,6 +751,7 @@ describe('rejoin and the degradation banner', () => {
       ownName: 'Ada',
       context,
       stores: runtimeStores,
+      ownerStore: memoryOwnerStateStore(),
     });
     const identity = wire.of('flow-identity');
     expect(identity).toHaveLength(1);
@@ -902,6 +910,7 @@ describe('rejoin and the degradation banner', () => {
       ownName: 'Ada',
       context,
       stores: runtimeStores,
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(wire.of('flow-identity')).toHaveLength(0);
     attached.flow.close();
@@ -923,6 +932,7 @@ describe('rejoin and the degradation banner', () => {
       ownName: 'Ada',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
       options: { now: () => now },
     });
     expect(bannerFor(attached.flow)).toBeNull();
@@ -953,6 +963,7 @@ describe('rejoin and the degradation banner', () => {
       ownName: 'Ada',
       context,
       stores: runtimeStores,
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(wire.of('flow-identity')).toHaveLength(0);
     attached.flow.close();
@@ -981,6 +992,7 @@ describe('rejoin and the degradation banner', () => {
       ownName: 'Hosty',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     expect(attached.flow).toBeInstanceOf(ResilientFlow);
     attached.flow.command(build.startString(planForStructure('1-2-4-all')));
@@ -1022,6 +1034,7 @@ describe('a migration, as the page sees it', () => {
       ownName: 'Bo',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
     try {
       // The head of the page: the socket a heartbeat arrives from is the room's state host, and a
@@ -1097,6 +1110,7 @@ describe('the owner away check reads the relay, not the roster', () => {
       ownName: 'Bo',
       context: NO_REJOIN,
       stores: stores(),
+      ownerStore: memoryOwnerStateStore(),
     });
   }
 

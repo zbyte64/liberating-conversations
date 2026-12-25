@@ -9,14 +9,16 @@
   /**
    * The View sheet's body: how this device shows a room. The route mounts this inside its own
    * Sheet, so the sheet owns the title and the close control; this renders the three controls
-   * only. Simple view and calm mode are kept in localStorage on this device and never sent
+   * only. Simple view and calm mode are kept in browser storage on this device and never sent
    * anywhere. The optional `open` prop is accepted so a host can bind the sheet's state here.
    */
   interface Props {
     readonly open?: boolean;
+    /** The device's local preferences storage. */
+    readonly storage: Storage | undefined;
   }
 
-  let { open = $bindable(false) }: Props = $props();
+  let { open = $bindable(false), storage }: Props = $props();
 
   const groupName = $props.id();
   const SIMPLE_OPTIONS: readonly {
@@ -86,6 +88,6 @@
       <Palette size={16} strokeWidth={1.5} aria-hidden="true" class={iconClass('describe')} />
       Theme
     </legend>
-    <ThemeSwitch />
+    <ThemeSwitch {storage} />
   </fieldset>
 </div>

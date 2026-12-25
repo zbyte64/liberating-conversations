@@ -213,7 +213,7 @@
     </section>
     <section class="flex flex-col gap-2" aria-labelledby="you-theme-heading">
       <h3 id="you-theme-heading" class="label-caps opacity-75">Theme</h3>
-      <ThemeSwitch />
+      <ThemeSwitch storage={environment.localStorage} />
     </section>
     {#if agentPeers.some((agent) => agent.removed !== true) && !showConsole}
       <section class="flex flex-col gap-2 md:hidden" aria-labelledby="you-agent-heading">
@@ -395,7 +395,7 @@
   title="View"
   testid="sheet-view"
 >
-  <ViewSheet open={sheets.open === 'view'} />
+  <ViewSheet open={sheets.open === 'view'} storage={environment.localStorage} />
 </Sheet>
 
 <Sheet
