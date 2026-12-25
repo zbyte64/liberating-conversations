@@ -552,7 +552,9 @@ function runStepCommands(
   }
   const promptTargets = [
     'step',
-    ...step.artifacts.flatMap((artifact) => artifact.zones?.map((zone) => `zone:${zone.id}`) ?? []),
+    ...host.state.artifacts.flatMap((value) =>
+      value.noteId !== undefined ? [`note:${value.noteId}`] : [],
+    ),
   ];
   if (rng.chance(0.4)) {
     tryCommand(

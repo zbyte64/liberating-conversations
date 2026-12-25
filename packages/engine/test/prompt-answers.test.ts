@@ -1,6 +1,7 @@
 /**
  * One-tap prompt answers (ADR 0056): one answer per person per prompt card, changeable and
- * withdrawable, scoped to the running step instance; counts shown to the room, never names.
+ * withdrawable; the step card's scoped to the running step instance, a note's following the
+ * note; counts shown to the room, never names.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -33,13 +34,17 @@ function member(peer: string, name: string, joinedAt: number, extra: Partial<Ses
   } satisfies SessionMember;
 }
 
-function stringOf(plan: StructurePlan): LsStringPlan {
+function stringOf(plan: StructurePlan, entries = 1): LsStringPlan {
   return {
     id: `${plan.id}-string`,
     title: plan.title,
     summary: plan.summary,
     invitation: plan.invitation,
-    steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+    steps: Array.from({ length: entries }, () => ({
+      structureId: plan.id,
+      run: 'full' as const,
+      carryOver: [],
+    })),
     structures: [plan],
   };
 }
@@ -55,7 +60,10 @@ function openPlan(id = 'open-prompt', rounds = 1): StructurePlan {
         grouping: { kind: 'all' },
         durationMs: 60_000,
         rounds,
-        artifacts: [],
+        artifacts: [
+          { id: 'notes', kind: { kind: 'notes' }, label: 'Notes', scope: 'participant' },
+          { id: 'ideas', kind: { kind: 'list' }, label: 'Ideas', scope: 'participant' },
+        ],
         visibility: 'all',
       },
       {
@@ -71,7 +79,7 @@ function openPlan(id = 'open-prompt', rounds = 1): StructurePlan {
   });
 }
 
-function hostFor(plan: StructurePlan = openPlan()) {
+function hostFor(plan: StructurePlan = openPlan(), entries = 1) {
   const clock = fixedClock(10_000);
   const host = new SessionHost({
     sessionId: 'prompt-answers',
@@ -89,7 +97,7 @@ function hostFor(plan: StructurePlan = openPlan()) {
     host,
     clock,
     start() {
-      const result = host.run('alice', { type: 'start', string: stringOf(plan) });
+      const result = host.run('alice', { type: 'start', string: stringOf(plan, entries) });
       if (!result.accepted) throw new Error(`${result.reason}: ${result.detail}`);
     },
   };
@@ -105,6 +113,20 @@ function refused(host: SessionHost, from: string, command: Command): string {
   const result = host.run(from, command);
   expect(result.accepted, `${command.type} should be refused`).toBe(false);
   return result.accepted ? '' : result.reason;
+}
+
+/** Post one note card as `from` and return its id. */
+function noteOf(host: SessionHost, from: string, text: string): string {
+  accept(host, from, { type: 'postNote', artifactId: 'notes', text });
+  const noteId = host.state.artifacts.find(
+    (value) => value.owner === from && value.text === text,
+  )?.noteId;
+  if (noteId === undefined) throw new Error('the note is on the board');
+  return noteId;
+}
+
+function countsOf(host: SessionHost, target: string) {
+  return host.state.promptAnswers?.find((card) => card.target === target)?.counts;
 }
 
 describe('answerPrompt: answer, change and withdraw', () => {
@@ -164,20 +186,11 @@ describe('answerPrompt: answer, change and withdraw', () => {
     );
   });
 
-  it('keeps targets apart and clears answers when the step instance changes', () => {
+  it('keeps targets apart and clears the step card when the step instance changes', () => {
     const { host, start } = hostFor(openPlan('rounds-prompt', 2));
     start();
     accept(host, 'bo', { type: 'answerPrompt', target: 'step', answer: 'agree' });
-    accept(host, 'bo', { type: 'answerPrompt', target: 'zone:round-1', answer: 'heart' });
-    expect(
-      host.state.promptAnswers?.map((card) => ({
-        target: card.target,
-        counts: card.counts,
-      })),
-    ).toEqual([
-      { target: 'step', counts: { agree: 1, unsure: 0, disagree: 0, heart: 0 } },
-      { target: 'zone:round-1', counts: { agree: 0, unsure: 0, disagree: 0, heart: 1 } },
-    ]);
+    expect(host.state.promptAnswers).toHaveLength(1);
 
     // The next round of the same step is a fresh instance; so is the next step.
     accept(host, 'alice', { type: 'advanceStep' });
@@ -188,6 +201,86 @@ describe('answerPrompt: answer, change and withdraw', () => {
     expect(host.state.promptAnswers).toBeUndefined();
     accept(host, 'bo', { type: 'answerPrompt', target: 'step', answer: 'unsure' });
     expect(host.state.promptAnswers?.[0]).toMatchObject({ stepId: 'more', round: 1 });
+  });
+
+  it('keeps one card per note, whichever step it is answered in, across structures', () => {
+    const { host, start } = hostFor(openPlan('note-prompt', 2), 2);
+    start();
+    const first = noteOf(host, 'bo', 'first idea');
+    const second = noteOf(host, 'cy', 'second idea');
+    accept(host, 'bo', { type: 'answerPrompt', target: 'step', answer: 'agree' });
+    accept(host, 'cy', { type: 'answerPrompt', target: `note:${first}`, answer: 'heart' });
+    accept(host, 'bo', { type: 'answerPrompt', target: `note:${second}`, answer: 'unsure' });
+    expect(host.state.promptAnswers?.map((card) => card.target)).toEqual([
+      'step',
+      `note:${first}`,
+      `note:${second}`,
+    ]);
+
+    // A new round, a new step, the summary and the next structure keep the note's card.
+    accept(host, 'alice', { type: 'advanceStep' });
+    expect(host.state.promptAnswers?.map((card) => card.target)).toEqual([
+      `note:${first}`,
+      `note:${second}`,
+    ]);
+    // Answering again in a later step changes the same card, not a new one.
+    accept(host, 'alice', { type: 'answerPrompt', target: `note:${first}`, answer: 'heart' });
+    expect(countsOf(host, `note:${first}`)).toEqual({
+      agree: 0,
+      unsure: 0,
+      disagree: 0,
+      heart: 2,
+    });
+    accept(host, 'alice', { type: 'advanceStep' });
+    accept(host, 'cy', { type: 'answerPrompt', target: `note:${first}`, answer: 'agree' });
+    expect(countsOf(host, `note:${first}`)).toEqual({
+      agree: 1,
+      unsure: 0,
+      disagree: 0,
+      heart: 1,
+    });
+    accept(host, 'alice', { type: 'finishStructure' });
+    expect(countsOf(host, `note:${first}`)).toEqual({
+      agree: 1,
+      unsure: 0,
+      disagree: 0,
+      heart: 1,
+    });
+    accept(host, 'alice', { type: 'nextStructure' });
+    expect(host.state.promptAnswers?.map((card) => card.target)).toEqual([
+      `note:${first}`,
+      `note:${second}`,
+    ]);
+  });
+
+  it('keeps a value’s card for its structure entry and follows its owner’s new socket', () => {
+    const { host, start } = hostFor(openPlan('value-prompt'), 2);
+    start();
+    accept(host, 'bo', { type: 'postNote', artifactId: 'ideas', text: 'one line' });
+    accept(host, 'cy', { type: 'answerPrompt', target: 'note:ideas@bo', answer: 'agree' });
+    accept(host, 'alice', { type: 'advanceStep' });
+    accept(host, 'alice', { type: 'answerPrompt', target: 'note:ideas@bo', answer: 'agree' });
+    expect(countsOf(host, 'note:ideas@bo')).toEqual({
+      agree: 2,
+      unsure: 0,
+      disagree: 0,
+      heart: 0,
+    });
+    // One entry of a list is its own card, kept apart from the value as a whole.
+    accept(host, 'cy', { type: 'answerPrompt', target: 'note:ideas@bo#0', answer: 'heart' });
+    expect(
+      refused(host, 'cy', { type: 'answerPrompt', target: 'note:ideas@bo#1', answer: 'heart' }),
+    ).toBe('unknown-note');
+    host.rekey('bo', 'bo2');
+    expect(host.state.promptAnswers?.map((card) => card.target)).toEqual([
+      'note:ideas@bo2',
+      'note:ideas@bo2#0',
+    ]);
+    accept(host, 'alice', { type: 'finishStructure' });
+    expect(host.state.promptAnswers).toHaveLength(2);
+    // The next entry's `ideas` is another value: the card ends with its entry.
+    accept(host, 'alice', { type: 'nextStructure' });
+    expect(host.state.promptAnswers).toBeUndefined();
   });
 
   it('refuses answers outside a running step and bad targets or answers', () => {
@@ -202,13 +295,23 @@ describe('answerPrompt: answer, change and withdraw', () => {
     expect(
       refused(host, 'bo', {
         type: 'answerPrompt',
-        target: `zone:${'x'.repeat(80)}`,
+        target: `note:${'x'.repeat(160)}`,
         answer: 'agree',
       }),
     ).toBe('invalid');
-    expect(refused(host, 'bo', { type: 'answerPrompt', target: 'zone:', answer: 'agree' })).toBe(
+    expect(refused(host, 'bo', { type: 'answerPrompt', target: 'note:', answer: 'agree' })).toBe(
       'invalid',
     );
+    // Zone cards are gone: a reaction names one card.
+    expect(
+      refused(host, 'bo', { type: 'answerPrompt', target: 'zone:round-1', answer: 'agree' }),
+    ).toBe('invalid');
+    expect(
+      refused(host, 'bo', { type: 'answerPrompt', target: 'note:n404', answer: 'agree' }),
+    ).toBe('unknown-note');
+    expect(
+      refused(host, 'bo', { type: 'answerPrompt', target: 'note:ideas@cy', answer: 'agree' }),
+    ).toBe('unknown-note');
     expect(
       refused(host, 'bo', {
         type: 'answerPrompt',

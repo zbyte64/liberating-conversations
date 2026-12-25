@@ -15,7 +15,9 @@
   import type { BoardCard } from '#lib/surfaces/board';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { popIn, tearOut } from '#lib/surfaces/motion';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { dedupeByNote, phaseOf, stationIdOf, stationTiles } from '#lib/surfaces/stations';
@@ -181,6 +183,7 @@
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
             <RelayedBy name={card.relayedBy} />
+            <NoteReactions target={noteTarget(card.noteId)} about={`${presenterName}'s station`} />
           </footer>
           {#if list.length > 0}
             <details class="station-fold" data-testid="station-fold">
@@ -245,6 +248,10 @@
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
                 <RelayedBy name={card.relayedBy} />
+                <NoteReactions
+                  target={noteTarget(card.noteId)}
+                  about={`${card.ownerName}'s note`}
+                />
               </footer>
             </li>
           {/each}
@@ -364,6 +371,10 @@
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               <RelayedBy name={card.relayedBy} />
+              <NoteReactions
+                target={noteTarget(card.noteId)}
+                about={`${card.ownerName}'s station`}
+              />
             </footer>
           </article>
           {#if card.owner !== ownPeerId && view.canFacilitate}

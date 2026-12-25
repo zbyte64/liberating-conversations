@@ -378,9 +378,9 @@ export function registerNotesTools(ctx: McpContext): void {
   server.registerTool(
     'answer_prompt',
     {
-      title: 'Answer a prompt card',
+      title: 'Answer a prompt card or react to a note',
       description:
-        'Give, change or withdraw this agent’s own one-tap answer on the running step’s prompt card (contribute, ADR 0056). `target` is `step` or `zone:<id>`; `answer` is `agree`, `unsure`, `disagree`, `heart`, or `null` to withdraw. One answer per agent per card; the room sees counts, never names. Refused on an agents-excluded step.',
+        'Give, change or withdraw this agent’s own one-tap answer (contribute, ADR 0056). `target` is `step` for the running step’s prompt card, or `note:<noteId>` for one note card (`note:<artifactId>@<owner>` for a value without a note id); `answer` is `agree`, `unsure`, `disagree`, `heart`, or `null` to withdraw. One answer per agent per card; the room sees counts, never names. A note’s reactions follow the note across steps and into the summary (`libcon://step` `promptAnswers`). Refused on an agents-excluded step or for a card the session does not hold (`unknown-note`).',
       inputSchema: {
         target: commandFields.target,
         answer: commandFields.promptAnswer.nullable(),

@@ -1,6 +1,7 @@
 <script lang="ts">
   // One paper card on the note board: its body (tap to edit my own, read-only text otherwise),
-  // the reply thread toggle, dot voting, recolour, set aside, and the inline reply composer.
+  // the reply thread toggle, dot voting, recolour, reactions, set aside, and the inline reply
+  // composer.
   // The board keeps the list, drag state and undo stack; this card owns the open editor and
   // reply draft so a board with many cards never shares one edit field.
   import { Reply, X } from '@lucide/svelte';
@@ -11,7 +12,9 @@
   import { iconClass } from '#lib/icon-roles';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { longPressTip } from '#lib/ui/tip';
 
   import AudienceTag from './AudienceTag.svelte';
@@ -441,6 +444,12 @@
     {#if cardExtras}
       {@render cardExtras(card)}
     {/if}
+    <!-- A card placed on a diagram is a compact chip: its counts show, the trigger does not. -->
+    <NoteReactions
+      target={noteTarget(card.noteId)}
+      about={`${card.ownerName}'s note`}
+      readonly={placed}
+    />
     {#if mine}
       <button
         type="button"

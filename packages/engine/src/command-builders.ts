@@ -278,7 +278,10 @@ export const build = {
     return { type: 'kick', peer };
   },
 
-  /** Give, change or withdraw this person's one-tap answer on a prompt card. */
+  /**
+   * Give, change or withdraw this person's one-tap answer on the step's prompt card (`step`)
+   * or one note card (`note:<id>`).
+   */
   answerPrompt(target: string, answer: PromptAnswer | null): Command {
     return { type: 'answerPrompt', target, answer };
   },

@@ -13,6 +13,7 @@ import { markReached, recorded, stepIdAt, upsertArtifact } from './session.js';
 import { type Draft, type EventReducers, unique } from './shared.js';
 import { closeTurn } from './turns.js';
 import { carryIntoNode } from '../cohort.js';
+import { promptCardKey, promptCardsKept } from '../prompt-answers.js';
 import { BOARD_STEP_ID, type CohortNode, type Event, type StepPosition } from '../model.js';
 
 /** Mark open process changes expired; the trail keeps how each one ended. */
@@ -166,7 +167,13 @@ function reduceStepStarted(
   }
   next.summary = null;
   next.gate = null;
-  delete next.promptAnswers;
+  // The step card's answers end with their step instance; a board card's follow the card.
+  const keptAnswers = promptCardsKept(
+    next.promptAnswers ?? [],
+    event.from === 'start' || event.from === 'next',
+  );
+  if (keptAnswers.length === 0) delete next.promptAnswers;
+  else next.promptAnswers = keptAnswers;
   next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
   // A rotation's seats and rounds travel with the event, so every replica computes the
   // same next round without keeping any history of other steps.
@@ -477,18 +484,8 @@ function reducePromptAnswered(
   event: Extract<Event, { readonly type: 'promptAnswered' }>,
   _at: number,
 ): void {
-  const same = (card: {
-    readonly entry: number;
-    readonly stepId: string;
-    readonly round: number;
-    readonly nodeId?: string;
-    readonly target: string;
-  }): boolean =>
-    card.entry === event.entry &&
-    card.stepId === event.stepId &&
-    card.round === event.round &&
-    card.nodeId === event.nodeId &&
-    card.target === event.target;
+  const key = promptCardKey(event);
+  const same = (card: Parameters<typeof promptCardKey>[0]): boolean => promptCardKey(card) === key;
   const existing = (next.promptAnswers ?? []).find(same);
   const answers = { ...(existing?.answers ?? {}) };
   if (event.peer !== '') {

@@ -569,8 +569,10 @@ export interface FlowView {
   /** Dot counts for a `votes` artifact of this step. */
   readonly dots: readonly DotCount[];
   /**
-   * One-tap answers on the current step instance's prompt cards (ADR 0056): counts per answer
-   * and the viewer's own answer, never who gave which. Empty when none.
+   * One-tap answers (ADR 0056): the current step instance's prompt card (`step`) and every board
+   * card answered so far (`note:<id>`; these follow the card across steps and into the
+   * summary). Counts per answer and the viewer's own answer, never who gave which. Empty when
+   * none.
    */
   readonly promptAnswers: readonly {
     readonly target: string;

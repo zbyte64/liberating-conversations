@@ -7,7 +7,9 @@
   import type { BoardNoteView, BoardView } from '@libcon/agent-peer';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
 
   import { inkOfCard, tiltOf, type InkMember } from './board';
@@ -198,6 +200,7 @@
         {#if note.kept}
           <span class="note-tag" data-testid="board-note-kept">kept</span>
         {/if}
+        <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
       </footer>
     </div>
     <div class="board-note-strip note-strip" data-testid="board-note-strip">

@@ -239,10 +239,15 @@ the change stays open. Open changes expire when the step or summary changes. Eve
 **Prompt answers (0.4, ADR 0056).** Additive command `answerPrompt { target, answer }`
 (`contribute`) and event `promptAnswered { entry, stepId, round, nodeId?, target, peer,
 answer, counts, at }`, with an optional state list `promptAnswers` of `{ entry, stepId, round,
-nodeId?, target, counts, answers }` cards. `target` is `'step'` or `'zone:<id>'` (non-empty,
-at most 80 characters); `answer` is `'agree' | 'unsure' | 'disagree' | 'heart'` or `null` to
-withdraw. An answer belongs to the running step instance — the string entry, step id, round
-and the sender's open cohort node — with one answer per peer per target: a new answer replaces
+nodeId?, target, counts, answers }` cards. `target` is `'step'` (the step's prompt card) or
+`'note:<id>'` (one card's reactions; at most 160 characters), where `<id>` is a note card's
+`noteId`, `<artifactId>@<owner>` for a value without a note id, or `<artifactId>@<owner>#<n>`
+for entry `n` (0-based) of a list value; an id the session does not hold is refused
+`unknown-note`. `answer` is `'agree' | 'unsure' | 'disagree' | 'heart'` or `null` to withdraw.
+A `step` answer belongs to the running step instance — the string entry, step id, round and
+the sender's open cohort node. A card's answers follow the card: a note's for the whole
+session (its card's `entry`/`stepId`/`round` name where it was last answered), a value's
+until the next structure entry starts. One answer per peer per target: a new answer replaces
 the old one, `null` withdraws, and a repeated answer or an empty withdrawal emits nothing. The
 command follows `vote`/`postNote` authorisation (`contribute`, `agents-excluded`, gate and
 cohort refusals, `no-session`/`invalid` outside a running step). The room sees `counts` only;
@@ -250,7 +255,8 @@ cohort refusals, `no-session`/`invalid` outside a running step). The room sees `
 keep the counts and at most the viewer's own answer (every other `promptAnswered` is redacted
 to `peer: ''` and `answer: null` so the log still replays the counts). A rekey carries a
 person's answers to the new peer id; a departure or kick drops them and lowers the counts.
-`FlowView.promptAnswers` is `{ target, counts, mine }[]` for the current step.
+`FlowView.promptAnswers` is `{ target, counts, mine }[]`: the current step's `step` card and
+every answered board card.
 
 **Roles (0.3).** A step may declare `roles` (`round`, `pick: 'rotate'`): the client of each group
 is derived from the group's member order, never stored. A step artifact with `hiddenFrom:
