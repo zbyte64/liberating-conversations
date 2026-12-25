@@ -251,7 +251,9 @@ async function openHost(
     selfPeerId: peer,
     addressTo: (candidate) => candidate,
   });
-  if (state) engine.adopt(state);
+  // The headless host reopening the room is its owner continuing on a new socket: keep the
+  // host duties so the resumed term can run the string (ADR 0033 owner reclaim).
+  if (state) engine.adopt(state, undefined, { ownerReclaim: true });
   const resilience = new HostResilience({
     link,
     host: engine,

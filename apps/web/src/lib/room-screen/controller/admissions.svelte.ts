@@ -3,19 +3,19 @@
  * the flow lobby. Kept apart from the room's wiring so entries, refusals and the engine
  * follow-along are tested on their own.
  */
-import { trace, type ResilientFlow } from '@libcon/agent-peer';
+import { trace, type FlowSession } from '@libcon/agent-peer';
 
 import type { KnockEntry, RoomSession, RoomState } from '#lib/room-session';
 
 export interface RoomAdmissionsOptions {
   readonly session: () => RoomSession | null;
-  readonly flow: () => ResilientFlow | null;
+  readonly flow: () => FlowSession | null;
   readonly room: () => RoomState;
 }
 
 export class RoomAdmissions {
   readonly #session: () => RoomSession | null;
-  readonly #flow: () => ResilientFlow | null;
+  readonly #flow: () => FlowSession | null;
   readonly #room: () => RoomState;
 
   lobbyNotice = $state('');

@@ -4,7 +4,7 @@
  *
  * The agent (`agent/spec-agent.mjs`) imports nothing from this repository. This harness is
  * allowed to: it starts the signaling Worker in workerd, plays the **reference host** from
- * the workspace packages (a real `Hub` + `ResilientFlow`), admits the agent, runs 1-2-4-All
+ * the workspace packages (a real `Hub` + `FlowSession`), admits the agent, runs 1-2-4-All
  * to its shared All step, and asserts the agent's note arrived in the host's state.
  *
  * Usage: node spec/conformance/agent/run.mjs [--port 8790]
@@ -115,7 +115,7 @@ async function main() {
     const { Hub, nodeSocketFactory } = await importBundled(
       path.join(ROOT, 'packages/transport/src/index.ts'),
     );
-    const { ResilientFlow, planForStructure } = await importBundled(
+    const { FlowSession, planForStructure } = await importBundled(
       path.join(ROOT, 'packages/agent-peer/src/index.ts'),
     );
     const { build } = await importBundled(path.join(ROOT, 'packages/engine/src/index.ts'));
@@ -144,7 +144,7 @@ async function main() {
     await hub.connect();
     const hostPeerId = hub.peerId;
     if (hostPeerId === null) throw new Error('the host did not join');
-    host = new ResilientFlow({
+    host = new FlowSession({
       role: 'state-host',
       ownPeerId: hostPeerId,
       sessionId: room,

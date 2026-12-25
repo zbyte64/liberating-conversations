@@ -8,7 +8,7 @@ import { build } from '@libcon/engine';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
-import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
+import { AGENT_TOPIC, FLOW_TOPIC, FlowSession, planForStructure } from '@libcon/agent-peer';
 import type { LsStringPlan } from '@libcon/engine';
 import { Hub } from '@libcon/transport';
 
@@ -639,7 +639,7 @@ describe('MCP resources redact what an agent may not read', () => {
   it('keeps an excluded step’s notes out of the session resource', async () => {
     const roomId = 'rmcpredact';
     const { room, factory } = fakeRoom();
-    let hostFlow: ResilientFlow | null = null;
+    let hostFlow: FlowSession | null = null;
     const hub = new Hub(
       {
         roomId,
@@ -661,7 +661,7 @@ describe('MCP resources redact what an agent may not read', () => {
     await hub.connect();
     const hostPeerId = hub.peerId;
     if (hostPeerId === null) throw new Error('host did not join');
-    hostFlow = new ResilientFlow({
+    hostFlow = new FlowSession({
       role: 'state-host',
       ownPeerId: hostPeerId,
       sessionId: roomId,
@@ -757,7 +757,7 @@ describe('MCP resources redact what an agent may not read', () => {
 
 interface AgentHostRoom {
   readonly hub: Hub;
-  readonly flow: ResilientFlow;
+  readonly flow: FlowSession;
   readonly room: FakeRoom;
   readonly agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }>;
 }
@@ -766,7 +766,7 @@ interface AgentHostRoom {
 async function agentHostRoom(roomId: string): Promise<AgentHostRoom> {
   const { room, factory } = fakeRoom();
   const agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }> = [];
-  let flow: ResilientFlow | null = null;
+  let flow: FlowSession | null = null;
   const hub = new Hub(
     {
       roomId,
@@ -793,7 +793,7 @@ async function agentHostRoom(roomId: string): Promise<AgentHostRoom> {
   await hub.connect();
   const peerId = hub.peerId;
   if (peerId === null) throw new Error('host room did not join');
-  flow = new ResilientFlow({
+  flow = new FlowSession({
     role: 'state-host',
     ownPeerId: peerId,
     sessionId: roomId,
@@ -1085,8 +1085,8 @@ describe('MCP cohort overview and node close', () => {
       scope: [],
     });
     try {
-      peer.session.inner.admitPeer('a', 'Ada', ['contribute']);
-      peer.session.inner.admitPeer('b', 'Bo', ['contribute']);
+      peer.session.admitPeer('a', 'Ada', ['contribute']);
+      peer.session.admitPeer('b', 'Bo', ['contribute']);
       const plan: LsStringPlan = {
         id: 'mcp-cohort',
         title: 'MCP cohort',

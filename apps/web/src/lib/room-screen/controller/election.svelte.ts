@@ -3,7 +3,7 @@
  * with, the host election heard on the flow channel, and the rejoin claim shown on arrival.
  * Kept apart from the room's wiring so every rule about who is host can be tested on its own.
  */
-import { FLOW_TOPIC, trace, type ResilientFlow } from '@libcon/agent-peer';
+import { FLOW_TOPIC, trace, type FlowSession } from '@libcon/agent-peer';
 import { invitedPeerId, seatHash } from '@libcon/engine';
 
 import { loadDisplayName } from '#lib/identity';
@@ -183,7 +183,7 @@ export class HostElection {
     from: string,
     topic: string,
     payload: Readonly<Record<string, unknown>>,
-    flow: ResilientFlow | null,
+    flow: FlowSession | null,
   ): void {
     trace('flow', `${from}:${String(payload['type'])}:${String(payload['term'] ?? '')}`);
     if (topic !== FLOW_TOPIC || !flow) return;

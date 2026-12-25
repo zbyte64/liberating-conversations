@@ -2,10 +2,11 @@
  * The room page's flow state: what the facilitator console, the participant view and the
  * shared All view render, kept independent of Svelte and of the browser.
  *
- * The store wraps an engine `FlowHost` (when this browser is the state host) or a `FlowPeer`
- * (everyone else) and exposes one observable object: the session state plus the derived
+ * The session owns an engine `FlowHost` (when this browser is the state host) or a `FlowPeer`
+ * (everyone else), composes a {@link HostFailover} for deputy replication, promotion and the
+ * degradation state, and exposes one observable object: the session state plus the derived
  * views. The transport is injected, so the same code is driven by a fake in
- * `apps/web/test/flow-session.test.ts` and by the sealed `app` channel in the page.
+ * `packages/agent-peer/test/flow-session.test.ts` and by the sealed `app` channel in the page.
  *
  * The tests assert the views a person actually sees: the facilitator's step and timer
  * controls, "my group", "my notes", "time left", and the shared harvest — for every role,
@@ -18,6 +19,9 @@ import {
   isCapability,
   currentStep,
   currentStructure,
+  seatHash,
+  seatSecretFromBytes,
+  snapshotOf,
   type CarryOver,
   build,
   type Command,
@@ -27,6 +31,7 @@ import {
   type LsStringPlan,
   type NoteOrigin,
   type ProcessChangeKind,
+  type PromotionInfo,
   type SequencedEvent,
   type SessionState,
   type Tempo,
@@ -45,6 +50,13 @@ import {
   type StructureDefinition,
 } from '@libcon/structures';
 
+import { trace } from './diagnostics.js';
+import {
+  HostFailover,
+  type DegradationView,
+  type OwnerAwayView,
+  type PresenceView,
+} from './failover.js';
 import { copyBoardPlan } from './view/boards.js';
 import { stepIdentityOf } from './view/helpers.js';
 import { projectView } from './view/project-view.js';
@@ -453,6 +465,29 @@ export interface FlowSessionOptions {
     readonly log?: readonly SequencedEvent[];
     readonly previousPeerId?: string;
   };
+  /**
+   * The people the transport currently knows, for ranking a deputy. Omitted when the transport
+   * has no presence view (a headless bridge): the host then beats at the live cadence.
+   */
+  readonly presence?: () => readonly PresenceView[];
+  /** True when the peer is on the relay now (default: everybody is). */
+  readonly present?: (peer: string) => boolean;
+  /** The socket this person had before a refresh or reconnect (the rejoin claim names it). */
+  readonly previousPeerId?: string;
+  /**
+   * The seat secret this person already holds (kept by the browser across reloads). Absent
+   * means a new one is minted: a rejoin can only prove an identity with the secret the knock
+   * was made with.
+   */
+  readonly seatSecret?: string;
+  /**
+   * True when this tab is the room's owner coming back (a reload, a reopened link: it holds the
+   * owner's seat). A returning owner rejoins as a participant, but when nobody holds the state
+   * host role for longer than a deputy needs to take over (the owner was alone, or the browser
+   * the session moved to has gone too), it takes the role back from the state it holds rather
+   * than leaving the room without anyone to run it.
+   */
+  readonly reclaim?: boolean;
 }
 
 /** The card ids a command named, when it named any. */
@@ -470,18 +505,29 @@ function refusedCommandOf(command: Command | RefusedCommand): RefusedCommand {
   };
 }
 
-/** The flow session behind one room page. */
+/** The room's flow session: engine state, derived views, commands and host failover. */
 export class FlowSession {
-  readonly #ownPeerId: string;
-  /** The engine host, when this browser is the state host (Phase 4 may make it one). */
-  #host: FlowHost | null;
-  /** The replica, for participants (Phase 4 may hand over the role from it). */
-  #peer: FlowPeer | null;
-  readonly #transport: FlowTransport;
   readonly #sessionId: string;
+  readonly #transport: FlowTransport;
   readonly #ownName: string;
   readonly #now: () => number;
+  readonly #hostNow: () => number;
   readonly #hostOffset: () => number;
+  readonly #stateHostAgent: boolean;
+  readonly #roomHostPeer: string | undefined;
+  readonly #presence: (() => readonly PresenceView[]) | undefined;
+  readonly #present: (peer: string) => boolean;
+  readonly #previousPeerId: string | undefined;
+  readonly #initialHostPeerId: string | undefined;
+  readonly #role: FlowRole;
+  readonly #reclaim: boolean;
+  readonly #seat: string;
+  #ownPeerId: string;
+  /** The engine host, when this browser is the state host (or was promoted to one). */
+  #host: FlowHost | null = null;
+  /** The replica, for participants (failover may promote it to the host role). */
+  #peer: FlowPeer | null = null;
+  #failover: HostFailover;
   readonly #listeners = new Set<(view: FlowView) => void>();
   #refusal = '';
   /** Counts refusals as they arrive; the view's `refusalId` tells a new refusal from an old one. */
@@ -492,46 +538,38 @@ export class FlowSession {
   #refusalStep = '';
   /** The last refusal object the peer handed over, so one refusal is counted once. */
   #seenRefusal: object | null = null;
-  #unsubscribe: (() => void) | null = null;
-  /** Where a host's commands go when the resilience layer owns the command path. */
-  #commandHost: ((command: Command) => void) | null = null;
   /** The ink new notes take (0–5), or null to leave them in the author's own ink. */
   #preferredInk: number | null = null;
   /**
-   * The events this participant applied, for the activity view. The host reads its own log;
-   * a participant has no log of its own, so it keeps the applied stream bounded here (the
-   * activity view only ever shows the newest handful). A promoted deputy keeps what it
-   * replicated, and the host log takes over.
+   * The events this participant applied, for the activity view and for tests. The host reads
+   * its own log; a participant keeps the applied stream here.
    */
   #log: SequencedEvent[] = [];
+  #stopped = false;
+
+  /** How many snapshot requests this session sent (diagnostics and tests). */
+  snapshotRequests = 0;
 
   constructor(options: FlowSessionOptions) {
     this.#ownPeerId = options.ownPeerId;
-    this.#now = options.now ?? Date.now;
-    this.#hostOffset = options.hostOffset ?? (() => 0);
-    this.#transport = options.transport;
     this.#sessionId = options.sessionId;
+    this.#transport = options.transport;
     this.#ownName = options.ownName ?? options.ownPeerId;
+    this.#now = options.now ?? Date.now;
+    this.#hostNow = options.hostNow ?? options.now ?? Date.now;
+    this.#hostOffset = options.hostOffset ?? (() => 0);
+    this.#stateHostAgent = options.stateHostAgent ?? false;
+    this.#roomHostPeer = options.roomHostPeer;
+    this.#presence = options.presence;
+    this.#present = options.present ?? (() => true);
+    this.#previousPeerId = options.previousPeerId;
+    this.#initialHostPeerId = options.hostPeerId;
+    this.#role = options.role;
+    this.#reclaim = options.reclaim === true && options.role !== 'state-host';
+    this.#seat =
+      options.seatSecret ?? seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
     if (options.role === 'state-host') {
-      this.#host = new FlowHost({
-        sessionId: options.sessionId,
-        stateHost: options.ownPeerId,
-        transport: options.transport,
-        clock: { now: options.hostNow ?? options.now ?? Date.now },
-        stateHostName: options.ownName ?? options.ownPeerId,
-        // The state host is the room's host unless the page names the person the duties were
-        // delegated from (a guest running the engine on the elected host's behalf).
-        roomHost: options.roomHostPeer ?? options.ownPeerId,
-        stateHostAgent: options.stateHostAgent ?? false,
-        // The socket this host speaks from, and how it addresses peers: by their own socket
-        // id. A host that left these at their symbolic defaults would send every reply to
-        // `'host'`, an address the app channel cannot resolve — the election, the snapshot
-        // answers and every refusal would be dropped after the first round.
-        selfPeerId: options.ownPeerId,
-        addressTo: (peer) => peer,
-        checkCommand: checkCommandPlans,
-      });
-      this.#peer = null;
+      this.#host = this.#createEngineHost(options.ownPeerId);
       if (options.resume !== undefined) {
         this.#host.adopt(options.resume.state, options.resume.log ?? [], {
           name: this.#ownName,
@@ -543,20 +581,76 @@ export class FlowSession {
         }
       }
     } else {
-      this.#host = null;
-      this.#peer = new FlowPeer({
-        sessionId: options.sessionId,
-        // The host's own socket when the page knows it; the label is only a placeholder for a
-        // replica that has not heard a heartbeat yet (a heartbeat or snapshot names the host).
-        stateHost: options.hostPeerId ?? 'host',
-        transport: options.transport,
-        // A participant addresses its own socket id and sends to whoever is the host now
-        // (`followHost`), which the resilience layer keeps current across a migration.
-        selfPeerId: options.ownPeerId,
-        addressHost: () => this.#peer?.peerId ?? 'host',
-      });
-      this.#unsubscribe = this.#peer.onChange(() => this.#announce());
+      this.#peer = this.#createEnginePeer(options.ownPeerId, options.hostPeerId);
     }
+    this.#failover = this.#createFailover(options.role, options.hostPeerId);
+    if (options.role === 'state-host') {
+      const host = this.#host;
+      if (host !== null) {
+        if (options.resume !== undefined) this.#failover.resumeHost(host);
+        else this.#failover.startHost(host);
+        if (options.resume !== undefined) this.#announce();
+      }
+    } else {
+      this.#failover.watch();
+    }
+  }
+
+  #createEngineHost(stateHost: string): FlowHost {
+    return new FlowHost({
+      sessionId: this.#sessionId,
+      stateHost,
+      transport: this.#transport,
+      clock: { now: this.#hostNow },
+      stateHostName: this.#ownName,
+      // The state host is the room's host unless the page names the person the duties were
+      // delegated from (a guest running the engine on the elected host's behalf).
+      roomHost: this.#roomHostPeer ?? stateHost,
+      stateHostAgent: this.#stateHostAgent,
+      selfPeerId: stateHost,
+      addressTo: (peer) => peer,
+      checkCommand: checkCommandPlans,
+    });
+  }
+
+  #createEnginePeer(ownPeerId: string, hostPeerId: string | undefined): FlowPeer {
+    return new FlowPeer({
+      sessionId: this.#sessionId,
+      // The host's own socket when the page knows it; the label is only a placeholder for a
+      // replica that has not heard a heartbeat yet (a heartbeat or snapshot names the host).
+      stateHost: hostPeerId ?? 'host',
+      transport: this.#transport,
+      selfPeerId: ownPeerId,
+      addressHost: () => this.#peer?.peerId ?? 'host',
+    });
+  }
+
+  #createFailover(role: FlowRole, hostPeerId: string | undefined): HostFailover {
+    return new HostFailover({
+      role,
+      ownPeerId: this.#ownPeerId,
+      ...(hostPeerId !== undefined ? { hostPeerId } : {}),
+      ownName: this.#ownName,
+      seatSecret: this.#seat,
+      now: this.#now,
+      ...(this.#presence !== undefined ? { presence: this.#presence } : {}),
+      present: this.#present,
+      ...(this.#previousPeerId !== undefined ? { previousPeerId: this.#previousPeerId } : {}),
+      reclaim: this.#reclaim,
+      link: {
+        send: (peer, body) => this.#send(peer, body),
+        broadcast: (body) => this.#broadcast(body),
+      },
+      state: () => this.#state(),
+      host: () => this.#host,
+      participantLog: () => this.#log,
+      followHost: (peer) => this.#peer?.setHost(peer),
+      resync: () => this.resync(),
+      announce: () => this.#announce(),
+      electDeputy: () => this.electDeputy(),
+      becomeHost: (state, log, ownerReclaim) => this.#becomeHost(state, log, ownerReclaim),
+      admitSelf: (seat) => this.admitPeer(this.#ownPeerId, this.#ownName, undefined, { seat }),
+    });
   }
 
   /** Every view change, including those caused by inbound events. */
@@ -565,36 +659,305 @@ export class FlowSession {
     return () => this.#listeners.delete(listener);
   }
 
+  onPromotion(listener: (info: PromotionInfo) => void): () => void {
+    return this.#failover.onPromotion(listener);
+  }
+
+  get promotions(): Array<PromotionInfo & { readonly at: number }> {
+    return this.#failover.promotions;
+  }
+
+  get ownPeerId(): string {
+    return this.#ownPeerId;
+  }
+
+  /** The opaque socket this session speaks from (the room's id for this browser). */
+  get ownSocket(): string {
+    return this.#ownPeerId;
+  }
+
+  /** The host this browser addresses (itself when it is the host). */
+  get hostPeerId(): string {
+    return this.#failover.hostPeerId;
+  }
+
+  /** True when this browser carries the state host role now (it may have been promoted). */
+  get isHost(): boolean {
+    return this.#host !== null;
+  }
+
+  /** True when this peer is on the relay now (false for others in headless mode). */
+  present(peer: string): boolean {
+    return this.#failover.present(peer);
+  }
+
+  get term(): number {
+    return this.#failover.term;
+  }
+
+  /** The deputy the current host announced, if any. */
+  get deputy(): string | null {
+    return this.#failover.deputy;
+  }
+
+  /** Commands this host has not yet had acknowledged by the deputy. */
+  get pending(): readonly SequencedEvent[] {
+    return this.#failover.pending;
+  }
+
+  /** True when this browser has not heard from its host past the silence window. */
+  get degraded(): boolean {
+    return this.#failover.degraded;
+  }
+
+  /** The session state this browser holds. */
+  get state(): SessionState {
+    return this.#state();
+  }
+
+  /**
+   * The events this browser holds: the host's full log, or a participant's collected stream
+   * (from its join). A participant that adopted a snapshot starts after that seq — the export
+   * stays complete because the snapshot's `outputs` carries the whole record.
+   */
+  get log(): readonly SequencedEvent[] {
+    return this.#host ? this.#host.log : this.#log;
+  }
+
+  /** The seat secret this session holds; the page keeps it so a reload can prove the seat. */
+  get seatSecret(): string {
+    return this.#seat;
+  }
+
   #state(): SessionState {
     return this.#host ? this.#host.state : (this.#peer?.state as SessionState);
   }
 
-  #announce(): void {
-    this.refreshRefusal();
-    const view = this.view();
-    for (const listener of this.#listeners) listener(view);
+  /** Send one body to `peer`, unless it is this session's own socket (a host is the room). */
+  #send(peer: string, body: Record<string, unknown>): void {
+    if (peer === '' || peer === this.#ownPeerId) return;
+    this.#transport.send(peer, body);
+  }
+
+  /** One body leaving this session for the whole room. */
+  #broadcast(body: Record<string, unknown>): void {
+    this.#transport.broadcast(body);
+  }
+
+  /** The room host's absence, or null while the room host is in the room. */
+  ownerAway(): OwnerAwayView | null {
+    return this.#failover.ownerAway();
+  }
+
+  /** The degradation line the page shows. */
+  degradation(): DegradationView {
+    return this.#failover.degradation();
+  }
+
+  /** The current view (the same object `onChange` delivers). */
+  view(): FlowView {
+    return projectView(this.#state(), {
+      peer: this.#ownPeerId,
+      now: this.#now(),
+      hostOffset: this.#hostOffset(),
+      refusal: {
+        reason: this.#refusal,
+        id: this.#refusalId,
+        command: this.#refusedCommand,
+      },
+      log: this.log,
+    });
+  }
+
+  // ------------------------------------------------------------------ failover
+
+  /** Choose (or keep) a deputy from the people the transport knows about. */
+  electDeputy(): void {
+    this.#failover.electDeputy();
   }
 
   /**
-   * Drop a refusal once this peer has moved to another step (a refusal answers one step).
-   * Every state change calls this; the projection itself never clears it.
+   * The question the watchdog asks: has the host been silent past the window, and does this
+   * node take over? Carrying no timer of its own is what lets a test move a fake clock and ask
+   * exactly what the watchdog asks.
    */
-  refreshRefusal(): void {
-    if (
-      this.#refusal !== '' &&
-      stepIdentityOf(this.#state(), this.#ownPeerId) !== this.#refusalStep
-    ) {
-      this.#refusal = '';
-      this.#refusedCommand = null;
-      this.#refusalStep = '';
-    }
+  checkHostLoss(): void {
+    this.#failover.checkHostLoss();
   }
 
-  /** Handle a raw flow body from the transport. */
+  /** Follow another peer's promotion: address it, and ask for the state this node missed. */
+  follow(host: string): void {
+    this.#failover.follow(host);
+  }
+
+  /**
+   * Learn the host's address when the room learns it (a guest that was created before anyone
+   * was admitted). A participant that was told at construction keeps that host until a
+   * heartbeat or a migration moves it: a late hint must not make it drop the stream it is
+   * following.
+   */
+  setHostHint(peer: string): void {
+    this.#failover.setHostHint(peer);
+  }
+
+  /** Ask the host for a snapshot (a rejoin, a gap, a new host). */
+  resync(): void {
+    this.snapshotRequests += 1;
+    this.#peer?.resync();
+  }
+
+  /**
+   * A rejoin: this browser is back on a new socket after a refresh or a network change. It
+   * asks the host to move the person the room knew (`previous`) to this socket and then asks
+   * for the state it missed — the same group, the same notes, the same seat.
+   */
+  rejoin(previous: string = this.#previousPeerId ?? ''): void {
+    this.#failover.rejoin(previous);
+  }
+
+  /**
+   * Seed this returning tab with the owner's last committed state from this device's encrypted
+   * store (ADR 0033 amendment). It is only a base for reclaiming an empty room when alone (or
+   * with agents only): a live host's newer snapshot replaces it, and once this browser is the
+   * state host the saved copy is no longer used.
+   */
+  restoreSaved(saved: {
+    readonly state: SessionState;
+    readonly log?: readonly SequencedEvent[];
+  }): void {
+    if (this.#host !== null || saved.state.stopped) return;
+    if (saved.state.seq <= 0 || saved.state.seq <= this.#state().seq) return;
+    const snapshot = snapshotOf(saved.state, saved.state.updatedAt);
+    const log = [...(saved.log ?? [])]
+      .filter((event) => event.seq >= 1 && event.seq <= saved.state.seq)
+      .sort((first, second) => first.seq - second.seq);
+    this.#log = log;
+    this.#failover.noteSavedSeq(saved.state.seq);
+    this.#peer?.receive({ from: '', body: { type: 'flow-snapshot', snapshot } });
+    this.#failover.receiveReplica('', { type: 'flow-replicate', snapshot });
+    this.#announce();
+  }
+
+  /**
+   * Rebuild this session under a new relay socket (a reconnect replaces the socket, not the
+   * person). A guest starts a fresh replica under the new socket and claims its identity; a
+   * state host resumes the state it carries, moving its own member to the new socket and
+   * announcing this host to the room. Listeners, options and the seat secret stay.
+   */
+  rebind(ownPeerId: string): void {
+    if (this.#stopped) return;
+    if (this.#role === 'participant') {
+      this.#failover.close();
+      this.#ownPeerId = ownPeerId;
+      this.#host = null;
+      this.#log = [];
+      this.#resetViewState();
+      this.#peer = this.#createEnginePeer(ownPeerId, this.#initialHostPeerId);
+      this.#failover = this.#createFailover('participant', this.#initialHostPeerId);
+      this.#failover.watch();
+      this.#announce();
+      return;
+    }
+    const state = this.#state();
+    const log = [...this.log];
+    const previousPeerId = this.#ownPeerId;
+    this.#failover.close();
+    this.#ownPeerId = ownPeerId;
+    this.#peer = null;
+    this.#log = [];
+    this.#resetViewState();
+    const host = this.#createEngineHost(ownPeerId);
+    host.adopt(state, log, { name: this.#ownName, ownerReclaim: true });
+    if (previousPeerId !== '' && previousPeerId !== ownPeerId) {
+      host.rekey(previousPeerId, ownPeerId, this.#ownName);
+    }
+    this.#host = host;
+    this.#failover = this.#createFailover('state-host', ownPeerId);
+    this.#failover.resumeHost(host);
+    this.#announce();
+  }
+
+  #resetViewState(): void {
+    this.snapshotRequests = 0;
+    this.#refusal = '';
+    this.#refusalId = 0;
+    this.#refusedCommand = null;
+    this.#refusalStep = '';
+    this.#seenRefusal = null;
+    this.#preferredInk = null;
+  }
+
+  /** This deputy becomes the state host, on its own socket, with the state it replicated. */
+  #becomeHost(
+    state: SessionState,
+    log: readonly SequencedEvent[],
+    ownerReclaim: boolean,
+  ): FlowHost | null {
+    const host = new FlowHost({
+      sessionId: this.#sessionId,
+      stateHost: this.#ownPeerId,
+      transport: this.#transport,
+      clock: { now: this.#now },
+      stateHostName: this.#ownName,
+      selfPeerId: this.#ownPeerId,
+      addressTo: (candidate) => candidate,
+      checkCommand: checkCommandPlans,
+    });
+    // The events this node replicated are its history: handing them over lets the promoted
+    // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that
+    // skips everything the room already saw.
+    // A state at seq 0 is nothing the room said (a returning owner that reclaims a room nobody
+    // had run yet): the new host's own bootstrap — itself, named, as the room's host — is the
+    // room. Anything else is adopted, and a node with no roster entry of its own yet is
+    // admitted under its display name, never its socket id.
+    if (state.seq > 0) {
+      host.adopt(state, log, {
+        name: this.#ownName,
+        ...(ownerReclaim ? { ownerReclaim: true } : {}),
+      });
+    }
+    this.#log = [...(log ?? this.#log)].slice(-500);
+    this.#host = host;
+    this.#peer = null;
+    return host;
+  }
+
+  // ------------------------------------------------------------ commands
+
+  /** Handle one inbound flow body from `from` (the page's `onApp`). */
   receive(from: string, body: Record<string, unknown>): void {
+    if (this.#stopped) return;
+    this.#failover.onInbound(from);
+    if (this.#failover.receiveControl(from, body)) return;
+    // A replica's own traffic first, whoever this node is: an acknowledgement comes back from
+    // the deputy to the host, and it is not the view layer's business.
+    if (this.#failover.receiveReplica(from, body)) {
+      this.#failover.noteReplicaTraffic();
+      this.#announce();
+      return;
+    }
     if (this.#host) {
+      // The state host's own engine: failover first (an acknowledgement, a gap report, a
+      // deputy's snapshot), then the engine — commands go through the commit rule, everything
+      // else (a knock, a snapshot request, an identity claim) is applied here.
+      if (this.#failover.receiveHostResilience(from, body)) return;
       this.#host.receive({ from, body });
-    } else if (this.#peer) {
+      this.#announce();
+      return;
+    }
+    if (this.#peer) {
+      const type = String(body['type'] ?? '');
+      // A snapshot answer says whose it is: this session's own `from` when it was sent, and —
+      // for a host that stamps nothing — the socket it arrived from. A browser that never
+      // learned which socket the host speaks from learns it here, and anything the host sent
+      // before this frame is answered by the snapshot itself.
+      if (type === 'flow-snapshot') {
+        const stamped = typeof body['host'] === 'string' ? body['host'] : '';
+        const owner = stamped !== '' ? stamped : from;
+        if (owner !== '' && owner !== this.#failover.hostPeerId) {
+          this.#failover.learnHost(owner);
+        }
+      }
       this.#peer.receive({ from, body });
       // A refusal the host sent back (a capability this browser did not know it lacked, an
       // excluded step) is the sender's own business: show it like a local one.
@@ -607,48 +970,77 @@ export class FlowSession {
           ...(refusal.noteId !== undefined ? { noteId: refusal.noteId } : {}),
         });
       }
+      for (const event of this.#peer.lastApplied) this.#log.push(event);
+      if (from === this.#failover.hostPeerId || type === 'flow-snapshot') {
+        this.#failover.noteTraffic();
+      }
+      // A nomination that arrived before this stream left the deputy holding less than the
+      // room: keep its replica at least as current as the view, so a promotion resumes here.
+      this.#failover.adoptRoomState(type === 'flow-snapshot');
+      this.#announce();
+      return;
     }
-    const applied = this.#peer?.lastApplied ?? [];
-    if (applied.length > 0) {
-      this.#log.push(...applied);
-      if (this.#log.length > 500) this.#log = this.#log.slice(-500);
-    }
-    this.#announce();
+    if (from === this.#failover.hostPeerId) this.#failover.noteTraffic();
   }
 
-  /** The events this session holds, for the activity view and for tests. */
-  get log(): readonly SequencedEvent[] {
-    return this.#host ? this.#host.log : this.#log;
+  /**
+   * Start a session: a structure's plan (a string of one entry), an explicit string plan, or
+   * the ledger-seeded fallback.
+   */
+  start(structureId: string, plan?: LsStringPlan, ledger?: Ledger): void {
+    if (plan !== undefined) this.command(build.startString(plan, ledger));
+    else this.command(build.startString(planForStructure(structureId), ledger));
+  }
+
+  /** Send a command; a refusal is remembered for the view. */
+  command(command: Command): void {
+    if (this.#host) {
+      // One refusal speaks for one command: the host path owns the view's answer, and it must
+      // not keep the previous one when this command succeeds.
+      this.#refusal = '';
+      const result = this.#host.run(this.#ownPeerId, command);
+      trace('host-command', {
+        command: command.type,
+        accepted: result.accepted,
+        reason: result.accepted ? '' : result.reason,
+      });
+      if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
+      this.#announce();
+      return;
+    }
+    if (!this.#peer) return;
+    this.#refusal = '';
+    // A participant knows what its own capabilities allow: it can refuse locally, before
+    // asking the host. The host still checks (a peer can lie about its own capabilities).
+    const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
+    // A relayed write is evaluated by the engine as the target author: the sender needs
+    // `relay`, not the command's own capability (which the target must hold).
+    const relayFor = 'relayFor' in command ? command.relayFor : undefined;
+    const needed = relayFor !== undefined ? 'relay' : COMMAND_CAPABILITY[command.type];
+    if (needed && !(me?.capabilities.includes(needed) ?? false)) {
+      this.#refuse('missing-capability', command);
+    } else {
+      this.#peer.command(command);
+    }
+    this.#announce();
   }
 
   /** Tell the host this person is waiting, with a scope request (participants only). */
   knock(
     requested: readonly string[] = [],
-    options: {
-      readonly kind?: string;
-      readonly agent?: boolean;
-      readonly name?: string;
-      readonly seat?: string;
-    } = {},
+    options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
   ): void {
+    if (this.#host) return;
     this.#peer?.knock(
       requested,
       options.kind,
       options.agent ?? false,
       options.name ?? this.#ownName,
-      options.seat,
+      seatHash(this.#seat),
     );
   }
 
-  /**
-   * Ask the state host for its state now. A participant calls this after admission (its
-   * replica missed everything that happened before it joined) and whenever it detects a gap.
-   */
-  resync(): void {
-    this.#peer?.resync();
-  }
-
-  /** The state host admits a peer (the room's own admission; state host only). */
+  /** The state host admits a peer (the room's own admission); failover follows. */
   admitPeer(
     peer: string,
     name: string,
@@ -663,92 +1055,16 @@ export class FlowSession {
       ...(options.seat !== undefined ? { seat: options.seat } : {}),
     });
     this.#announce();
+    this.#failover.electDeputy();
   }
 
-  /** The state host drops a knock its door already answered (state host only). */
+  /** The state host drops a knock its door already answered (the room's own authority). */
   dropKnock(peer: string): void {
     this.#host?.dropKnock(peer);
     this.#announce();
   }
 
-  /**
-   * Every peer reads the events the host broadcasts, once the host's local commit rule has
-   * let them through (ADR 0026). A page — or a resilience layer standing in for one — calls
-   * this after the replicated events were committed, so the room's view moves at the same
-   * moment the events reach the wire.
-   */
-  applyBroadcast(from: string, events: readonly unknown[]): void {
-    this.receive(from, { type: 'flow-event', events: [...events] });
-  }
-
-  /** Send a command; a refusal is remembered for the view. */
-  command(command: Command): void {
-    this.#refusal = '';
-    if (this.#host) {
-      // The resilience layer owns the host's command path (a promoted deputy, the commit
-      // rule, the election): it runs the command on exactly this host through
-      // `ResilientFlow.command`. A second `FlowHost.run` here would number events the
-      // resilience layer never saw.
-      if (this.#commandHost) {
-        this.#commandHost(command);
-        return;
-      }
-      const result = this.#host.run(this.#ownPeerId, command);
-      if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
-    } else {
-      if (!this.#peer) return;
-      // A participant knows what its own capabilities allow: it can refuse locally, before
-      // asking the host. The host still checks (a peer can lie about its own capabilities).
-      const me = this.#state().roster.find((member) => member.peer === this.#ownPeerId);
-      // A relayed write is evaluated by the engine as the target author: the sender needs
-      // `relay`, not the command's own capability (which the target must hold).
-      const relayFor = 'relayFor' in command ? command.relayFor : undefined;
-      const needed = relayFor !== undefined ? 'relay' : COMMAND_CAPABILITY[command.type];
-      if (needed && !(me?.capabilities.includes(needed) ?? false)) {
-        this.#refuse('missing-capability', command);
-      } else {
-        this.#peer.command(command);
-      }
-    }
-    this.#announce();
-  }
-
-  /**
-   * Run this host's commands through the resilience layer instead of the engine directly.
-   * `ResilientFlow` installs it before it wraps the session, so there is one command path for
-   * every host — the page's own browser and a browser that promoted itself alike.
-   */
-  setCommandHost(run: ((command: Command) => void) | null): void {
-    this.#commandHost = run;
-  }
-
-  /** Show a refusal in the view; each one is a new arrival, so `refusalId` moves on. */
-  #refuse(reason: string, command?: Command | RefusedCommand): void {
-    this.#refusal = reason;
-    this.#refusalId += 1;
-    this.#refusedCommand = command === undefined ? null : refusedCommandOf(command);
-    this.#refusalStep = stepIdentityOf(this.#state(), this.#ownPeerId);
-  }
-
-  /** Record a refusal the resilience path received (it owns the host's command path). */
-  noteRefusal(reason: string, command?: Command | RefusedCommand): void {
-    this.#refuse(reason, command);
-    this.#announce();
-  }
-
-  /** Forget the previous refusal: the resilience path resets before each host command. */
-  resetRefusal(): void {
-    this.#refusal = '';
-  }
-
-  // ------------------------------------------------------------ commands
-
-  /** Start a session on one structure (a string of one entry), optionally seeded from a ledger. */
-  start(structureId: string, ledger?: Ledger): void {
-    this.command(build.startString(planForStructure(structureId), ledger));
-  }
-
-  /** On a summary screen, run `structureId` next instead (facilitator, `changeNext`). */
+  /** On a summary screen, run `structureId` next instead (`changeNext`). */
   changeNext(structureId: string): void {
     const command = changeNextCommand(this.#state(), structureId);
     if (command) this.command(command);
@@ -862,100 +1178,42 @@ export class FlowSession {
 
   // -------------------------------------------------------------- view
 
-  /** Everything the page renders, derived from the current state. */
-  view(): FlowView {
-    return projectView(this.#state(), {
-      peer: this.#ownPeerId,
-      now: this.#now(),
-      hostOffset: this.#hostOffset(),
-      refusal: {
-        reason: this.#refusal,
-        id: this.#refusalId,
-        command: this.#refusedCommand,
-      },
-      log: this.log,
-    });
-  }
-
-  /** Release the peer's listeners (page teardown). */
-  close(): void {
-    this.#unsubscribe?.();
-    this.#unsubscribe = null;
-    this.#listeners.clear();
-  }
-
-  // ------------------------------------------------- host handover (Phase 4)
-
   /**
-   * The `FlowHost` this session runs, when it is the state host. The resilience layer
-   * attaches its commit rule and its replication to exactly this object: one engine host, so
-   * a command is numbered once.
+   * Drop a refusal once this peer has moved to another step (a refusal answers one step).
+   * Every state change calls this; the projection itself never clears it.
    */
-  get hostForShare(): FlowHost | null {
-    return this.#host;
-  }
-
-  /** The state this browser holds (for the replication stream's seed). */
-  get state(): SessionState {
-    return this.#state();
-  }
-
-  /** The replica this participant keeps (null for the state host). */
-  get peerForShare(): FlowPeer | null {
-    return this.#peer;
-  }
-
-  /**
-   * Address another host from now on (a participant). The replica's own sends — a command, a
-   * knock, a snapshot request — go to whoever is the host, so a migration must move this
-   * address as well as the view's.
-   */
-  followHost(peer: string): void {
-    if (this.#peer) this.#peer.setHost(peer);
-  }
-
-  /**
-   * Take the state host role over: a promoted deputy becomes the host on its own socket with
-   * the state it replicated, seq and all (ADR 0026). The views this session renders do not
-   * change shape — only who they are computed from.
-   */
-  promoteToHost(
-    peer: string,
-    state: SessionState,
-    term: number,
-    log?: readonly SequencedEvent[],
-    options: { readonly ownerReclaim?: boolean } = {},
-  ): void {
-    this.#unsubscribe?.();
-    this.#unsubscribe = null;
-    void term;
-    const host = new FlowHost({
-      sessionId: this.#sessionId,
-      stateHost: peer,
-      transport: this.#transport,
-      clock: { now: this.#now },
-      stateHostName: this.#ownName,
-      selfPeerId: peer,
-      addressTo: (candidate) => candidate,
-      checkCommand: checkCommandPlans,
-    });
-    // The events this node replicated are its history: handing them over lets the promoted
-    // host keep replicating it to its own deputy (ADR 0026), rather than starting a log that
-    // skips everything the room already saw.
-    // A state at seq 0 is nothing the room said (a returning owner that reclaims a room nobody
-    // had run yet): the new host's own bootstrap — itself, named, as the room's host — is the
-    // room. Anything else is adopted, and a node with no roster entry of its own yet is
-    // admitted under its display name, never its socket id.
-    if (state.seq > 0) {
-      host.adopt(state, log, {
-        name: this.#ownName,
-        ...(options.ownerReclaim === true ? { ownerReclaim: true } : {}),
-      });
+  #refreshRefusal(): void {
+    if (
+      this.#refusal !== '' &&
+      stepIdentityOf(this.#state(), this.#ownPeerId) !== this.#refusalStep
+    ) {
+      this.#refusal = '';
+      this.#refusedCommand = null;
+      this.#refusalStep = '';
     }
-    this.#log = [...(log ?? this.#log)].slice(-500);
-    this.#host = host;
-    this.#peer = null;
-    this.#announce();
+  }
+
+  /** Show a refusal in the view; each one is a new arrival, so `refusalId` moves on. */
+  #refuse(reason: string, command?: Command | RefusedCommand): void {
+    this.#refusal = reason;
+    this.#refusalId += 1;
+    this.#refusedCommand = command === undefined ? null : refusedCommandOf(command);
+    this.#refusalStep = stepIdentityOf(this.#state(), this.#ownPeerId);
+  }
+
+  /** The view the page renders: the host's own engine view, or the participant replica's. */
+  #announce(): void {
+    this.#refreshRefusal();
+    this.#failover.captureStep(this.#state());
+    const view = this.view();
+    for (const listener of this.#listeners) listener(view);
+  }
+
+  /** Leave the room: stop the watchdog and forget the listeners. */
+  close(): void {
+    this.#stopped = true;
+    this.#failover.close();
+    this.#listeners.clear();
   }
 }
 

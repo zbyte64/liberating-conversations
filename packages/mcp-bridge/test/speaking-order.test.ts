@@ -45,8 +45,8 @@ describe('MCP spoken rounds', () => {
       webSocket: fakeRoom().factory,
     });
     try {
-      peer.session.inner.admitPeer('ada', 'Ada', ['observe', 'contribute']);
-      peer.session.inner.admitPeer('bo', 'Bo', ['observe', 'contribute']);
+      peer.session.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+      peer.session.admitPeer('bo', 'Bo', ['observe', 'contribute']);
       const client = await clientFor(peer);
 
       const started = await client.callTool({

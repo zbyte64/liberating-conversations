@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ResilientFlow } from '@libcon/agent-peer';
+import type { FlowSession } from '@libcon/agent-peer';
 
 import { initialState, RoomSession, type RoomState } from '#lib/room-session';
 
@@ -74,7 +74,7 @@ function stubFlow(overrides: Partial<StubFlow> = {}): StubFlow {
 function admissionsFor(session: RoomSession, flow: StubFlow, room: RoomState): RoomAdmissions {
   return new RoomAdmissions({
     session: () => session,
-    flow: () => flow as unknown as ResilientFlow,
+    flow: () => flow as unknown as FlowSession,
     room: () => room,
   });
 }

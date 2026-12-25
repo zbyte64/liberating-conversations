@@ -1,5 +1,5 @@
 /**
- * `ResilientFlow` — the room's flow session with the Phase 4 resilience layer — as granular
+ * `FlowSession` — the room's flow session with the Phase 4 resilience layer — as granular
  * units: one behaviour per test, over a fake wire and a fake clock.
  *
  * The wire is a `Bus`: every body a session sends is queued with its sender, and the test
@@ -18,13 +18,12 @@ import {
   RESILIENCE_TIMING,
   invitedPeerId,
   seatHash,
-  type FlowHost,
   type Gate,
   type LsStringPlan,
   type SessionState,
 } from '@libcon/engine';
 
-import { ResilientFlow, type PresenceView } from '../src/resilient-flow.js';
+import type { PresenceView } from '../src/failover.js';
 import { FlowSession, planForStructure } from '../src/flow-session.js';
 
 // ---------------------------------------------------------------------------- the wire
@@ -44,7 +43,7 @@ interface WireBody {
 class Bus {
   readonly queue: WireBody[] = [];
   readonly alive = new Set<string>();
-  readonly sessions = new Map<string, ResilientFlow>();
+  readonly sessions = new Map<string, FlowSession>();
 
   link(peer: string) {
     this.alive.add(peer);
@@ -113,7 +112,7 @@ function plan(): LsStringPlan {
 interface Bench {
   readonly bus: Bus;
   readonly clock: FakeClock;
-  readonly host: ResilientFlow;
+  readonly host: FlowSession;
   /** Every app body each session received, for assertions on the wire. */
   readonly received: Map<string, Array<{ from: string; type: string }>>;
   /** The people the "transport" reports to the host for deputy ranking. */
@@ -146,8 +145,8 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   const present = new Set<string>([hostPeer, ...peers]);
   const received = new Map<string, Array<{ from: string; type: string }>>();
 
-  const make = (peer: string, role: 'state-host' | 'participant'): ResilientFlow => {
-    const session = new ResilientFlow({
+  const make = (peer: string, role: 'state-host' | 'participant'): FlowSession => {
+    const session = new FlowSession({
       role,
       ownPeerId: peer,
       sessionId: 'session-test',
@@ -182,7 +181,7 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   host.command({ type: 'startTimer' });
   // Each peer's seat hash is recorded at admission, so its later rejoin can prove the seat.
   for (const peer of peers) {
-    const seat = (bus.sessions.get(peer) as ResilientFlow).seatSecret;
+    const seat = (bus.sessions.get(peer) as FlowSession).seatSecret;
     host.admitPeer(peer, peer, ['contribute'], { seat: seatHash(seat) });
   }
   settle(bus);
@@ -221,8 +220,8 @@ async function tick(): Promise<void> {
  * a structure, so the command here is one the engine always accepts.
  */
 /** The host's own state (the engine's, not the view's). */
-function hostState(host: ResilientFlow): SessionState {
-  return (host.hostForShare as FlowHost).state;
+function hostState(host: FlowSession): SessionState {
+  return host.state;
 }
 
 // ---------------------------------------------------------------------------- the tests
@@ -231,7 +230,7 @@ describe('the room host away, as every browser times it', () => {
   it('a participant sees the host gone at once, with the grace it has left', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       expect(p2.ownerAway()).toBeNull();
       b.present.delete(b.hostPeer);
       p2.checkHostLoss();
@@ -257,7 +256,7 @@ describe('the room host away, as every browser times it', () => {
   it('a silent host is away at the window even while the relay still lists it', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       b.clock.advance(RESILIENCE_TIMING.hostSilenceMs - 1);
       p2.checkHostLoss();
       expect(p2.ownerAway()).toBeNull();
@@ -309,7 +308,7 @@ describe('heartbeats and silence', () => {
   it('a participant accepts a heartbeat from its host', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       b.bus.kill(b.hostPeer);
       b.clock.advance(RESILIENCE_TIMING.hostSilenceMs + 1);
       p2.checkHostLoss();
@@ -331,7 +330,7 @@ describe('heartbeats and silence', () => {
   it('silence beyond the window marks the host lost', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       b.present.delete(b.hostPeer);
       b.bus.kill(b.hostPeer);
       b.clock.advance(RESILIENCE_TIMING.hostSilenceMs);
@@ -347,7 +346,7 @@ describe('heartbeats and silence', () => {
     // fake clock here only stamps it.
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       const beats = (): number =>
         b.received.get('p2')?.filter((e) => e.type === 'flow-election').length ?? 0;
       const before = beats();
@@ -390,7 +389,7 @@ describe('heartbeats and silence', () => {
   it('a replica stretches its silence window to the interval the host announced', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       p2.receive(b.hostPeer, {
         type: 'flow-election',
         deputy: null,
@@ -413,7 +412,7 @@ describe('heartbeats and silence', () => {
   it('reports the last known step and the timer left while the host is silent', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       expect(p2.degraded).toBe(false);
       b.bus.kill(b.hostPeer);
       // Past the silence window but inside the grace period: the page says the host is silent,
@@ -460,7 +459,7 @@ describe('promotion', () => {
         'guest',
       );
       b.bus.queue.length = 0;
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       killHost(b);
       p2.checkHostLoss();
       // The seat has no socket yet: the relay would refuse a frame addressed to its id.
@@ -478,7 +477,7 @@ describe('promotion', () => {
   it('sends a claimed guest only its projection when a saved host resumes', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     const bus2 = new Bus();
-    let resumed: ResilientFlow | null = null;
+    let resumed: FlowSession | null = null;
     try {
       const seat = seatHash('ef'.repeat(32));
       b.host.command({
@@ -500,7 +499,7 @@ describe('promotion', () => {
             : member,
         ),
       };
-      resumed = new ResilientFlow({
+      resumed = new FlowSession({
         role: 'state-host',
         ownPeerId: 'p1',
         sessionId: 'session-test',
@@ -522,8 +521,8 @@ describe('promotion', () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
       expect(b.host.deputy).toBe('p2');
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       killHost(b);
       p2.checkHostLoss();
       p3.checkHostLoss();
@@ -539,7 +538,7 @@ describe('promotion', () => {
   it('adopts the replicated state at the seq the deputy held', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       const seqBefore = p2.state.seq;
       // The deputy's replica is the state it held when it was nominated (ADR 0026: the host
       // owes it only what comes after), so it agrees with the room on the step and the timer.
@@ -569,7 +568,7 @@ describe('promotion', () => {
   it('broadcasts host-elected and the snapshot it holds', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       killHost(b);
       p2.checkHostLoss();
       const elected = b.bus
@@ -586,7 +585,7 @@ describe('promotion', () => {
   it('ignores a heartbeat from a browser that is not its host', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       expect(p3.hostPeerId).toBe('p1');
       // Some other browser's beat (its own election, or a frame queued before it had an
       // address): it is not the host this node follows, so it moves nothing.
@@ -601,7 +600,7 @@ describe('promotion', () => {
   it('announces the re-target to the page as soon as the new host is elected', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       const seen: Array<string> = [];
       p3.onChange(() => seen.push(p3.hostPeerId));
       // The promotion reaches this follower as one body; the page must learn the new host from
@@ -618,8 +617,8 @@ describe('promotion', () => {
   it('a follower re-targets to the new host', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       killHost(b);
       p2.checkHostLoss();
       settle(b.bus);
@@ -639,8 +638,8 @@ describe('promotion', () => {
   it('a host that replaced another never nominates the peer it replaced', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       killHost(b);
       p2.checkHostLoss();
       settle(b.bus);
@@ -674,7 +673,7 @@ describe('promotion', () => {
   it('waits a bounded time when the room still lists the host it has lost', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       // No presence update at all: the relay still lists the host, as it does when a browser
       // dies without a clean close. Silence plus the grace period is not yet enough.
       b.bus.kill(b.hostPeer);
@@ -693,7 +692,7 @@ describe('promotion', () => {
   it('ignores a host election from an earlier term', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       p3.receive('p2', { type: 'flow-host-elected', peer: 'p2', term: 2 });
       expect(p3.hostPeerId).toBe('p2');
       // A frame the first host left in flight: its term is behind the one this node accepted.
@@ -710,8 +709,8 @@ describe('successive migrations', () => {
   it('a sole survivor promoted after an intermediate host issued no command commits its command', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       // The survivor holds the facilitator capability it needs when it becomes the state host:
       // promoting it does not grant scopes (ADR 0033).
       b.host.command(build.grant('p3', ['facilitate']));
@@ -780,7 +779,7 @@ describe('the commit rule', () => {
       }
       expect(heard()).toBe(heardBefore + 1);
       // The room applied it too: the deputy's own view carries Ada's note.
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       expect(p2.state.artifacts.some((artifact) => artifact.owner === 'p2')).toBe(true);
       expect(hostState(b.host).artifacts.some((artifact) => artifact.owner === 'p2')).toBe(true);
     } finally {
@@ -821,7 +820,7 @@ describe('rejoin', () => {
   it('sends flow-identity and a snapshot request', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const rejoined = new ResilientFlow({
+      const rejoined = new FlowSession({
         role: 'participant',
         ownPeerId: 'p9',
         sessionId: 'session-test',
@@ -856,7 +855,7 @@ describe('rejoin', () => {
   it('the host rekeys the identity: the same group and notes follow the new peer id', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       // p2 writes a note in their own step; the host runs it through the commit rule.
       // The first step of 1-2-4-All collects `notes` (the engine refuses an undeclared id).
       p2.command({ type: 'postNote', artifactId: 'notes', text: 'Ada’s note' });
@@ -883,7 +882,7 @@ describe('rejoin', () => {
       expect(groupAfter).toBe(groupBefore);
       expect(after.groups.some((group) => group.members.includes('p2'))).toBe(false);
       // The rejoining browser itself hears the move: its own view names it as p9.
-      const rejoined = new ResilientFlow({
+      const rejoined = new FlowSession({
         role: 'participant',
         ownPeerId: 'p9',
         sessionId: 'session-test',
@@ -906,8 +905,8 @@ describe('rejoin', () => {
   it('resends the seat claim when a snapshot request is refused as not yet a member', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const rejoined = new ResilientFlow({
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const rejoined = new FlowSession({
         role: 'participant',
         ownPeerId: 'p9',
         sessionId: 'session-test',
@@ -949,7 +948,7 @@ describe('rejoin', () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
       // The reload's claim goes out while no host is up: the deputy has not promoted yet.
-      const rejoined = new ResilientFlow({
+      const rejoined = new FlowSession({
         role: 'participant',
         ownPeerId: 'p9',
         sessionId: 'session-test',
@@ -979,22 +978,20 @@ describe('views', () => {
     try {
       // The host nominates p2, and p2's replica is the deputy. p3 is behind it.
       expect(b.host.deputy).toBe('p2');
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      // The survivor's own beats name the socket its replica follows — the host's — and its
-      // inner replica reads the host's stream from there, not from the role it plays in the
-      // absence of one.
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      // The survivor's own beats name the socket its replica follows — the host's — not the
+      // role it plays in the absence of one.
       expect(p2.hostPeerId).toBe(b.hostPeer);
-      expect((p2.inner.peerForShare as { peerId: string } | null)?.peerId).toBe(b.hostPeer);
     } finally {
       b.close();
     }
   });
 
-  it('the inner session is the same one the page renders', async () => {
+  it('the session is the one the page renders and drives', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      expect(b.host.inner).toBeInstanceOf(FlowSession);
       expect(b.host.view().started).toBe(true);
+      expect(b.host.state.current).not.toBeNull();
     } finally {
       b.close();
     }
@@ -1017,8 +1014,6 @@ describe('the event log', () => {
       expectContiguous(log.map((event) => event.seq));
       expect(log[0]?.seq).toBe(1);
       expect(log.at(-1)?.seq).toBe(hostState(b.host).seq);
-      // The getter is the host's own replication backlog, not a copy.
-      expect(log).toBe((b.host.hostForShare as FlowHost).log);
     } finally {
       b.close();
     }
@@ -1027,7 +1022,7 @@ describe('the event log', () => {
   it('a participant holds what it applied, contiguous and current with its state', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       // A late joiner adopted a snapshot: what it holds starts at the first event after it.
       const before = p2.log.length;
       p2.command({ type: 'postNote', artifactId: 'notes', text: 'from p2' });
@@ -1049,7 +1044,7 @@ describe('the event log', () => {
   it('a promoted host keeps the pre-promotion history and appends contiguously', async () => {
     const b = await bench({ peers: ['p2'] });
     try {
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
       // The person running the room after the loss has their own facilitator scope; the
       // promotion itself grants none.
       b.host.command(build.grant('p2', ['facilitate']));
@@ -1136,8 +1131,8 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     2_000;
 
   /** The owner's reloaded tab: a participant that may take the room back. */
-  function owner(b: Bench, peer = 'p9'): ResilientFlow {
-    const session = new ResilientFlow({
+  function owner(b: Bench, peer = 'p9'): FlowSession {
+    const session = new FlowSession({
       role: 'participant',
       ownPeerId: peer,
       sessionId: 'session-test',
@@ -1160,7 +1155,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
   it('takes the room back alone, when it never heard a host (a room nobody else had joined)', () => {
     const bus = new Bus();
     let now = 1_000;
-    const alone = new ResilientFlow({
+    const alone = new FlowSession({
       role: 'participant',
       ownPeerId: 'p4',
       sessionId: 'session-alone',
@@ -1194,7 +1189,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     let now = 1_000;
     const present = new Set<string>(['p4', 'p3']);
     const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
-    const owner = new ResilientFlow({
+    const owner = new FlowSession({
       role: 'participant',
       ownPeerId: 'p4',
       sessionId: 'session-empty',
@@ -1226,7 +1221,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     const bus = new Bus();
     let now = 1_000;
     const SEAT = 'ab'.repeat(32);
-    const source = new ResilientFlow({
+    const source = new FlowSession({
       role: 'state-host',
       ownPeerId: 'p4',
       sessionId: 'session-restore',
@@ -1245,7 +1240,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
 
     const present = new Set<string>(['p9', 'p3']);
     const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
-    const reopened = new ResilientFlow({
+    const reopened = new FlowSession({
       role: 'participant',
       ownPeerId: 'p9',
       sessionId: 'session-restore',
@@ -1292,7 +1287,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     let now = 1_000;
     const present = new Set<string>(['p2', 'p3']);
     const presence: PresenceView[] = [{ peer: 'p3', kind: 'browser', stable: true }];
-    const source = new ResilientFlow({
+    const source = new FlowSession({
       role: 'state-host',
       ownPeerId: 'p2',
       sessionId: 'session-agent',
@@ -1305,7 +1300,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     const savedState: SessionState = source.state;
     const savedLog = [...source.log];
     source.close();
-    const reopened = new ResilientFlow({
+    const reopened = new FlowSession({
       role: 'participant',
       ownPeerId: 'p9',
       sessionId: 'session-agent',
@@ -1353,7 +1348,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     const b = await bench({ peers: ['p3'] });
     try {
       const dana = owner(b);
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       killHost(b);
       b.clock.advance(RECLAIM_AFTER_MS);
       dana.checkHostLoss();
@@ -1375,8 +1370,8 @@ describe('a removed person', () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
       expect(b.host.deputy).toBe('p2');
-      const p2 = b.bus.sessions.get('p2') as ResilientFlow;
-      const p3 = b.bus.sessions.get('p3') as ResilientFlow;
+      const p2 = b.bus.sessions.get('p2') as FlowSession;
+      const p3 = b.bus.sessions.get('p3') as FlowSession;
       b.host.command(build.kick('p2'));
       settle(b.bus);
       await tick();
@@ -1455,14 +1450,14 @@ function gatePlan(
 function gateRoom(plan: LsStringPlan): {
   readonly bus: Bus;
   readonly clock: FakeClock;
-  readonly host: ResilientFlow;
-  readonly participant: ResilientFlow;
+  readonly host: FlowSession;
+  readonly participant: FlowSession;
   close(): void;
 } {
   const bus = new Bus();
   const clock = new FakeClock();
-  const make = (peer: string, role: 'state-host' | 'participant'): ResilientFlow => {
-    const session = new ResilientFlow({
+  const make = (peer: string, role: 'state-host' | 'participant'): FlowSession => {
+    const session = new FlowSession({
       role,
       ownPeerId: peer,
       sessionId: 'session-gate',
