@@ -74,7 +74,7 @@ export const nineWhys: StructureInput = {
       artifacts: [WHYS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'chain-ladder', direction: 'down', artifacts: ['whys'] },
+      surface: { component: 'chain-ladder', direction: 'up', artifacts: ['whys'] },
     },
     {
       id: 'why-chain',
@@ -90,7 +90,7 @@ export const nineWhys: StructureInput = {
       artifacts: [WHYS],
       visibility: 'group',
       views: ['participant', 'facilitator'],
-      surface: { component: 'chain-ladder', direction: 'down', artifacts: ['whys'] },
+      surface: { component: 'chain-ladder', direction: 'up', artifacts: ['whys'] },
     },
     {
       id: 'share',
@@ -108,7 +108,7 @@ export const nineWhys: StructureInput = {
       views: ['participant', 'facilitator'],
       surface: {
         component: 'chain-ladder',
-        direction: 'down',
+        direction: 'up',
         artifacts: ['whys'],
         readOnly: true,
       },

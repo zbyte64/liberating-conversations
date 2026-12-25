@@ -390,7 +390,7 @@ test.describe('democratic primitives in the browser', () => {
     }
   });
 
-  test('Nine Whys: whys hang under the root and the depth indicator increments', async ({
+  test('Nine Whys: whys stack above the root, newest on top, and the depth indicator increments', async ({
     browser,
   }) => {
     test.setTimeout(180_000);
@@ -399,7 +399,7 @@ test.describe('democratic primitives in the browser', () => {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('Write the root purpose');
       await expect(room.page.getByTestId('chain-ladder')).toBeVisible();
-      await expect(room.page.getByTestId('chain-ladder')).toHaveAttribute('data-direction', 'down');
+      await expect(room.page.getByTestId('chain-ladder')).toHaveAttribute('data-direction', 'up');
       await room.page.getByTestId('chain-root-input').fill('We meet so people feel heard');
       await room.page.getByTestId('chain-root-save').click();
       await expect(room.page.getByTestId('chain-card')).toHaveCount(1);

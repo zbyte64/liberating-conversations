@@ -107,6 +107,44 @@
     </ul>
   {/if}
 
+  {#if view.surface?.artifacts?.includes(INTRODUCTIONS_ARTIFACT) ?? false}
+    <section class="nm-introductions" data-testid="introductions">
+      <h4 class="nm-mini-title">The first introduction</h4>
+      <form class="nm-composer" onsubmit={submitIntroduction}>
+        <input
+          class="input input-sm"
+          data-testid="introduction-input"
+          data-note-composer={INTRODUCTIONS_ARTIFACT}
+          data-participate
+          bind:value={introductionDraft}
+          placeholder="Who will introduce whom, and by when?"
+          aria-label="The first introduction"
+        />
+        <button type="submit" class="btn btn-sm btn-primary" data-testid="introduction-add">
+          Add introduction
+        </button>
+      </form>
+      {#if introductions.length > 0}
+        <ul class="nm-list nm-intro-list">
+          {#each introductions as card (card.noteId)}
+            <li
+              class="nm-row"
+              data-testid="introduction-text"
+              data-note={card.noteId}
+              data-note-id={card.noteId}
+            >
+              <span class="nm-row-name">{card.text}</span>
+              <span class="nm-intro-by">
+                {card.ownerName}
+                <RelayedBy name={card.relayedBy} />
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
+
   <div class="nm-mini-grid">
     {#if miniMaps.length === 0}
       <p class="nm-mini-empty" data-testid="network-mini-empty">
@@ -171,42 +209,4 @@
       </section>
     {/each}
   </div>
-
-  {#if view.surface?.artifacts?.includes(INTRODUCTIONS_ARTIFACT) ?? false}
-    <section class="nm-introductions" data-testid="introductions">
-      <h4 class="nm-mini-title">The first introduction</h4>
-      {#if introductions.length > 0}
-        <ul class="nm-list nm-intro-list">
-          {#each introductions as card (card.noteId)}
-            <li
-              class="nm-row"
-              data-testid="introduction-text"
-              data-note={card.noteId}
-              data-note-id={card.noteId}
-            >
-              <span class="nm-row-name">{card.text}</span>
-              <span class="nm-intro-by">
-                {card.ownerName}
-                <RelayedBy name={card.relayedBy} />
-              </span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <form class="nm-composer" onsubmit={submitIntroduction}>
-        <input
-          class="input input-sm"
-          data-testid="introduction-input"
-          data-note-composer={INTRODUCTIONS_ARTIFACT}
-          data-participate
-          bind:value={introductionDraft}
-          placeholder="Who will introduce whom, and by when?"
-          aria-label="The first introduction"
-        />
-        <button type="submit" class="btn btn-sm btn-primary" data-testid="introduction-add">
-          Add introduction
-        </button>
-      </form>
-    </section>
-  {/if}
 </section>

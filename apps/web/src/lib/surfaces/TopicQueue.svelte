@@ -280,6 +280,10 @@
     {/if}
   </header>
 
+  {#if choice !== undefined && pollCard !== undefined && current !== undefined}
+    <TopicPoll {choice} {pollCard} {current} {pollRevealed} {sealedPoll} />
+  {/if}
+
   {#if canWriteTopics}
     <form class="topic-composer" onsubmit={addTopic} data-testid="topic-composer">
       <label class="sr-only" for="topic-composer-input">Write a topic</label>
@@ -389,10 +393,6 @@
     <p class="topic-done" data-testid="topic-queue-done">
       Every topic has had its turn. The queue is clear.
     </p>
-  {/if}
-
-  {#if choice !== undefined && pollCard !== undefined && current !== undefined}
-    <TopicPoll {choice} {pollCard} {current} {pollRevealed} {sealedPoll} />
   {/if}
 </section>
 
