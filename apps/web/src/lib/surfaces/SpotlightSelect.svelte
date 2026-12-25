@@ -18,9 +18,11 @@
     readonly view: FlowView;
     readonly volunteers: readonly BoardCard[];
     readonly queue: readonly QueueItem[];
+    /** True in the column view, where each volunteer note takes the column width. */
+    readonly column: boolean;
   }
 
-  let { view, volunteers, queue }: Props = $props();
+  let { view, volunteers, queue, column }: Props = $props();
 
   const actions = useRoomActions();
   const undo = getUndoContext();
@@ -92,7 +94,7 @@
 {#if volunteers.length === 0}
   <p class="spot-line" data-testid="spotlight-none">No volunteers yet.</p>
 {:else}
-  <ul class="spot-cards" data-testid="spotlight-cards">
+  <ul class="spot-cards" class:column data-testid="spotlight-cards">
     {#each volunteers as card (card.noteId)}
       {@const cardSymbols = symbolsOf(card.text)}
       <li>
@@ -200,5 +202,18 @@
   }
   .spot-note:disabled {
     cursor: default;
+  }
+  .spot-line {
+    margin: 0;
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  .spot-cards.column > li,
+  .spot-cards.column .spot-note {
+    width: min(100%, var(--note-col-w));
+    min-height: var(--note-col-min-h);
+  }
+  .spot-cards.column .spot-note {
+    width: 100%;
   }
 </style>

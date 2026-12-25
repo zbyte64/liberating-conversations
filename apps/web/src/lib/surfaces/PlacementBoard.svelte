@@ -535,7 +535,14 @@
           <div class="placement-layout">
             <div class="placement-main">
               {#if unplaced.length > 0}
-                <PlacementTray {view} {placement} {unplaced} {drag} />
+                <PlacementTray
+                  {view}
+                  {placement}
+                  {unplaced}
+                  {drag}
+                  onKey={(event, card) => keyOn(event, placement, card, axes)}
+                  onBlur={(event, card) => blurMove(event, placement, card)}
+                />
               {/if}
 
               <PlacementField

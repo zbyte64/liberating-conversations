@@ -3,15 +3,46 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CONTROL_FLAG,
+  flagsEchoed,
   flagsOf,
+  fifteenBoardCards,
+  fifteenBoardLabel,
+  fifteenCopy,
+  fifteenHelpCards,
+  fifteenHelpOn,
+  fifteenMode,
+  fifteenNextStep,
   keptBackCards,
+  HELP_ID,
+  NEXT_ID,
+  NOTES_ID,
   SHARED_STATUS,
   sharedCards,
+  toggleFlag,
+  unsharedOwnNoteIds,
 } from '#lib/surfaces/fifteen';
 
 type Rungs = FlowView['priorRungs'];
 type Entry = Rungs[number]['entries'][number];
 type EntryTags = FlowView['entryTags'];
+
+type Artifacts = FlowView['artifacts'];
+
+const artifact = (overrides: Partial<Artifacts[number]> = {}): Artifacts[number] => ({
+  artifactId: NOTES_ID,
+  kind: 'notes',
+  scope: 'participant',
+  label: 'My 15%',
+  declarationLabel: 'My 15%',
+  held: false,
+  owner: 'ada',
+  text: 'ask once, in the standup',
+  entries: [],
+  ownerName: 'Ada',
+  stepId: 'solo',
+  noteId: 'n1',
+  ...overrides,
+});
 
 const tag = (overrides: Partial<EntryTags[number]> = {}): EntryTags[number] => ({
   stepId: 'solo',
@@ -38,6 +69,113 @@ const rung = (overrides: Partial<Rungs[number]> = {}): Rungs[number] => ({
   label: 'My 15%',
   entries: [card()],
   ...overrides,
+});
+
+describe('the 15% step fields', () => {
+  it('reads the share and consultation modes from the declared artifacts', () => {
+    expect(fifteenMode([])).toEqual({ sharing: false, consulting: false });
+    expect(fifteenMode([artifact({ artifactId: NEXT_ID, kind: 'notes' })])).toEqual({
+      sharing: true,
+      consulting: false,
+    });
+    expect(fifteenMode([artifact({ artifactId: HELP_ID, kind: 'notes' })])).toEqual({
+      sharing: false,
+      consulting: true,
+    });
+  });
+
+  it('shows my cards and, once the group is together, the cards it brought', () => {
+    const artifacts = [
+      artifact({ noteId: 'mine', owner: 'ada' }),
+      artifact({ noteId: 'brought', owner: 'bo', status: SHARED_STATUS }),
+      artifact({ noteId: 'kept', owner: 'bo' }),
+      artifact({ artifactId: NEXT_ID, noteId: 'next', owner: 'bo' }),
+    ];
+    const base = { ownPeerId: 'ada', together: false, facilitating: false, sharing: false };
+    expect(fifteenBoardCards(artifacts, base).map((card) => card.noteId)).toEqual(['mine']);
+    expect(
+      fifteenBoardCards(artifacts, { ...base, together: true }).map((card) => card.noteId),
+    ).toEqual(['mine', 'brought']);
+    expect(
+      fifteenBoardCards(artifacts, { ...base, facilitating: true }).map((card) => card.noteId),
+    ).toEqual(['mine', 'brought']);
+    expect(fifteenBoardCards(artifacts, { ...base, sharing: true })).toEqual([]);
+  });
+
+  it('groups help notes under the card they hang on', () => {
+    const artifacts = [
+      artifact({ noteId: 'mine' }),
+      artifact({ artifactId: HELP_ID, noteId: 'h1', attachedTo: 'mine', text: 'first' }),
+      artifact({ artifactId: HELP_ID, noteId: 'h2', attachedTo: 'other', text: 'second' }),
+      artifact({ artifactId: HELP_ID, noteId: 'h3', attachedTo: 'mine', text: 'third' }),
+    ];
+    const help = fifteenHelpCards(artifacts);
+    expect(help.map((card) => card.noteId)).toEqual(['h1', 'h2', 'h3']);
+    expect(fifteenHelpOn(help, 'mine').map((card) => card.noteId)).toEqual(['h1', 'h3']);
+    expect(fifteenHelpOn(help, 'missing')).toEqual([]);
+  });
+
+  it('finds my next step and the other next steps in the room', () => {
+    const artifacts = [
+      artifact({ artifactId: NEXT_ID, noteId: 'n1', owner: 'ada', text: 'book the room' }),
+      artifact({ artifactId: NEXT_ID, noteId: 'n2', owner: 'bo', text: 'email the lead' }),
+      artifact({ artifactId: NEXT_ID, noteId: 'n3', owner: 'cy', text: '' }),
+    ];
+    const state = fifteenNextStep(artifacts, 'ada');
+    expect(state.myNext?.noteId).toBe('n1');
+    expect(state.nextText).toBe('book the room');
+    expect(state.roomNext.map((value) => value.noteId)).toEqual(['n2']);
+  });
+
+  it('names the board from its artifact label, or the surface default', () => {
+    expect(fifteenBoardLabel([artifact({ label: 'My 15% card' })])).toBe('My 15% card');
+    expect(fifteenBoardLabel([])).toBe('My 15%');
+  });
+
+  it('toggles one mark on a card and retires a pending set once the room echoes it', () => {
+    expect(toggleFlag([], CONTROL_FLAG)).toEqual([CONTROL_FLAG]);
+    expect(toggleFlag([CONTROL_FLAG], CONTROL_FLAG)).toEqual([]);
+    expect(toggleFlag([CONTROL_FLAG], SHARED_STATUS)).toEqual([CONTROL_FLAG, SHARED_STATUS]);
+    expect(flagsEchoed([CONTROL_FLAG, SHARED_STATUS], [SHARED_STATUS, CONTROL_FLAG])).toBe(true);
+    expect(flagsEchoed([CONTROL_FLAG], [CONTROL_FLAG, SHARED_STATUS])).toBe(false);
+    expect(flagsEchoed([CONTROL_FLAG], [])).toBe(false);
+  });
+
+  it('marks my fresh consultation cards shared, leaving others and echoed cards alone', () => {
+    const artifacts = [
+      artifact({ noteId: 'fresh', owner: 'ada', stepId: 'consultation' }),
+      artifact({ artifactId: HELP_ID, noteId: 'help', owner: 'ada', stepId: 'consultation' }),
+      artifact({
+        noteId: 'echoed',
+        owner: 'ada',
+        stepId: 'consultation',
+        status: SHARED_STATUS,
+      }),
+      artifact({ noteId: 'seen', owner: 'ada', stepId: 'consultation' }),
+      artifact({ noteId: 'older', owner: 'ada', stepId: 'solo' }),
+      artifact({ noteId: 'theirs', owner: 'bo', stepId: 'consultation' }),
+    ];
+    const already = new Set(['seen']);
+    expect(unsharedOwnNoteIds(artifacts, 'ada', 'consultation', already)).toEqual(['fresh']);
+  });
+
+  it('keeps the Enter hints off the column view and names the step’s task', () => {
+    const solo = fifteenCopy({ consulting: false, together: false, column: false });
+    expect(solo.nextPlaceholder).toBe('My next step, in one line. Enter to save');
+    expect(solo.composerPlaceholder).toBe('Add a card… Enter to post');
+    expect(solo.helpPlaceholder).toBe('Offer help on this card… Enter to post');
+    expect(solo.guide).toContain('Write what is in your reach.');
+    expect(solo.boardEmptyText).toBe('Write the part you can act on yourself.');
+    expect(solo.keptNote).toBe('Only you see these cards; they stayed back with you.');
+
+    const column = fifteenCopy({ consulting: true, together: true, column: true });
+    expect(column.nextPlaceholder).toBe('My next step, in one line');
+    expect(column.composerPlaceholder).toBe('Add a card…');
+    expect(column.helpPlaceholder).toBe('Offer help on this card…');
+    expect(column.guide).toContain('The cards you and your group brought.');
+    expect(column.boardEmptyText).toBe('No cards brought to your group yet.');
+    expect(column.keptNote).toContain('Bring one to your group');
+  });
 });
 
 describe('flagsOf', () => {

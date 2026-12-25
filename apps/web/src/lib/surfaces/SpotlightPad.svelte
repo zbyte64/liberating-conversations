@@ -64,3 +64,18 @@
     />
   </div>
 </section>
+
+<style>
+  .spot-pad {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  /* A pad's board holds at least one note plus its composer; a pad never collapses or spills. */
+  .spot-pad > .prompt-stack {
+    flex: none;
+    min-height: 0;
+  }
+</style>

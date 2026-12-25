@@ -217,3 +217,20 @@
     {/if}
   </div>
 </li>
+
+<style>
+  .verdict-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .proposal-meta {
+    margin: 0;
+    font-size: 0.875rem;
+    opacity: 0.8;
+  }
+  .note-meta {
+    font-size: 0.75rem;
+  }
+</style>

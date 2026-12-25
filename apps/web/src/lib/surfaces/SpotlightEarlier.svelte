@@ -19,6 +19,8 @@
     readonly earlierAdvice: readonly BoardCard[];
     readonly earlierTakeaways: readonly BoardCard[];
     readonly earlierObservations: readonly BoardCard[];
+    /** True in the column view, where a challenge card takes the column width. */
+    readonly column: boolean;
   }
 
   let {
@@ -31,6 +33,7 @@
     earlierAdvice,
     earlierTakeaways,
     earlierObservations,
+    column,
   }: Props = $props();
 </script>
 
@@ -49,6 +52,7 @@
         />
         <article
           class="note-face panel-note spot-mine"
+          class:column
           data-testid="spotlight-challenge-card"
           data-note={ownChallenge.noteId}
           data-note-id={ownChallenge.noteId}
@@ -143,8 +147,23 @@
 {/if}
 
 <style>
+  .spot-pad {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .spot-pad > .prompt-stack {
+    flex: none;
+    min-height: 0;
+  }
   .spot-mine {
     width: min(100%, var(--note-w));
     min-height: var(--note-min-h);
+  }
+  .spot-mine.column {
+    width: min(100%, var(--note-col-w));
+    min-height: var(--note-col-min-h);
   }
 </style>

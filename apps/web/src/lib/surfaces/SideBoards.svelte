@@ -19,6 +19,7 @@
     zoneAfterMoveAttempt,
   } from './board-controls';
   import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
+  import { submitOnEnter } from './interaction/keyboard';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -82,10 +83,8 @@
   }
 
   function editKey(event: KeyboardEvent): void {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
-    } else if (event.key === 'Escape') {
+    if (submitOnEnter(event)) return;
+    if (event.key === 'Escape') {
       event.preventDefault();
       editingNote = null;
     }

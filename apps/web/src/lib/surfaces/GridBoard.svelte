@@ -13,6 +13,7 @@
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { longPressTip } from '#lib/ui/tip';
   import { inkOf } from './template';
+  import { arrowVector } from './interaction/keyboard';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
   import { build } from '@libcon/engine';
@@ -68,8 +69,10 @@
   function moveCell(event: KeyboardEvent): void {
     const target = event.target;
     if (!(target instanceof HTMLElement) || !(event.currentTarget instanceof HTMLElement)) return;
-    const keys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
-    if (!keys.includes(event.key)) return;
+    const direction = arrowVector(event.key);
+    const home = event.key === 'Home';
+    const end = event.key === 'End';
+    if (direction === undefined && !home && !end) return;
     const cell = target.closest<HTMLElement>('[data-grid-cell]');
     if (cell === null) return;
     const tag = target.tagName.toLowerCase();
@@ -93,12 +96,14 @@
     const columnCount = cell.closest('tr')?.querySelectorAll('[data-grid-cell]').length ?? 0;
     let nextRow = row;
     let nextColumn = column;
-    if (event.key === 'ArrowUp') nextRow = Math.max(0, row - 1);
-    else if (event.key === 'ArrowDown') nextRow = Math.min(rowCount - 1, row + 1);
-    else if (event.key === 'ArrowLeft') nextColumn = Math.max(0, column - 1);
-    else if (event.key === 'ArrowRight') nextColumn = Math.min(columnCount - 1, column + 1);
-    else if (event.key === 'Home') nextColumn = 0;
-    else if (event.key === 'End') nextColumn = columnCount - 1;
+    if (direction !== undefined) {
+      nextRow = Math.min(rowCount - 1, Math.max(0, row + direction[1]));
+      nextColumn = Math.min(columnCount - 1, Math.max(0, column + direction[0]));
+    } else if (home) {
+      nextColumn = 0;
+    } else if (end) {
+      nextColumn = columnCount - 1;
+    }
     event.preventDefault();
     const next = event.currentTarget.querySelector<HTMLElement>(
       `[data-grid-cell][data-row="${nextRow}"][data-col="${nextColumn}"]`,

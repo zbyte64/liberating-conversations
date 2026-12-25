@@ -284,4 +284,16 @@
     justify-content: center;
     gap: 0.4rem;
   }
+  .spot-line {
+    margin: 0;
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  .spot-pad {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
 </style>

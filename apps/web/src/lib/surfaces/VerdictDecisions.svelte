@@ -12,9 +12,11 @@
     readonly view: FlowView;
     readonly proposalCards: readonly ArtifactView[];
     readonly isResolveStep: boolean;
+    /** True in the column view, where each decision takes its own row. */
+    readonly column: boolean;
   }
 
-  let { view, proposalCards, isResolveStep }: Props = $props();
+  let { view, proposalCards, isResolveStep, column }: Props = $props();
 
   function topicMetaOf(card: ArtifactView): string | undefined {
     return card.topic === true
@@ -39,7 +41,7 @@
     {#if proposalCards.length === 0}
       <p class="text-base-content/70">No proposals were written in this round.</p>
     {:else}
-      <ul class="verdict-list">
+      <ul class="verdict-list" class:column>
         {#each proposalCards as card (card.noteId)}
           {@const decisionSymbols = symbolsOf(card.text)}
           {@const decision = view.artifacts.find(
@@ -115,3 +117,36 @@
     {/if}
   </div>
 </section>
+
+<style>
+  .verdict-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
+    align-items: start;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .verdict-list.column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .verdict-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .proposal-meta {
+    margin: 0;
+    font-size: 0.875rem;
+    opacity: 0.8;
+  }
+  .note-meta {
+    font-size: 0.75rem;
+  }
+  .verdict-outcome {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+</style>
