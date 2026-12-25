@@ -133,7 +133,6 @@
         prompt="Write a card here, then use Move to… to give it a place."
         count={unplacedCards.length}
         noun="card"
-        answers={false}
       />
       {@render columnBoard(unplacedCards, true)}
     </div>

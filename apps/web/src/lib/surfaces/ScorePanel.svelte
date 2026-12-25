@@ -116,7 +116,6 @@
     label={score.label}
     count={score.items.length}
     noun={score.form === 'questions' ? 'question' : 'option'}
-    answers={false}
   />
   {#if anonymous}
     <p class="text-xs leading-snug opacity-80" data-testid="score-anonymous">
@@ -179,7 +178,6 @@
                       ? `${criterion.low ?? ''} to ${criterion.high ?? ''}`
                       : undefined}
                     level={4}
-                    answers={false}
                   />
                   <div class="score-levels">
                     {#each levels as level (String(level))}
@@ -225,7 +223,6 @@
                 label={`Question ${index + 1}`}
                 prompt={item.text}
                 level={4}
-                answers={false}
               />
               <div class="score-levels">
                 {#each levels as level (String(level))}

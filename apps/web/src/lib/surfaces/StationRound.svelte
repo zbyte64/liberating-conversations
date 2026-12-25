@@ -123,7 +123,6 @@
           label={tile.presenterName}
           prompt={stationCard?.text}
           count={feedbackOn(tile.id).length}
-          answers={false}
         />
         <span class="station-tile-count tabular" data-testid="station-count">
           {tile.audienceNames.length} listening

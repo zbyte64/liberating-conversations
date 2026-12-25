@@ -366,7 +366,6 @@
                       label={column.label}
                       prompt={column.prompt}
                       level={4}
-                      answers={false}
                     />
                   </th>
                 {/each}
@@ -418,7 +417,6 @@
                 label={column.label}
                 prompt={column.prompt}
                 level={3}
-                answers={false}
               />
               {#each grid.rows as row (row.id)}
                 <div class="grid-column-cell" data-row={row.id}>
@@ -448,7 +446,6 @@
                     label={column.label}
                     prompt={column.prompt}
                     level={4}
-                    answers={false}
                   />
                   {@render cellBody(row, column, columnIndex === 0)}
                 </div>

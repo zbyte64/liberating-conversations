@@ -189,7 +189,6 @@
         label="Brought to the room"
         count={brought.length}
         noun="card"
-        answers={false}
       />
       <div class="fifteen-board-row">
         <NoteBoard

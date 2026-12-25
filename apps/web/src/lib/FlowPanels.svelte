@@ -77,6 +77,12 @@
    * head's, never below a readable minimum (categories.css `.prompt-poster-board`).
    */
   let headHeight = $state(0);
+  /**
+   * What the step section holds besides the poster (live notices above it, idle disclosures
+   * below it) and the gaps between them: the poster leaves them room, so the step fits the
+   * board without a scroll whenever the floor allows.
+   */
+  let restHeight = $state(0);
 
   function measureHead(element: HTMLElement): () => void {
     const resize = new ResizeObserver(() => {
@@ -84,6 +90,36 @@
     });
     resize.observe(element);
     return () => resize.disconnect();
+  }
+
+  function measureRest(section: HTMLElement): () => void {
+    const measure = (): void => {
+      const items = [...section.children] as HTMLElement[];
+      const gap = parseFloat(getComputedStyle(section).rowGap) || 0;
+      let rest = 0;
+      for (const item of items) {
+        if (item.dataset['testid'] === 'step-poster') continue;
+        rest += item.getBoundingClientRect().height + gap;
+      }
+      restHeight = Math.ceil(rest);
+    };
+    const resize = new ResizeObserver(measure);
+    const observeItems = (): void => {
+      resize.disconnect();
+      for (const item of section.children) {
+        if (item instanceof HTMLElement && item.dataset['testid'] !== 'step-poster') {
+          resize.observe(item);
+        }
+      }
+      measure();
+    };
+    const mutations = new MutationObserver(observeItems);
+    mutations.observe(section, { childList: true });
+    observeItems();
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+    };
   }
   /** The line a member sees while their cohort node is closed and the next has not opened. */
   const cohortWait = $derived(waitingLine(view.cohort ?? null));
@@ -313,6 +349,7 @@
     class="flex h-full min-h-0 flex-col gap-3 p-3 md:p-5"
     aria-label="This step"
     data-testid="flow"
+    {@attach measureRest}
   >
     {#if view.stepId !== '' && !view.summary && !view.stopped}
       <SpeakingOrderStrip {view} {ownPeerId} {speakerMs} part="live" />
@@ -412,6 +449,7 @@
       data-category={category.id}
       data-testid="step-poster"
       style:--poster-head-h={`${headHeight}px`}
+      style:--poster-rest-h={`${restHeight}px`}
     >
       {#if head}
         <div class="prompt-poster-head" data-testid="prompt-head" {@attach measureHead}>
@@ -488,7 +526,6 @@
                     label={attachedNotes?.label ?? group.label}
                     count={group.cards.length}
                     noun={attachedNoun}
-                    answers={false}
                     testId="attached-label"
                   />
                   <NoteBoard
@@ -523,7 +560,6 @@
               label="Your notes"
               count={earlierNotes.length}
               level={2}
-              answers={false}
             />
             <NoteBoard
               cards={earlierNotes}
