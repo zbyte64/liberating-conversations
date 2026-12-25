@@ -198,6 +198,7 @@
           class="input input-sm"
           data-testid="introduction-input"
           data-note-composer={INTRODUCTIONS_ARTIFACT}
+          data-participate
           bind:value={introductionDraft}
           placeholder="Who will introduce whom, and by when?"
           aria-label="The first introduction"

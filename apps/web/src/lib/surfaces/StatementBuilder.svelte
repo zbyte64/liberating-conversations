@@ -463,6 +463,7 @@
                               : `Dot “${card.text}”`}
                             disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
                             data-testid="slot-dot"
+                            data-participate
                             data-note={card.noteId}
                             onclick={() => cast(card)}
                           >
@@ -497,6 +498,7 @@
                     maxlength="2000"
                     placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
                     data-testid="slot-input"
+                    data-participate
                     data-slot={slot.id}
                     data-note-composer={notesId}
                     bind:value={drafts[slot.id]}

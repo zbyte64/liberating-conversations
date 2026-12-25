@@ -298,6 +298,7 @@
                   <select
                     class="select select-sm vc-link-target"
                     data-testid="value-chain-link-target"
+                    data-participate
                     data-note={card.noteId}
                     aria-label="Link {card.text} to"
                     value=""

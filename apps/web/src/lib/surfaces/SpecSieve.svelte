@@ -263,6 +263,7 @@
         class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
         data-testid="spec-input"
         data-note-composer={SPECS_ID}
+        data-participate
         rows="1"
         maxlength="2000"
         placeholder={column ? 'Write a spec…' : 'Write a spec… Enter to add'}
@@ -375,7 +376,7 @@
               {#if canSieve || striking === card.noteId}
                 <div class="note-strip spec-strip">
                   {#if canSieve}
-                    <div class="spec-corner">
+                    <div class="spec-corner" data-participate>
                       <button
                         type="button"
                         class="btn btn-sm btn-square"
@@ -517,6 +518,7 @@
             id="first-step-input"
             class="textarea w-full"
             data-testid="first-step-input"
+            data-participate
             rows="2"
             maxlength="240"
             bind:value={firstStepDraft}></textarea>

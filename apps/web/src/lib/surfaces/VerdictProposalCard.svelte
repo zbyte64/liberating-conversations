@@ -152,7 +152,12 @@
       </form>
     {/if}
 
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Verdict for {card.text}">
+    <div
+      class="flex flex-wrap gap-2"
+      role="group"
+      aria-label="Verdict for {card.text}"
+      data-participate={choice.readOnly === true ? undefined : ''}
+    >
       {#each consentOptions(choice) as option (option.id)}
         <button
           type="button"

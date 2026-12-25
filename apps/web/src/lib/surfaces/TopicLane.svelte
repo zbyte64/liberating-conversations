@@ -195,6 +195,7 @@
                     class:on={dotted}
                     data-testid="topic-dot"
                     data-note={entry.card.noteId}
+                    data-participate
                     aria-pressed={dotted}
                     aria-label={dotted ? 'Take your dot back' : `Give a dot to ${entry.card.text}`}
                     disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}

@@ -201,6 +201,7 @@
     class:btn-neutral={claimed}
     class:btn-outline={!claimed}
     data-testid="w3-claim"
+    data-participate
     aria-pressed={claimed}
     disabled={!claimed && dotsLeft <= 0}
     onclick={(event) => {

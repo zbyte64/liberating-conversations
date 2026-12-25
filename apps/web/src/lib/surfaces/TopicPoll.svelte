@@ -37,7 +37,12 @@
       {sealedSentence(sealedPoll ?? { cast: 0, reveal: 'step-end' })}
     </p>
   {/if}
-  <div class="topic-poll-options" role="group" aria-label="Poll for this topic">
+  <div
+    class="topic-poll-options"
+    role="group"
+    aria-label="Poll for this topic"
+    data-participate
+  >
     {#each choice.options as option (option.id)}
       {@const mine = pollCard.mine === option.id}
       <button
