@@ -22,7 +22,8 @@ import {
 } from '@libcon/engine';
 import type { Ledger } from '@libcon/structures';
 
-import { draftFromPlan, saveLocally } from '#lib/builder';
+import { draftFromPlan } from '#lib/builder/import';
+import { saveLocally } from '#lib/builder/storage';
 import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
 import { EMPTY_TALLY } from '#lib/prompt-answers';
 import type {

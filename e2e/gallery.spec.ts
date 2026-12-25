@@ -59,4 +59,18 @@ test.describe('design review gallery', () => {
     expect(markdown).toContain(comment);
     expect(markdown).toContain('- [major]');
   });
+
+  test('renders a builder frame from its scenario draft', async ({ page }) => {
+    const screenId = 'builder/one-structure/facilitator-desktop-light';
+    await page.goto('/gallery?s=builder%2Fone-structure&d=desktop&t=light');
+
+    await expect(page.getByTestId('builder-one-structure')).toBeVisible();
+    const preview = page.frameLocator(`iframe[title="${screenId} preview"]`);
+    await expect(preview.locator('html')).toHaveAttribute('data-gallery-ready', '', {
+      timeout: 30_000,
+    });
+    await expect(preview.getByTestId('builder')).toBeVisible();
+    await expect(preview.getByTestId('builder-title')).toHaveValue('One structure');
+    await expect(preview.getByTestId('builder-entry')).toHaveCount(1);
+  });
 });

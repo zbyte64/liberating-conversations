@@ -4,7 +4,8 @@
   // may ask; only eligible humans answer; agents may propose and read but never answer.
   import type { FlowView } from '@libcon/agent-peer';
   import type { ProcessChangeKind } from '@libcon/engine';
-  import { nextSuggestions, palette } from '#lib/builder';
+  import { palette } from '#lib/builder/palette';
+  import { nextSuggestions } from '#lib/builder/suggestions';
   import { canProposeProcessChange, processChangeOptionsFor } from './process-change-options';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';

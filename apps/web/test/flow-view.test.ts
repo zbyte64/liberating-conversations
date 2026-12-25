@@ -15,15 +15,10 @@ import { encodeMark, type FlowTransport, type LsStringPlan } from '@libcon/engin
 import { parseLsString } from '@libcon/structures';
 
 import { FlowSession, planForString } from '@libcon/agent-peer';
-import {
-  add,
-  build,
-  draftFromTemplate,
-  newBuilder,
-  setDuration,
-  setInvitation,
-  setStringField,
-} from '#lib/builder';
+import { build } from '#lib/builder/build';
+import { add, setDuration, setInvitation, setStringField } from '#lib/builder/draft';
+import { newBuilder } from '#lib/builder/model';
+import { draftFromTemplate } from '#lib/builder/templates';
 
 /** A connected pair of sessions over a loopback transport (the Phase 2 harness, shortened). */
 function room(): { host: FlowSession; participant: FlowSession } {

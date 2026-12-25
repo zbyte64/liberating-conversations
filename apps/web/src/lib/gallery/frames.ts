@@ -60,6 +60,7 @@ export function resolveScreenFrame(
   screen: ScreenId,
   variant: ExampleVariant = 'base',
 ): ResolvedScreenFrame | undefined {
+  if (screen.kind !== 'room') return undefined;
   const example = exampleFor(screen.structureId, variant);
   if (example === undefined) return undefined;
   const frame = example.frames.find(

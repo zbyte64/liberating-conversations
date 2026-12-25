@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { StructureDefinition } from '@libcon/structures';
 
-  import { groupShapeOf } from '#lib/builder';
+  import { groupShapeOf } from '#lib/builder/describe';
 
   /** A schematic strip of how each step groups people: 1 → 2 → 4 → All. Neutral ink only. */
   interface Props {

@@ -66,7 +66,8 @@ export const SCREEN_ID_SCHEME =
   'Screen IDs are `structureId/step.round/viewer-device-theme`: `step` is the 0-based step ' +
   'index, `round` is 1-based, `viewer` is `facilitator`, `participant` (the first participant ' +
   'persona) or `participant-<personaId>`, `device` is `phone` (390×844), `tablet` (820×1180) ' +
-  'or `desktop` (1440×900), and `theme` is `light` or `dark`. Pin coordinates are CSS pixels ' +
+  'or `desktop` (1440×900), and `theme` is `light` or `dark`. Builder screens use ' +
+  '`builder/<scenario>/viewer-device-theme`. Pin coordinates are CSS pixels ' +
   "from the frame's top-left; the selector and quoted text identify the element under the pin.";
 
 /** Escape a value placed inside double quotes in the markdown pin line. */
@@ -103,7 +104,12 @@ export function groupFeedback(pins: readonly FeedbackPin[]): readonly FeedbackSt
 
   for (const pin of pins) {
     const parsed = parseScreenId(pin.screenId);
-    const structureId = parsed?.structureId ?? pin.screenId.split('/')[0] ?? 'unknown';
+    const structureId =
+      parsed === null
+        ? (pin.screenId.split('/')[0] ?? 'unknown')
+        : parsed.kind === 'room'
+          ? parsed.structureId
+          : `builder/${parsed.scenario}`;
     let screens = byStructure.get(structureId);
     if (screens === undefined) {
       screens = new Map();
@@ -112,8 +118,8 @@ export function groupFeedback(pins: readonly FeedbackPin[]): readonly FeedbackSt
     let screen = screens.get(pin.screenId);
     if (screen === undefined) {
       screen = {
-        stepIndex: parsed?.stepIndex ?? Number.MAX_SAFE_INTEGER,
-        round: parsed?.round ?? Number.MAX_SAFE_INTEGER,
+        stepIndex: parsed?.kind === 'room' ? parsed.stepIndex : Number.MAX_SAFE_INTEGER,
+        round: parsed?.kind === 'room' ? parsed.round : Number.MAX_SAFE_INTEGER,
         pins: [],
       };
       screens.set(pin.screenId, screen);
@@ -135,9 +141,14 @@ export function groupFeedback(pins: readonly FeedbackPin[]): readonly FeedbackSt
         round: screen.round,
         pins: sortedPins(screen.pins),
       }));
+    const builderScenarioId = structureId.startsWith('builder/')
+      ? structureId.slice('builder/'.length)
+      : undefined;
     return {
       structureId,
-      title: findStructure(structureId)?.title ?? structureId,
+      title:
+        findStructure(structureId)?.title ??
+        (builderScenarioId !== undefined ? `Builder: ${builderScenarioId}` : structureId),
       screens: orderedScreens,
     };
   });

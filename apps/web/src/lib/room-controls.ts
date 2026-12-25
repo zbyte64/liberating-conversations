@@ -9,7 +9,7 @@ import { getContext, setContext } from 'svelte';
 
 import type { Ledger } from '@libcon/structures';
 
-import type { BuilderDraft } from '#lib/builder';
+import type { BuilderDraft } from '#lib/builder/model';
 import type { RestoredSession } from '#lib/rejoin.js';
 
 /** A personal link minted on this host page (shown once, then kept for this visit). */

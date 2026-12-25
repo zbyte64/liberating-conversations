@@ -27,7 +27,10 @@ import {
 } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
-import { add, build, newBuilder, setCarryOver, suggestionFor } from '../src/lib/builder.js';
+import { build } from '../src/lib/builder/build.js';
+import { suggestionFor } from '../src/lib/builder/carry-over.js';
+import { add, setCarryOver } from '../src/lib/builder/draft.js';
+import { newBuilder } from '../src/lib/builder/model.js';
 import { planForString, planForStructure } from '@libcon/agent-peer';
 import {
   exportSessionJson,
