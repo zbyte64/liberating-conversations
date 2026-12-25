@@ -66,24 +66,10 @@
   }
 
   function choiceKey(event: KeyboardEvent, index: number): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
     const targetIndex = emojiFocusTarget(index, event.key, WORKSHOP_EMOJI.length, EMOJI_COLUMNS);
     if (targetIndex === null) return;
     event.preventDefault();
     choiceEls[targetIndex]?.focus();
-  }
-
-  function triggerKey(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && open) {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    }
   }
 
   $effect(() => {
@@ -93,8 +79,20 @@
       if (node !== null && rootEl?.contains(node)) return;
       open = false;
     };
+    // Escape closes the open popover wherever focus is (a re-render or a step change can move
+    // focus off the grid); captured first, so only the popover closes, not a sheet behind it.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
     document.addEventListener('pointerdown', onPointer, true);
-    return () => document.removeEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
   });
 </script>
 
@@ -111,7 +109,6 @@
     data-testid={testId}
     bind:this={triggerEl}
     onclick={toggle}
-    onkeydown={triggerKey}
     {@attach longPressTip}
   >
     <Smile size={18} strokeWidth={1.5} class={iconClass('social')} aria-hidden="true" />
