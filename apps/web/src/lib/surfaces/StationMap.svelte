@@ -406,17 +406,13 @@
     width: min(100%, var(--note-w));
     min-height: var(--note-min-h);
   }
+  /* The editable own text keeps the shared `.note-text` type and corner inset (no font or
+   * padding reset here), so the author's card wraps like everyone else's and the summary's. */
   .station-topic-own {
-    padding: 0;
     border: 0;
     background: transparent;
-    font: inherit;
     text-align: left;
     cursor: pointer;
-  }
-  .station-plenary-card .station-topic,
-  .station-plenary-card .note-text {
-    padding-right: 2rem;
   }
   .station-slip {
     max-width: 16rem;
@@ -443,11 +439,6 @@
   }
   .station-map.column-view :global(.station-slip) {
     max-width: 100%;
-  }
-  .station-map.column-view .station-plenary-card .station-topic,
-  .station-map.column-view .station-plenary-card .note-text,
-  .station-map.column-view :global(.station-slip .note-text) {
-    padding-right: 2.75rem;
   }
   .station-map.column-view :global(.btn),
   .station-map.column-view :global(.station-slip-tear) {

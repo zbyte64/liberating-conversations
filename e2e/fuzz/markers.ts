@@ -233,13 +233,11 @@ export async function postMarkers(
 }
 
 /**
- * A short excerpt of the example's own note text for this step, round, person and artifact,
- * when a structure sweep has an example to draw on. The unique `KEEP …` marker suffix is
- * still appended by the caller: marker tracking matches a card by its whole text, so the
- * body comes from the realistic example while the suffix keeps every marker unique and
- * matchable. The excerpt is kept to one short phrase because the sweep's size invariant holds
- * a marker card to the same height across every step and the summary, where long example
- * paragraphs wrap differently on the verdict board and summary card.
+ * The example's own note text for this step, round, person and artifact, when a structure
+ * sweep has an example to draw on. The unique `KEEP …` marker suffix is still appended by the
+ * caller: marker tracking matches a card by its whole text, so the body comes from the
+ * realistic example while the suffix keeps every marker unique and matchable. The full
+ * paragraph is posted so the size invariant sees real multi-line notes.
  */
 export function exampleNoteBody(
   run: Run,
@@ -262,19 +260,13 @@ export function exampleNoteBody(
   }
   const sameArtifact = candidates.filter((candidate) => candidate.artifactId === artifactId);
   const pool = sameArtifact.length > 0 ? sameArtifact : candidates;
-  const excerpt = (text: string): string => {
-    if (text.length <= 28) return text;
-    const cut = text.slice(0, 28);
-    const boundary = cut.lastIndexOf(' ');
-    return boundary > 0 ? cut.slice(0, boundary) : cut;
-  };
   const facilitator = example.personas.find((persona) => persona.role === 'facilitator')?.id;
   const participants = example.personas
     .filter((persona) => persona.role === 'participant')
     .map((persona) => persona.id);
   const exampleWho = who === 0 ? facilitator : participants[who - 1];
   const found = pool.find((candidate) => candidate.by === exampleWho) ?? pool[0];
-  return found === undefined ? undefined : excerpt(found.text);
+  return found?.text;
 }
 
 export async function takeSeatTarget(run: Run, page: Page): Promise<Target | undefined> {
