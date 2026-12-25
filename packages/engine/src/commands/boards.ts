@@ -1,0 +1,288 @@
+/**
+ * String-level side boards: writing, editing, deleting, marking, reviewing, moving and keeping board notes.
+ */
+import { type CommandContext, reject } from './shared.js';
+import { holds } from '../capabilities.js';
+import {
+  isCalendarDate,
+  keptEntryCount,
+  LEDGER_MAX_ENTRIES_PER_BOARD,
+  LEDGER_TEXT_MAX,
+} from '../ledger.js';
+import type {
+  Artifact,
+  BoardPlan,
+  Command,
+  CommandResult,
+  SessionMember,
+  SessionState,
+} from '../model.js';
+import { BOARD_STEP_ID, memberOf } from '../state/index.js';
+
+/** Look one declared string-level board up by id (ADR 0035 §5). */
+function boardOf(state: SessionState, boardId: string): BoardPlan | undefined {
+  return (state.string.boards ?? []).find((board) => board.id === boardId);
+}
+
+/** A live note card of one board, or undefined. */
+function boardNoteOf(state: SessionState, boardId: string, noteId: string): Artifact | undefined {
+  return state.artifacts.find(
+    (value) =>
+      value.stepId === BOARD_STEP_ID &&
+      value.artifactId === boardId &&
+      value.noteId === noteId &&
+      value.deleted !== true,
+  );
+}
+
+/** Write a note on a string-level side board (ADR 0035 §5), any time the room carries it. */
+export function postBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'postBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > LEDGER_TEXT_MAX) {
+    return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
+  }
+  if (command.review !== undefined && !isCalendarDate(command.review)) {
+    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  }
+  if (command.rule !== undefined) {
+    return reject('invalid', 'a rule is recorded only by a consent decision');
+  }
+  const artifact: Artifact = {
+    stepId: BOARD_STEP_ID,
+    artifactId: board.id,
+    owner: from,
+    scope: 'participant',
+    text,
+    noteId: `n${state.seq + 1}`,
+    ...(command.review !== undefined ? { review: command.review, reviewBy: from } : {}),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/** Edit one of the sender's own board notes; another author's card is unknown to them. */
+export function editBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'editBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (card?.decision !== undefined) {
+    return reject('invalid', 'a recorded decision cannot be edited');
+  }
+  if (card?.ledger !== undefined) {
+    return reject('invalid', 'an entry brought in from a ledger cannot be edited');
+  }
+  if (!card || card.owner !== from) {
+    return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
+  }
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > LEDGER_TEXT_MAX) {
+    return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
+  }
+  return {
+    ok: true,
+    events: [{ type: 'noteEdited', artifact: { ...card, text, updatedAt: context.now } }],
+  };
+}
+
+/** Tear off one of the sender's own board notes. */
+export function deleteBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'deleteBoardNote' }>,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.decision !== undefined) {
+    return reject('invalid', 'a recorded decision cannot be deleted');
+  }
+  if (card.ledger !== undefined) {
+    const sender = memberOf(state, from) as SessionMember;
+    if (card.owner !== from && !holds(sender, 'facilitate')) {
+      return reject(
+        'not-owner',
+        'only its original author or a facilitator may delete a ledger entry',
+      );
+    }
+  } else if (card.owner !== from) {
+    return reject('unknown-note', `${command.noteId} is not your note on ${board.id}`);
+  }
+  return { ok: true, events: [{ type: 'noteDeleted', artifact: card }] };
+}
+
+/** Mark a board note `addressed`, or clear it: the group closes its own loops (ADR 0035 §5). */
+export function markBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (command.status !== null && command.status !== 'addressed' && command.status !== 'retired') {
+    return reject('invalid', 'a board note is addressed, retired or open');
+  }
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.rule !== undefined) {
+    return reject('invalid', 'a consented rule is changed only by a consent decision');
+  }
+  const sender = memberOf(state, from);
+  if (sender?.agent === true && (command.status === 'retired' || card.status === 'retired')) {
+    return reject(
+      'not-owner',
+      'an agent may retire or restore a board note only for a named person',
+    );
+  }
+  if (card.status === 'retired' && command.status !== 'retired' && card.zone !== undefined) {
+    const zone = board.zones?.find((candidate) => candidate.id === card.zone);
+    if (zone?.capacity !== undefined) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === BOARD_STEP_ID &&
+          value.artifactId === board.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          value.status !== 'retired' &&
+          value.noteId !== card.noteId,
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label} zone is full (${occupants} of ${zone.capacity} cards)`,
+        );
+      }
+    }
+  }
+  const { status: _status, statusBy: _statusBy, reason: _reason, ...plain } = card;
+  const artifact: Artifact =
+    command.status === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, status: command.status, statusBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteMarked', artifact }] };
+}
+
+/** Set or clear a board note's review date (`YYYY-MM-DD`, ADR 0051). */
+export function setBoardReview(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setBoardReview' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (command.review !== null && !isCalendarDate(command.review)) {
+    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  }
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  const sender = memberOf(state, from);
+  if (sender?.agent === true) {
+    return reject('not-owner', 'an agent may set a board review date only for a named person');
+  }
+  const { review: _review, reviewBy: _reviewBy, ...plain } = card;
+  const artifact: Artifact =
+    command.review === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, review: command.review, reviewBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteReviewed', artifact }] };
+}
+
+/**
+ * Place a side-board note in one of the board's zones, or clear its zone (ADR 0051). Like
+ * `markBoardNote`, any contributor may move a shared board entry along its pipeline; a full
+ * zone refuses with `zone-full`. Retired notes do not occupy a zone's capacity.
+ */
+export function moveBoardNote(
+  state: SessionState,
+  command: Extract<Command, { type: 'moveBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (command.zone !== null) {
+    const zone = board.zones?.find((candidate) => candidate.id === command.zone);
+    if (zone === undefined) {
+      return reject('invalid', `${command.zone} is not a zone of board ${board.id}`);
+    }
+    if (zone.capacity !== undefined && card.zone !== zone.id) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === BOARD_STEP_ID &&
+          value.artifactId === board.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          value.status !== 'retired' &&
+          value.noteId !== card.noteId,
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards)`,
+        );
+      }
+    }
+  }
+  const { zone: _zone, ...plain } = card;
+  const artifact: Artifact =
+    command.zone === null
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, zone: command.zone, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteMoved', artifact }] };
+}
+
+/**
+ * Keep or unkeep one of the sender's own entries on a ledger board (ADR 0046). Only the
+ * entry's author chooses whether their words outlive the run; a facilitator has no say.
+ */
+export function keepBoardNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'keepBoardNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  if (board.keep !== true) {
+    return reject('invalid', `board ${board.id} is not a ledger board`);
+  }
+  if (typeof command.keep !== 'boolean') return reject('invalid', 'keep is true or false');
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.decision !== undefined && !command.keep) {
+    return reject('invalid', 'an agreed decision is the group’s record and stays kept');
+  }
+  if (card.owner !== from) {
+    return reject('not-owner', 'only the entry’s author keeps it for next time');
+  }
+  if (command.keep && card.kept !== true) {
+    if (keptEntryCount(state, board.id) >= LEDGER_MAX_ENTRIES_PER_BOARD) {
+      return reject(
+        'ledger-board-full',
+        `board ${board.id} already holds ${LEDGER_MAX_ENTRIES_PER_BOARD} kept entries for the ledger`,
+      );
+    }
+  }
+  const { kept: _kept, ...plain } = card;
+  const artifact: Artifact = command.keep
+    ? { ...plain, kept: true, updatedAt: context.now }
+    : { ...plain, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteKept', artifact }] };
+}

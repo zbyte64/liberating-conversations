@@ -61,7 +61,7 @@ describe('the engine is structure-agnostic', () => {
   it('has sources to guard (the guard is not vacuous)', () => {
     const files = sources();
     expect(files.length).toBeGreaterThan(5);
-    expect(files.some((file) => file.path.endsWith('commands.ts'))).toBe(true);
+    expect(files.some((file) => file.path.endsWith('commands/index.ts'))).toBe(true);
   });
 
   it('imports no structure library', () => {

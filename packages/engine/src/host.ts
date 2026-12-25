@@ -13,9 +13,9 @@
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
-import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands.js';
+import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands/index.js';
 import { tickDueReviews } from './ledger.js';
-import { applyEvent, cloneState, createSession, isGuestMember } from './state.js';
+import { applyEvent, cloneState, createSession, isGuestMember } from './state/index.js';
 import { holds } from './capabilities.js';
 import type {
   Command,

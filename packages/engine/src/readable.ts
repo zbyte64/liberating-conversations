@@ -7,7 +7,7 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
-import { cellsOf, listOf, placementsOf, votesOf } from './commands.js';
+import { cellsOf, listOf, placementsOf, votesOf } from './commands/index.js';
 import { consentStateOf, lazyConsentRuleOf, parseChoiceValue } from './consent.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
 import { ratingOf } from './routing.js';
@@ -20,7 +20,7 @@ import {
   summarizeScores,
   type ScoreValue,
 } from './score.js';
-import { helpersOf } from './state.js';
+import { helpersOf } from './state/index.js';
 
 /** The structure a recorded value was written in, or undefined when the string has none. */
 export function structureOf(state: SessionState, artifact: Artifact): StructurePlan | undefined {

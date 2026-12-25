@@ -1,0 +1,91 @@
+/**
+ * What an agent may see: visibility of artifacts and a redacted copy of the state.
+ */
+import { cloneState } from './clone.js';
+import type { Draft } from './shared.js';
+import { type Artifact, BOARD_STEP_ID, type SessionState } from '../model.js';
+import { anonymizeScoreValues, redactPromptAnswers } from '../privacy.js';
+
+/**
+ * The visibility a step declares for one of its artifacts, or `undefined` when no step of the
+ * carried string declares it (a value carried in from another structure).
+ */
+function declaredVisibility(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+): 'all' | 'group' | 'agents-excluded' | undefined {
+  // Board notes are visible to everyone, agents included (ADR 0035 §5).
+  if (stepId === BOARD_STEP_ID) return 'all';
+  for (const structure of state.string.structures) {
+    const step = structure.steps.find((candidate) => candidate.id === stepId);
+    if (step?.artifacts.some((artifact) => artifact.id === artifactId)) {
+      return step.visibility ?? 'group';
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The state an agent may be served (Phase 6 "agents excluded").
+ *
+ * The view filters what an agent reads live; this is the same boundary for a *snapshot*, so a
+ * joiner cannot recover what a step keeps away from agents by asking for the state. Two things
+ * leave: the lobby and the ban list (host-only decisions), and every artifact value whose
+ * declaring step is not `all` — except the agent's own values, which it wrote itself.
+ *
+ * The event stream is redacted per peer only for anonymous surveys (ADR 0042, amended);
+ * other `flow-event` broadcasts carry the room's whole ciphertext to everybody, so the room
+ * key is the trust boundary (ADR 0028). This function is the snapshot half of the same
+ * social contract as the view.
+ */
+export function redactForAgent(state: SessionState, agentPeer: string): SessionState {
+  const next: Draft = cloneState(state);
+  next.lobby = [];
+  next.banned = [];
+  // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
+  // same boundary as its live view, including held ballots.
+  const keep = (artifact: Artifact): boolean =>
+    (declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
+      artifact.owner === agentPeer) &&
+    (artifact.held !== true || artifact.owner === agentPeer);
+  next.artifacts = anonymizeScoreValues(state, next.artifacts.filter(keep));
+  next.outputs = anonymizeScoreValues(state, next.outputs.filter(keep));
+  if (next.summary) {
+    next.summary = {
+      ...next.summary,
+      artifacts: anonymizeScoreValues(state, next.summary.artifacts.filter(keep)),
+    };
+  }
+  const kept = new Set(
+    next.outputs.map(
+      (artifact) => `${artifact.stepId}\u0000${artifact.artifactId}\u0000${artifact.owner}`,
+    ),
+  );
+  // A cluster keeps only the members the agent may read; one that loses all of them goes.
+  next.clusters = next.clusters
+    .map((entry) => ({
+      stepId: entry.stepId,
+      artifactId: entry.artifactId,
+      clusters: entry.clusters
+        .map((cluster) => ({
+          label: cluster.label,
+          members: cluster.members.filter((member) =>
+            kept.has(`${entry.stepId}\u0000${member.artifactId}\u0000${member.owner}`),
+          ),
+        }))
+        .filter((cluster) => cluster.members.length > 0),
+    }))
+    .filter((entry) => entry.clusters.length > 0);
+  next.tags = next.tags.filter((entry) =>
+    kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+  );
+  // A flag belongs to a value: when the value leaves, so do its flags.
+  next.entryTags = next.entryTags.filter((entry) =>
+    kept.has(`${entry.stepId}\u0000${entry.artifactId}\u0000${entry.owner}`),
+  );
+  if (next.promptAnswers !== undefined) {
+    next.promptAnswers = redactPromptAnswers(next.promptAnswers, agentPeer);
+  }
+  return next;
+}

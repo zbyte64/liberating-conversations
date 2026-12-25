@@ -18,7 +18,7 @@ import type {
 } from './model.js';
 import { stepArtifacts, structureOf } from './readable.js';
 import { aggregateScoreText, parseScoreText } from './score.js';
-import { cloneState } from './state.js';
+import { cloneState } from './state/index.js';
 
 /** Per structure instance, the cards a `carryStatus` filter left behind, by identity key. */
 const leftBehindCache = new WeakMap<SessionState, Map<string, Set<string>>>();
