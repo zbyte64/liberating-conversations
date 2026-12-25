@@ -481,7 +481,7 @@
             <div
               class={column
                 ? `artifacts-column grid grid-cols-1 content-start gap-y-10 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`
-                : `grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] content-start gap-x-10 gap-y-10 p-1 md:p-3 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`}
+                : `grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(24rem,var(--zone-note-min))),1fr))] content-start gap-x-10 gap-y-10 p-1 md:p-3 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`}
               data-column={column ? '' : undefined}
             >
               <ArtifactPanels

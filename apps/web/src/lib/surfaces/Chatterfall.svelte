@@ -336,11 +336,11 @@
 
 <style>
   /* The zones read in action order: earlier notes (each with Hold), my held ideas with their
-     composer, the wall. On a wide board they stand side by side, so every zone and the
-     composer sit above the fold; a zone never narrows below one note's width (the face keeps
-     its size), so a board too narrow for three wraps the wall under them. On a phone, and in
-     the column view, they read top to bottom as before (my ideas and their composer first,
-     then the wall, then the earlier notes) and the stage scrolls. */
+     composer, the wall. On a wide board the earlier notes take the left column and my ideas
+     stand over the wall on the right, so the composer and the wall's head sit above the fold;
+     a column never narrows below one note in its frame (`--zone-note-min`), so the face keeps
+     its size. On a phone, and in the column view, they read top to bottom as before (my ideas
+     and their composer first, then the wall, then the earlier notes) and the stage scrolls. */
   .chatterfall-groups {
     display: flex;
     flex: none;
@@ -357,17 +357,28 @@
   .chatterfall-earlier {
     order: 1;
   }
-  @container board (min-width: 48rem) {
+  @container board (min-width: 50rem) {
     .chatterfall:not([data-column]) .chatterfall-groups {
-      flex-flow: row wrap;
-      align-items: flex-start;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(var(--zone-note-min), 1fr));
+      grid-template-rows: auto 1fr;
+      grid-template-areas:
+        'earlier mine'
+        'earlier wall';
+      align-items: start;
+    }
+    .chatterfall:not([data-column]) .chatterfall-groups:not(:has(> .chatterfall-earlier)) {
+      grid-template-rows: auto;
+      grid-template-areas: 'mine wall';
     }
     .chatterfall:not([data-column]) .chatterfall-earlier {
-      order: 0;
+      grid-area: earlier;
     }
-    .chatterfall:not([data-column]) .chatterfall-groups > .prompt-stack {
-      flex: 1 1 0;
-      min-width: calc(var(--note-w) + 1.5rem);
+    .chatterfall:not([data-column]) .chatterfall-mine {
+      grid-area: mine;
+    }
+    .chatterfall:not([data-column]) .chatterfall-wall {
+      grid-area: wall;
     }
   }
   /* An empty wall is one line in its frame, not a band. */

@@ -451,8 +451,12 @@
     align-items: stretch;
     min-height: 0;
   }
+  /* The notes column holds one note at its face size inside its zone frame. */
   .axis-surface:has(.axis-notes-column) .axis-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 24rem);
+    grid-template-columns: minmax(0, 1fr) minmax(
+        var(--zone-note-min),
+        max(24rem, var(--zone-note-min))
+      );
   }
   .axis-field {
     flex: 1 1 0;
@@ -474,6 +478,18 @@
   .axis-notes-column {
     min-height: 0;
     overflow-y: auto;
+  }
+  /* The notes column scrolls on its own beside the diagram, so the board's dock cannot reach
+     its composer: the composer holds the column's lower edge instead, and the writing field is
+     in sight however many notes the column holds. */
+  .axis-notes-column .note-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding-block: 0.5rem;
+    background: var(--color-base-200);
+    box-shadow: 0 -0.5rem 0.75rem -0.5rem
+      color-mix(in oklab, var(--color-base-content) 22%, transparent);
   }
   .axis-notes {
     flex: 1 0 auto;
@@ -503,8 +519,9 @@
   transform: translate(-50%, -50%);
   box-sizing: border-box;
 }
+/* My dot is the control I place: it paints above the other dots and their names. */
 .axis-dot.mine {
-  z-index: 6;
+  z-index: 8;
   cursor: grab;
   touch-action: none;
   box-shadow: 0 0 0 2px var(--color-base-content);
@@ -545,8 +562,8 @@
   background: color-mix(in oklab, var(--dot-ink) 85%, transparent);
   border-color: color-mix(in oklab, var(--color-base-100) 85%, transparent);
 }
-/* The name is a sibling of the dot (positioned inline by AxisBoard) and paints above every
- * dot, so a neighbouring lane never crosses a name. */
+/* The name is a sibling of the dot (positioned inline by AxisBoard) and paints above the other
+ * dots, so a neighbouring lane never crosses a name; only my own dot, the control, is above it. */
 .axis-dot-name {
   position: absolute;
   z-index: 7;

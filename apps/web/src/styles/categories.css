@@ -167,6 +167,20 @@
   border-radius: 0;
   background: transparent;
 }
+/* The narrowest a zone may be and still hold one note at its face size: the note, its board's
+ * padding (`.note-board`, at most 1rem a side) and the frame's padding and border. A column of
+ * zones never goes below it, so a note's width never depends on its frame. */
+:root {
+  --zone-note-min: calc(var(--note-w) + 2rem + 1.25rem + 3px);
+}
+/* In the column view a zone is its head line and a hairline: no side padding or border, so the
+ * note keeps the full column width it has everywhere else. */
+.stage[data-column] .prompt-stack {
+  padding: 0.375rem 0 0.5rem;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: transparent;
+}
 /* A stack that is a surface's board takes the surface's height, so the board under its card
  * keeps the flex height it had before it was wrapped. */
 .surface > .prompt-stack {

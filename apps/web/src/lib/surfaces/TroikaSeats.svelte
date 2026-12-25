@@ -24,6 +24,8 @@
 
   const column = $derived(viewPrefs.column);
   const phase = $derived(phaseOf(view.stepId));
+  /** In a trio this round, with a phase to play. */
+  const seated = $derived(view.role !== 'waiting' && view.role !== undefined && phase !== null);
   const labelFor = (artifactId: string): string =>
     view.artifacts.find((value) => value.artifactId === artifactId)?.label ?? artifactId;
   const nameOf = (peer: string): string =>
@@ -208,140 +210,147 @@
       {/each}
     </div>
   {/if}
-  {#if view.role === 'waiting'}
-    <p class="troika-line" data-testid="troika-waiting">Your group has finished its rounds.</p>
-  {:else if view.role === undefined || phase === null}
-    <!-- Not in a trio this round: nothing to seat. -->
-  {:else}
-    {@render table(seats, false)}
+  <!-- The table and what it reads (scene-main), the pad this person writes on and their own
+       cards (scene-side): side by side on a wide board (surfaces-core.css `.scene-split`). -->
+  <div class="scene-split">
+    <div class="scene-main">
+      {#if view.role === 'waiting'}
+        <p class="troika-line" data-testid="troika-waiting">Your group has finished its rounds.</p>
+      {:else if !seated}
+        <!-- Not in a trio this round: nothing to seat. -->
+      {:else}
+        {@render table(seats, false)}
 
-    {#if view.role === 'client' && phase === 'consult'}
-      <p class="troika-line" data-testid="troika-listening">
-        Listening — turn your camera off and mute. The consultants are talking about your challenge.
-      </p>
-      {@render pad(
-        'takeaways',
-        takeaways,
-        'troika-takeaways',
-        false,
-        'Your takeaways stay private.',
-      )}
-    {:else if view.role === 'client' && phase === 'takeaways'}
-      <p class="troika-line">Turn back. Keep what matters.</p>
-      {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
-      {@render pad(
-        'takeaways',
-        takeaways,
-        'troika-takeaways',
-        false,
-        'Your takeaways stay private.',
-      )}
-    {:else if view.role === 'client'}
-      <p class="troika-line">
-        {phase === 'questions'
-          ? 'Answer what you can. Your consultants are asking to understand.'
-          : 'Present your challenge. Your consultants are listening.'}
-      </p>
-    {:else if phase === 'consult'}
-      {@render pad(
-        'ideas',
-        ideas,
-        'troika-ideas',
-        false,
-        'No ideas yet. Write one for the client.',
-      )}
-    {:else if phase === 'takeaways'}
-      <p class="troika-line">Your client is sharing what they found most valuable.</p>
-      {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
-    {:else}
-      <p class="troika-line">
-        {phase === 'questions'
-          ? 'Ask to understand. No advice yet.'
-          : 'Listen. Questions come next.'}
-      </p>
-    {/if}
-  {/if}
+        {#if view.role === 'client' && phase === 'consult'}
+          <p class="troika-line" data-testid="troika-listening">
+            Listening — turn your camera off and mute. The consultants are talking about your
+            challenge.
+          </p>
+        {:else if view.role === 'client' && phase === 'takeaways'}
+          <p class="troika-line">Turn back. Keep what matters.</p>
+          {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
+        {:else if view.role === 'client'}
+          <p class="troika-line">
+            {phase === 'questions'
+              ? 'Answer what you can. Your consultants are asking to understand.'
+              : 'Present your challenge. Your consultants are listening.'}
+          </p>
+        {:else if phase === 'consult'}
+          <!-- The consultants' pad is the side's. -->
+        {:else if phase === 'takeaways'}
+          <p class="troika-line">Your client is sharing what they found most valuable.</p>
+          {@render pad('ideas', ideas, 'troika-ideas', true, 'No ideas were written.')}
+        {:else}
+          <p class="troika-line">
+            {phase === 'questions'
+              ? 'Ask to understand. No advice yet.'
+              : 'Listen. Questions come next.'}
+          </p>
+        {/if}
+      {/if}
+    </div>
 
-  {#if ownChallenge !== undefined && !(challenge?.owner === ownPeerId && view.role !== 'waiting' && view.role !== undefined && phase !== null)}
-    {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
-    <section class="troika-pad" data-testid="troika-your-challenge">
-      <div class="prompt-stack">
-        <ZonePrompt
-          structureId={view.structureId}
-          groupId="challenge:mine"
-          label="Your challenge"
-          count={1}
-          noun="card"
-        />
-        <article
-          class="note-face panel-note troika-mine"
-          data-testid="troika-challenge-card"
-          data-note={ownChallenge.noteId ?? ownChallenge.owner}
-          data-note-id={ownChallenge.noteId ?? ownChallenge.owner}
-          style:background={inkOfCard(ownChallenge, view.roster)}
-          style:--tilt="{tiltOf(ownChallenge.noteId ?? ownChallenge.owner)}deg"
-        >
-          {#if ownChallengeSymbols !== null}
-            <p class="note-text symbol-text">
-              <span class="symbol-glyphs" aria-hidden="true">
-                {#each ownChallengeSymbols as symbol, symbolIndex (symbolIndex)}
-                  <span>{symbol}</span>
-                {/each}
-              </span>
-              <span class="sr-only">{ownChallenge.text}</span>
-            </p>
-          {:else}
-            <p class="note-text">{ownChallenge.text}</p>
-          {/if}
-          <footer class="note-foot">
-            <span class="note-author">{ownChallenge.ownerName}</span>
-          </footer>
-        </article>
-      </div>
-    </section>
-  {/if}
-  {#if earlierIdeas.length > 0}
-    <section class="troika-pad" data-testid="troika-earlier-ideas">
-      <div class="prompt-stack">
-        <ZonePrompt
-          structureId={view.structureId}
-          groupId="ideas:mine"
-          label="Your earlier ideas"
-          count={earlierIdeas.length}
-          noun="card"
-        />
-        <NoteBoard
-          cards={earlierIdeas}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          readOnly
-          testId="troika-earlier-ideas-board"
-        />
-      </div>
-    </section>
-  {/if}
-  {#if earlierTakeaways.length > 0}
-    <section class="troika-pad" data-testid="troika-earlier-takeaways">
-      <div class="prompt-stack">
-        <ZonePrompt
-          structureId={view.structureId}
-          groupId="takeaways:mine"
-          label="Your earlier takeaways"
-          count={earlierTakeaways.length}
-          noun="card"
-        />
-        <NoteBoard
-          cards={earlierTakeaways}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          readOnly
-          testId="troika-earlier-takeaways-board"
-        />
-      </div>
-    </section>
-  {/if}
+    <div class="scene-side">
+      {#if seated && view.role === 'client' && (phase === 'consult' || phase === 'takeaways')}
+        {@render pad(
+          'takeaways',
+          takeaways,
+          'troika-takeaways',
+          false,
+          'Your takeaways stay private.',
+        )}
+      {:else if seated && view.role !== 'client' && phase === 'consult'}
+        {@render pad(
+          'ideas',
+          ideas,
+          'troika-ideas',
+          false,
+          'No ideas yet. Write one for the client.',
+        )}
+      {/if}
+
+      {#if ownChallenge !== undefined && !(challenge?.owner === ownPeerId && seated)}
+        {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
+        <section class="troika-pad" data-testid="troika-your-challenge">
+          <div class="prompt-stack">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId="challenge:mine"
+              label="Your challenge"
+              count={1}
+              noun="card"
+            />
+            <article
+              class="note-face panel-note troika-mine"
+              data-testid="troika-challenge-card"
+              data-note={ownChallenge.noteId ?? ownChallenge.owner}
+              data-note-id={ownChallenge.noteId ?? ownChallenge.owner}
+              style:background={inkOfCard(ownChallenge, view.roster)}
+              style:--tilt="{tiltOf(ownChallenge.noteId ?? ownChallenge.owner)}deg"
+            >
+              {#if ownChallengeSymbols !== null}
+                <p class="note-text symbol-text">
+                  <span class="symbol-glyphs" aria-hidden="true">
+                    {#each ownChallengeSymbols as symbol, symbolIndex (symbolIndex)}
+                      <span>{symbol}</span>
+                    {/each}
+                  </span>
+                  <span class="sr-only">{ownChallenge.text}</span>
+                </p>
+              {:else}
+                <p class="note-text">{ownChallenge.text}</p>
+              {/if}
+              <footer class="note-foot">
+                <span class="note-author">{ownChallenge.ownerName}</span>
+              </footer>
+            </article>
+          </div>
+        </section>
+      {/if}
+      {#if earlierIdeas.length > 0}
+        <section class="troika-pad" data-testid="troika-earlier-ideas">
+          <div class="prompt-stack">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId="ideas:mine"
+              label="Your earlier ideas"
+              count={earlierIdeas.length}
+              noun="card"
+            />
+            <NoteBoard
+              cards={earlierIdeas}
+              {ownPeerId}
+              roster={view.roster}
+              stepId={view.stepId}
+              readOnly
+              testId="troika-earlier-ideas-board"
+            />
+          </div>
+        </section>
+      {/if}
+      {#if earlierTakeaways.length > 0}
+        <section class="troika-pad" data-testid="troika-earlier-takeaways">
+          <div class="prompt-stack">
+            <ZonePrompt
+              structureId={view.structureId}
+              groupId="takeaways:mine"
+              label="Your earlier takeaways"
+              count={earlierTakeaways.length}
+              noun="card"
+            />
+            <NoteBoard
+              cards={earlierTakeaways}
+              {ownPeerId}
+              roster={view.roster}
+              stepId={view.stepId}
+              readOnly
+              testId="troika-earlier-takeaways-board"
+            />
+          </div>
+        </section>
+      {/if}
+    </div>
+  </div>
 </div>
 
 <style>

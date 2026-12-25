@@ -102,7 +102,7 @@
     <p class="spot-line" data-testid="spotlight-pick-status">
       Choose up to three consultants. At least one.
     </p>
-    <ul class="spot-invites" data-testid="spotlight-invites">
+    <ul class="spot-invites" data-testid="spotlight-invites" data-participate>
       {#each invitable as peer (peer)}
         <li>
           <button
@@ -134,114 +134,130 @@
     <SpotlightTable {view} {client} {consultants} {clientChallenge} clientTurned={false} />
   {/if}
 {:else if stage.kind === 'share' || stage.kind === 'consult' || stage.kind === 'takeaways'}
-  {#if client !== undefined || consultants.length > 0}
-    <SpotlightTable
-      {view}
-      {client}
-      {consultants}
-      {clientChallenge}
-      clientTurned={stage.kind === 'consult'}
-    />
-  {/if}
-  {#if client === undefined}
-    {#if facilitating}
-      <SpotlightClientPicker {view} round={stage.round} candidates={clientCandidates} />
-    {:else if stage.kind === 'share'}
-      <p class="spot-line" data-testid="spotlight-share-line">No client this round.</p>
-    {:else if stage.kind === 'consult'}
-      <p class="spot-line" data-testid="spotlight-no-client">No client this round.</p>
-    {:else}
-      <p class="spot-line" data-testid="spotlight-takeaways-line">No client this round.</p>
-    {/if}
-  {:else if stage.kind === 'share'}
-    <p class="spot-line" data-testid="spotlight-share-line">
-      {#if amClient}
-        Describe your challenge. Your consultants will ask questions.
-      {:else if view.role === 'consultant'}
-        Ask to understand. No advice yet.
-      {:else}
-        Listen. Your notes come later.
-      {/if}
-    </p>
-  {:else if stage.kind === 'consult'}
-    {#if amClient}
-      <p class="spot-line" data-testid="spotlight-listening">
-        Turn around — camera off. Your consultants are talking about your challenge.
-      </p>
-      <SpotlightPad
-        {view}
-        {ownPeerId}
-        artifactId="takeaways"
-        cards={takeaways}
-        testId="spotlight-takeaways"
-        readOnly={false}
-        emptyText="Your takeaways will be yours alone."
-      />
-    {:else if view.role === 'consultant'}
-      <SpotlightPad
-        {view}
-        {ownPeerId}
-        artifactId="advice"
-        cards={advice}
-        testId="spotlight-advice"
-        readOnly={false}
-        emptyText="Offer your best advice, building on the others."
-      />
-    {:else}
-      <p class="spot-line">Only you see these until the satellites.</p>
-      <SpotlightPad
-        {view}
-        {ownPeerId}
-        artifactId="observations"
-        cards={myObservations}
-        testId="spotlight-observations"
-        readOnly={false}
-        emptyText="Notice what the consultants do."
-      />
-    {/if}
-  {:else}
-    {#if amClient}
-      <section
-        class="spot-pad"
-        data-testid="spotlight-advice-released"
-        in:fly={{ y: 24, duration: reducedMotion() ? 0 : 400 }}
-      >
-        <p class="spot-line">Keep what matters. Your consultants' advice is yours now.</p>
-        <NoteBoard
-          cards={advice}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          testId="spotlight-advice-board"
-          readOnly
-          emptyText="No advice was given."
+  <!-- The table and what it reads (scene-main), the pad this person writes on (scene-side):
+       side by side on a wide board (surfaces-core.css `.scene-split`). -->
+  <div class="scene-split">
+    <div class="scene-main">
+      {#if client !== undefined || consultants.length > 0}
+        <SpotlightTable
+          {view}
+          {client}
+          {consultants}
+          {clientChallenge}
+          clientTurned={stage.kind === 'consult'}
         />
-      </section>
-      <SpotlightPad
-        {view}
-        {ownPeerId}
-        artifactId="takeaways"
-        cards={takeaways}
-        testId="spotlight-takeaways"
-        readOnly={false}
-        emptyText="Write what you take away."
-      />
-    {:else}
-      <p class="spot-line" data-testid="spotlight-takeaways-line">
-        {nameOf(client)} is sharing their takeaways.
-      </p>
-    {/if}
-  {/if}
-  {#if observers.length > 0}
-    <div class="spot-observers" data-testid="spotlight-observers">
-      <span class="label-caps">Observers</span>
-      {#each observers as peer (peer)}
-        <span class="badge badge-outline" data-testid="spotlight-observer" data-name={nameOf(peer)}>
-          {nameOf(peer)}
-        </span>
-      {/each}
+      {/if}
+      {#if client === undefined}
+        {#if facilitating}
+          <SpotlightClientPicker {view} round={stage.round} candidates={clientCandidates} />
+        {:else if stage.kind === 'share'}
+          <p class="spot-line" data-testid="spotlight-share-line">No client this round.</p>
+        {:else if stage.kind === 'consult'}
+          <p class="spot-line" data-testid="spotlight-no-client">No client this round.</p>
+        {:else}
+          <p class="spot-line" data-testid="spotlight-takeaways-line">No client this round.</p>
+        {/if}
+      {:else if stage.kind === 'share'}
+        <p class="spot-line" data-testid="spotlight-share-line">
+          {#if amClient}
+            Describe your challenge. Your consultants will ask questions.
+          {:else if view.role === 'consultant'}
+            Ask to understand. No advice yet.
+          {:else}
+            Listen. Your notes come later.
+          {/if}
+        </p>
+      {:else if stage.kind === 'consult'}
+        {#if amClient}
+          <p class="spot-line" data-testid="spotlight-listening">
+            Turn around — camera off. Your consultants are talking about your challenge.
+          </p>
+        {:else if view.role !== 'consultant'}
+          <p class="spot-line">Only you see these until the satellites.</p>
+        {/if}
+      {:else if amClient}
+        <section
+          class="spot-pad"
+          data-testid="spotlight-advice-released"
+          in:fly={{ y: 24, duration: reducedMotion() ? 0 : 400 }}
+        >
+          <p class="spot-line">Keep what matters. Your consultants' advice is yours now.</p>
+          <NoteBoard
+            cards={advice}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            testId="spotlight-advice-board"
+            readOnly
+            emptyText="No advice was given."
+          />
+        </section>
+      {:else}
+        <p class="spot-line" data-testid="spotlight-takeaways-line">
+          {nameOf(client)} is sharing their takeaways.
+        </p>
+      {/if}
+      {#if observers.length > 0}
+        <div class="spot-observers" data-testid="spotlight-observers">
+          <span class="label-caps">Observers</span>
+          {#each observers as peer (peer)}
+            <span
+              class="badge badge-outline"
+              data-testid="spotlight-observer"
+              data-name={nameOf(peer)}
+            >
+              {nameOf(peer)}
+            </span>
+          {/each}
+        </div>
+      {/if}
     </div>
-  {/if}
+    <div class="scene-side">
+      {#if client !== undefined && stage.kind === 'consult'}
+        {#if amClient}
+          <SpotlightPad
+            {view}
+            {ownPeerId}
+            artifactId="takeaways"
+            cards={takeaways}
+            testId="spotlight-takeaways"
+            readOnly={false}
+            emptyText="Your takeaways will be yours alone."
+          />
+        {:else if view.role === 'consultant'}
+          <SpotlightPad
+            {view}
+            {ownPeerId}
+            artifactId="advice"
+            cards={advice}
+            testId="spotlight-advice"
+            readOnly={false}
+            emptyText="Offer your best advice, building on the others."
+          />
+        {:else}
+          <SpotlightPad
+            {view}
+            {ownPeerId}
+            artifactId="observations"
+            cards={myObservations}
+            testId="spotlight-observations"
+            readOnly={false}
+            emptyText="Notice what the consultants do."
+          />
+        {/if}
+      {:else if client !== undefined && stage.kind === 'takeaways' && amClient}
+        <SpotlightPad
+          {view}
+          {ownPeerId}
+          artifactId="takeaways"
+          cards={takeaways}
+          testId="spotlight-takeaways"
+          readOnly={false}
+          emptyText="Write what you take away."
+        />
+      {/if}
+    </div>
+  </div>
 {:else if stage.kind === 'satellites'}
   {#if client === undefined}
     {#if facilitating}
