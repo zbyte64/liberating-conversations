@@ -11,6 +11,7 @@ import {
   clusterMemberTiltKey,
   dotEntriesOf,
   dotsOn,
+  groupLabelOf,
   inlineAnswerIds,
   myDotsOn,
   optionLabel,
@@ -130,7 +131,8 @@ describe('one-answer notes written on the own sticky', () => {
       new Set(['notes-1']),
       me,
     );
-    expect(group?.label).toBe('My answer');
+    // Bo's sticky and mine share the head, so it drops the first person.
+    expect(group?.label).toBe('Answer');
     expect(group?.own).toMatchObject({ owner: 'ada', ownerName: 'Ada', text: '' });
     expect(group?.own?.noteId).toBeUndefined();
     expect(group?.values.map((value) => value.artifact.owner)).toEqual(['bo']);
@@ -148,6 +150,18 @@ describe('one-answer notes written on the own sticky', () => {
     expect(group?.own).toBe(mine);
     expect(group?.values.map((value) => value.artifact.noteId)).toEqual(['n2']);
     expect(group?.count).toBe(2);
+  });
+
+  it('keeps the first person on a head over my sticky alone', () => {
+    const [group] = artifactGroups(
+      [artifact({ owner: 'ada', text: '', label: 'My answer', declarationLabel: 'My answer' })],
+      new Set(),
+      new Set(['notes-1']),
+      me,
+    );
+    expect(group?.label).toBe('My answer');
+    expect(groupLabelOf('Our plan')).toBe('Plan');
+    expect(groupLabelOf('What the room said')).toBe('What the room said');
   });
 
   it('keeps a carried answer read-only and starts a fresh sticky beside it', () => {

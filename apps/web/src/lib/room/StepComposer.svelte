@@ -82,6 +82,8 @@
     readonly groupingKind?: FlowView['groupingKind'];
     /** Artifact ids rendered elsewhere on the board (a pinned card takes no anchor composer). */
     readonly excludeArtifacts?: readonly string[];
+    /** Artifact ids the board already heads with their label: their composer repeats no title. */
+    readonly headedArtifacts?: ReadonlySet<string>;
   }
 
   let {
@@ -97,6 +99,7 @@
     openSeat = false,
     groupingKind,
     excludeArtifacts = [],
+    headedArtifacts,
   }: Props = $props();
 
   function writerOf(artifact: ArtifactView) {
@@ -325,6 +328,7 @@
       {artifact}
       {declared}
       writerLabel={writer.label}
+      headed={headedArtifacts?.has(artifact.artifactId) === true}
       bind:chosen={chosenArtifact}
     />
     <fieldset class="contents" disabled={writer.disabled}>
