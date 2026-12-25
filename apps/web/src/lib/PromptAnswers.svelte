@@ -1,11 +1,7 @@
 <script lang="ts">
   import { iconClass } from '#lib/icon-roles';
-  import {
-    PROMPT_ANSWER_ICONS,
-    PROMPT_ANSWER_LABELS,
-    PROMPT_ANSWER_ROLES,
-    PROMPT_ANSWERS,
-  } from '#lib/prompt-answers';
+  import { PROMPT_ANSWER_ICONS, PROMPT_ANSWER_ROLES } from '#lib/prompt-answer-icons';
+  import { PROMPT_ANSWER_LABELS, PROMPT_ANSWERS } from '#lib/prompt-answers';
   import { getRoomActions } from '#lib/room-actions';
 
   /**

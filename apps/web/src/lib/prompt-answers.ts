@@ -8,11 +8,6 @@
  * context, so any card on any surface reads the same tally without threading props. Absent
  * context, a card shows no answers (a guest page, a test).
  */
-import { CircleQuestionMark, Heart, ThumbsDown, ThumbsUp } from '@lucide/svelte';
-import type { LucideProps } from '@lucide/svelte';
-import type { Component } from 'svelte';
-
-import type { IconRole } from '#lib/icon-roles';
 
 export type PromptAnswer = 'agree' | 'unsure' | 'disagree' | 'heart';
 
@@ -25,22 +20,6 @@ export const PROMPT_ANSWER_LABELS: Readonly<Record<PromptAnswer, string>> = {
   unsure: 'Not sure',
   disagree: 'Disagree',
   heart: 'Love it',
-};
-
-/** Each answer's glyph. */
-export const PROMPT_ANSWER_ICONS: Readonly<Record<PromptAnswer, Component<LucideProps>>> = {
-  agree: ThumbsUp,
-  unsure: CircleQuestionMark,
-  disagree: ThumbsDown,
-  heart: Heart,
-};
-
-/** Agree is a yes action, Not sure a question, Disagree a no, Love it a social word. */
-export const PROMPT_ANSWER_ROLES: Readonly<Record<PromptAnswer, IconRole>> = {
-  agree: 'action',
-  unsure: 'question',
-  disagree: 'negate',
-  heart: 'social',
 };
 
 /** The prompt card target of the step itself. */
