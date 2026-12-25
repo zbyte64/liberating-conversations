@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import { test } from '@playwright/test';
 
-import { runFuzz, type FuzzCase } from './walk';
+import type { FuzzCase } from './types';
+import { runFuzz } from './walk';
 
 /**
  * Fuzz cases pinned as regression tests: every `cases/*.json` is a `case.json` a fuzz run wrote

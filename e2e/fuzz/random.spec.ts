@@ -3,7 +3,8 @@ import path from 'node:path';
 
 import { test } from '@playwright/test';
 
-import { runFuzz, type FuzzCase } from './walk';
+import type { FuzzCase } from './types';
+import { runFuzz } from './walk';
 
 /**
  * The LS-string fuzzer: `pnpm fuzz`. Each run builds a random string in the builder, seats a
@@ -11,7 +12,7 @@ import { runFuzz, type FuzzCase } from './walk';
  * some knocking late) and walks the string to its closing summary while everybody does random
  * things to each step's board. What every string must do is asserted at each state — including
  * that a person's marker post-it persists and keeps its size through the structure, and that
- * every page passes the visual checks in `probes.ts` (occlusion, containment, contrast,
+ * every page passes the visual checks in `probes/` (occlusion, containment, contrast,
  * targets, Face Rule, content sanity, stale drafts, privacy) — see `walk.ts`. Not part of
  * `pnpm test:e2e`: it is random by design.
  *

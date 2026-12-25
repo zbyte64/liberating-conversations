@@ -1,0 +1,8 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['probes/**/*.test.ts'],
+    environment: 'node',
+  },
+});
