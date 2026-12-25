@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
@@ -130,9 +130,21 @@ type FoldProbe =
       readonly covered: readonly string[];
     };
 
+/** `FOLD_ONLY=1-2-4-all,fishbowl` limits the fold check to those structures, for quick reruns. */
+const FOLD_ONLY = new Set(
+  (process.env['FOLD_ONLY'] ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== ''),
+);
+
 test.describe('fold check', () => {
   test('desktop participants can take part without scrolling', async ({ page }, testInfo) => {
-    const screens = STRUCTURES.flatMap((structure) => {
+    const structures =
+      FOLD_ONLY.size === 0 ? STRUCTURES : STRUCTURES.filter(({ id }) => FOLD_ONLY.has(id));
+    const unknown = [...FOLD_ONLY].filter((id) => !STRUCTURES.some((entry) => entry.id === id));
+    expect(unknown, `FOLD_ONLY names unknown structures`).toEqual([]);
+    const screens = structures.flatMap((structure) => {
       const example = findStructureExample(structure.id);
       if (example === undefined) return [];
       return runExample(example).map(
@@ -249,14 +261,17 @@ test.describe('fold check', () => {
           `— ${violation.problem}`,
       )
       .join('\n');
+    // On disk as well as attached, so a rerun's report can be read without the HTML reporter.
+    const reportPath = testInfo.outputPath('fold-violations.json');
+    writeFileSync(reportPath, JSON.stringify({ checked, skipped, violations }, null, 2));
     await testInfo.attach('fold-violations.json', {
-      body: JSON.stringify({ checked, skipped, violations }, null, 2),
+      path: reportPath,
       contentType: 'application/json',
     });
     expect(
       violations,
       `${violations.length} fold violation(s) across ${checked} checked screens ` +
-        `(${skipped.length} read-only skipped):\n${report}`,
+        `(${skipped.length} read-only skipped; report at ${reportPath}):\n${report}`,
     ).toEqual([]);
   });
 });
