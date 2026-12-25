@@ -56,17 +56,12 @@
   import SymbolChip from './SymbolChip.svelte';
   import { asCard, type SurfaceProps } from './props';
   import { getUndoContext, type UndoEntry } from '../ui/undo.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onEditNote,
-    onMoveNote,
-    onDeleteNote,
-    onDraw,
-    onUndoMark,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   // A pen and a finger press in the page; a mouse needs 4px of travel, a finger a 250ms press,
   // so a tap still arms a symbol. Chips are buttons, so the drag may start on them.
@@ -179,10 +174,10 @@
       return;
     }
     if (drawingId === undefined) return;
-    onDraw(drawingId, encodeMark(mark));
+    actions.dispatch(build.draw(drawingId, encodeMark(mark)));
     const entry: UndoEntry = {
       label: mark.kind === 'stroke' ? 'Undo: stroke' : `Undo: ${mark.symbol}`,
-      undo: () => onUndoMark(drawingId),
+      undo: () => actions.dispatch(build.undoMark(drawingId)),
     };
     drawn.add(entry);
     undoStack?.push(entry);
@@ -461,10 +456,12 @@
             emptyText="Write the first theme you noticed."
             composerPlaceholder="Name a theme…"
             composerArtifact={notesId}
-            onAdd={(text) => onSaveNote(notesId, text)}
-            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+            onAdd={(text) => actions.saveNote(notesId, text)}
+            onEdit={(card, text) =>
+              actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+            onMove={(card, x, y) =>
+              actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+            onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
           />
         </div>
       {/if}

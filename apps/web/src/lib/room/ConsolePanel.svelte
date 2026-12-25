@@ -10,6 +10,10 @@
   import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * The facilitator's console, expanded (inside a sheet over the board): releases for this
@@ -19,14 +23,6 @@
   interface Props {
     readonly view: FlowView;
     readonly ownPeerId: string;
-    readonly onFinishStructure: () => void;
-    readonly onRelease: (artifactId: string) => void;
-    readonly onCloseGate: () => void;
-    readonly onCloseNode: (nodeId: string) => void;
-    readonly onMoveOn: () => void;
-    readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
-    readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
-    readonly onKick: (peer: string) => void;
     /** The facilitator's phone entry to the agent desk (the dock stays at five glyphs). */
     readonly onOpenAgent?: () => void;
     readonly agentUnread?: number;
@@ -38,14 +34,6 @@
   let {
     view,
     ownPeerId,
-    onFinishStructure,
-    onRelease,
-    onCloseGate,
-    onCloseNode,
-    onMoveOn,
-    onGrant,
-    onRevoke,
-    onKick,
     onOpenAgent,
     agentUnread = 0,
     onOpenLobby,
@@ -65,7 +53,7 @@
   function confirmFinish(event: MouseEvent): void {
     if (event.detail > 1) return;
     confirmingFinish = false;
-    onFinishStructure();
+    actions.dispatch(build.finishStructure());
   }
 </script>
 
@@ -125,7 +113,7 @@
           data-testid="panel-close-gate"
           onclick={(event) => {
             if (event.detail > 1) return;
-            onCloseGate();
+            actions.dispatch(build.closeGate());
           }}
         >
           Close gate
@@ -138,7 +126,7 @@
   {/if}
 
   {#if view.cohort}
-    <CohortSpanPanel {view} {onCloseNode} {onMoveOn} prefix="panel-" />
+    <CohortSpanPanel {view} prefix="panel-" />
   {/if}
 
   {#if view.heldArtifacts.length > 0}
@@ -154,7 +142,7 @@
             data-testid={`release-${artifactId}`}
             onclick={(event) => {
               if (release.disabled || event.detail > 1) return;
-              onRelease(artifactId);
+              actions.dispatch(build.release(artifactId));
             }}
           >
             {release.label}
@@ -169,7 +157,7 @@
     </section>
   {/if}
 
-  <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} {onGrant} {onRevoke} {onKick} />
+  <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} />
 
   <section class="flex flex-col gap-3" aria-labelledby="groups-heading">
     <h3 id="groups-heading" class="label-caps opacity-75">Groups</h3>

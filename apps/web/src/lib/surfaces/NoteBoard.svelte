@@ -67,7 +67,7 @@
   } from './board';
   import DropZone from './DropZone.svelte';
   import { glideMoved, layoutRects } from './motion';
-  import { getNoteActions } from './note-actions';
+  import { getRoomActions } from '#lib/room-actions';
   import StickyCard from './StickyCard.svelte';
 
   interface Props {
@@ -173,7 +173,7 @@
   }: Props = $props();
 
   const undoStack = getUndoContext();
-  const noteActions = getNoteActions();
+  const noteActions = getRoomActions();
   const canReply = $derived(noteActions !== undefined && onAdd !== undefined && !readOnly);
 
   let boardEl = $state<HTMLDivElement | null>(null);

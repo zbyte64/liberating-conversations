@@ -4,6 +4,7 @@
  * candidates in the step contract.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { FlowTransport, LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -72,9 +73,9 @@ describe('grid person cell view model (ADR 0050)', () => {
     const host = hostOf();
     host.admitPeer('ada', 'Ada', ['contribute']);
     host.admitPeer('agent', 'Agent', ['observe', 'contribute'], { agent: true });
-    host.startString(personPlan());
+    host.command(build.startString(personPlan()));
 
-    host.setCell('nominations', 'host', 'nominee', 'ada');
+    host.command(build.setCell('nominations', 'host', 'nominee', 'ada'));
 
     const view = host.view();
     const grid = view.grids[0];

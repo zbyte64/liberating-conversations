@@ -15,10 +15,14 @@
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { autoList, shuffle } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
+  let { view, ownPeerId }: Props = $props();
 
   /** The people this person is with in this round. */
   const partners = $derived(
@@ -164,10 +168,12 @@
         composerArtifact={notesId}
         composerPlaceholder={notesPlaceholder}
         emptyText="Anything worth remembering from the conversation."
-        onAdd={(text) => onSaveNote(notesId, text)}
-        onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-        onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-        onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+        onAdd={(text) => actions.saveNote(notesId, text)}
+        onEdit={(card, text) =>
+          actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+        onMove={(card, x, y) =>
+          actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+        onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
       />
     </div>
   {/if}

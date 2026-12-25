@@ -174,6 +174,16 @@ export {
   type VotePoint,
 } from './commands.js';
 export {
+  build,
+  type CommandBuilder,
+  type JoinCommitmentOptions,
+  type NoteEditOptions,
+  type ScoreOptions,
+  type SpotlightChange,
+  type StartTurnRoundOptions,
+  type VoteOptions,
+} from './command-builders.js';
+export {
   all,
   callers,
   core,

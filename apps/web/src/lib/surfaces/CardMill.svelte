@@ -15,8 +15,12 @@
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, onSaveNote, onEditNote, onDeleteNote, onRate, onRelease }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view }: SurfaceProps = $props();
 
   const undo = getUndoContext();
   const column = $derived(viewPrefs.column);
@@ -82,18 +86,22 @@
     const card = view.myCard;
     if (!card || ratingId === undefined) return;
     const previous = view.myScore;
-    onRate(ratingId, card.noteId, score);
+    actions.dispatch(build.rate({ artifactId: ratingId, noteId: card.noteId, score }));
     // A first score has no inverse (the engine keeps no unrate); a re-score restores the last one.
     if (typeof previous === 'number' && previous !== score) {
       undo?.push({
         label: `Undo: score ${previous}`,
-        undo: () => onRate(ratingId, card.noteId, previous),
+        undo: () =>
+          actions.dispatch(
+            build.rate({ artifactId: ratingId, noteId: card.noteId, score: previous }),
+          ),
       });
     }
   }
 
   function countDown(): void {
-    for (const pair of view.releasable ?? []) onRelease(pair.artifactId, pair.stepId);
+    for (const pair of view.releasable ?? [])
+      actions.dispatch(build.release(pair.artifactId, pair.stepId));
   }
 
   function skip(): void {
@@ -106,7 +114,7 @@
     const text = draft.trim();
     if (text === '') return;
     // The new card's id arrives by echo, so the add carries no undo (report: no inverse known).
-    onSaveNote(IDEAS, text);
+    actions.saveNote(IDEAS, text);
     draft = '';
   }
 
@@ -155,9 +163,6 @@
     prompt="The shared challenge, in one sentence"
     waiting="The facilitator has not written the challenge yet."
     saveLabel="Pin the challenge"
-    onSave={(text) => onSaveNote('challenge', text)}
-    onEdit={(noteId, text) => onEditNote('challenge', noteId, text)}
-    onDelete={(noteId) => onDeleteNote('challenge', noteId)}
   />
   {#if view.routing}
     {#if view.myCard}

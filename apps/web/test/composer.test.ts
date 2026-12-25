@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession, type ArtifactView } from '@libcon/agent-peer';
 import type { FlowTransport } from '@libcon/engine';
@@ -185,16 +186,18 @@ describe('composer card rules', () => {
       version: 1,
     });
     if (submitted?.noteId === undefined) throw new Error('proposal note id missing');
-    host.editNote(
-      'proposals',
-      submitted.noteId,
-      'We propose that we meet every Friday',
-      undefined,
-      {
-        driver: 'We keep missing each other',
-        review: '2027-02-01',
-        rule: null,
-      },
+    host.command(
+      build.editNote(
+        'proposals',
+        submitted.noteId,
+        'We propose that we meet every Friday',
+        undefined,
+        {
+          driver: 'We keep missing each other',
+          review: '2027-02-01',
+          rule: null,
+        },
+      ),
     );
     const edited = host
       .view()

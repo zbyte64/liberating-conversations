@@ -6,17 +6,13 @@
   import type { ProcessChangeKind } from '@libcon/engine';
   import { nextSuggestions, palette } from '#lib/builder';
   import { canProposeProcessChange, processChangeOptionsFor } from './process-change-options';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   interface Props {
     readonly view: FlowView;
-    readonly onPropose?: (options: {
-      readonly kind: ProcessChangeKind;
-      readonly minutes?: number;
-      readonly text?: string;
-      readonly structureId?: string;
-    }) => void;
-    readonly onAnswer?: (changeId: string, option: 'agree' | 'not-yet' | 'object' | null) => void;
-    readonly onWithdraw?: (changeId: string) => void;
     /**
      * Which half to render: open process changes stay above the poster; the idle "ask the
      * room" disclosure sits below it.
@@ -24,7 +20,7 @@
     readonly part: 'open' | 'propose';
   }
 
-  let { view, onPropose, onAnswer, onWithdraw, part }: Props = $props();
+  let { view, part }: Props = $props();
 
   const summary = $derived(view.summary);
   const onSummary = $derived(summary !== null && view.stepId === '');
@@ -61,14 +57,13 @@
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
-    if (onPropose === undefined) return;
     error = '';
     if (chosenKind === 'extend') {
       if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) {
         error = 'Choose 1 to 60 minutes.';
         return;
       }
-      onPropose({ kind: 'extend', minutes });
+      actions.proposeProcessChange({ kind: 'extend', minutes });
       return;
     }
     if (chosenKind === 'other') {
@@ -77,7 +72,7 @@
         error = 'Say what change you are asking the room for.';
         return;
       }
-      onPropose({ kind: 'other', text: trimmed });
+      actions.proposeProcessChange({ kind: 'other', text: trimmed });
       text = '';
       return;
     }
@@ -86,14 +81,14 @@
         error = 'Choose the structure to run next.';
         return;
       }
-      onPropose({ kind: 'next-structure', structureId: chosenStructure });
+      actions.proposeProcessChange({ kind: 'next-structure', structureId: chosenStructure });
       return;
     }
-    onPropose({ kind: chosenKind });
+    actions.proposeProcessChange({ kind: chosenKind });
   }
 
   function answer(changeId: string, option: 'agree' | 'not-yet' | 'object', mine: string | null) {
-    onAnswer?.(changeId, mine === option ? null : option);
+    actions.dispatch(build.answerProcessChange(changeId, mine === option ? null : option));
   }
 
   function statusLine(change: FlowView['processChanges'][number]): string {
@@ -162,7 +157,7 @@
           </dd>
         </dl>
 
-        {#if change.canAnswer && onAnswer}
+        {#if change.canAnswer}
           <div
             class="process-buttons"
             role="group"
@@ -188,13 +183,13 @@
           </p>
         {/if}
 
-        {#if change.canWithdraw && onWithdraw}
+        {#if change.canWithdraw}
           <button
             type="button"
             class="btn btn-xs btn-ghost self-start"
             data-testid="process-withdraw"
             data-change={change.id}
-            onclick={() => onWithdraw(change.id)}
+            onclick={() => actions.dispatch(build.withdrawProcessChange(change.id))}
           >
             Withdraw
           </button>
@@ -204,7 +199,7 @@
   </section>
 {/if}
 
-{#if part === 'propose' && canPropose && onPropose}
+{#if part === 'propose' && canPropose}
   <details class="process-propose" data-testid="process-propose">
     <summary class="text-sm">Ask the room to change the process</summary>
     <form class="process-form" onsubmit={submit}>

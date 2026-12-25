@@ -15,9 +15,12 @@
   import { inkOf } from './template';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSetCell }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onSetCell'> =
-    $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: Pick<SurfaceProps, 'view' | 'ownPeerId'> = $props();
   const column = $derived(viewPrefs.column);
 
   const grids = $derived(view.grids);
@@ -168,7 +171,9 @@
                 data-column={column.id}
                 {@attach longPressTip}
                 onclick={() =>
-                  onSetCell(grid.artifactId, row.id, column.id, mine === true ? null : true)}
+                  actions.dispatch(
+                    build.setCell(grid.artifactId, row.id, column.id, mine === true ? null : true),
+                  )}
               >
                 {#if mine === true}
                   <Check size={18} strokeWidth={2} aria-hidden="true" />
@@ -234,7 +239,9 @@
                 data-column={column.id}
                 onchange={(event) => {
                   const next = event.currentTarget.value.trim();
-                  onSetCell(grid.artifactId, row.id, column.id, next === '' ? null : next);
+                  actions.dispatch(
+                    build.setCell(grid.artifactId, row.id, column.id, next === '' ? null : next),
+                  );
                 }}
                 onkeydown={(event) => {
                   if (event.key === 'Enter') {
@@ -274,7 +281,9 @@
                 value={typeof mine === 'string' ? mine : ''}
                 onchange={(event) => {
                   const raw = event.currentTarget.value;
-                  onSetCell(grid.artifactId, row.id, column.id, raw === '' ? null : raw);
+                  actions.dispatch(
+                    build.setCell(grid.artifactId, row.id, column.id, raw === '' ? null : raw),
+                  );
                 }}
               >
                 <option value="">—</option>
@@ -311,7 +320,14 @@
                 value={typeof mine === 'number' ? String(mine) : ''}
                 onchange={(event) => {
                   const raw = event.currentTarget.value;
-                  onSetCell(grid.artifactId, row.id, column.id, raw === '' ? null : Number(raw));
+                  actions.dispatch(
+                    build.setCell(
+                      grid.artifactId,
+                      row.id,
+                      column.id,
+                      raw === '' ? null : Number(raw),
+                    ),
+                  );
                 }}
               >
                 <option value="">—</option>

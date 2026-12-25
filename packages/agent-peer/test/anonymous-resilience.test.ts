@@ -3,6 +3,7 @@
  * a new standby gets a full snapshot; after promotion the new host keeps redacting the room.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { RESILIENCE_TIMING, type FlowHost, type SessionState } from '@libcon/engine';
 
@@ -102,17 +103,17 @@ describe('anonymous survey resilience (ADR 0042, amended)', () => {
     const p3 = make('p3', 'participant');
     try {
       host.admitPeer('p1', 'p1', ['facilitate', 'host:settings', 'host:admit']);
-      host.startString(planForStructure('team-pulse'));
+      host.command(build.startString(planForStructure('team-pulse')));
       host.admitPeer('p2', 'p2', ['contribute']);
       host.admitPeer('p3', 'p3', ['contribute']);
       await settleAsync(bus);
       expect(host.deputy).toBe('p2');
 
-      p2.score({ artifactId: 'pulse', question: 'direction', value: 'green' });
+      p2.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'green' }));
       await settleAsync(bus);
-      p3.score({ artifactId: 'pulse', question: 'direction', value: 'amber' });
+      p3.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'amber' }));
       await settleAsync(bus);
-      host.score({ artifactId: 'pulse', question: 'direction', value: 'red' });
+      host.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'red' }));
       await settleAsync(bus);
 
       expect(
@@ -158,7 +159,7 @@ describe('anonymous survey resilience (ADR 0042, amended)', () => {
           .sort(),
       ).toEqual(['p1', 'p2', 'p3']);
 
-      p2.score({ artifactId: 'pulse', question: 'q2', value: 'green' });
+      p2.command(build.score({ artifactId: 'pulse', question: 'q2', value: 'green' }));
       await settleAsync(bus);
       expect(
         pulse(p2.state)

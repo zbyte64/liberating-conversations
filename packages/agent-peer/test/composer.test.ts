@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { attachTargetsOf, composerPlaceholder } from '../src/composer.js';
-import type { ArtifactView } from '../src/flow-session.js';
+import type { ArtifactView } from '../src/view/types.js';
 
 const view = (overrides: Partial<ArtifactView> = {}): ArtifactView => ({
   artifactId: 'dimensions',

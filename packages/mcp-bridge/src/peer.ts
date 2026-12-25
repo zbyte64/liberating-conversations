@@ -29,6 +29,7 @@ import {
   type ResilientFlowOptions,
 } from '@libcon/agent-peer';
 import {
+  build,
   isGuestMember,
   ledgerOf,
   redactForAgent,
@@ -621,7 +622,7 @@ export class BridgePeer {
    */
   startString(plan: LsStringPlan, ledger?: Ledger): void {
     const seed = ledger ?? (isFreshLedgerState(this.state) ? this.#ledger?.seed : undefined);
-    this.session.startString(plan, seed);
+    this.session.command(build.startString(plan, seed));
   }
 
   /** Run one engine command and report whether the host accepted it. */

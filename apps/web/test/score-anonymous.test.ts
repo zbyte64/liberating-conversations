@@ -4,6 +4,7 @@
  * an aggregate of everyone else — never another member's raw answer.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession } from '@libcon/agent-peer';
 import { redactStateForViewer, type FlowTransport, type SessionState } from '@libcon/engine';
@@ -61,13 +62,15 @@ describe('the score panel on a redacted anonymous survey', () => {
     const p2 = peers.get('p2')!;
 
     // Two answers: the panel must keep the question hidden (below the floor).
-    peers.get('p1')!.score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'green',
-    });
-    p2.score({ artifactId: 'pulse', question: 'direction', value: 'amber' });
-    host.advance();
+    peers.get('p1')!.command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'green',
+      }),
+    );
+    p2.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'amber' }));
+    host.command(build.advance());
     const low = p2.view().scores[0]?.items.find((item) => item.key === 'direction');
     expect(low?.spreads[0]?.suppressed).toBe(true);
     expect(low?.spreads[0]?.count).toBe(0);
@@ -77,11 +80,15 @@ describe('the score panel on a redacted anonymous survey', () => {
     const full = starRoom(['p1', 'p2', 'p3']);
     full.host.start('team-pulse');
     const member = full.peers.get('p2')!;
-    full.peers.get('p1')!.score({ artifactId: 'pulse', question: 'direction', value: 'green' });
-    member.score({ artifactId: 'pulse', question: 'direction', value: 'amber' });
+    full.peers
+      .get('p1')!
+      .command(build.score({ artifactId: 'pulse', question: 'direction', value: 'green' }));
+    member.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'amber' }));
     // The member edits their own answer before the reveal: the replica keeps their own record.
-    member.score({ artifactId: 'pulse', question: 'direction', value: 'red' });
-    full.peers.get('p3')!.score({ artifactId: 'pulse', question: 'direction', value: 'green' });
+    member.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'red' }));
+    full.peers
+      .get('p3')!
+      .command(build.score({ artifactId: 'pulse', question: 'direction', value: 'green' }));
 
     expect(member.view().scores[0]?.revealed).toBe(false);
     const before = member.view().scores[0]?.items.find((item) => item.key === 'direction');
@@ -94,7 +101,7 @@ describe('the score panel on a redacted anonymous survey', () => {
     ).toEqual(['anonymous', 'p2']);
     expect(JSON.stringify(member.view().scores)).not.toMatch(/"owner":"p1"|"owner":"p3"/);
 
-    full.host.advance();
+    full.host.command(build.advance());
     const after = member.view().scores[0];
     expect(after?.revealed).toBe(true);
     const direction = after?.items.find((item) => item.key === 'direction');
@@ -111,9 +118,13 @@ describe('the score panel on a redacted anonymous survey', () => {
     const { host, peers } = starRoom(['p1', 'p2', 'p3']);
     host.start('team-pulse');
     const p2 = peers.get('p2')!;
-    peers.get('p1')!.score({ artifactId: 'pulse', question: 'direction', value: 'green' });
-    p2.score({ artifactId: 'pulse', question: 'direction', value: 'red' });
-    peers.get('p3')!.score({ artifactId: 'pulse', question: 'direction', value: 'green' });
+    peers
+      .get('p1')!
+      .command(build.score({ artifactId: 'pulse', question: 'direction', value: 'green' }));
+    p2.command(build.score({ artifactId: 'pulse', question: 'direction', value: 'red' }));
+    peers
+      .get('p3')!
+      .command(build.score({ artifactId: 'pulse', question: 'direction', value: 'green' }));
 
     const json = exportSessionJson({
       roomId: 'room-export',

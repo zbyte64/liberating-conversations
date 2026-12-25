@@ -30,6 +30,10 @@
     type ComposerDraftState,
     type ProposalExtras,
   } from '#lib/room/composer';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * The writing a running step asks for, set in the anchor under the prompt: one composer per
@@ -66,30 +70,6 @@
     readonly groupingKind?: FlowView['groupingKind'];
     /** Artifact ids rendered elsewhere on the board (a pinned card takes no anchor composer). */
     readonly excludeArtifacts?: readonly string[];
-    readonly onSaveNote: (
-      artifactId: string,
-      text: string,
-      attachedTo?: string,
-      options?: {
-        readonly slot?: string;
-        readonly due?: string;
-        readonly review?: string;
-        readonly driver?: string;
-        readonly rule?: 'lazy-consent';
-        readonly replyTo?: string;
-      },
-    ) => void;
-    readonly onEditNote: (
-      artifactId: string,
-      noteId: string,
-      text: string,
-      attachedTo?: string,
-      options?: {
-        readonly review?: string | null;
-        readonly driver?: string | null;
-        readonly rule?: 'lazy-consent' | null;
-      },
-    ) => void;
   }
 
   let {
@@ -105,8 +85,6 @@
     openSeat = false,
     groupingKind,
     excludeArtifacts = [],
-    onSaveNote,
-    onEditNote,
   }: Props = $props();
 
   const WRITABLE = new Set(['notes', 'commitment', 'list']);
@@ -416,7 +394,7 @@
     const target = composerSaveTarget(rule, editable);
     const extra = extraFor(artifact);
     if (target.kind === 'add') {
-      onSaveNote(artifact.artifactId, text, attachedTo, {
+      actions.saveNote(artifact.artifactId, text, attachedTo, undefined, {
         ...(slotId !== undefined ? { slot: slotId } : {}),
         ...proposalAddOptions(artifact, extra),
       });
@@ -439,12 +417,14 @@
       (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
         (editable?.rule === 'lazy-consent');
     if (editable?.text === text && !metadataChanged) return;
-    onEditNote(
-      artifact.artifactId,
-      target.noteId,
-      text,
-      buildCard?.noteId ?? editable?.attachedTo,
-      editOptions,
+    actions.dispatch(
+      build.editNote(
+        artifact.artifactId,
+        target.noteId,
+        text,
+        buildCard?.noteId ?? editable?.attachedTo,
+        editOptions,
+      ),
     );
   }
 
@@ -461,7 +441,7 @@
         return;
       }
       emptyFor = null;
-      onSaveNote(artifact.artifactId, typed);
+      actions.saveNote(artifact.artifactId, typed);
       composer.drafts[key] = '';
       return;
     }
@@ -478,9 +458,10 @@
         composer.drafts[key] = save.text;
         return;
       }
-      onSaveNote(
+      actions.saveNote(
         artifact.artifactId,
         save.text,
+        undefined,
         undefined,
         save.due !== undefined ? { due: save.due } : undefined,
       );

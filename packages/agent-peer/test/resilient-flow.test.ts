@@ -12,6 +12,7 @@
  * names the rule that broke.
  */
 import { describe, expect, it, vi } from 'vitest';
+import { build } from '@libcon/engine';
 
 import {
   RESILIENCE_TIMING,
@@ -177,7 +178,7 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   // The host itself is the facilitator: admit it with the host capabilities so its own
   // commands (`start`, `startTimer`) run exactly as the facilitator console's do.
   host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings', 'host:admit']);
-  host.startString(plan());
+  host.command(build.startString(plan()));
   host.command({ type: 'startTimer' });
   // Each peer's seat hash is recorded at admission, so its later rejoin can prove the seat.
   for (const peer of peers) {
@@ -713,11 +714,11 @@ describe('successive migrations', () => {
       const p3 = b.bus.sessions.get('p3') as ResilientFlow;
       // The survivor holds the facilitator capability it needs when it becomes the state host:
       // promoting it does not grant scopes (ADR 0033).
-      b.host.grant('p3', ['facilitate']);
+      b.host.command(build.grant('p3', ['facilitate']));
       settle(b.bus);
       // The string reaches its last step on the first host, as the room does before a kill.
       for (let turn = 0; turn < 4; turn += 1) {
-        b.host.advance();
+        b.host.command(build.advance());
         settle(b.bus);
       }
       killHost(b);
@@ -733,7 +734,7 @@ describe('successive migrations', () => {
       settle(b.bus);
       expect(p3.isHost).toBe(true);
       expect(p3.deputy).toBeNull();
-      p3.finishStructure();
+      p3.command(build.finishStructure());
       settle(b.bus);
       expect(hostState(p3).summary).toBeTruthy();
     } finally {
@@ -1051,7 +1052,7 @@ describe('the event log', () => {
       const p2 = b.bus.sessions.get('p2') as ResilientFlow;
       // The person running the room after the loss has their own facilitator scope; the
       // promotion itself grants none.
-      b.host.grant('p2', ['facilitate']);
+      b.host.command(build.grant('p2', ['facilitate']));
       settle(b.bus);
       const before = p2.log.map((event) => event.seq);
       killHost(b);
@@ -1078,21 +1079,21 @@ describe('host controls', () => {
   it('the host grants, revokes and kicks through the resilience layer', async () => {
     const b = await bench({ peers: ['p2', 'p3'] });
     try {
-      b.host.grant('p2', ['organize']);
+      b.host.command(build.grant('p2', ['organize']));
       settle(b.bus);
       await tick();
       expect(
         hostState(b.host).roster.find((member) => member.peer === 'p2')?.capabilities,
       ).toContain('organize');
 
-      b.host.revoke('p2', ['organize']);
+      b.host.command(build.revoke('p2', ['organize']));
       settle(b.bus);
       await tick();
       expect(
         hostState(b.host).roster.find((member) => member.peer === 'p2')?.capabilities,
       ).not.toContain('organize');
 
-      b.host.kick('p3');
+      b.host.command(build.kick('p3'));
       settle(b.bus);
       await tick();
       expect(hostState(b.host).roster.some((member) => member.peer === 'p3')).toBe(false);
@@ -1108,13 +1109,13 @@ describe('host controls', () => {
       const p2 = b.bus.sessions.get('p2');
       if (!p2) throw new Error('p2 missing');
       // Without the capability the browser refuses locally, before the wire.
-      p2.revoke('p3', ['contribute']);
+      p2.command(build.revoke('p3', ['contribute']));
       expect(p2.view().refusal).toBe('missing-capability');
 
-      b.host.grant('p2', ['host:grant']);
+      b.host.command(build.grant('p2', ['host:grant']));
       settle(b.bus);
       await tick();
-      p2.revoke('p3', ['contribute']);
+      p2.command(build.revoke('p3', ['contribute']));
       settle(b.bus);
       await tick();
       expect(
@@ -1235,7 +1236,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
       now: () => now,
     });
     source.admitPeer('p4', 'Dana', undefined, { seat: seatHash(SEAT) });
-    source.startString(plan());
+    source.command(build.startString(plan()));
     source.command({ type: 'postNote', artifactId: 'notes', text: 'Saved card' });
     const savedState: SessionState = source.state;
     const savedLog = [...source.log];
@@ -1300,7 +1301,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
       now: () => now,
     });
     source.admitPeer('p3', 'Claude', undefined, { agent: true });
-    source.startString(plan());
+    source.command(build.startString(plan()));
     const savedState: SessionState = source.state;
     const savedLog = [...source.log];
     source.close();
@@ -1376,7 +1377,7 @@ describe('a removed person', () => {
       expect(b.host.deputy).toBe('p2');
       const p2 = b.bus.sessions.get('p2') as ResilientFlow;
       const p3 = b.bus.sessions.get('p3') as ResilientFlow;
-      b.host.kick('p2');
+      b.host.command(build.kick('p2'));
       settle(b.bus);
       await tick();
       // The relay still lists the removed tab, but it is no longer a member.
@@ -1481,7 +1482,7 @@ function gateRoom(plan: LsStringPlan): {
   host.admitPeer('p2', 'Bo', ['contribute'], {
     seat: seatHash(participant.seatSecret),
   });
-  host.startString(plan);
+  host.command(build.startString(plan));
   settle(bus);
   return {
     bus,

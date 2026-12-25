@@ -6,6 +6,10 @@
   import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
   import { releaseState } from '#lib/room/release-state';
   import { skipNotice } from '#lib/room/skip-notice';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /** How long "Next step" settles after the room reaches a step; see `cooling`. */
   const NEXT_SETTLE_MS = 700;
@@ -30,28 +34,9 @@
     readonly timeUp: boolean;
     readonly expanded: boolean;
     readonly onToggle: () => void;
-    readonly onAdvance: (from: StepRef) => void;
-    readonly onFinish: () => void;
-    readonly onRelease: (artifactId: string) => void;
-    readonly onStartTimer: () => void;
-    readonly onCloseGate: () => void;
-    readonly onCloseNode: (nodeId: string) => void;
-    readonly onMoveOn: () => void;
   }
 
-  let {
-    view,
-    timeUp,
-    expanded,
-    onToggle,
-    onAdvance,
-    onFinish,
-    onRelease,
-    onStartTimer,
-    onCloseGate,
-    onCloseNode,
-    onMoveOn,
-  }: Props = $props();
+  let { view, timeUp, expanded, onToggle }: Props = $props();
 
   const noTimer = $derived(!view.timerRunning && !view.timerPaused && view.tempo !== 'async');
   const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
@@ -117,14 +102,14 @@
     }
     confirmingAdvance = false;
     pendingFrom = positionKey;
-    onAdvance(position);
+    actions.dispatch(build.advance(position));
   }
 
   function confirmAdvance(event: MouseEvent): void {
     if (waiting || held || cooling || event.detail > 1) return;
     confirmingAdvance = false;
     pendingFrom = positionKey;
-    onAdvance(position);
+    actions.dispatch(build.advance(position));
   }
 
   function requestFinish(): void {
@@ -134,7 +119,7 @@
   function confirmFinish(event: MouseEvent): void {
     if (event.detail > 1) return;
     confirmingFinish = false;
-    onFinish();
+    actions.dispatch(build.finishStructure());
   }
 </script>
 
@@ -149,7 +134,7 @@
       class="btn btn-outline btn-sm max-md:hidden"
       data-testid="start-timer"
       title="Start the timer"
-      onclick={onStartTimer}
+      onclick={() => actions.dispatch(build.startTimer())}
     >
       <Play size={16} strokeWidth={1.75} aria-hidden="true" class="icon-action" />
       Start timer
@@ -183,7 +168,7 @@
       data-testid={`release-wall-${artifactId}`}
       onclick={(event) => {
         if (release.disabled || event.detail > 1) return;
-        onRelease(artifactId);
+        actions.dispatch(build.release(artifactId));
       }}
     >
       {release.label}
@@ -202,7 +187,7 @@
       data-testid="close-gate"
       onclick={(event) => {
         if (event.detail > 1) return;
-        onCloseGate();
+        actions.dispatch(build.closeGate());
       }}
     >
       Close gate
@@ -237,7 +222,7 @@
         </button>
       </div>
     {:else}
-      <CohortSpanPanel {view} {onCloseNode} {onMoveOn} onFinish={requestFinish} compact />
+      <CohortSpanPanel {view} onFinish={requestFinish} compact />
     {/if}
   {:else if confirmingFinish}
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm finishing">

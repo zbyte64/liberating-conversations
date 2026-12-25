@@ -118,6 +118,7 @@ async function main() {
     const { ResilientFlow, planForStructure } = await importBundled(
       path.join(ROOT, 'packages/agent-peer/src/index.ts'),
     );
+    const { build } = await importBundled(path.join(ROOT, 'packages/engine/src/index.ts'));
 
     hub = new Hub(
       {
@@ -182,7 +183,7 @@ async function main() {
       'the agent admission',
     );
 
-    host.startString(planForStructure('1-2-4-all'));
+    host.command(build.startString(planForStructure('1-2-4-all')));
     await until(() => host.state.current?.stepIndex === 0, 20_000, 'the solo step');
     for (let step = 0; step < 3; step += 1) {
       host.command({ type: 'advanceStep' });

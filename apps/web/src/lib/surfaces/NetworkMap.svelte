@@ -40,12 +40,15 @@
     topLeftOf,
   } from './network';
   import { getUndoContext, type UndoEntry } from '#lib/ui/undo.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type FlowModule = typeof FlowLib;
   type Artifact = FlowView['artifacts'][number];
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onLink }: SurfaceProps =
-    $props();
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const undoStack = getUndoContext();
 
@@ -370,7 +373,10 @@
       const { artifactId } = watch;
       const noteId = made.noteId;
       watching = watching.filter((candidate) => candidate !== watch);
-      undoStack?.push({ label: watch.label, undo: () => onDeleteNote(artifactId, noteId) });
+      undoStack?.push({
+        label: watch.label,
+        undo: () => actions.dispatch(build.deleteNote(artifactId, noteId)),
+      });
     }
   });
 
@@ -391,13 +397,13 @@
   function moveTo(id: string, place: Place): void {
     const before = placed.find((entry) => entry.card.noteId === id)?.place;
     localPos.set(id, place);
-    onMoveNote(PEOPLE, id, place.x, place.y);
+    actions.dispatch(build.moveNote(PEOPLE, id, place.x, place.y));
     if (before === undefined) return;
     undoStack?.push({
       label: `Undo: move "${nameOf(id)}"`,
       undo: () => {
         localPos.set(id, before);
-        onMoveNote(PEOPLE, id, before.x, before.y);
+        actions.dispatch(build.moveNote(PEOPLE, id, before.x, before.y));
       },
     });
   }
@@ -429,7 +435,7 @@
       `Undo: link "${nameOf(from)} ${relation} ${nameOf(to)}"`,
       (a) => a.ends?.[0] === from && a.ends?.[1] === to && a.relation === relation,
     );
-    onLink(LINKS, from, to, relation);
+    actions.dispatch(build.link(LINKS, from, to, relation));
     connecting = null;
   }
 
@@ -457,7 +463,7 @@
     if (tornTimer !== undefined) clearTimeout(tornTimer);
     tornTimer = undefined;
     forgetTornEntry();
-    if (torn !== null) onDeleteNote(torn.artifactId, torn.noteId);
+    if (torn !== null) actions.dispatch(build.deleteNote(torn.artifactId, torn.noteId));
     torn = null;
   }
 
@@ -473,11 +479,11 @@
     if (text !== '') {
       const previous = card.text;
       const role = card.attachedTo;
-      onEditNote(PEOPLE, card.noteId, text, role);
+      actions.dispatch(build.editNote(PEOPLE, card.noteId, text, role));
       if (text !== previous) {
         undoStack?.push({
           label: `Undo: rename "${previous}"`,
-          undo: () => onEditNote(PEOPLE, card.noteId, previous, role),
+          undo: () => actions.dispatch(build.editNote(PEOPLE, card.noteId, previous, role)),
         });
       }
     }
@@ -487,11 +493,11 @@
   function reRole(card: BoardCard, roleId: string): void {
     if (roleId === '') return;
     const previous = card.attachedTo;
-    onEditNote(PEOPLE, card.noteId, card.text, roleId);
+    actions.dispatch(build.editNote(PEOPLE, card.noteId, card.text, roleId));
     if (previous === undefined) return;
     undoStack?.push({
       label: `Undo: role of "${card.text}"`,
-      undo: () => onEditNote(PEOPLE, card.noteId, card.text, previous),
+      undo: () => actions.dispatch(build.editNote(PEOPLE, card.noteId, card.text, previous)),
     });
   }
 
@@ -500,7 +506,7 @@
     const text = roleDraft.trim();
     if (text === '') return;
     watchNew(ROLES, `Undo: role "${text}"`, (a) => a.text === text);
-    onSaveNote(ROLES, text);
+    actions.saveNote(ROLES, text);
     roleDraft = '';
   }
 
@@ -509,7 +515,7 @@
     const text = personDraft.trim();
     if (text === '') return;
     watchNew(PEOPLE, `Undo: add "${text}"`, (a) => a.text === text);
-    onSaveNote(PEOPLE, text, chosenRole === '' ? undefined : chosenRole);
+    actions.saveNote(PEOPLE, text, chosenRole === '' ? undefined : chosenRole);
     personDraft = '';
   }
 
@@ -518,7 +524,7 @@
     const text = commitDraft.trim();
     if (text === '') return;
     watchNew(COMMITMENTS, `Undo: commitment "${text}"`, (a) => a.text === text);
-    onSaveNote(COMMITMENTS, text, linkId);
+    actions.saveNote(COMMITMENTS, text, linkId);
     commitTo = null;
     commitDraft = '';
   }
@@ -529,7 +535,7 @@
     const text = introductionDraft.trim();
     if (text === '' || !declares(INTRODUCTIONS)) return;
     watchNew(INTRODUCTIONS, `Undo: introduction "${text}"`, (a) => a.text === text);
-    onSaveNote(INTRODUCTIONS, text);
+    actions.saveNote(INTRODUCTIONS, text);
     introductionDraft = '';
   }
 
@@ -580,7 +586,7 @@
 {/snippet}
 
 {#if planeBoard}
-  <ValueChainMap {view} {ownPeerId} {onLink} />
+  <ValueChainMap {view} {ownPeerId} />
 {:else}
   <section class="surface network-map" class:nm-room={sideBySide} data-testid="network-map">
     <h3 class="sr-only">Network map</h3>

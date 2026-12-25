@@ -8,7 +8,6 @@
     SealedView,
     SlotTally,
   } from '@libcon/agent-peer';
-  import type { ScoreValue } from '@libcon/engine';
 
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -29,6 +28,10 @@
     type BudgetTarget,
   } from '#lib/surfaces/budget';
   import { sealedSentence } from '#lib/surfaces/sealed';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   // What the current step collected, as cards on the board, by kind:
   //
@@ -78,54 +81,6 @@
     }[];
     /** Resolves a peer id (a commitment helper) to a display name. */
     readonly nameOf?: (owner: string) => string;
-    readonly onVote: (options: {
-      artifactId: string;
-      forOwner: string;
-      forId: string;
-      noteFor?: string;
-      remove?: boolean;
-    }) => void;
-    readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
-    readonly onPlaceCard: (
-      artifactId: string,
-      noteId: string,
-      values: Readonly<Record<string, number>> | null,
-    ) => void;
-    readonly onScore?: (
-      artifactId: string,
-      target: {
-        readonly noteId?: string;
-        readonly criterion?: string;
-        readonly question?: string;
-        readonly value: ScoreValue;
-      },
-    ) => void;
-    readonly onJoinCommitment: (options: {
-      readonly artifactId: string;
-      readonly owner: string;
-      readonly join: boolean;
-      readonly stepId?: string;
-    }) => void;
-    /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
-    readonly onMarkCommitment?: (
-      stepId: string,
-      artifactId: string,
-      status: 'done' | 'dropped' | null,
-    ) => void;
-    /** Edit one of this person's own note cards from the strip under its face. */
-    readonly onEditNote?: (
-      artifactId: string,
-      noteId: string,
-      text: string,
-      attachedTo?: string,
-      options?: {
-        readonly review?: string | null;
-        readonly driver?: string | null;
-        readonly rule?: 'lazy-consent' | null;
-      },
-    ) => void;
-    /** Tear one of this person's own note cards off from the strip under its face. */
-    readonly onDeleteNote?: (artifactId: string, noteId: string) => void;
   }
 
   let {
@@ -143,14 +98,6 @@
     roleHolders = [],
     myDots = [],
     nameOf = (owner) => owner,
-    onVote,
-    onChoose,
-    onPlaceCard,
-    onScore = () => undefined,
-    onJoinCommitment,
-    onMarkCommitment = () => undefined,
-    onEditNote,
-    onDeleteNote,
   }: Props = $props();
 
   /** The edit forms of this person's own cards, keyed by note id, so a face tap starts editing. */
@@ -322,10 +269,7 @@
       {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
         {#if artifact.text}
           {@const valueSymbols = symbolsOf(artifact.text)}
-          {@const ownEditable =
-            canEditOwnCard(artifact, ownPeerId) &&
-            onEditNote !== undefined &&
-            onDeleteNote !== undefined}
+          {@const ownEditable = canEditOwnCard(artifact, ownPeerId)}
           <article
             class="note-face panel-note"
             class:held={artifact.held}
@@ -411,14 +355,12 @@
             Slot: {artifact.slot}
           </p>
         {/if}
-        {#if canEditOwnCard(artifact, ownPeerId) && onEditNote !== undefined && onDeleteNote !== undefined}
+        {#if canEditOwnCard(artifact, ownPeerId)}
           <div class="note-strip">
             <OwnCardEditor
               bind:this={ownEditors[artifact.noteId ?? '']}
               {artifact}
               card={artifact}
-              {onEditNote}
-              {onDeleteNote}
             />
           </div>
         {/if}
@@ -434,11 +376,13 @@
                 aria-pressed={artifact.joined ?? false}
                 data-testid="commitment-join"
                 onclick={() =>
-                  onJoinCommitment({
-                    artifactId: artifact.artifactId,
-                    owner: artifact.owner,
-                    join: !(artifact.joined ?? false),
-                  })}
+                  actions.dispatch(
+                    build.joinCommitment({
+                      artifactId: artifact.artifactId,
+                      owner: artifact.owner,
+                      join: !(artifact.joined ?? false),
+                    }),
+                  )}
               >
                 {artifact.joined ? 'Leave' : 'Join'}
               </button>
@@ -465,7 +409,10 @@
                 type="button"
                 class="btn btn-xs btn-ghost"
                 data-testid="commitment-reopen"
-                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, null)}
+                onclick={() =>
+                  actions.dispatch(
+                    build.markCommitment(artifact.stepId, artifact.artifactId, null),
+                  )}
               >
                 Reopen
               </button>
@@ -474,7 +421,10 @@
                 type="button"
                 class="btn btn-xs"
                 data-testid="commitment-done"
-                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, 'done')}
+                onclick={() =>
+                  actions.dispatch(
+                    build.markCommitment(artifact.stepId, artifact.artifactId, 'done'),
+                  )}
               >
                 Mark done
               </button>
@@ -482,7 +432,10 @@
                 type="button"
                 class="btn btn-xs btn-ghost"
                 data-testid="commitment-drop"
-                onclick={() => onMarkCommitment(artifact.stepId, artifact.artifactId, 'dropped')}
+                onclick={() =>
+                  actions.dispatch(
+                    build.markCommitment(artifact.stepId, artifact.artifactId, 'dropped'),
+                  )}
               >
                 Drop
               </button>
@@ -555,12 +508,14 @@
               (takeBackLocked && dotted)}
             onclick={() => {
               if (takeBackLocked && dotted) return;
-              onVote({
-                artifactId: votesArtifact.artifactId,
-                forOwner: target.forOwner,
-                forId: target.forId,
-                ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-              });
+              actions.dispatch(
+                build.vote({
+                  artifactId: votesArtifact.artifactId,
+                  forOwner: target.forOwner,
+                  forId: target.forId,
+                  ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
+                }),
+              );
             }}
           >
             {votesBudget.budget ? votesBudget.chipLabel : `Dot (${dotsOn(artifact)})`}
@@ -577,13 +532,15 @@
               disabled={takeBackLocked}
               onclick={() => {
                 if (takeBackLocked) return;
-                onVote({
-                  artifactId: votesArtifact.artifactId,
-                  forOwner: target.forOwner,
-                  forId: target.forId,
-                  ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-                  remove: true,
-                });
+                actions.dispatch(
+                  build.vote({
+                    artifactId: votesArtifact.artifactId,
+                    forOwner: target.forOwner,
+                    forId: target.forId,
+                    ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
+                    remove: true,
+                  }),
+                );
               }}
             >
               Take back one chip
@@ -676,10 +633,12 @@
                   data-testid="choice-option"
                   data-option={option.id}
                   onclick={() =>
-                    onChoose(
-                      choice.artifactId,
-                      card.noteId,
-                      card.mine === option.id ? null : option.id,
+                    actions.dispatch(
+                      build.choose(
+                        choice.artifactId,
+                        card.noteId,
+                        card.mine === option.id ? null : option.id,
+                      ),
                     )}
                 >
                   {optionLabel(choice, option)}
@@ -721,7 +680,6 @@
       {structureId}
       sealed={sealed.find((entry) => entry.artifactId === score.artifactId)}
       {ownPeerId}
-      {onScore}
       {roster}
       {artifacts}
     />
@@ -815,9 +773,11 @@
                   data-testid="placement-slider"
                   data-axis={axis}
                   onchange={(event) =>
-                    onPlaceCard(placement.artifactId, card.noteId, {
-                      [axis]: Number(event.currentTarget.value),
-                    })}
+                    actions.dispatch(
+                      build.placeCard(placement.artifactId, card.noteId, {
+                        [axis]: Number(event.currentTarget.value),
+                      }),
+                    )}
                 />
                 {#if placement.revealed && spread !== undefined && spread.count > 0}
                   <span class="text-xs opacity-75" data-testid="placement-spread">
@@ -834,7 +794,8 @@
                   type="button"
                   class="btn btn-sm btn-ghost"
                   data-testid="placement-clear"
-                  onclick={() => onPlaceCard(placement.artifactId, card.noteId, null)}
+                  onclick={() =>
+                    actions.dispatch(build.placeCard(placement.artifactId, card.noteId, null))}
                 >
                   Take my placement off
                 </button>

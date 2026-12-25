@@ -32,19 +32,14 @@
   } from '#lib/surfaces/fifteen';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onEditNote,
-    onMoveNote,
-    onDeleteNote,
-    onFlagEntry,
-    onMarkNote,
-  }: Props = $props();
+  let { view, ownPeerId }: Props = $props();
 
   /** The step's card artifact (solo, consultation), its help notes and the share commitment. */
   const NOTES = 'solo-notes';
@@ -116,7 +111,7 @@
         continue;
       }
       shared.add(value.noteId);
-      onMarkNote(NOTES, value.noteId, SHARED_STATUS);
+      actions.dispatch(build.markNote(NOTES, value.noteId, SHARED_STATUS));
     }
   });
 
@@ -137,7 +132,7 @@
     event.preventDefault();
     const text = helpDraft.trim();
     if (text === '' || helpArtifact === undefined) return;
-    onSaveNote(HELP, text, cardId);
+    actions.saveNote(HELP, text, cardId);
     cancelHelp();
   }
 
@@ -227,7 +222,7 @@
     const tags = flagsFor(card);
     const next = tags.includes(flag) ? tags.filter((tag) => tag !== flag) : [...tags, flag];
     pendingFlags.set(card.noteId, next);
-    onFlagEntry(card.artifactId, card.noteId, next);
+    actions.dispatch(build.flagEntry(card.artifactId, card.noteId, next));
   }
 
   function startEditing(): void {
@@ -238,7 +233,7 @@
   function saveNext(): void {
     const text = nextDraft.trim();
     if (text === '') return;
-    onSaveNote(NEXT, text);
+    actions.saveNote(NEXT, text);
     nextDraft = '';
     editingNext = false;
     focusSaved = true;
@@ -291,7 +286,7 @@
                   data-note={card.noteId}
                   onclick={(event) => {
                     event.stopPropagation();
-                    onMarkNote(NOTES, card.noteId, SHARED_STATUS);
+                    actions.dispatch(build.markNote(NOTES, card.noteId, SHARED_STATUS));
                   }}
                 >
                   <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
@@ -348,7 +343,7 @@
                   data-testid="fifteen-help-delete"
                   onclick={(event) => {
                     event.stopPropagation();
-                    onDeleteNote(HELP, note.noteId);
+                    actions.dispatch(build.deleteNote(HELP, note.noteId));
                   }}
                 >
                   Remove
@@ -555,10 +550,12 @@
           composerArtifact={NOTES}
           {composerPlaceholder}
           emptyText={boardEmptyText}
-          onAdd={(text) => onSaveNote(NOTES, text)}
-          onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-          onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          onAdd={(text) => actions.saveNote(NOTES, text)}
+          onEdit={(card, text) =>
+            actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+          onMove={(card, x, y) =>
+            actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+          onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
         >
           {#snippet cardStrip(card)}
             {#if helpArtifact !== undefined}
@@ -602,10 +599,12 @@
                   aria-pressed={card.status === SHARED_STATUS}
                   onclick={(event) => {
                     event.stopPropagation();
-                    onMarkNote(
-                      card.artifactId,
-                      card.noteId,
-                      card.status === SHARED_STATUS ? null : SHARED_STATUS,
+                    actions.dispatch(
+                      build.markNote(
+                        card.artifactId,
+                        card.noteId,
+                        card.status === SHARED_STATUS ? null : SHARED_STATUS,
+                      ),
                     );
                   }}
                 >

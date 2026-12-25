@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { ResilientFlow } from '@libcon/agent-peer';
-  import type { SessionState } from '@libcon/engine';
+  import type { Clock, SequencedEvent, SessionState } from '@libcon/engine';
   import { exportLedgerJson, ledgerFileName } from '#lib/ledger.js';
   import {
     exportSessionJson,
@@ -17,9 +16,13 @@
   // and nothing here pretends a disabled button is security.
 
   interface Props {
-    readonly flow: ResilientFlow;
     /** The engine state, driven through a $state on the page so the export panel is reactive. */
     readonly sessionState: SessionState;
+    /** The event log, read when a JSON export is built. */
+    readonly events: () => readonly SequencedEvent[];
+    /** This browser's own peer id (the copy's viewer). */
+    readonly viewer: string;
+    readonly clock: Clock;
     readonly roomId: string;
     /** True when this device keeps a copy of this room (the room page's opt-in switch). */
     readonly historyOn: boolean;
@@ -33,8 +36,10 @@
   }
 
   let {
-    flow,
     sessionState,
+    events,
+    viewer,
+    clock,
     roomId,
     historyOn,
     savingAllowed,
@@ -50,7 +55,6 @@
   /** Captured when the text panel is first opened, so its "Exported" line stops moving. */
   let openedAt = $state<number | null>(null);
 
-  const viewer = $derived(flow.ownPeerId);
   const exportedAt = $derived(openedAt ?? sessionState.updatedAt);
   const markdown = $derived(
     exportSessionMarkdown({ roomId, state: sessionState, exportedAt, viewer }),
@@ -76,8 +80,8 @@
       exportSessionJson({
         roomId,
         state: sessionState,
-        events: flow.log,
-        exportedAt: Date.now(),
+        events: events(),
+        exportedAt: clock.now(),
         viewer,
       }),
       `${roomId}.session.json`,
@@ -86,7 +90,7 @@
   }
 
   function downloadLedger(): void {
-    const now = Date.now();
+    const now = clock.now();
     download(
       exportLedgerJson(sessionState, now),
       ledgerFileName(sessionState.string.title, now),
@@ -108,7 +112,7 @@
   }
 
   function rememberExportTime(): void {
-    if (openedAt === null) openedAt = Date.now();
+    if (openedAt === null) openedAt = clock.now();
   }
 
   /** Saving reports through the page's status; drop the last clipboard line so it shows. */

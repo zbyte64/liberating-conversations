@@ -29,16 +29,12 @@
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type BoardPoint, type SvgBoardApi } from './svg-board';
   import { inkOf } from './template';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onEditNote,
-    onMoveNote,
-    onDeleteNote,
-    onSetPosition,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const board = $derived(view.surface?.board);
@@ -115,12 +111,12 @@
     const value = pending[axis.id];
     const before = valueOf(mine, axis);
     if (positionId === undefined || value === undefined || value === before) return;
-    onSetPosition(positionId, axis.id, value);
+    actions.dispatch(build.setPosition(positionId, axis.id, value));
     if (before !== undefined) {
       const id = positionId;
       undo?.push({
         label: `Undo: move "${axisTitle(axis)}"`,
-        undo: () => onSetPosition(id, axis.id, before),
+        undo: () => actions.dispatch(build.setPosition(id, axis.id, before)),
       });
     }
   }
@@ -235,8 +231,9 @@
   function saveStatement(): void {
     const text = draft.trim();
     if (text === '' || statementId === undefined) return;
-    if (ownStatement !== undefined) onEditNote(statementId, ownStatement.noteId, text);
-    else onSaveNote(statementId, text);
+    if (ownStatement !== undefined)
+      actions.dispatch(build.editNote(statementId, ownStatement.noteId, text));
+    else actions.saveNote(statementId, text);
     draft = '';
     editing = false;
   }
@@ -750,10 +747,13 @@
                   emptyText="Write your first {board.label.toLowerCase()}."
                   composerPlaceholder="Write to {board.label}…"
                   composerArtifact={board.id}
-                  onAdd={(text) => onSaveNote(board.id, text)}
-                  onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-                  onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-                  onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+                  onAdd={(text) => actions.saveNote(board.id, text)}
+                  onEdit={(card, text) =>
+                    actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+                  onMove={(card, x, y) =>
+                    actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+                  onDelete={(card) =>
+                    actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
                 />
               </div>
             </section>

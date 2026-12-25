@@ -9,6 +9,7 @@ export default defineConfig({
       'packages/engine',
       'packages/agent-peer',
       'packages/structures',
+      'packages/examples',
       'packages/transport',
       'packages/mcp-bridge',
       'apps/web',

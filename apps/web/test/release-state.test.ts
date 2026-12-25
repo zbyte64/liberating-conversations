@@ -5,6 +5,7 @@
  * a release that revealed cards opens the step so later writes show at once.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession } from '@libcon/agent-peer';
 import type { FlowTransport } from '@libcon/engine';
@@ -44,7 +45,7 @@ function harvest(): { host: FlowSession; participant: FlowSession } {
   const sessions = room();
   sessions.host.start('1-2-4-all');
   // Two people: pairs and foursomes seat the whole room, so Next reaches the harvest.
-  sessions.host.advance();
+  sessions.host.command(build.advance());
   expect(sessions.host.view().stepId).toBe('all');
   return sessions;
 }
@@ -85,7 +86,7 @@ describe('the console release state (FlowContent C1)', () => {
   it('shows the wall status after a release, and reveals a later write without re-sealing it', () => {
     const { host, participant } = harvest();
     participant.saveNote('ideas', 'first held idea');
-    host.release('ideas');
+    host.command(build.release('ideas'));
     const released = host.view();
     expect(released.heldCounts['ideas']).toBe(0);
     expect(releaseState(released, 'ideas')).toMatchObject({
@@ -110,9 +111,9 @@ describe('the console release state (FlowContent C1)', () => {
   it('leaves author-only and running step-end artifacts out of heldArtifacts', () => {
     const troika = room();
     troika.host.start('troika-consulting');
-    troika.host.advance();
-    troika.host.advance();
-    troika.host.advance();
+    troika.host.command(build.advance());
+    troika.host.command(build.advance());
+    troika.host.command(build.advance());
     expect(troika.host.view().stepId).toBe('r1-consult');
     // Takeaways are `reveal: 'never'`; nothing else in the consult step waits for release.
     expect(troika.host.view().heldArtifacts).toEqual([]);
@@ -120,8 +121,8 @@ describe('the console release state (FlowContent C1)', () => {
 
     const lean = room();
     lean.host.start('lean-coffee');
-    lean.host.advance();
-    lean.host.advance();
+    lean.host.command(build.advance());
+    lean.host.command(build.advance());
     const view = lean.host.view();
     expect(view.stepId).toBe('vote');
     expect(view.sealed.map((entry) => entry.artifactId)).toContain('topic-dots');
@@ -132,7 +133,7 @@ describe('the console release state (FlowContent C1)', () => {
   it('re-enables after a zero-held release and a new seal', () => {
     const { host, participant } = harvest();
     // Releasing an empty artifact is a no-op: it does not lock the button or open the wall.
-    host.release('ideas');
+    host.command(build.release('ideas'));
     expect(releaseState(host.view(), 'ideas')).toMatchObject({
       count: 0,
       disabled: true,

@@ -4,12 +4,8 @@
   import type { Component } from 'svelte';
 
   import { iconClass, type IconRole } from '#lib/icon-roles';
-  import {
-    getPromptAnswers,
-    PROMPT_ANSWER_LABELS,
-    PROMPT_ANSWERS,
-    type PromptAnswer,
-  } from '#lib/prompt-answers';
+  import { PROMPT_ANSWER_LABELS, PROMPT_ANSWERS, type PromptAnswer } from '#lib/prompt-answers';
+  import { getRoomActions } from '#lib/room-actions';
   import { longPressTip } from '#lib/ui/tip';
 
   /**
@@ -30,7 +26,7 @@
 
   let { target, about, compact = false }: Props = $props();
 
-  const answers = getPromptAnswers();
+  const answers = getRoomActions();
   const tally = $derived(answers?.tally(target));
 
   const ICONS: Record<PromptAnswer, Component<LucideProps>> = {

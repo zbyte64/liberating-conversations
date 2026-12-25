@@ -28,19 +28,12 @@
   } from './spotlight';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import { longPressTip } from '#lib/ui/tip';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onEditNote,
-    onMoveNote,
-    onDeleteNote,
-    onMarkNote,
-    onSpotlight,
-    onTakeSeat,
-    onLeaveSeat,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const undo = getUndoContext();
 
@@ -174,9 +167,10 @@
     // Only the current question born in this structure is edited; a carried card is never
     // rewritten by saving the question.
     if (currentQuestion?.noteId !== undefined) {
-      if (currentQuestion.text !== text) onEditNote(questionId, currentQuestion.noteId, text);
+      if (currentQuestion.text !== text)
+        actions.dispatch(build.editNote(questionId, currentQuestion.noteId, text));
     } else {
-      onSaveNote(questionId, text);
+      actions.saveNote(questionId, text);
     }
   }
 
@@ -197,15 +191,15 @@
     if (own?.noteId !== undefined) {
       const previous = own.text;
       const noteId = own.noteId;
-      onEditNote('challenge', noteId, text);
+      actions.dispatch(build.editNote('challenge', noteId, text));
       if (previous !== text) {
         undo?.push({
           label: 'Undo: edit challenge',
-          undo: () => onEditNote('challenge', noteId, previous),
+          undo: () => actions.dispatch(build.editNote('challenge', noteId, previous)),
         });
       }
     } else {
-      onSaveNote('challenge', text);
+      actions.saveNote('challenge', text);
     }
     draft = null;
   }
@@ -214,29 +208,29 @@
     if (own?.noteId === undefined) return;
     const noteId = own.noteId;
     const before = own.status === 'ready' ? 'ready' : null;
-    onMarkNote('challenge', noteId, checked ? 'ready' : null);
+    actions.dispatch(build.markNote('challenge', noteId, checked ? 'ready' : null));
     undo?.push({
       label: 'Undo: ready',
-      undo: () => onMarkNote('challenge', noteId, before),
+      undo: () => actions.dispatch(build.markNote('challenge', noteId, before)),
     });
   }
 
   function tapSlot(round: number): void {
     if (picked === null) return;
     const before = view.spotlights.find((entry) => entry.round === round)?.client ?? null;
-    onSpotlight(round, { client: picked });
+    actions.dispatch(build.spotlight(round, { client: picked }));
     undo?.push({
       label: `Undo: slot ${round} pick`,
-      undo: () => onSpotlight(round, { client: before }),
+      undo: () => actions.dispatch(build.spotlight(round, { client: before })),
     });
     picked = null;
   }
 
   function clearSlot(round: number, previous: string): void {
-    onSpotlight(round, { client: null });
+    actions.dispatch(build.spotlight(round, { client: null }));
     undo?.push({
       label: `Undo: slot ${round} client`,
-      undo: () => onSpotlight(round, { client: previous }),
+      undo: () => actions.dispatch(build.spotlight(round, { client: previous })),
     });
   }
 
@@ -262,11 +256,11 @@
     if (next.length === 0 || next.length > 3) return;
     sent = next;
     const round = stage.round;
-    onSpotlight(round, { consultants: next });
+    actions.dispatch(build.spotlight(round, { consultants: next }));
     if (before.length > 0) {
       undo?.push({
         label: `Undo: consultant ${nameOf(peer)}`,
-        undo: () => onSpotlight(round, { consultants: [...before] }),
+        undo: () => actions.dispatch(build.spotlight(round, { consultants: [...before] })),
       });
     }
   }
@@ -280,10 +274,10 @@
   function chooseClient(peer: string): void {
     if (!facilitating || stage.round <= 0) return;
     const before = client ?? null;
-    onSpotlight(stage.round, { client: peer });
+    actions.dispatch(build.spotlight(stage.round, { client: peer }));
     undo?.push({
       label: `Undo: client ${nameOf(peer)}`,
-      undo: () => onSpotlight(stage.round, { client: before }),
+      undo: () => actions.dispatch(build.spotlight(stage.round, { client: before })),
     });
   }
 </script>
@@ -367,10 +361,16 @@
         audience={audience?.audience}
         audienceLabel={audience?.label}
         {emptyText}
-        onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
-        onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
-        onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
-        onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
+        onAdd={readOnly ? undefined : (text) => actions.saveNote(artifactId, text)}
+        onEdit={readOnly
+          ? undefined
+          : (card, text) => actions.dispatch(build.editNote(artifactId, card.noteId, text))}
+        onMove={readOnly
+          ? undefined
+          : (card, x, y) => actions.dispatch(build.moveNote(artifactId, card.noteId, x, y))}
+        onDelete={readOnly
+          ? undefined
+          : (card) => actions.dispatch(build.deleteNote(artifactId, card.noteId))}
       />
     </div>
   </section>
@@ -544,7 +544,7 @@
                   class="btn btn-xs"
                   data-testid="free-seat"
                   data-peer={chair.peer}
-                  onclick={() => onLeaveSeat(chair.peer)}
+                  onclick={() => actions.dispatch(build.leaveSeat(chair.peer))}
                 >
                   Free seat
                 </button>
@@ -569,7 +569,7 @@
           type="button"
           class="btn btn-sm min-h-[2.75rem] self-center"
           data-testid="leave-seat"
-          onclick={() => onLeaveSeat()}
+          onclick={() => actions.dispatch(build.leaveSeat())}
         >
           Leave seat
         </button>
@@ -579,7 +579,7 @@
           class="btn btn-primary btn-sm min-h-[2.75rem] self-center"
           data-testid="take-seat"
           disabled={!seatState.canTake}
-          onclick={() => onTakeSeat()}
+          onclick={() => actions.dispatch(build.takeSeat())}
         >
           Take seat
         </button>

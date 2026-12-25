@@ -2,6 +2,10 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import { nodeCountsLabel, nodeStateLabel } from '#lib/room/cohort-state';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * The facilitator's cohort overview: one row per node in the span (step, members, state and
@@ -11,8 +15,6 @@
    */
   interface Props {
     readonly view: FlowView;
-    readonly onCloseNode: (nodeId: string) => void;
-    readonly onMoveOn: () => void;
     /** Present in the compact console; omitted in the sheet, which has its own Finish button. */
     readonly onFinish?: () => void;
     readonly compact?: boolean;
@@ -20,7 +22,7 @@
     readonly prefix?: string;
   }
 
-  let { view, onCloseNode, onMoveOn, onFinish, compact = false, prefix = '' }: Props = $props();
+  let { view, onFinish, compact = false, prefix = '' }: Props = $props();
 
   const cohort = $derived(view.cohort);
   const lastStepId = $derived(view.structureSteps.at(-1)?.id);
@@ -35,12 +37,12 @@
 
   function closeNode(nodeId: string, event: MouseEvent): void {
     if (event.detail > 1) return;
-    onCloseNode(nodeId);
+    actions.dispatch(build.closeGate(nodeId));
   }
 
   function moveOn(event: MouseEvent): void {
     if (event.detail > 1) return;
-    onMoveOn();
+    actions.dispatch(build.advance());
   }
 
   function finish(event: MouseEvent): void {

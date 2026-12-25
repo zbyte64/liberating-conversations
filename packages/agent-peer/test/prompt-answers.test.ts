@@ -3,6 +3,7 @@
  * viewer's own answer, never who gave which answer.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession } from '../src/flow-session.js';
 
@@ -57,8 +58,8 @@ describe('FlowView.promptAnswers', () => {
     host.start('1-2-4-all');
     expect(host.view().promptAnswers).toEqual([]);
 
-    p1.answerPrompt('step', 'agree');
-    p2.answerPrompt('step', 'heart');
+    p1.command(build.answerPrompt('step', 'agree'));
+    p2.command(build.answerPrompt('step', 'heart'));
     expect(p1.view().promptAnswers).toEqual([
       {
         target: 'step',
@@ -77,11 +78,11 @@ describe('FlowView.promptAnswers', () => {
     // No view names an answerer.
     expect(JSON.stringify(p1.view().promptAnswers)).not.toMatch(/p1|p2|host/);
 
-    p1.answerPrompt('step', 'unsure');
+    p1.command(build.answerPrompt('step', 'unsure'));
     expect(p2.view().promptAnswers[0]).toMatchObject({
       counts: { agree: 0, unsure: 1, disagree: 0, heart: 1 },
     });
-    p2.answerPrompt('step', null);
+    p2.command(build.answerPrompt('step', null));
     expect(p1.view().promptAnswers[0]).toMatchObject({
       counts: { agree: 0, unsure: 1, disagree: 0, heart: 0 },
     });
@@ -93,15 +94,15 @@ describe('FlowView.promptAnswers', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('1-2-4-all');
-    p1.answerPrompt('step', 'agree');
-    p1.answerPrompt('zone:pair-a', 'disagree');
+    p1.command(build.answerPrompt('step', 'agree'));
+    p1.command(build.answerPrompt('zone:pair-a', 'disagree'));
     expect(p1.view().promptAnswers.map((entry) => entry.target)).toEqual(['step', 'zone:pair-a']);
     expect(p1.view().promptAnswers[1]).toEqual({
       target: 'zone:pair-a',
       counts: { agree: 0, unsure: 0, disagree: 1, heart: 0 },
       mine: 'disagree',
     });
-    host.advance();
+    host.command(build.advance());
     expect(p1.view().promptAnswers).toEqual([]);
   });
 });

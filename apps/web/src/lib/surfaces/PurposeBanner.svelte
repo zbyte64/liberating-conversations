@@ -3,8 +3,12 @@
   // the worst result (Creative Destruction) or the challenge (25/10). Shown only when the step
   // declares it. The facilitator can set it, and can edit or clear a value that arrived
   // carried from an earlier structure; everyone else waits or reads it.
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
+
+  const actions = useRoomActions();
 
   type Props = Pick<SurfaceProps, 'view'> & {
     /** The artifact id of the pinned card (`purpose`, `worst`, `challenge`, `role`). */
@@ -22,9 +26,8 @@
     /** What everyone else reads while the facilitator has not written it yet. */
     waiting: string;
     saveLabel: string;
-    onSave: (text: string) => void;
-    onEdit?: (noteId: string, text: string) => void;
-    onDelete?: (noteId: string) => void;
+    /** Offer the Clear control for carried cards (off where a card is not this person's to clear). */
+    clearable?: boolean;
   };
 
   let {
@@ -37,9 +40,7 @@
     prompt,
     waiting,
     saveLabel,
-    onSave,
-    onEdit,
-    onDelete,
+    clearable = true,
   }: Props = $props();
 
   const declared = $derived(pinnedArtifact || (view.surface?.artifacts ?? []).includes(artifactId));
@@ -57,8 +58,11 @@
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    if (pinned?.noteId !== undefined && onEdit !== undefined) onEdit(pinned.noteId, text);
-    else onSave(text);
+    if (pinned?.noteId !== undefined) {
+      actions.dispatch(build.editNote(artifactId, pinned.noteId, text));
+    } else {
+      actions.saveNote(artifactId, text);
+    }
     draft = '';
     editing = false;
   }
@@ -75,7 +79,7 @@
 
   function clear(): void {
     for (const value of candidates) {
-      if (value.noteId !== undefined) onDelete?.(value.noteId);
+      if (value.noteId !== undefined) actions.dispatch(build.deleteNote(artifactId, value.noteId));
     }
     draft = '';
     editing = false;
@@ -131,7 +135,7 @@
         </article>
         {#if canEdit}
           <div class="purpose-actions">
-            {#if onEdit !== undefined && pinned.noteId !== undefined}
+            {#if pinned.noteId !== undefined}
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
@@ -141,7 +145,7 @@
                 Edit
               </button>
             {/if}
-            {#if onDelete !== undefined && candidates.length > 0}
+            {#if clearable && candidates.length > 0}
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"

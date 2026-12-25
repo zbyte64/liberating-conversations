@@ -14,11 +14,14 @@
   import { audienceCue } from '#lib/surfaces/audience';
   import { rungMark, rungStates } from '#lib/surfaces/ladder';
   import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onVote }: Props =
-    $props();
+  let { view, ownPeerId }: Props = $props();
 
   const states = $derived(rungStates(view.stepIndex, view.stepCount));
 
@@ -89,12 +92,14 @@
   /** A dot on a card — or the same gesture taking it back (the engine's one rule). */
   function castDot(card: BoardCard): void {
     if (votesId === undefined || (takeBackLocked && myDot(card))) return;
-    onVote({
-      artifactId: votesId,
-      forOwner: card.owner,
-      forId: card.artifactId,
-      noteFor: card.noteId,
-    });
+    actions.dispatch(
+      build.vote({
+        artifactId: votesId,
+        forOwner: card.owner,
+        forId: card.artifactId,
+        noteFor: card.noteId,
+      }),
+    );
   }
 
   const rungLabel = (stepId: string): string => rungMark(view.structureSteps, stepId);
@@ -124,10 +129,10 @@
       testId="ladder-board"
       composerArtifact={notesId}
       emptyText="Write your first note: it travels with you up the ladder."
-      onAdd={(text) => onSaveNote(notesId, text)}
-      onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-      onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-      onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+      onAdd={(text) => actions.saveNote(notesId, text)}
+      onEdit={(card, text) => actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+      onMove={(card, x, y) => actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+      onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
       dotCount={votesId ? dotCount : undefined}
       myDot={votesId ? myDot : undefined}
       onDot={votesId ? castDot : undefined}

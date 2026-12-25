@@ -4,6 +4,7 @@
  * the contract that broke.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
@@ -687,7 +688,7 @@ describe('MCP resources redact what an agent may not read', () => {
       await peer.waitFor(() =>
         peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
       );
-      hostFlow.startString(planForStructure('1-2-4-all'));
+      hostFlow.command(build.startString(planForStructure('1-2-4-all')));
       await peer.waitFor(() => peer.view.stepId === 'solo');
       hostFlow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away' });
       await until(() => hostFlow?.state.artifacts.some((value) => value.text === 'kept away'));
@@ -730,7 +731,7 @@ describe('MCP resources redact what an agent may not read', () => {
       const before = await client.readResource({ uri: 'libcon://artifacts' });
       expect(resourceText(before.contents)).toContain('artifacts');
 
-      host.flow.kick(peer.peerId);
+      host.flow.command(build.kick(peer.peerId));
       await peer.waitFor(() => peer.removed);
       for (const uri of ['libcon://session', 'libcon://artifacts', 'libcon://catalog']) {
         await expect(client.readResource({ uri })).rejects.toThrow(/removed this agent/);
@@ -909,7 +910,7 @@ describe('MCP progress projection and reach ledger', () => {
       await peer.waitFor(() =>
         peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
       );
-      host.flow.startString(planForStructure('1-2-4-all'));
+      host.flow.command(build.startString(planForStructure('1-2-4-all')));
       await peer.waitFor(() => peer.view.stepId === 'solo');
       host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away secret' });
       await until(() =>

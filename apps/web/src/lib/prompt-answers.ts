@@ -2,12 +2,10 @@
  * One-tap answers on prompt cards (ADR 0056): agree, not sure, disagree, love it. One answer per
  * person per prompt card, changeable or withdrawn; the room sees counts, never names.
  *
- * The room page provides the context from its FlowView and the `answerPrompt` command, so any
- * prompt card on any surface reads the same tally without threading props. Absent context, a
- * prompt card shows no answers (a summary, a guest page, a test).
+ * The room page provides the tally and the `answerPrompt` command through its RoomActions
+ * context, so any prompt card on any surface reads the same tally without threading props.
+ * Absent context, a prompt card shows no answers (a summary, a guest page, a test).
  */
-
-import { getContext, setContext } from 'svelte';
 
 export type PromptAnswer = 'agree' | 'unsure' | 'disagree' | 'heart';
 
@@ -38,20 +36,3 @@ export const EMPTY_TALLY: PromptAnswerTally = Object.freeze({
   counts: Object.freeze({ agree: 0, unsure: 0, disagree: 0, heart: 0 }),
   mine: null,
 });
-
-export interface PromptAnswerContext {
-  /** The running step's tally for one prompt card. */
-  tally(target: string): PromptAnswerTally;
-  /** Give, change or (with `null`) withdraw this person's answer on one prompt card. */
-  answer(target: string, answer: PromptAnswer | null): void;
-}
-
-const KEY = Symbol('prompt-answers');
-
-export function setPromptAnswers(context: PromptAnswerContext): void {
-  setContext(KEY, context);
-}
-
-export function getPromptAnswers(): PromptAnswerContext | undefined {
-  return getContext<PromptAnswerContext | undefined>(KEY);
-}
