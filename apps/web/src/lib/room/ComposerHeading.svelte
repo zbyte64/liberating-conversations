@@ -3,16 +3,19 @@
 
   /**
    * The composer's heading: a segmented choice when a step asks for more than one kind of
-   * writing, else the artifact's label, then any note about who may write here.
+   * writing, else the artifact's label unless the board already heads it (the field keeps it as
+   * its name), then any note about who may write here.
    */
   interface Props {
     readonly artifact: ArtifactView;
     readonly declared: readonly ArtifactView[];
     readonly writerLabel: string | undefined;
+    /** True when the artifact's own head on the board already shows its label. */
+    readonly headed: boolean;
     chosen: string | null;
   }
 
-  let { artifact, declared, writerLabel, chosen = $bindable() }: Props = $props();
+  let { artifact, declared, writerLabel, headed, chosen = $bindable() }: Props = $props();
 </script>
 
 {#if declared.length > 1}
@@ -37,7 +40,7 @@
       </button>
     {/each}
   </div>
-{:else}
+{:else if !headed}
   <h3 class="label-caps opacity-80">{artifact.label}</h3>
 {/if}
 {#if writerLabel !== undefined}

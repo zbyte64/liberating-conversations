@@ -89,7 +89,10 @@ export function inlineAnswerIds(
 /** One artifact kind of the step: its stickies under one shared prompt head. */
 export interface ArtifactGroup {
   readonly artifactId: string;
-  /** The step's own label for the artifact ("My answer", "What the room said"). */
+  /**
+   * The head's label: the step's own label ("What the room said"), or its neutral form
+   * (`groupLabelOf`) once the stack holds more than one person's stickies.
+   */
   readonly label: string;
   /** Every shown value but the person's own inline answer, with its strip identity. */
   readonly values: readonly { readonly artifact: ArtifactView; readonly key: string }[];
@@ -101,6 +104,21 @@ export interface ArtifactGroup {
   readonly own?: ArtifactView;
   /** How many notes the head counts. */
   readonly count: number;
+}
+
+/**
+ * The label of a head over several people's stickies. Labels are written from the author's
+ * side ("My answer", "Our plan"), so the head drops the first person, the same rule the view
+ * applies to somebody else's value: "My answer" heads everybody's stickies as "Answer". A label
+ * with no first person ("Check-in", "What the room said") is already neutral.
+ */
+export function groupLabelOf(label: string): string {
+  const rest = label.startsWith('My ')
+    ? label.slice(3)
+    : label.startsWith('Our ')
+      ? label.slice(4)
+      : '';
+  return rest === '' ? label : `${rest[0]?.toUpperCase()}${rest.slice(1)}`;
 }
 
 /**
@@ -157,9 +175,11 @@ export function artifactGroups(
         : [],
     );
     if (values.length === 0 && mine === undefined) continue;
+    const owners = new Set(values.map((value) => value.artifact.owner));
+    if (mine !== undefined) owners.add(mine.owner);
     groups.push({
       artifactId,
-      label: here.declarationLabel,
+      label: owners.size > 1 ? groupLabelOf(here.declarationLabel) : here.declarationLabel,
       values,
       ...(mine !== undefined ? { own: mine } : {}),
       count:
