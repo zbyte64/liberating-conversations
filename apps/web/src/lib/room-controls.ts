@@ -80,7 +80,7 @@ export interface RoomControls {
   inviteGuest(name: string, artifactId: string, readBack?: GuestReadBack): void;
   /** Accept or reject a proposed string, and adopt an accepted pre-start string as the draft. */
   decideProposal(decision: 'acceptProposal' | 'rejectProposal', proposalId: string): void;
-  /** The opt-in session restore, remembered per room in localStorage. */
+  /** The opt-in session restore, remembered per room on this device. */
   setKeepCopy(on: boolean): void;
   /** Save the finished session to this device's history. */
   saveHistory(): Promise<void> | void;

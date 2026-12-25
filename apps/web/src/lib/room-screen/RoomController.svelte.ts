@@ -422,7 +422,8 @@ export class RoomController implements RoomControls {
       ownName: this.#session.state.name,
       context: this.#rejoinContext(),
       owner: this.isHost,
-      stores: { localStorage: env.localStorage },
+      stores: { localStorage: env.localStorage, sessionStorage: env.sessionStorage },
+      ownerStore: env.ownerStore,
       ...(env.roomKey !== null ? { roomKey: env.roomKey } : {}),
     } satisfies AttachOptions);
     const created = attached.flow;
@@ -659,7 +660,7 @@ export class RoomController implements RoomControls {
     this.adoptedDraft = { draft, message };
   }
 
-  /** The opt-in session restore, remembered per room in localStorage. */
+  /** The opt-in session restore, remembered per room in device storage. */
   setKeepCopy(next: boolean): void {
     this.#history.setKeepCopy(next);
   }

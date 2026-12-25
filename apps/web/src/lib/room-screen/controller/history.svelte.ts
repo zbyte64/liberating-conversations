@@ -72,7 +72,7 @@ export class SessionHistory {
     }
   }
 
-  /** The opt-in session restore, remembered per room in localStorage. */
+  /** The opt-in session restore, remembered per room in device storage. */
   setKeepCopy(next: boolean): void {
     this.restoreOn = next;
     const env = this.#environment;

@@ -1,7 +1,7 @@
 import { seatHash } from '@libcon/engine';
 
 /**
- * One seat, one tab (ADR 0033 rule 6). The seat secret lives in localStorage, so every tab of
+ * One seat, one tab (ADR 0033 rule 6). The seat secret lives in browser storage, so every tab of
  * one browser can hold the same seat. A tab that takes the seat says so on a BroadcastChannel
  * for the room; a tab already holding that seat hears it and is displaced: it stops talking to
  * the room and says the room is open in another tab. The newer tab keeps the seat.
