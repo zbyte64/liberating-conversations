@@ -2,15 +2,17 @@
   import { onMount } from 'svelte';
 
   import { DEVICES, THEME_LABELS, type DeviceId, type ThemeId } from './screen-id.js';
-  import { pinTargetAt } from './pin-target.js';
+  import { boardScrollOf, pinTargetAt } from './pin-target.js';
   import { SEVERITY_CLASS } from './pin-style.js';
-  import type { FeedbackPin } from './feedback.js';
+  import type { BoardScroll, FeedbackPin, PinRect } from './feedback.js';
 
   interface PinPoint {
     readonly x: number;
     readonly y: number;
     readonly selector: string;
     readonly text: string;
+    readonly rect: PinRect | undefined;
+    readonly board: BoardScroll | undefined;
   }
 
   interface PendingPin {
@@ -33,6 +35,8 @@
     readonly highlighted: boolean;
     readonly copied: boolean;
     readonly onpin: (point: PinPoint) => void;
+    /** Start a whole-screen pin, with the frame's board scroll at that moment. */
+    readonly onscreenpin: (board: BoardScroll | undefined) => void;
     readonly oncopy: (screenId: string) => void;
   }
 
@@ -50,8 +54,11 @@
     highlighted,
     copied,
     onpin,
+    onscreenpin,
     oncopy,
   }: Props = $props();
+
+  const screenPins = $derived(pins.filter((pin) => pin.scope === 'screen'));
 
   const dims = $derived(DEVICES[device]);
   const scale = $derived(previewWidth / dims.width);
@@ -91,8 +98,16 @@
     const clientY = event.detail === 0 ? rect.top + rect.height / 2 : event.clientY;
     const x = Math.min(dims.width - 1, Math.max(0, Math.round((clientX - rect.left) / scale)));
     const y = Math.min(dims.height - 1, Math.max(0, Math.round((clientY - rect.top) / scale)));
-    const target = pinTargetAt(iframeEl?.contentDocument, x, y);
-    onpin({ x, y, selector: target.selector, text: target.text });
+    const frameDocument = iframeEl?.contentDocument;
+    const target = pinTargetAt(frameDocument, x, y);
+    onpin({
+      x,
+      y,
+      selector: target.selector,
+      text: target.text,
+      rect: target.rect,
+      board: boardScrollOf(frameDocument),
+    });
   }
 </script>
 
@@ -112,10 +127,29 @@
     >
       {copied ? 'Copied!' : screenId}
     </button>
-    <span class="text-[11px] leading-4 text-base-content/60">
-      {viewerLabel} · {dims.label}
-      {dims.width}×{dims.height} · {THEME_LABELS[theme]}
-    </span>
+    <div class="flex items-center gap-1.5">
+      <span class="text-[11px] leading-4 text-base-content/60">
+        {viewerLabel} · {dims.label}
+        {dims.width}×{dims.height} · {THEME_LABELS[theme]}
+      </span>
+      {#each screenPins as pin (pin.id)}
+        <span
+          class="badge badge-xs {SEVERITY_CLASS[pin.severity]}"
+          title={`Whole-screen pin #${pin.number} (${pin.severity}): ${pin.comment}`}
+        >
+          #{pin.number}
+        </span>
+      {/each}
+      <button
+        type="button"
+        class="btn ml-auto btn-ghost btn-xs"
+        title="Comment on this whole screen, with no pin position"
+        data-testid="screen-pin-add"
+        onclick={() => onscreenpin(boardScrollOf(iframeEl?.contentDocument))}
+      >
+        Screen note
+      </button>
+    </div>
   </div>
 
   <div
@@ -149,17 +183,19 @@
 
     <div class="pointer-events-none absolute inset-0 z-10">
       {#each pins as pin (pin.id)}
-        <span
-          class="absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[10px] leading-none font-bold ring-2 ring-base-100 {SEVERITY_CLASS[
-            pin.severity
-          ]} {activePinId === pin.id ? 'outline-2 outline-offset-1 outline-accent' : ''}"
-          style:left={`${pin.x * scale}px`}
-          style:top={`${pin.y * scale}px`}
-          title={`Pin #${pin.number} (${pin.severity})${pin.comment ? `: ${pin.comment}` : ''}`}
-          aria-label={`Pin #${pin.number} (${pin.severity})`}
-        >
-          {pin.number}
-        </span>
+        {#if pin.scope !== 'screen'}
+          <span
+            class="absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-[10px] leading-none font-bold ring-2 ring-base-100 {SEVERITY_CLASS[
+              pin.severity
+            ]} {activePinId === pin.id ? 'outline-2 outline-offset-1 outline-accent' : ''}"
+            style:left={`${pin.x * scale}px`}
+            style:top={`${pin.y * scale}px`}
+            title={`Pin #${pin.number} (${pin.severity})${pin.comment ? `: ${pin.comment}` : ''}`}
+            aria-label={`Pin #${pin.number} (${pin.severity})`}
+          >
+            {pin.number}
+          </span>
+        {/if}
       {/each}
       {#if pending}
         <span

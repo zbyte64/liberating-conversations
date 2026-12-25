@@ -11,6 +11,8 @@ import {
 } from './feedback.js';
 
 export const PIN_STORAGE_KEY = 'libcon.gallery.pins';
+/** The review's general notes: one prose string for the whole review. */
+export const REVIEW_NOTES_STORAGE_KEY = 'libcon.gallery.notes';
 
 export type PinMap = Readonly<Record<string, readonly FeedbackPin[]>>;
 
@@ -19,22 +21,57 @@ export interface PinStorage {
   setItem(key: string, value: string): void;
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isRect(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const rect = value as Record<string, unknown>;
+  return (
+    isFiniteNumber(rect['x']) &&
+    isFiniteNumber(rect['y']) &&
+    isFiniteNumber(rect['width']) &&
+    isFiniteNumber(rect['height'])
+  );
+}
+
+function isBoard(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const board = value as Record<string, unknown>;
+  return (
+    isFiniteNumber(board['scrollTop']) &&
+    isFiniteNumber(board['scrollHeight']) &&
+    isFiniteNumber(board['clientHeight'])
+  );
+}
+
+/**
+ * Stored pins are the reviewer's data: pins saved before `scope`, `rect` or `board` existed
+ * still load, so those fields are optional here. Anything present must be well formed.
+ */
 function isPin(value: unknown): value is FeedbackPin {
   if (value === null || typeof value !== 'object') return false;
   const pin = value as Record<string, unknown>;
-  return (
+  const base =
     typeof pin['id'] === 'string' &&
     typeof pin['screenId'] === 'string' &&
     typeof pin['number'] === 'number' &&
-    typeof pin['x'] === 'number' &&
-    typeof pin['y'] === 'number' &&
-    typeof pin['selector'] === 'string' &&
-    typeof pin['text'] === 'string' &&
     typeof pin['comment'] === 'string' &&
     typeof pin['severity'] === 'string' &&
     (PIN_SEVERITIES as readonly string[]).includes(pin['severity']) &&
     (pin['tag'] === undefined ||
-      (typeof pin['tag'] === 'string' && (PIN_TAGS as readonly string[]).includes(pin['tag'])))
+      (typeof pin['tag'] === 'string' && (PIN_TAGS as readonly string[]).includes(pin['tag']))) &&
+    (pin['board'] === undefined || isBoard(pin['board']));
+  if (!base) return false;
+  if (pin['scope'] === 'screen') return true;
+  return (
+    pin['scope'] === undefined &&
+    typeof pin['x'] === 'number' &&
+    typeof pin['y'] === 'number' &&
+    typeof pin['selector'] === 'string' &&
+    typeof pin['text'] === 'string' &&
+    (pin['rect'] === undefined || isRect(pin['rect']))
   );
 }
 
@@ -65,6 +102,26 @@ export function savePinMap(pins: PinMap, storage: PinStorage | null | undefined)
     storage.setItem(PIN_STORAGE_KEY, JSON.stringify(pins));
   } catch {
     // Storage may be unavailable or full; the in-memory pins stay usable for this visit.
+  }
+}
+
+/** Load the review's general notes; empty when none are stored or storage is unreadable. */
+export function loadReviewNotes(storage: PinStorage | null | undefined): string {
+  if (!storage) return '';
+  try {
+    return storage.getItem(REVIEW_NOTES_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** Persist the review's general notes. */
+export function saveReviewNotes(notes: string, storage: PinStorage | null | undefined): void {
+  if (!storage) return;
+  try {
+    storage.setItem(REVIEW_NOTES_STORAGE_KEY, notes);
+  } catch {
+    // Storage may be unavailable or full; the notes stay in the textarea for this visit.
   }
 }
 

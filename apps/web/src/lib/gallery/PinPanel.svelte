@@ -1,15 +1,30 @@
 <script module lang="ts">
-  import type { PinSeverity as DraftSeverity, PinTag as DraftTag } from './feedback.js';
+  import type {
+    BoardScroll,
+    PinRect,
+    PinSeverity as DraftSeverity,
+    PinTag as DraftTag,
+  } from './feedback.js';
+
+  /** Where a pin sits: a point on the frame, or the whole screen. */
+  export type PinPlace =
+    | { readonly scope: 'screen'; readonly board?: BoardScroll }
+    | {
+        readonly scope?: never;
+        readonly x: number;
+        readonly y: number;
+        readonly selector: string;
+        readonly text: string;
+        readonly rect?: PinRect;
+        readonly board?: BoardScroll;
+      };
 
   /** The pinned form's editable values, for a new pin or an existing one. */
   export interface PinDraft {
     readonly id: string | null;
     readonly screenId: string;
     readonly number: number;
-    readonly x: number;
-    readonly y: number;
-    readonly selector: string;
-    readonly text: string;
+    readonly place: PinPlace;
     readonly comment: string;
     readonly severity: DraftSeverity;
     readonly tag: DraftTag | '';
@@ -22,6 +37,7 @@
   import {
     PIN_SEVERITIES,
     PIN_TAGS,
+    describeBoard,
     groupFeedback,
     type FeedbackPin,
     type PinSeverity,
@@ -32,6 +48,9 @@
 
   interface Props {
     readonly pins: readonly FeedbackPin[];
+    /** The review's general notes, exported before every screen. */
+    readonly notes: string;
+    readonly onnotes: (notes: string) => void;
     readonly draft: PinDraft | null;
     readonly onsave: (values: {
       readonly comment: string;
@@ -44,7 +63,7 @@
     readonly onjump: (pin: FeedbackPin) => void;
   }
 
-  let { pins, draft, onsave, oncancel, onedit, ondelete, onjump }: Props = $props();
+  let { pins, notes, onnotes, draft, onsave, oncancel, onedit, ondelete, onjump }: Props = $props();
 
   const groups = $derived(groupFeedback(pins));
 
@@ -60,7 +79,9 @@
     const key =
       current === null
         ? ''
-        : `${current.id ?? 'new'}|${current.screenId}|${current.number}|${current.x},${current.y}`;
+        : `${current.id ?? 'new'}|${current.screenId}|${current.number}|${
+            current.place.scope === 'screen' ? 'screen' : `${current.place.x},${current.place.y}`
+          }`;
     if (key === lastDraftKey) return;
     lastDraftKey = key;
     if (current === null) return;
@@ -81,6 +102,19 @@
   }
 </script>
 
+{#snippet placeLine(place: PinPlace)}
+  {#if place.scope === 'screen'}
+    Whole screen
+  {:else}
+    @ {place.x},{place.y}
+    {#if place.selector}→ {place.selector}{/if}
+    {#if place.text}“{place.text}”{/if}
+    {#if place.rect}· element {place.rect.x},{place.rect.y}
+      {place.rect.width}×{place.rect.height}{/if}
+  {/if}
+  {#if place.board}· {describeBoard(place.board)}{/if}
+{/snippet}
+
 <aside
   class="flex min-h-0 flex-col gap-3 overflow-y-auto border-t border-base-300 bg-base-200/40 p-3 md:h-full md:w-80 md:shrink-0 md:border-t-0 md:border-l"
   aria-label="Feedback pins"
@@ -92,6 +126,22 @@
       {pins.length} pin{pins.length === 1 ? '' : 's'}
     </span>
   </div>
+
+  <label class="flex flex-col gap-1 text-xs">
+    General notes
+    <textarea
+      class="textarea textarea-bordered textarea-sm w-full"
+      rows="3"
+      placeholder="How the review went as a whole: patterns, flows, anything not tied to one screen."
+      value={notes}
+      oninput={(event) => onnotes(event.currentTarget.value)}
+      data-testid="review-notes"></textarea>
+  </label>
+  <p class="text-[11px] leading-4 opacity-70" data-testid="export-help">
+    Export writes markdown and JSON: general notes first, then each screen with its step, viewer
+    persona and frame URL. A pin records its spot, the element's selector, text and box, and how far
+    the frame's board was scrolled. Screen note comments on a whole screen.
+  </p>
 
   {#if draft}
     <form
@@ -114,11 +164,7 @@
         </button>
       </div>
       <p class="font-mono text-[11px] break-all opacity-70">{draft.screenId}</p>
-      <p class="text-[11px] break-words opacity-70">
-        @ {draft.x},{draft.y}
-        {#if draft.selector}→ {draft.selector}{/if}
-        {#if draft.text}“{draft.text}”{/if}
-      </p>
+      <p class="text-[11px] break-words opacity-70">{@render placeLine(draft.place)}</p>
 
       <label class="flex flex-col gap-1 text-xs">
         Comment
@@ -183,6 +229,12 @@
         {#each group.screens as screen (screen.screenId)}
           <div class="flex flex-col gap-1.5">
             <p class="font-mono text-[11px] break-all opacity-70">{screen.screenId}</p>
+            {#if screen.stepTitle || screen.viewer.name}
+              <p class="text-[11px] opacity-60">
+                {screen.stepTitle}{screen.stepTitle && screen.viewer.name ? ' · ' : ''}{screen
+                  .viewer.name}
+              </p>
+            {/if}
             {#each screen.pins as pin (pin.id)}
               <article
                 class="flex flex-col gap-1 rounded-lg border border-base-300 bg-base-100 p-2 text-sm"
@@ -225,11 +277,7 @@
                   </span>
                 </div>
                 <p data-testid="pin-item-comment">{pin.comment}</p>
-                <p class="font-mono text-[11px] break-all opacity-60">
-                  @ {pin.x},{pin.y}
-                  {#if pin.selector}→ {pin.selector}{/if}
-                  {#if pin.text}“{pin.text}”{/if}
-                </p>
+                <p class="font-mono text-[11px] break-all opacity-60">{@render placeLine(pin)}</p>
               </article>
             {/each}
           </div>
