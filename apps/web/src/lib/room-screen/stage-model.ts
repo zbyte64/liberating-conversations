@@ -2,6 +2,7 @@ import { announcementOf, type FlowView } from '@libcon/agent-peer';
 import { formatRemaining, type StepPlan, type StructurePlan } from '@libcon/engine';
 import { isCustomStructureId } from '@libcon/structures';
 
+import { inlineAnswerIds } from '#lib/artifact-panels/helpers';
 import type { IconRole } from '#lib/icon-roles';
 import { liveRemaining } from '#lib/live-timer';
 import { waitingLine } from '#lib/room/cohort-state';
@@ -141,6 +142,8 @@ export interface StageModel {
   readonly structure: StructurePlan | undefined;
   readonly currentPlanStep: StepPlan | undefined;
   readonly stepVisibility: 'all' | 'group' | 'agents-excluded';
+  /** Artifacts each person writes on their own sticky (`inlineAnswerIds`): never docked. */
+  readonly inlineAnswers: ReadonlySet<string>;
   readonly pinnedRole: ArtifactView | undefined;
   readonly nextUp: StageNextUp | undefined;
   readonly facilitatorGuide: StageFacilitatorGuide | undefined;
@@ -190,6 +193,8 @@ export function stageModel(input: StageModelInput): StageModel {
 
   const surfaceName = view?.surface?.component;
   const hasSurface = surfaceName !== undefined && isSurfaceComponent(surfaceName);
+  /** One-answer notes written on the person's own sticky take no docked composer. */
+  const inlineAnswers = view ? inlineAnswerIds(view.artifacts, view.routing, view.choices) : null;
   const showComposer =
     view !== null &&
     !hasSurface &&
@@ -197,6 +202,7 @@ export function stageModel(input: StageModelInput): StageModel {
     view.artifacts.some(
       (artifact) =>
         artifact.artifactId !== pinnedRole?.artifactId &&
+        inlineAnswers?.has(artifact.artifactId) !== true &&
         (artifact.kind === 'notes' || artifact.kind === 'commitment' || artifact.kind === 'list'),
     );
 
@@ -483,6 +489,7 @@ export function stageModel(input: StageModelInput): StageModel {
     structure,
     currentPlanStep,
     stepVisibility,
+    inlineAnswers: inlineAnswers ?? new Set(),
     pinnedRole,
     nextUp,
     facilitatorGuide,

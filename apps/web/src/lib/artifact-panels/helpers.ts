@@ -1,4 +1,6 @@
-import type { ArtifactView, ChoiceView, DotCount } from '@libcon/agent-peer';
+import type { ArtifactView, ChoiceView, DotCount, FlowView } from '@libcon/agent-peer';
+
+import { composerCardsFor, proposalHasExtras } from '#lib/room/composer';
 
 import {
   pointsOn,
@@ -49,6 +51,123 @@ export function shownArtifact(artifact: ArtifactView, choiceTargets: ReadonlySet
     !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text) &&
     !(artifact.kind === 'notes' && choiceTargets.has(artifact.artifactId))
   );
+}
+
+/**
+ * The notes artifacts a person writes straight on their own sticky instead of in the docked
+ * composer: one plain answer per person (no slots, zones, prefix, hanging, proposal fields,
+ * writer gate or routed build), and not the cards a choice panel draws. The dock skips exactly
+ * these.
+ */
+export function inlineAnswerIds(
+  artifacts: readonly ArtifactView[],
+  routing: FlowView['routing'] | undefined,
+  choices: readonly Pick<ChoiceView, 'of'>[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const artifact of artifacts) {
+    if (
+      artifact.kind === 'notes' &&
+      artifact.scope === 'participant' &&
+      artifact.multiple !== true &&
+      (artifact.slots?.length ?? 0) === 0 &&
+      (artifact.zones?.length ?? 0) === 0 &&
+      artifact.attachTo === undefined &&
+      artifact.prefix === undefined &&
+      artifact.readOnly !== true &&
+      artifact.writer === undefined &&
+      !proposalHasExtras(artifact) &&
+      !(routing?.action === 'build' && routing.of === artifact.artifactId) &&
+      !choices.some((choice) => choice.of === artifact.artifactId)
+    ) {
+      ids.add(artifact.artifactId);
+    }
+  }
+  return ids;
+}
+
+/** One artifact kind of the step: its stickies under one shared prompt head. */
+export interface ArtifactGroup {
+  readonly artifactId: string;
+  /** The step's own label for the artifact ("My answer", "What the room said"). */
+  readonly label: string;
+  /** Every shown value but the person's own inline answer, with its strip identity. */
+  readonly values: readonly { readonly artifact: ArtifactView; readonly key: string }[];
+  /**
+   * The person's own answer, written on its sticky: the one answer born in this step, or an
+   * empty value of theirs until a first save adds it. Absent when the artifact is not written
+   * inline.
+   */
+  readonly own?: ArtifactView;
+  /** How many notes the head counts. */
+  readonly count: number;
+}
+
+/**
+ * The step's artifacts gathered by declaration, in declaration order, so every person's
+ * sticky of one kind sits under the same head. An inline answer always has its owner's sticky,
+ * empty until they type, first in its group.
+ */
+export function artifactGroups(
+  artifacts: readonly ArtifactView[],
+  choiceTargets: ReadonlySet<string>,
+  inline: ReadonlySet<string>,
+  own: { readonly peer: string; readonly name: string },
+): ArtifactGroup[] {
+  const order: string[] = [];
+  const byId = new Map<string, ArtifactView[]>();
+  for (const artifact of artifacts) {
+    const list = byId.get(artifact.artifactId);
+    if (list === undefined) {
+      order.push(artifact.artifactId);
+      byId.set(artifact.artifactId, [artifact]);
+    } else {
+      list.push(artifact);
+    }
+  }
+  const groups: ArtifactGroup[] = [];
+  for (const artifactId of order) {
+    const members = byId.get(artifactId) ?? [];
+    const first = members[0];
+    if (first === undefined) continue;
+    const here =
+      members.find((member) => (member.bornStepId ?? member.stepId) === member.stepId) ?? first;
+    const card = inline.has(artifactId)
+      ? composerCardsFor(artifacts, first, own.peer, undefined).editable
+      : undefined;
+    const mine: ArtifactView | undefined = !inline.has(artifactId)
+      ? undefined
+      : (card ?? {
+          artifactId,
+          kind: first.kind,
+          scope: first.scope,
+          label: here.declarationLabel,
+          declarationLabel: here.declarationLabel,
+          held: false,
+          owner: own.peer,
+          text: '',
+          entries: [],
+          ownerName: own.name,
+          stepId: first.stepId,
+          ...(first.reveal !== undefined ? { reveal: first.reveal } : {}),
+        });
+    const values = members.flatMap((artifact, index) =>
+      shownArtifact(artifact, choiceTargets) && artifact !== card
+        ? [{ artifact, key: `${artifactId}:${artifact.owner}:${index}` }]
+        : [],
+    );
+    if (values.length === 0 && mine === undefined) continue;
+    groups.push({
+      artifactId,
+      label: here.declarationLabel,
+      values,
+      ...(mine !== undefined ? { own: mine } : {}),
+      count:
+        values.reduce((sum, value) => sum + artifactCount(value.artifact), 0) +
+        (card !== undefined ? 1 : 0),
+    });
+  }
+  return groups;
 }
 
 /** How many notes an artifact panel holds, for its prompt card's count. */

@@ -122,7 +122,7 @@ export function checkTargetsAndAffordance(ctx: ProbeContext): void {
   // primary and outlined `.btn`s must show a boundary (the audit's white-on-white controls
   // were all default `.btn`). Per-note icons and composer toolbar glyphs are icon-only.
   const affordanceExempt =
-    '.btn-link, .btn-ghost, .link, .emoji-trigger, .symbol-trigger, .ink-trigger, [data-note-icon], .note-reply, .note-dot, .note-tear, .note-colour, .note-more, .note-body, .spec-tear, .station-tear, .station-slip-tear, .note-edit-tools button';
+    '.btn-link, .btn-ghost, .link, .emoji-trigger, .ink-trigger, [data-note-icon], .note-reply, .note-dot, .note-tear, .note-colour, .note-more, .note-body, .spec-tear, .station-tear, .station-slip-tear, .note-edit-tools button';
   for (const element of ctx.doc.querySelectorAll<HTMLElement>('.btn')) {
     if (!ctx.rendered(element) || !isEnabled(element)) continue;
     if (element.closest('.stage-toast') !== null) continue;

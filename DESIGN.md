@@ -149,7 +149,7 @@ Don't:
 - Don't colour a note with its prompt's category, or show a category hue without its glyph.
 - Don't write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - Don't use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
-- Don't use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid).
+- Don't use emoji as interface icons; emoji are what people write (symbol cards).
 - Don't put a step widget inside a note's face, or leave a text button without a visible boundary.
 - Don't use amber in a diagram except on a zone that is lit or active now.
 Do:

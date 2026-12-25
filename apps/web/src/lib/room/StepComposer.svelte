@@ -203,11 +203,7 @@
     extras = next.extras;
   });
 
-  /**
-   * Save one answer to a notes artifact through the same card rules Enter uses. A tapped
-   * symbol goes through here too, so it posts as a symbol note and follows the same
-   * one-answer or many-card rule as typed text.
-   */
+  /** Save one answer to a notes artifact through its one-answer or many-card rule. */
   function saveNoteText(artifact: ArtifactView, raw: string): void {
     const buildCard = buildCardOf(context, artifact);
     if (buildCard === null) return;
@@ -399,7 +395,6 @@
         extra={extraFor(extras, artifact.artifactId)}
         writerDisabled={writer.disabled}
         onSave={save}
-        onSaveNoteText={saveNoteText}
         onPatchExtra={setExtra}
       />
       {#if emptyFor === artifact.artifactId}

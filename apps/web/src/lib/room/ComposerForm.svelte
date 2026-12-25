@@ -3,7 +3,6 @@
   import { composerPlaceholder, type ArtifactView } from '@libcon/agent-peer';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
-  import SymbolPicker from '#lib/notes/SymbolPicker.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { proposalHasExtras, type ComposerCards, type ProposalExtras } from '#lib/room/composer';
@@ -20,7 +19,6 @@
     draft: string | undefined;
     dueDraft: string | undefined;
     readonly onSave: (event: SubmitEvent, artifact: ArtifactView) => void;
-    readonly onSaveNoteText: (artifact: ArtifactView, raw: string) => void;
     readonly onPatchExtra: (artifactId: string, patch: Partial<ProposalExtras>) => void;
   }
 
@@ -36,7 +34,6 @@
     draft = $bindable(),
     dueDraft = $bindable(),
     onSave,
-    onSaveNoteText,
     onPatchExtra,
   }: Props = $props();
 
@@ -108,7 +105,6 @@
             draft = value;
           }}
         />
-        <SymbolPicker disabled={!canWrite} onPick={(symbol) => onSaveNoteText(artifact, symbol)} />
       </span>
     {:else if artifact.kind === 'list'}
       <EmojiPicker

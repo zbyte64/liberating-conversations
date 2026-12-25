@@ -182,10 +182,12 @@ test.describe('structure surfaces in the browser', () => {
     try {
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('Think for a minute');
-      // The solo step declares no surface: the step composer and the generic panels are the
-      // fallback, and an answer shows on the board once somebody has written one.
+      // The solo step declares no surface: the generic panels are the fallback. Each person
+      // writes their one answer on their own empty sticky (no docked composer), and an answer
+      // shows on the board once somebody has written one.
       await expect(room.page.getByTestId('partner-card')).toHaveCount(0);
-      await expect(room.page.getByTestId('step-composer')).toHaveCount(1);
+      await expect(room.page.getByTestId('step-composer')).toHaveCount(0);
+      await expect(ada.page.getByTestId('own-answer')).toHaveCount(1);
       await expect(room.page.getByTestId('artifact')).toHaveCount(0);
       await ada.page.getByTestId('note-input').fill('one clear question');
       await ada.page.getByTestId('note-input').press('Enter');
@@ -889,7 +891,7 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
       await advanceTo(room, 'Meet, in rounds');
       await expect(ada.page.getByTestId('partner-name')).toHaveCount(1);
 
-      await watchMotion(ada.page, '[data-testid="partner-name"]');
+      await watchMotion(ada.page, '[data-seat="them"]');
       await consoleClick(room.page, 'advance-step');
       await expect(ada.page.getByTestId('partner-round-number')).toHaveText('2');
       await expect.poll(() => motionFlag(ada.page, '__glided'), { intervals: [20] }).toBe(true);

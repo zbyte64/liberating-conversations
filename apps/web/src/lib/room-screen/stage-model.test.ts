@@ -201,19 +201,29 @@ describe('stageModel', () => {
     expect(stage.railItems.some((item) => item.id === 'lobby')).toBe(false);
   });
 
-  it('shows the composer for a surface-less step with writing artifacts, and hides an open sheet badge', () => {
+  it('shows the composer for a surface-less step with docked writing, and hides an open sheet badge', () => {
     const view = viewOf(hostOf({ started: true }));
     const room = roomOf();
-    const surfaceLess: FlowView = { ...view, surface: undefined };
+    const note = view.artifacts.find((artifact) => artifact.kind === 'notes');
+    if (note === undefined) throw new Error('the fixture step must collect notes');
+    const withNotes = (multiple: boolean): FlowView => ({
+      ...view,
+      surface: undefined,
+      artifacts: [{ ...note, scope: 'participant', multiple }],
+    });
     const stage = stageModel({
-      view: surfaceLess,
+      view: withNotes(true),
       room,
       now: 1_000,
       wide: true,
       ui: ui({ sheet: 'chat' }),
     });
+    // A one-answer note is written on the person's own sticky, so it takes no dock.
+    const inline = stageModel({ view: withNotes(false), room, now: 1_000, wide: true, ui: ui() });
 
     expect(stage.flags.showComposer).toBe(true);
+    expect(inline.flags.showComposer).toBe(false);
+    expect([...inline.inlineAnswers]).toEqual([note.artifactId]);
     expect(stage.railItems.find((item) => item.id === 'chat')).toMatchObject({
       active: true,
       badge: 0,

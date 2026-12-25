@@ -1124,49 +1124,6 @@
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 
-/* ---- Connections: the partner card and its trail. ---- */
-
-/* Two colour tiles facing each other, the timer ring between them: the partner is the screen. */
-.pair-stage {
-  flex: 1 1 0;
-  min-height: 10rem;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(0.75rem, 3cqi, 2rem);
-}
-
-.seat {
-  flex: 0 1 18rem;
-  min-width: min(100%, 9rem);
-  min-height: clamp(7rem, 34cqh, 16rem);
-  display: grid;
-  place-items: center;
-  padding: 1.2rem;
-  border-radius: 1.25rem;
-  box-shadow: var(--shadow-paper);
-  color: var(--color-ink-text);
-  font-size: clamp(1.125rem, 3.6cqi, 2rem);
-  font-weight: 700;
-  line-height: 1.15;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-.timer-ring {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: clamp(5.5rem, 12cqi, 8rem);
-  aspect-ratio: 1;
-  border-radius: 999px;
-  border: 6px solid var(--color-primary);
-  font-size: clamp(1.5rem, 3cqi, 2rem);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
 /* A board under a surface's own strip or pair stage takes the rest of the cell, and grows past
  * it (one note floor in `.board-wrap`) rather than being squeezed. */
 .surface > .board-frame {

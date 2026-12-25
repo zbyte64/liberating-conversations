@@ -459,6 +459,10 @@
                 myDots={view.myDots}
                 roster={view.roster}
                 roleHolders={view.roleHolders}
+                visibility={view.visibility}
+                groupingKind={view.groupingKind}
+                routing={view.routing}
+                stepKey={`${view.structureIndex}:${view.stepId}:${view.round}`}
                 {ownPeerId}
                 {nameOf}
               />
