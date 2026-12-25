@@ -546,7 +546,6 @@
                 count={axes.filter((axis) => myValue(axis) === undefined).length}
                 noun="axis"
                 nouns="axes"
-                answers={false}
               />
               <ul class="axis-unplaced-list" aria-label="Axes not placed yet">
                 {#each axes.filter((axis) => myValue(axis) === undefined) as axis (axis.id)}

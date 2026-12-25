@@ -44,7 +44,6 @@
           : undefined}
         count={placing.length + (value === undefined ? 0 : 1)}
         noun="placement"
-        answers={false}
       />
       <div class="axis-slider" class:unplaced={value === undefined}>
         <span class="axis-slider-value">
@@ -124,7 +123,6 @@
         count={axes.filter((axis) => myValue(axis) === undefined).length}
         noun="axis"
         nouns="axes"
-        answers={false}
       />
       <ul class="axis-unplaced-list">
         {#each axes.filter((axis) => myValue(axis) === undefined) as axis (axis.id)}

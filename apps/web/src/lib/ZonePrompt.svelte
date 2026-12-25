@@ -4,23 +4,22 @@
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import { categoryOf } from '#lib/categories';
   import { iconClass } from '#lib/icon-roles';
-  import PromptAnswers from '#lib/PromptAnswers.svelte';
-  import { zoneTarget } from '#lib/prompt-answers';
   import { longPressTip } from '#lib/ui/tip';
 
   /**
-   * The prompt card that heads one group of notes: a zone, a rung, a column, a place, a slot.
-   * The sheet-white card in the structure's category colour (the Pipdecks frame), with the
-   * category glyph (word in its tip, since the poster already named it), the group's label, its
-   * prompt, how many notes answer it, and the icon-and-count answers. The notes that answer it
-   * render after it, inside the same `.prompt-stack`, so they read as stacked under it.
+   * The head of one group of notes: a zone, a rung, a column, a place, a slot. One line: the
+   * category glyph (word in its tip, since the poster already named it), the group's label and
+   * how many notes answer it, with the group's prompt as one muted line under it (clamped; a
+   * "More" toggle opens the rest). The `.prompt-stack` that wraps it is the zone's frame, so the
+   * notes that answer it render after it inside that frame and read as stacked on it
+   * (categories.css).
    *
    * Use it as the heading of every grouped notes surface, in the board view and the column view
    * alike, so one group looks the same at every width.
    */
   interface Props {
     readonly structureId: string;
-    /** The group's id (a zone id, a rung id): the answers' target is `zone:<groupId>`. */
+    /** The group's id (a zone id, a rung id). */
     readonly groupId: string;
     readonly label: string;
     readonly prompt?: string | undefined;
@@ -32,10 +31,8 @@
     readonly nouns?: string;
     /** The heading level the label takes (a surface already headed by the step's h1). */
     readonly level?: 2 | 3 | 4;
-    /** Show the one-tap answers (off for read-only harvests and summaries). */
-    readonly answers?: boolean;
     readonly testId?: string;
-    /** What sits on the card under its words (a zone cap, a step's own control). */
+    /** What sits in the head under its words (a zone cap, a step's own control). */
     readonly children?: Snippet;
   }
 
@@ -48,7 +45,6 @@
     noun = 'note',
     nouns,
     level = 3,
-    answers = true,
     testId = 'zone-prompt',
     children,
   }: Props = $props();
@@ -57,6 +53,27 @@
 
   const category = $derived(categoryOf(structureId));
   const headingId = $derived(`zone-prompt-${groupId}`);
+  const promptText = $derived(
+    prompt !== undefined && prompt.trim() !== '' && prompt.trim() !== label.trim()
+      ? prompt.trim()
+      : '',
+  );
+
+  /** The prompt line is clamped to one line; it opens when the person asks for the rest. */
+  let open = $state(false);
+  /** Whether the clamped line hides any of the prompt (only then the toggle shows). */
+  let clipped = $state(false);
+
+  function measureClip(element: HTMLElement): () => void {
+    const check = (): void => {
+      if (open) return;
+      clipped = element.scrollHeight > element.clientHeight + 1;
+    };
+    const resize = new ResizeObserver(check);
+    resize.observe(element);
+    check();
+    return () => resize.disconnect();
+  }
 </script>
 
 <div class="prompt-card" data-category={category.id} data-testid={testId} data-group={groupId}>
@@ -70,6 +87,9 @@
     >
       <CategoryGlyph id={category.id} size={14} />
     </span>
+    <svelte:element this={`h${level}`} id={headingId} class="prompt-card-title">
+      {label}
+    </svelte:element>
     {#if count !== undefined}
       <span class="prompt-card-count" data-testid="zone-prompt-count">
         {count}
@@ -77,17 +97,31 @@
       </span>
     {/if}
   </div>
-  <svelte:element this={`h${level}`} id={headingId} class="prompt-card-title">
-    {label}
-  </svelte:element>
-  {#if prompt && prompt.trim() !== '' && prompt.trim() !== label.trim()}
-    <p class="prompt-card-text">{prompt}</p>
+  {#if promptText !== ''}
+    <div class="prompt-card-line">
+      <p
+        class="prompt-card-text"
+        data-open={open ? '' : undefined}
+        title={open ? undefined : promptText}
+        {@attach measureClip}
+      >
+        {promptText}
+      </p>
+      {#if clipped || open}
+        <button
+          type="button"
+          class="prompt-card-more"
+          aria-expanded={open}
+          data-testid="zone-prompt-more"
+          onclick={() => (open = !open)}
+        >
+          {open ? 'Less' : 'More'}
+        </button>
+      {/if}
+    </div>
   {/if}
   {#if children}
     {@render children()}
-  {/if}
-  {#if answers}
-    <PromptAnswers target={zoneTarget(groupId)} about={label} compact />
   {/if}
 </div>
 

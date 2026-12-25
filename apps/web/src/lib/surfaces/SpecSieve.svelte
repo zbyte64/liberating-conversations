@@ -431,7 +431,6 @@
           label="Struck"
           prompt="Specs struck from the list, with who struck them and why."
           count={struck.length}
-          answers={false}
         />
         <ul class="struck-list">
           {#each struck as card (card.noteId)}

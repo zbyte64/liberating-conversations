@@ -62,7 +62,6 @@
                 prompt={zone.prompt}
                 count={cards.length}
                 level={4}
-                answers={false}
               />
               {#if cards.length > 0}
                 <ul class="journal-quarter-cards">

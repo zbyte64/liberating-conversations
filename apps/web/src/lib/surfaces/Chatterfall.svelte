@@ -12,6 +12,8 @@
   import type { SurfaceProps } from '#lib/surfaces/props';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { heldCue } from '#lib/surfaces/audience';
@@ -154,9 +156,34 @@
 >
   <h2 id="chatterfall-heading" class="sr-only">Chatterfall</h2>
 
-  {#if wallId}
-    {@const audience = heldCue(wallHeld, view)}
-    <div class="chatterfall-groups">
+  <!-- In action order: the notes I can hold, my held ideas with their composer, the wall. -->
+  <div class="chatterfall-groups">
+    {#if earlier.length > 0}
+      <section class="prompt-stack chatterfall-earlier" data-testid="chatterfall-earlier">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId={`${wallId ?? 'earlier'}:earlier`}
+          label="My notes from earlier steps"
+          prompt={`These notes stay yours. ${wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it with the ideas here.`}
+          count={earlier.length}
+        />
+        <div class="split-board">
+          <NoteBoard
+            cards={earlier}
+            {ownPeerId}
+            roster={view.roster}
+            stepId={view.stepId}
+            {rungLabel}
+            testId="chatterfall-earlier-board"
+            readOnly
+            cardStrip={holdExtras}
+            emptyText="No earlier notes."
+          />
+        </div>
+      </section>
+    {/if}
+    {#if wallId}
+      {@const audience = heldCue(wallHeld, view)}
       <div class="prompt-stack chatterfall-mine">
         <ZonePrompt
           structureId={view.structureId}
@@ -164,7 +191,6 @@
           label={wallHeld ? 'My held ideas' : 'My ideas'}
           count={mine.length}
           noun="idea"
-          answers={false}
         >
           <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
             {#if wallHeld}
@@ -220,7 +246,6 @@
           label="The wall"
           count={wall.length}
           noun="idea"
-          answers={false}
         />
         <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
           {#each wall as card (card.noteId)}
@@ -248,6 +273,7 @@
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
                 <RelayedBy name={card.relayedBy} />
+                <NoteReactions target={noteTarget(card.noteId)} about={card.ownerName} />
               </footer>
             </article>
           {/each}
@@ -260,34 +286,8 @@
           {/if}
         </div>
       </div>
-    </div>
-  {/if}
-
-  {#if earlier.length > 0}
-    <section class="prompt-stack" data-testid="chatterfall-earlier">
-      <ZonePrompt
-        structureId={view.structureId}
-        groupId={`${wallId ?? 'earlier'}:earlier`}
-        label="My notes from earlier steps"
-        prompt={`These notes stay yours. ${wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it with the ideas here.`}
-        count={earlier.length}
-        answers={false}
-      />
-      <div class="split-board">
-        <NoteBoard
-          cards={earlier}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          {rungLabel}
-          testId="chatterfall-earlier-board"
-          readOnly
-          cardStrip={holdExtras}
-          emptyText="No earlier notes."
-        />
-      </div>
-    </section>
-  {/if}
+    {/if}
+  </div>
 
   {#each view.clusters as grouping (grouping.artifactId)}
     <section class="text-sm" data-testid="clusters" aria-label="Clusters of {grouping.artifactId}">
@@ -335,9 +335,12 @@
 </section>
 
 <style>
-  /* Every section reads in flow, top to bottom: the board keeps at least one note plus its
-     composer, the wall shows every released idea, and earlier notes follow. The stage scrolls
-     rather than any section riding over the next. */
+  /* The zones read in action order: earlier notes (each with Hold), my held ideas with their
+     composer, the wall. On a wide board they stand side by side, so every zone and the
+     composer sit above the fold; a zone never narrows below one note's width (the face keeps
+     its size), so a board too narrow for three wraps the wall under them. On a phone, and in
+     the column view, they read top to bottom as before (my ideas and their composer first,
+     then the wall, then the earlier notes) and the stage scrolls. */
   .chatterfall-groups {
     display: flex;
     flex: none;
@@ -345,10 +348,32 @@
     gap: 1rem;
     min-height: 0;
   }
+  .chatterfall-earlier,
   .chatterfall-mine,
   .chatterfall-wall {
     flex: none;
     min-height: 0;
+  }
+  .chatterfall-earlier {
+    order: 1;
+  }
+  @container board (min-width: 48rem) {
+    .chatterfall:not([data-column]) .chatterfall-groups {
+      flex-flow: row wrap;
+      align-items: flex-start;
+    }
+    .chatterfall:not([data-column]) .chatterfall-earlier {
+      order: 0;
+    }
+    .chatterfall:not([data-column]) .chatterfall-groups > .prompt-stack {
+      flex: 1 1 0;
+      min-width: calc(var(--note-w) + 1.5rem);
+    }
+  }
+  /* An empty wall is one line in its frame, not a band. */
+  .chatterfall-wall .wall-empty {
+    font-size: 0.875rem;
+    text-align: start;
   }
   .chatterfall-mine .split-board {
     flex: none;
@@ -362,9 +387,6 @@
     flex: none;
     min-height: 0;
     overflow: visible;
-  }
-  .chatterfall > .prompt-stack {
-    flex: none;
   }
   /* The held-ideas composer stays in flow under its board: a sticky composer here would float
      over the wall and the earlier notes while they scroll past. On a phone, when the stage

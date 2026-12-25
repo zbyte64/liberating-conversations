@@ -56,7 +56,6 @@
         prompt={group.prompt}
         count={group.cards.length}
         noun="card"
-        answers={false}
       />
       {#if group.cards.length === 0}
         <p class="text-sm text-base-content/70">No cards here yet.</p>
@@ -92,7 +91,6 @@
       prompt="Cards still waiting for a place on the map."
       count={groups.unplaced.length}
       noun="card"
-      answers={false}
     />
     {#if groups.unplaced.length === 0}
       <p class="text-sm text-base-content/70">Every card has a place.</p>

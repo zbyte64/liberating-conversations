@@ -319,7 +319,7 @@
       </div>
 
       <div class="drawing-stage">
-        <DropZone id="page" class="drawing-page" data-testid="drawing-page">
+        <DropZone id="page" class="drawing-page" data-testid="drawing-page" data-participate>
           <DrawingArt
             bind:element={pageEl}
             {marks}

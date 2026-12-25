@@ -38,7 +38,6 @@
       {label}
       count={cards.length}
       noun="card"
-      answers={!readOnly}
     />
     <NoteBoard
       {cards}

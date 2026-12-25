@@ -155,7 +155,6 @@
         label={labelFor(artifactId)}
         count={cards.length}
         noun="card"
-        answers={!readOnly}
       />
       <NoteBoard
         {cards}
@@ -273,7 +272,6 @@
           label="Your challenge"
           count={1}
           noun="card"
-          answers={false}
         />
         <article
           class="note-face panel-note troika-mine"
@@ -311,7 +309,6 @@
           label="Your earlier ideas"
           count={earlierIdeas.length}
           noun="card"
-          answers={false}
         />
         <NoteBoard
           cards={earlierIdeas}
@@ -333,7 +330,6 @@
           label="Your earlier takeaways"
           count={earlierTakeaways.length}
           noun="card"
-          answers={false}
         />
         <NoteBoard
           cards={earlierTakeaways}

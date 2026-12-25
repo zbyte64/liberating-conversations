@@ -319,7 +319,6 @@
                   label={rung.label}
                   count={rung.entries.length}
                   level={3}
-                  answers={false}
                   testId="w3-rung-label"
                 />
                 <div class="rung-cards">

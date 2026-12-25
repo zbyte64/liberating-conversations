@@ -82,11 +82,13 @@
     return () => resize.disconnect();
   });
 
-  // A surface's composer is sticky on a phone. When the board's content is taller than the
-  // region, scroll-padding-bottom includes the docked composer's height so a card scrolled into
-  // view lands above it, and the board ends at the composer so the composer stays at the board's
-  // lower edge at the end of the scroll. Other floating composers (and the console) keep an
-  // end-of-board spacer so their content can scroll clear of them.
+  // A surface's composer is sticky on a phone; the step's note composer docks at every width,
+  // so the writing field is reachable without scrolling past the notes above it. When the
+  // board's content is taller than the region, scroll-padding-bottom includes the docked
+  // composer's height so a card scrolled into view lands above it, and the board ends at the
+  // composer so the composer stays at the board's lower edge at the end of the scroll. Other
+  // floating composers (and the console) keep an end-of-board spacer so their content can
+  // scroll clear of them.
   //
   // A note board has many composers; only the chosen one (the last visible) may stick to the
   // board scroller's lower edge (`data-surface-dock`), and every other one stays static in flow
@@ -100,7 +102,6 @@
   $effect(() => {
     if (boardEl === null) return;
     const board: HTMLElement = boardEl;
-    const PHONE = '(max-width: 47.99rem)';
     let currentPad = 0;
     let currentEndPad = 0;
     let currentConsole = 0;
@@ -199,20 +200,17 @@
     }
 
     /**
-     * Picks the phone's note composer (the last visible one) and marks it docked only when it
+     * Picks the step's note composer (the last visible one) and marks it docked only when it
      * can sit at the board's lower edge. Returns its height when docked, else 0.
      */
     function dockNoteComposer(): number {
-      const phone = window.matchMedia(PHONE).matches;
-      const notes = phone
-        ? [...board.querySelectorAll<HTMLElement>('.board-composer.note-composer')].filter(
-            (element) => {
-              if (element.getClientRects().length === 0) return false;
-              const style = getComputedStyle(element);
-              return style.display !== 'none' && style.visibility !== 'hidden';
-            },
-          )
-        : [];
+      const notes = [
+        ...board.querySelectorAll<HTMLElement>('.board-composer.note-composer'),
+      ].filter((element) => {
+        if (element.getClientRects().length === 0) return false;
+        const style = getComputedStyle(element);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
       const chosen = notes.at(-1) ?? null;
       for (const element of board.querySelectorAll<HTMLElement>('.board-composer.note-composer')) {
         if (element !== chosen) clearNoteDock(element);
@@ -455,28 +453,33 @@
     border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
     color: var(--color-base-content);
   }
+  /* The one chosen note composer docks at the board scroller's lower edge at every width, and
+   * on a phone a surface's own composer does too; every other note composer stays in flow. The
+   * band paints only while the composer is actually stuck there (`data-docked`): in the flow at
+   * the top of a short board it would otherwise cut across the poster's frame. The background
+   * bleeds to the board's edges as ink (border-image outset, clipped by the board scroller),
+   * which adds no scroll width. */
+  .stage-board :global(.board-composer.note-composer[data-surface-dock]) {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+  }
+  .stage-board :global(.board-composer[data-docked]) {
+    border-image-source: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in oklab, var(--color-base-content) 14%, transparent) calc(1.25rem - 1px),
+      color-mix(in oklab, var(--color-base-content) 16%, transparent) calc(1.25rem - 1px) 1.25rem,
+      var(--color-base-100) 1.25rem
+    );
+    border-image-slice: 0 fill;
+    border-image-outset: 2rem 100vw 0.75rem;
+  }
   @media (max-width: 47.99rem) {
-    /* A surface's own composer and the one chosen note composer dock at the board scroller's
-     * lower edge on a phone; every other note composer stays in flow. The band paints only
-     * while the composer is actually stuck there (`data-docked`): in the flow at the top of a
-     * short board it would otherwise cut across the poster's frame. The background bleeds to
-     * the screen edges as ink (border-image outset), which adds no scroll width. */
-    .stage-board :global(.board-composer:not(.note-composer)),
-    .stage-board :global(.board-composer.note-composer[data-surface-dock]) {
+    .stage-board :global(.board-composer:not(.note-composer)) {
       position: sticky;
       bottom: 0;
       z-index: 6;
-    }
-    .stage-board :global(.board-composer[data-docked]) {
-      border-image-source: linear-gradient(
-        to bottom,
-        transparent,
-        color-mix(in oklab, var(--color-base-content) 14%, transparent) calc(1.25rem - 1px),
-        color-mix(in oklab, var(--color-base-content) 16%, transparent) calc(1.25rem - 1px) 1.25rem,
-        var(--color-base-100) 1.25rem
-      );
-      border-image-slice: 0 fill;
-      border-image-outset: 2rem 100vw 0.75rem;
     }
   }
   .stage-dock {

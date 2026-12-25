@@ -282,7 +282,6 @@
           label={labelOf(choice)}
           count={model.cards.length}
           noun="proposal"
-          answers={false}
         />
         <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {#if choice.revealed}

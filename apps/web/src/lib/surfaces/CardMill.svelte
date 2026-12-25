@@ -281,48 +281,54 @@
       <p class="mill-line" data-testid="mill-waiting">Waiting for the countdown.</p>
     {/if}
   {:else if view.surface?.artifacts?.includes(IDEAS)}
-    <form class="mill-idea" onsubmit={addIdea}>
-      <textarea
-        class="textarea textarea-lg"
-        data-testid="mill-idea-input"
-        data-note-composer={IDEAS}
-        aria-label="Your idea"
-        rows="3"
-        placeholder="One idea, one card"
-        bind:value={draft}></textarea>
-      <button
-        type="submit"
-        class="btn btn-primary"
-        data-testid="mill-idea-add"
-        disabled={draft.trim() === ''}
-      >
-        Add idea
-      </button>
-    </form>
-    <div class="mill-ideas">
-      {#each view.myNotesBoard as card (card.noteId)}
-        <article
-          class="mill-note note-face"
-          data-testid="mill-idea"
-          data-note={card.noteId}
-          data-note-id={card.noteId}
-          style:background={inkOfCard(card, view.roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-          {@attach paper(false)}
+    <!-- The writing and what it posted sit together, right under the challenge. -->
+    <div class="mill-compose">
+      <form class="mill-idea" onsubmit={addIdea}>
+        <textarea
+          class="textarea textarea-lg"
+          data-testid="mill-idea-input"
+          data-note-composer={IDEAS}
+          data-participate
+          aria-label="Your idea"
+          rows="3"
+          placeholder="One idea, one card"
+          bind:value={draft}></textarea>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          data-testid="mill-idea-add"
+          disabled={draft.trim() === ''}
         >
-          <p class="note-text">
-            {#if symbolsOf(card.text)}
-              <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
-              <span class="sr-only">{card.text}</span>
-            {:else}
-              {card.text}
-            {/if}
-          </p>
-          <footer class="note-foot">
-            <span class="note-author">{card.ownerName}</span>
-          </footer>
-        </article>
-      {/each}
+          Add idea
+        </button>
+      </form>
+      <div class="mill-ideas">
+        {#each view.myNotesBoard as card (card.noteId)}
+          <article
+            class="mill-note note-face"
+            data-testid="mill-idea"
+            data-note={card.noteId}
+            data-note-id={card.noteId}
+            style:background={inkOfCard(card, view.roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+            {@attach paper(false)}
+          >
+            <p class="note-text">
+              {#if symbolsOf(card.text)}
+                <span class="note-symbol" aria-hidden="true">
+                  {symbolsOf(card.text)?.join(' ')}
+                </span>
+                <span class="sr-only">{card.text}</span>
+              {:else}
+                {card.text}
+              {/if}
+            </p>
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+            </footer>
+          </article>
+        {/each}
+      </div>
     </div>
   {/if}
   {#if (view.routing || view.countdown) && view.myNotesBoard.length > 0}
@@ -378,15 +384,32 @@
     text-align: center;
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
+  /* The composer and its posted cards: side by side where they fit, the card right of the
+     writing; stacked on a narrow board. */
+  .mill-compose {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 1rem;
+    width: 100%;
+  }
   .mill-idea {
     display: grid;
+    flex: 0 1 28rem;
     gap: 0.6rem;
-    width: 100%;
-    margin-top: auto;
+    min-width: min(100%, 16rem);
     justify-items: stretch;
   }
   .mill-idea .btn {
     justify-self: end;
+  }
+  .mill-compose .mill-ideas {
+    flex: 0 0 var(--note-w);
+    max-width: 100%;
+  }
+  .mill-compose .mill-ideas:empty {
+    display: none;
   }
   .mill-ideas {
     display: grid;
@@ -454,6 +477,9 @@
     font-size: 0.75rem;
     color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
     opacity: 1;
+  }
+  .mill.column-view .mill-compose > * {
+    flex-basis: 100%;
   }
   .mill.column-view .mill-note,
   .mill.column-view .mill-result {

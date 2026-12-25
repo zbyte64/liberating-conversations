@@ -48,7 +48,6 @@
           label="Your challenge"
           count={1}
           noun="card"
-          answers={false}
         />
         <article
           class="note-face panel-note spot-mine"
@@ -87,7 +86,6 @@
           label="Your earlier advice"
           count={earlierAdvice.length}
           noun="card"
-          answers={false}
         />
         <NoteBoard
           cards={earlierAdvice}
@@ -109,7 +107,6 @@
           label="Your earlier takeaways"
           count={earlierTakeaways.length}
           noun="card"
-          answers={false}
         />
         <NoteBoard
           cards={earlierTakeaways}
@@ -131,7 +128,6 @@
           label="Your earlier observations"
           count={earlierObservations.length}
           noun="card"
-          answers={false}
         />
         <NoteBoard
           cards={earlierObservations}

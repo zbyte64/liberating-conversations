@@ -36,7 +36,6 @@
       label="Decisions"
       count={proposalCards.length}
       noun="proposal"
-      answers={false}
     />
     {#if proposalCards.length === 0}
       <p class="text-base-content/70">No proposals were written in this round.</p>
