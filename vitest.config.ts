@@ -15,6 +15,8 @@ export default defineConfig({
       'apps/web',
       'workers/signaling',
       'spec/conformance',
+      // Pure fuzz probe helpers (geometry/colour) are unit-tested without Playwright.
+      'e2e/fuzz',
     ],
     reporters: process.env['CI'] ? ['default', 'github-actions'] : ['default'],
   },

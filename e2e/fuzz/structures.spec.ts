@@ -11,7 +11,7 @@ import { runFuzz } from './walk';
  * note text as marker bodies (with the walker's unique `KEEP …` suffix appended so marker
  * tracking still matches each card exactly), and checks the screen invariants — a person's
  * post-it stays visible through every later step and round and in the summary, keeps its size
- * from step to step, and every settled page passes the visual checks in `probes.ts` (occlusion,
+ * from step to step, and every settled page passes the visual checks in `probes/` (occlusion,
  * containment, contrast, targets & affordance, Face Rule, content sanity, stale drafts,
  * privacy). The pure data invariants (order, persistence, privacy, placeholder-free view text,
  * note ids) run in-process in `packages/examples/test/invariants*.test.ts`. Part of the normal
