@@ -251,6 +251,52 @@
     saveLabel="Set purpose"
   />
 
+  <!-- The commitment step leads with my first step; the minimum list below is what it serves. -->
+  {#if commitmentStep}
+    <div class="commit-block" data-testid="first-steps">
+      <form class="commit-form" onsubmit={saveFirstStep}>
+        <label class="text-sm text-base-content/70" for="first-step-input">My first step</label>
+        <div class="spec-composer-row">
+          <textarea
+            id="first-step-input"
+            class="textarea w-full"
+            data-testid="first-step-input"
+            data-participate
+            rows="2"
+            maxlength="240"
+            bind:value={firstStepDraft}></textarea>
+          <button
+            type="submit"
+            class="btn btn-primary btn-sm"
+            data-testid="first-step-save"
+            disabled={firstStepDraft.trim() === ''}
+          >
+            Save my first step
+          </button>
+        </div>
+      </form>
+      {#if firstSteps.length > 0}
+        <ul class="commit-list">
+          {#each firstSteps as step, index (index)}
+            <li
+              class="commit-step note-face"
+              data-testid="first-step-entry"
+              data-note-id={step.noteId}
+              style:background={inkOfCard(step, view.roster)}
+              style:--tilt="{tiltOf(step.noteId ?? `${step.owner}:${index}`)}deg"
+            >
+              <span class="commit-text note-text">{step.text}</span>
+              <span class="note-foot">
+                <span class="note-author">{step.ownerName}</span>
+                <RelayedBy name={step.relayedBy} />
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+  {/if}
+
   {#if declared.has(SPECS_ID)}
     <p class="spec-counter" data-testid="spec-counter" aria-live="polite">{counter}</p>
   {/if}
@@ -488,50 +534,5 @@
         </ul>
       </div>
     </details>
-  {/if}
-
-  {#if commitmentStep}
-    <div class="commit-block" data-testid="first-steps">
-      {#if firstSteps.length > 0}
-        <ul class="commit-list">
-          {#each firstSteps as step, index (index)}
-            <li
-              class="commit-step note-face"
-              data-testid="first-step-entry"
-              data-note-id={step.noteId}
-              style:background={inkOfCard(step, view.roster)}
-              style:--tilt="{tiltOf(step.noteId ?? `${step.owner}:${index}`)}deg"
-            >
-              <span class="commit-text note-text">{step.text}</span>
-              <span class="note-foot">
-                <span class="note-author">{step.ownerName}</span>
-                <RelayedBy name={step.relayedBy} />
-              </span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      <form class="commit-form" onsubmit={saveFirstStep}>
-        <label class="text-sm text-base-content/70" for="first-step-input">My first step</label>
-        <div class="spec-composer-row">
-          <textarea
-            id="first-step-input"
-            class="textarea w-full"
-            data-testid="first-step-input"
-            data-participate
-            rows="2"
-            maxlength="240"
-            bind:value={firstStepDraft}></textarea>
-          <button
-            type="submit"
-            class="btn btn-primary btn-sm"
-            data-testid="first-step-save"
-            disabled={firstStepDraft.trim() === ''}
-          >
-            Save my first step
-          </button>
-        </div>
-      </form>
-    </div>
   {/if}
 </section>

@@ -334,6 +334,47 @@
         {@const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id)}
         {@const prefix = prefixFor(slot.id)}
         {@const tally = tallyFor(slot.id)}
+        {#snippet slotComposer()}
+          <form
+            class="slot-composer"
+            data-testid="slot-composer"
+            data-slot={slot.id}
+            onsubmit={(event) => saveSlot(event, slot)}
+          >
+            <label class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="sr-only">Write a card for {slot.label}</span>
+              <span class="slot-composer-row">
+                {#if prefix !== ''}
+                  <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
+                {/if}
+                <textarea
+                  class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
+                  rows="1"
+                  maxlength="2000"
+                  placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
+                  data-testid="slot-input"
+                  data-participate
+                  data-slot={slot.id}
+                  data-note-composer={notesId}
+                  bind:value={drafts[slot.id]}
+                  oninput={() => (saved[slot.id] = false)}
+                  onkeydown={submitOnEnter}></textarea>
+              </span>
+            </label>
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm"
+              data-testid="slot-save"
+              data-slot={slot.id}
+              disabled={(drafts[slot.id] ?? '').trim() === ''}
+            >
+              Save
+            </button>
+          </form>
+          {#if mine !== undefined && saved[slot.id]}
+            <p class="text-xs opacity-75" role="status" data-testid="slot-saved">Saved.</p>
+          {/if}
+        {/snippet}
         <section
           class="statement-column"
           data-testid="slot-column"
@@ -372,6 +413,11 @@
               </p>
             {/if}
 
+            <!-- A write step leads its zone with the composer, so it never falls under the
+                 growing list; on a vote step the dots lead and the composer follows. -->
+            {#if !readOnly && votesDecl === undefined}
+              {@render slotComposer()}
+            {/if}
             {#if pick === undefined || pick.cards.length === 0}
               <p class="text-sm text-base-content/70" data-testid="slot-empty">
                 No cards in this column yet.
@@ -478,47 +524,8 @@
               </ol>
             {/if}
           </div>
-
-          {#if !readOnly}
-            <form
-              class="slot-composer"
-              data-testid="slot-composer"
-              data-slot={slot.id}
-              onsubmit={(event) => saveSlot(event, slot)}
-            >
-              <label class="flex min-w-0 flex-1 flex-col gap-1">
-                <span class="sr-only">Write a card for {slot.label}</span>
-                <span class="slot-composer-row">
-                  {#if prefix !== ''}
-                    <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
-                  {/if}
-                  <textarea
-                    class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
-                    rows="1"
-                    maxlength="2000"
-                    placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
-                    data-testid="slot-input"
-                    data-participate
-                    data-slot={slot.id}
-                    data-note-composer={notesId}
-                    bind:value={drafts[slot.id]}
-                    oninput={() => (saved[slot.id] = false)}
-                    onkeydown={submitOnEnter}></textarea>
-                </span>
-              </label>
-              <button
-                type="submit"
-                class="btn btn-primary btn-sm"
-                data-testid="slot-save"
-                data-slot={slot.id}
-                disabled={(drafts[slot.id] ?? '').trim() === ''}
-              >
-                Save
-              </button>
-            </form>
-            {#if mine !== undefined && saved[slot.id]}
-              <p class="text-xs opacity-75" role="status" data-testid="slot-saved">Saved.</p>
-            {/if}
+          {#if !readOnly && votesDecl !== undefined}
+            {@render slotComposer()}
           {/if}
         </section>
       {/each}
@@ -550,13 +557,23 @@
     color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
     font-weight: 500;
   }
+  /* Three framed columns fit a laptop board: the builder keeps a slimmer edge than the sieve. */
+  @media (width >= 40rem) {
+    .statement-builder {
+      padding-inline: 0.75rem;
+    }
+  }
   .statement-columns {
-    /* Columns wrap instead of squeezing notes below the shared note width: at tablet width the
-       third slot drops to the next row and every note keeps --note-w. */
+    /* Columns wrap instead of squeezing notes below the shared note width: each column holds a
+       note plus its zone frame's padding and border (categories.css `.prompt-stack`), so at
+       tablet width the third slot drops to the next row and every note keeps --note-w. */
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--note-w)), 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-w) + 1.25rem + 3px)), 1fr)
+    );
     align-items: start;
-    gap: 1rem;
+    gap: 0.75rem;
     min-height: 0;
     padding-bottom: 0.25rem;
   }
@@ -597,7 +614,12 @@
     width: 100%;
     min-height: var(--note-min-h);
   }
+  /* The leading tag and the dot share one line under the face. */
   .statement-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     width: 100%;
     margin-inline: 0;
   }

@@ -24,8 +24,24 @@
   let { view, ownPeerId }: Pick<SurfaceProps, 'view' | 'ownPeerId'> = $props();
   const column = $derived(viewPrefs.column);
 
-  const grids = $derived(view.grids);
   const readOnly = $derived(view.surface?.readOnly === true);
+  // What the viewer fills leads: a grid they can write comes before a frozen record, and the
+  // rows they can write (their own row, on an own-row grid) come first in it, so the field never
+  // sits under a long list. Both sorts are stable, so the room's order holds within each group.
+  const grids = $derived(
+    readOnly
+      ? view.grids
+      : [...view.grids]
+          .sort((a, b) => Number(canWrite(b)) - Number(canWrite(a)))
+          .map((grid) => ({
+            ...grid,
+            rows: [...grid.rows].sort((a, b) => Number(b.writable) - Number(a.writable)),
+          })),
+  );
+
+  function canWrite(grid: GridView): boolean {
+    return grid.readOnly !== true && grid.rows.some((row) => row.writable);
+  }
 
   function scoresOf(grid: GridView): readonly number[] {
     const scale = grid.scale;
