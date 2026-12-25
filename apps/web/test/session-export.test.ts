@@ -38,7 +38,7 @@ import {
   importSessionJson,
   sessionSummaryText,
   type SessionFile,
-} from '../src/lib/session-export.js';
+} from '../src/lib/session-export/index.js';
 
 const MARKDOWN_GOLDEN = new URL('./fixtures/session-export.md', import.meta.url);
 const JSON_GOLDEN = new URL('./fixtures/session-export.json', import.meta.url);

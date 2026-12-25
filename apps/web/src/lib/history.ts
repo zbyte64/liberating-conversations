@@ -1,7 +1,7 @@
 /**
  * Local session history: the opt-in store of finished sessions on this device.
  *
- * One entry per room holds the full export document (`session-export.ts`'s `SessionFile`), so
+ * One entry per room holds the full export document (`session-export/format.ts`'s `SessionFile`), so
  * a saved session can be reviewed, searched and re-exported offline. Unlike the restore cache
  * in `rejoin.ts`, failures here are shown to the person: saving is what they asked for, so a
  * rejection must not look like success. Missing IndexedDB (private windows) still falls back
@@ -22,7 +22,7 @@ import {
   type StructurePlan,
 } from '@libcon/engine';
 
-import type { SessionFile } from './session-export.js';
+import type { SessionFile } from './session-export/index.js';
 import { HISTORY_STORE, openLibconDatabase } from './rejoin.js';
 
 /** One saved session, as the history page lists it. */

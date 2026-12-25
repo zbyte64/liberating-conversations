@@ -10,7 +10,7 @@ import {
   type SequencedEvent,
 } from '@libcon/engine';
 
-import { exportSessionJson, exportSessionMarkdown } from '../src/lib/session-export.js';
+import { exportSessionJson, exportSessionMarkdown } from '../src/lib/session-export/index.js';
 
 function must(host: SessionHost, from: string, command: Command): void {
   const result = host.run(from, command);
