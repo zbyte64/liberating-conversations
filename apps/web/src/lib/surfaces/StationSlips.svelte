@@ -7,7 +7,9 @@
   import { X } from '@lucide/svelte';
   import { fly, scale } from 'svelte/transition';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { longPressTip } from '#lib/ui/tip';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { popIn, tearOut } from './motion';
@@ -50,6 +52,7 @@
       <footer class="note-foot">
         <span class="note-author">{slip.ownerName}</span>
         <RelayedBy name={slip.relayedBy} />
+        <NoteReactions target={noteTarget(slip.noteId)} about={`${slip.ownerName}'s feedback`} />
       </footer>
       {#if slip.owner === ownPeerId}
         <button

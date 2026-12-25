@@ -10,7 +10,9 @@
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { submitOnEnter } from './interaction/keyboard';
   import { glideMoved, layoutRects } from './motion';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
@@ -387,6 +389,10 @@
                     <footer class="note-foot">
                       <span class="note-author" title={card.ownerName}>{card.ownerName}</span>
                       <RelayedBy name={card.relayedBy} />
+                      <NoteReactions
+                        target={noteTarget(card.noteId)}
+                        about={`${card.ownerName}'s note`}
+                      />
                     </footer>
                   </div>
 

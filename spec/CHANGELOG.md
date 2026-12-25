@@ -3,6 +3,21 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-25 — prompt answers react to one note card
+
+Breaking for prompt-answer targets, no version bump (ADR 0056 amended). No structure schema
+change.
+
+- **Note targets replace zone targets.** `answerPrompt.target` is `'step'` or `'note:<id>'`
+  (at most 160 characters). `<id>` is a `noteId`, `<artifactId>@<owner>` for a value without a
+  note id, or `<artifactId>@<owner>#<n>` for one entry of a list value. `'zone:<id>'` is refused
+  `invalid`, and an id the session does not hold is refused `unknown-note`.
+- **A card's answers follow the card.** A note's answers are one card for the whole session,
+  whichever step they are given in, and survive step changes, the summary and the next
+  structure entry. A value's last until the next entry. The `step` card still clears with its
+  step instance. `FlowView.promptAnswers` and `libcon://step` list every answered board card
+  next to the current step's card.
+
 ## 2026-12-24 — structure plans share one schema in the protocol
 
 Additive for conforming peers, no version bump. No structure schema change.

@@ -14,6 +14,8 @@
   import { formatDuration } from '#lib/builder/describe';
   import { palette, type PaletteEntry } from '#lib/builder/palette';
   import { nextSuggestions } from '#lib/builder/suggestions';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import { longPressTip } from '#lib/ui/tip';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { useRoomActions } from '#lib/room-actions';
@@ -242,6 +244,14 @@
           </strong>
           {#if artifact.onlyYou}
             <AudienceTag audience="you" testId="summary-private" />
+          {/if}
+          {#if artifact.noteId !== undefined}
+            <!-- The note's reactions followed it here; the summary shows them, it takes none. -->
+            <NoteReactions
+              target={noteTarget(artifact.noteId)}
+              about={`${artifact.ownerName}'s note`}
+              readonly
+            />
           {/if}
         </footer>
       </article>

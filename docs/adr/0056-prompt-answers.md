@@ -101,3 +101,15 @@ specially beyond `contribute` and `agents-excluded`.
 - The facilitator's steering model is unchanged: this is a signal on the prompt card, not a
   consent gate, ballot or decision record. Where a structure needs a binding choice or
   consent, it still declares a `choice` artifact.
+
+## Amendment (2026-12-25): reactions on one note card
+
+Answers on a zone's card were ambiguous: a thumb on a zone holding six notes did not say which
+note it meant. The zone target is gone. `target` is `'step'` or `'note:<id>'` (at most 160
+characters), where `<id>` is a `noteId`, `<artifactId>@<owner>` for a value without a note id,
+or `<artifactId>@<owner>#<n>` for one entry of a list value. An id the session does not hold is
+refused `unknown-note`. A board card's answers follow the card rather than the step instance: a
+note's are one card for the whole session (a `noteId` survives steps, carry-over and
+structures), and a value's last until the next structure entry (the same artifact and owner
+name a new value there). The web app shows them as each note's reactions in its foot, read-only
+on the summary. The step's own card is unchanged.

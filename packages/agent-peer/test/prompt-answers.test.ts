@@ -89,20 +89,29 @@ describe('FlowView.promptAnswers', () => {
     expect(p2.view().promptAnswers[0]?.mine).toBeNull();
   });
 
-  it('keeps a zone prompt apart and clears the list when the step changes', () => {
+  it('keeps a note’s reactions apart, and on the note when the step changes', () => {
     const sessions = roomOf(1);
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('1-2-4-all');
+    p1.saveNote('notes', 'one idea');
+    const noteId = p1.view().myNotesBoard[0]?.noteId;
+    if (noteId === undefined) throw new Error('the note is on the board');
     p1.command(build.answerPrompt('step', 'agree'));
-    p1.command(build.answerPrompt('zone:pair-a', 'disagree'));
-    expect(p1.view().promptAnswers.map((entry) => entry.target)).toEqual(['step', 'zone:pair-a']);
-    expect(p1.view().promptAnswers[1]).toEqual({
-      target: 'zone:pair-a',
+    p1.command(build.answerPrompt(`note:${noteId}`, 'disagree'));
+    const reacted = {
+      target: `note:${noteId}`,
       counts: { agree: 0, unsure: 0, disagree: 1, heart: 0 },
       mine: 'disagree',
-    });
+    };
+    expect(p1.view().promptAnswers.map((entry) => entry.target)).toEqual([
+      'step',
+      `note:${noteId}`,
+    ]);
+    expect(p1.view().promptAnswers[1]).toEqual(reacted);
     host.command(build.advance());
-    expect(p1.view().promptAnswers).toEqual([]);
+    // The step card's answers end with the step; the note's stay with the note.
+    expect(p1.view().promptAnswers).toEqual([reacted]);
+    expect(host.view().promptAnswers).toEqual([{ ...reacted, mine: null }]);
   });
 });

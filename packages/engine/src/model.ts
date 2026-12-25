@@ -591,19 +591,27 @@ export interface ExpansionAnswer {
 export type PromptAnswer = 'agree' | 'unsure' | 'disagree' | 'heart';
 
 /**
- * One prompt card's answers in one step instance (ADR 0056): one answer per peer per target,
- * replaceable and withdrawable. `counts` is what the room sees; `answers` names who gave
- * which answer and never leaves the full host state (redacted copies keep the viewer's own
+ * One prompt card's answers (ADR 0056): one answer per peer per target, replaceable and
+ * withdrawable. The step card's answers belong to one step instance; a board card's follow the
+ * card across steps (`prompt-answers.ts`). `counts` is what the room sees; `answers` names who
+ * gave which answer and never leaves the full host state (redacted copies keep the viewer's own
  * answer and the counts).
  */
 export interface PromptAnswerCard {
-  /** The string entry (structure instance) the step runs in. */
+  /**
+   * The string entry (structure instance) the step runs in. With `stepId`, `round` and
+   * `nodeId` this names the step card's instance; on a board card it is where its latest answer
+   * was given.
+   */
   readonly entry: number;
   readonly stepId: string;
   readonly round: number;
   /** Set inside a cohort span: the node whose step instance this is. */
   readonly nodeId?: string;
-  /** The prompt card: `'step'` or `'zone:<zoneId>'`. */
+  /**
+   * The prompt card: `'step'`, or `'note:<id>'` for one card on the board (a `noteId`, or
+   * `<artifactId>@<owner>` for a value without a note id).
+   */
   readonly target: string;
   /** How many people gave each answer. */
   readonly counts: Readonly<Record<PromptAnswer, number>>;

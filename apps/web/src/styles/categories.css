@@ -213,11 +213,6 @@
   background: color-mix(in oklab, var(--cat) 16%, var(--color-base-200));
   box-shadow: inset 0 0 0 1px var(--cat);
 }
-/* A zone card's answers: glyph and count, in a 2.75rem pill (the touch target stays). */
-.prompt-answers.compact .prompt-answer {
-  gap: 0.3rem;
-  padding: 0 0.625rem;
-}
 /* On a phone the four words do not fit one row; the glyphs keep one row and the words stay as
  * each button's name (and on the wide card, where they were first learned). */
 @media (max-width: 47.99rem) {

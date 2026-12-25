@@ -243,8 +243,14 @@
   }
 
   .board-tray .sticky-note .note-more,
-  .board-tray .sticky-note .note-dot {
+  .board-tray .sticky-note .note-dot,
+  .board-tray .sticky-note .react-menu {
     display: none;
+  }
+
+  /* A tray card keeps its reaction counts; the trigger gives way with the other controls. */
+  .board-tray .sticky-note .note-reactions {
+    --react-size: 0px;
   }
 
   /* The diagram keeps a floor on a phone so a few tray cards never shrink it to a thumbnail;
@@ -601,6 +607,15 @@
 .board-frame[data-column]
   :is(.note-dot, .note-reply, .note-colour, .note-reply-form .btn, .board-composer .btn-circle) {
   min-width: 2.75rem;
+}
+
+/* A note's reactions (NoteReactions) take the column view's 44px row on every face: the
+ * trigger and each count chip are touch targets there. A placed or tray card keeps its own. */
+.stage[data-column]
+  :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *)
+  .note-reactions {
+  --react-size: 2.75rem;
+  --react-chip-height: 2.75rem;
 }
 
 /* Another person's new card: an amber ring until it is touched or ~4s pass (NoteBoard). */

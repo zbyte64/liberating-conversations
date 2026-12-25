@@ -17,6 +17,7 @@ import {
   holds,
   loopPassCountOf,
   ownerLabel,
+  parsePromptTarget,
   processChangeAnswerNames,
   processChangeCost,
   processChangeLabel,
@@ -128,19 +129,29 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       : (state.current?.stepIndex ?? 0);
   const step = structure?.steps[viewStepIndex];
   const promptAnswers: FlowView['promptAnswers'] = (() => {
-    if (overview || step === undefined || state.summary !== null) return [];
+    // The step card shows only on the viewer's running step instance; a board card's answers
+    // follow the card into every later step and the summary.
+    const stepShown =
+      !overview &&
+      step !== undefined &&
+      state.summary === null &&
+      (span === null || viewerNode !== undefined);
     const entry = state.stringIndex ?? 0;
     const round = runningRound(state);
     const nodeId = span !== null ? viewerNode?.id : undefined;
-    if (span !== null && viewerNode === undefined) return [];
     return (state.promptAnswers ?? [])
-      .filter(
-        (card) =>
+      .filter((card) => {
+        const target = parsePromptTarget(card.target);
+        if (target === null) return false;
+        if (target.kind !== 'step') return true;
+        return (
+          stepShown &&
           card.entry === entry &&
-          card.stepId === step.id &&
+          card.stepId === step?.id &&
           card.round === round &&
-          card.nodeId === nodeId,
-      )
+          card.nodeId === nodeId
+        );
+      })
       .map((card) => ({
         target: card.target,
         counts: {

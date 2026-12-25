@@ -370,6 +370,7 @@ export {
   type RoutedCard,
   type RoutingDeal,
 } from './routing.js';
+export { parsePromptTarget, type PromptTarget } from './prompt-answers.js';
 export {
   anonymizeScoreValues,
   hasAnonymousScore,

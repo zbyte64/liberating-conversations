@@ -10,6 +10,7 @@ import {
 } from './clone.js';
 import type { Draft } from './shared.js';
 import type { Artifact, GridPlan } from '../model.js';
+import { renamedValueTarget } from '../prompt-answers.js';
 
 /**
  * Everything one socket owned moves to another: their own notes (never a group's output, which
@@ -116,7 +117,10 @@ function remapGridText(text: string, grid: GridPlan, from: string, to: string): 
 /** Rename one person's prompt-card answers when their socket id changes (ADR 0056). */
 function renamePromptAnswers(state: Draft, from: string, to: string): void {
   if (state.promptAnswers === undefined || from === to) return;
-  state.promptAnswers = state.promptAnswers.map((card) => {
+  state.promptAnswers = state.promptAnswers.map((answered) => {
+    // A value's card names its owner (`note:<artifactId>@<owner>`): it follows the owner too.
+    const target = renamedValueTarget(answered.target, from, to);
+    const card = target === answered.target ? answered : { ...answered, target };
     const moved = card.answers[from];
     if (moved === undefined) return card;
     const answers = { ...card.answers };

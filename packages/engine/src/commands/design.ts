@@ -1,7 +1,7 @@
 /**
  * Designing and revising the string before it runs: proposals, acceptance, prompts and expansion answers.
  */
-import { gateClosedRefusal, writeStep } from './artifacts.js';
+import { gateClosedRefusal, listOf, writeStep } from './artifacts.js';
 import { groupsForStep } from './groups.js';
 import { type CommandContext, reject, structureOfPlan } from './shared.js';
 import { boardNotes, DEFAULT_SUMMARY, fillSummary, runningRound } from './string-flow.js';
@@ -9,7 +9,9 @@ import { entryStepDurationMs, runningTimer } from './timers.js';
 import { openNodeOf } from '../cohort.js';
 import { consentEligiblePeers } from '../consent.js';
 import { deriveExpansionProposal, expansionConsentOf, expansionTopicsOf } from '../expansion.js';
+import { parsePromptTarget, promptCardKey, type PromptTarget } from '../prompt-answers.js';
 import type {
+  Artifact,
   Command,
   CommandResult,
   Event,
@@ -209,10 +211,26 @@ function isPromptAnswer(value: unknown): value is PromptAnswer {
   return typeof value === 'string' && PROMPT_ANSWERS.includes(value as PromptAnswer);
 }
 
-/** A prompt card target: the step's own card (`step`) or a zone's card (`zone:<id>`). */
-function isPromptTarget(target: unknown): target is string {
-  if (typeof target !== 'string' || target.length === 0 || target.length > 80) return false;
-  return target === 'step' || /^zone:\S+$/.test(target);
+/**
+ * Whether a board target names a card the session holds, live or kept in its record: a note
+ * anywhere in the session, a value (or one entry of a list value) in the running entry.
+ */
+function promptTargetExists(state: SessionState, target: PromptTarget): boolean {
+  if (target.kind === 'step') return true;
+  if (target.kind === 'note') {
+    const named = (value: Artifact): boolean => value.noteId === target.noteId;
+    return state.artifacts.some(named) || state.outputs.some(named);
+  }
+  const entry = state.stringIndex ?? 0;
+  const named = (value: Artifact): boolean =>
+    value.noteId === undefined &&
+    value.artifactId === target.artifactId &&
+    value.owner === target.owner &&
+    (target.item === undefined || target.item < listOf(value).length);
+  return (
+    state.artifacts.some(named) ||
+    state.outputs.some((value) => named(value) && (value.entry ?? entry) === entry)
+  );
 }
 
 function promptCountsOf(
@@ -223,24 +241,15 @@ function promptCountsOf(
   return counts;
 }
 
-function promptAnswersKey(target: {
-  readonly entry: number;
-  readonly stepId: string;
-  readonly round: number;
-  readonly nodeId?: string;
-  readonly target: string;
-}): string {
-  return [target.entry, target.stepId, target.round, target.nodeId ?? '', target.target].join(
-    '\u0000',
-  );
-}
-
 /**
- * Give, change or withdraw one's own one-tap answer on a prompt card (ADR 0056). The answer
- * belongs to the running step instance: the string entry, step id, round and (inside a cohort
- * span) the sender's open node. One answer per peer per target; a new answer replaces the old
- * one and `null` withdraws it. The room sees counts; the stored bucket names the answers so
- * the person can change them, and redacted views keep only counts and the viewer's own answer.
+ * Give, change or withdraw one's own one-tap answer on a prompt card (ADR 0056): the running
+ * step's card (`step`) or one card on the board (`note:<noteId>`, or `note:<artifactId>@<owner>`
+ * for a value without a note id). The step card's answers belong to the running step instance:
+ * the string entry, step id, round and (inside a cohort span) the sender's open node. A board
+ * card's answers follow the card across steps (`prompt-answers.ts`). One answer per peer per
+ * target; a new answer replaces the old one and `null` withdraws it. The room sees counts; the
+ * stored bucket names the answers so the person can change them, and redacted views keep only
+ * counts and the viewer's own answer.
  */
 export function answerPrompt(
   state: SessionState,
@@ -252,8 +261,15 @@ export function answerPrompt(
   if (state.current === null) return reject('no-session', 'the session has not started');
   const step = writeStep(state, from);
   if (!step) return reject('no-session', 'no step is running');
-  if (!isPromptTarget(command.target)) {
-    return reject('invalid', 'a prompt target is step or zone:<id>, up to 80 characters');
+  const target =
+    typeof command.target === 'string' && command.target.length <= 160
+      ? parsePromptTarget(command.target)
+      : null;
+  if (target === null) {
+    return reject('invalid', 'a prompt target is step or note:<id>, up to 160 characters');
+  }
+  if (!promptTargetExists(state, target)) {
+    return reject('unknown-note', `no card ${command.target.slice('note:'.length)}`);
   }
   if (command.answer !== null && !isPromptAnswer(command.answer)) {
     return reject('invalid', 'a prompt answer is agree, unsure, disagree, heart or null');
@@ -267,14 +283,14 @@ export function answerPrompt(
   const entry = state.stringIndex ?? 0;
   const round = runningRound(state);
   const nodeId = state.cohorts !== null ? openNodeOf(state.cohorts, from)?.id : undefined;
-  const key = promptAnswersKey({
+  const key = promptCardKey({
     entry,
     stepId: step.id,
     round,
     ...(nodeId !== undefined ? { nodeId } : {}),
     target: command.target,
   });
-  const existing = (state.promptAnswers ?? []).find((card) => promptAnswersKey(card) === key);
+  const existing = (state.promptAnswers ?? []).find((card) => promptCardKey(card) === key);
   // A repeated answer or a withdrawal when none was given changes nothing.
   if (command.answer === null && existing?.answers[from] === undefined) {
     return { ok: true, events: [] };
