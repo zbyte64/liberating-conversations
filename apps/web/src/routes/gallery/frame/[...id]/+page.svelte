@@ -115,3 +115,12 @@
     name={runtime.persona.name}
   />
 {/if}
+
+<style>
+  /* A frame opens on a step with no pointer history, so the browser's focus-visible heuristic
+   * rings the step title the room focuses on entry. A reviewer reads that ring as part of the
+   * design; the live room shows it only to keyboard users. */
+  :global(.step-title:focus-visible) {
+    outline: none;
+  }
+</style>
