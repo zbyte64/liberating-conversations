@@ -12,6 +12,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
+  import { submitOnEnter } from './interaction/keyboard';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
   import {
@@ -197,13 +198,6 @@
         noteFor: card.noteId,
       }),
     );
-  }
-
-  /** Enter saves, Shift+Enter makes a new line: the same composer gesture as every board. */
-  function submitOnEnter(event: KeyboardEvent): void {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
   }
 
   function saveSlot(event: SubmitEvent, slot: SlotLike): void {

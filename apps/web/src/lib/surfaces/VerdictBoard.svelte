@@ -151,10 +151,18 @@
 
   {#if consentChoices.length === 0 && isDecisionsStep}
     <!-- Record decisions step: agreed decisions are recorded from the tally. -->
-    <VerdictDecisions {view} {proposalCards} {isResolveStep} />
+    <VerdictDecisions {view} {proposalCards} {isResolveStep} {column} />
   {:else if consentChoices.length === 0 && attachedId !== null}
     <!-- Clarifying questions / quick reactions: attached notes on each proposal. -->
-    <VerdictAttached {view} {ownPeerId} {proposalCards} {attachedId} {isReactions} {attachedHeld} />
+    <VerdictAttached
+      {view}
+      {ownPeerId}
+      {proposalCards}
+      {attachedId}
+      {isReactions}
+      {attachedHeld}
+      {column}
+    />
   {:else if consentChoices.length === 0}
     {#if proposalCards.length > 0}
       <ul class="verdict-list" data-testid="proposal-cards">
@@ -342,7 +350,7 @@
     gap: 0.75rem;
     width: min(100%, 40rem);
   }
-  .verdict-board :global(.verdict-list) {
+  .verdict-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
     align-items: start;
@@ -351,61 +359,21 @@
     padding: 0;
     list-style: none;
   }
-  .verdict-board.column-view :global(.verdict-list) {
+  .verdict-board.column-view .verdict-list {
     grid-template-columns: minmax(0, 1fr);
   }
-  .verdict-board.column-view :global(.btn) {
-    min-height: 2.75rem;
-  }
-  .verdict-board :global(.verdict-option) {
-    color: var(--color-base-content);
-    background: transparent;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
-    border-radius: var(--radius-field, 0.625rem);
-  }
-  .verdict-board :global(.verdict-option:hover) {
-    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  }
-  .verdict-board :global(.verdict-option[aria-pressed='true']),
-  .verdict-board :global(.verdict-option[aria-pressed='true']:hover) {
-    color: var(--color-base-100);
-    background: var(--color-base-content);
-    border-color: var(--color-base-content);
-  }
-  .verdict-board.column-view :global(.verdict-option) {
-    min-height: 2.75rem;
-  }
-  @media (pointer: coarse) {
-    .verdict-board :global(.verdict-option) {
-      min-height: 2.75rem;
-    }
-  }
-  .verdict-board :global(.verdict-card) {
+  .verdict-card {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
   }
-  .verdict-board :global(.rework-note) {
-    min-width: 0;
-  }
-  .verdict-board :global(.proposal-meta) {
+  .proposal-meta {
     margin: 0;
     font-size: 0.875rem;
     opacity: 0.8;
   }
-  .verdict-board :global(.note-meta) {
+  .note-meta {
     font-size: 0.75rem;
-  }
-  .verdict-board :global(.verdict-outcome) {
-    margin: 0;
-    font-size: 0.875rem;
-  }
-  .verdict-board :global(.verdict-rework) {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
   }
 </style>

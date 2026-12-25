@@ -10,6 +10,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { fly, scale } from 'svelte/transition';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
+  import { submitOnEnter } from './interaction/keyboard';
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
@@ -266,12 +267,7 @@
         maxlength="2000"
         placeholder={column ? 'Write a spec…' : 'Write a spec… Enter to add'}
         bind:value={draft}
-        onkeydown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}></textarea>
+        onkeydown={submitOnEnter}></textarea>
       <button
         type="submit"
         class="btn btn-primary btn-circle"

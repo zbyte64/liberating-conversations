@@ -9,6 +9,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
+  import { submitOnEnter } from './interaction/keyboard';
   import {
     buildChainTree,
     canAddWhy,
@@ -80,11 +81,8 @@
 
   function whyKey(event: KeyboardEvent): void {
     event.stopPropagation();
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      const form = (event.currentTarget as HTMLTextAreaElement).form;
-      form?.requestSubmit();
-    } else if (event.key === 'Escape') {
+    if (submitOnEnter(event)) return;
+    if (event.key === 'Escape') {
       event.preventDefault();
       cancelWhy();
     }
@@ -96,13 +94,6 @@
     if (text === '' || artifactId === undefined) return;
     actions.saveNote(artifactId, text);
     rootDraft = '';
-  }
-
-  function rootKey(event: KeyboardEvent): void {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      (event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
-    }
   }
 </script>
 
@@ -256,7 +247,7 @@
             ? 'What are you here for?'
             : 'What are you here for? Enter to add your card…'}
           bind:value={rootDraft}
-          onkeydown={rootKey}></textarea>
+          onkeydown={submitOnEnter}></textarea>
         <button type="submit" class="btn btn-primary btn-sm" data-testid="chain-root-save">
           Add card
         </button>

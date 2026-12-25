@@ -29,6 +29,36 @@ export function topicMetaLine(card: {
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
+/** The outcome tag a select value names, or null for “No outcome” or an unknown value. */
+export function topicOutcomeOf(raw: string): 'report' | 'explore' | 'decide' | null {
+  return raw === 'report' || raw === 'explore' || raw === 'decide' ? raw : null;
+}
+
+/** The shortest and longest time box a topic may be given (minutes). */
+export const TOPIC_MIN_MINUTES = 1;
+export const TOPIC_MAX_MINUTES = 120;
+
+/** What one change of the time-box input asks for: clear the box, set a clamped minutes value, or ignore it. */
+export type TopicTimeBoxEdit =
+  | { readonly kind: 'clear' }
+  | { readonly kind: 'set'; readonly minutes: number }
+  | { readonly kind: 'ignore' };
+
+/**
+ * Read the time-box input: an empty string clears the box, a finite number is rounded and clamped
+ * to 1–120, and anything else is ignored so a half-typed value never writes nonsense.
+ */
+export function topicTimeBoxEdit(raw: string): TopicTimeBoxEdit {
+  const trimmed = raw.trim();
+  if (trimmed === '') return { kind: 'clear' };
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return { kind: 'ignore' };
+  return {
+    kind: 'set',
+    minutes: Math.min(TOPIC_MAX_MINUTES, Math.max(TOPIC_MIN_MINUTES, Math.round(parsed))),
+  };
+}
+
 /** The defaults an agenda gives an untagged topic card (ADR 0053). */
 export interface TopicDefaults {
   readonly defaultOutcome: 'report' | 'explore' | 'decide';
@@ -170,6 +200,29 @@ export function topicQueue(input: {
   };
 }
 
+/**
+ * The dot counts on each live topic from the step's own revealed dots: only dots cast for the
+ * topic artifact and on one of its cards count, summed across voters.
+ */
+export function topicVotesFromDots(
+  dots: readonly {
+    readonly forId: string;
+    readonly forNote?: string;
+    readonly dots: number;
+  }[],
+  topicArtifactId: string | undefined,
+  topicIds: ReadonlySet<string>,
+): Record<string, number> {
+  const votes: Record<string, number> = {};
+  if (topicArtifactId === undefined) return votes;
+  for (const count of dots) {
+    if (count.forId !== topicArtifactId) continue;
+    if (count.forNote === undefined || !topicIds.has(count.forNote)) continue;
+    votes[count.forNote] = (votes[count.forNote] ?? 0) + count.dots;
+  }
+  return votes;
+}
+
 /** The dot counts on topic cards from the structure's earlier vote rung (revealed at step end). */
 export function topicVotesFromRungs(
   rungs: readonly {
@@ -237,6 +290,20 @@ export function topicsInColumn(
   columnId: string,
 ): QueueTopic[] {
   return queue.topics.filter((entry) => topicLaneOf(entry, columns) === columnId);
+}
+
+/** The queue's topics in each lane, in queue order, keyed by lane id (empty lanes included). */
+export function topicLaneEntries(
+  queue: TopicQueue,
+  columns: readonly TopicColumn[],
+): Record<string, QueueTopic[]> {
+  const entries: Record<string, QueueTopic[]> = {};
+  for (const column of columns) entries[column.id] = [];
+  for (const entry of queue.topics) {
+    const lane = topicLaneOf(entry, columns);
+    if (lane !== undefined) entries[lane]?.push(entry);
+  }
+  return entries;
 }
 
 /** The column heading a queue's ring uses: the column's own words. */

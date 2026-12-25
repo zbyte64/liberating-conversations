@@ -335,3 +335,54 @@
     {/if}
   </div>
 </li>
+
+<style>
+  .verdict-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .verdict-option {
+    color: var(--color-base-content);
+    background: transparent;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-radius: var(--radius-field, 0.625rem);
+  }
+  .verdict-option:hover {
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .verdict-option[aria-pressed='true'],
+  .verdict-option[aria-pressed='true']:hover {
+    color: var(--color-base-100);
+    background: var(--color-base-content);
+    border-color: var(--color-base-content);
+  }
+  @media (pointer: coarse) {
+    .verdict-option {
+      min-height: 2.75rem;
+    }
+  }
+  .rework-note {
+    min-width: 0;
+  }
+  .proposal-meta {
+    margin: 0;
+    font-size: 0.875rem;
+    opacity: 0.8;
+  }
+  .note-meta {
+    font-size: 0.75rem;
+  }
+  .verdict-outcome {
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .verdict-rework {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
+  }
+</style>

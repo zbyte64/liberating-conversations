@@ -15,9 +15,11 @@
     readonly placement: PlacementView;
     readonly unplaced: readonly PlacementCardView[];
     readonly drag: PointerDrag<PlacementDragGrip, PlacementDragGrip>;
+    readonly onKey: (event: KeyboardEvent, card: PlacementCardView) => void;
+    readonly onBlur: (event: FocusEvent, card: PlacementCardView) => void;
   }
 
-  let { view, placement, unplaced, drag }: Props = $props();
+  let { view, placement, unplaced, drag, onKey, onBlur }: Props = $props();
 
   const axes = $derived(axisPairOf(placement.axes));
 
@@ -59,6 +61,8 @@
           onpointermove={drag.move}
           onpointerup={drag.end}
           onpointercancel={drag.cancel}
+          onkeydown={(event) => onKey(event, card)}
+          onblur={(event) => onBlur(event, card)}
         >
           <span class="placement-unplaced-text note-text">
             {#if symbolsOf(card.text)}

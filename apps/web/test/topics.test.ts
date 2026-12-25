@@ -3,12 +3,19 @@ import { describe, expect, it } from 'vitest';
 import type { BoardCard } from '#lib/surfaces/board';
 import { sealedSentence, sealedOf } from '#lib/surfaces/sealed';
 import {
+  effectiveTopicMeta,
   rankTopics,
   topicColumns,
+  topicLaneEntries,
   topicLaneOf,
+  topicMetaLine,
+  topicOutcomeLabel,
+  topicOutcomeOf,
   topicQueue,
   topicRoundOf,
   topicStatusAt,
+  topicTimeBoxEdit,
+  topicVotesFromDots,
   topicVotesFromRungs,
 } from '#lib/surfaces/topics';
 
@@ -194,6 +201,98 @@ describe('the topic queue helper', () => {
     expect(first.card.noteId).toBe('b');
     expect(topicLaneOf(first, columns)).toBe('discussing');
     expect(topicLaneOf(second, columns)).toBe('discussed');
+  });
+});
+
+describe('topic outcomes and time boxes', () => {
+  it('names each outcome and reads only the declared tags from a select value', () => {
+    expect(topicOutcomeLabel('report')).toBe('Report');
+    expect(topicOutcomeLabel('explore')).toBe('Explore');
+    expect(topicOutcomeLabel('decide')).toBe('Decide');
+    expect(topicOutcomeLabel(undefined)).toBeUndefined();
+    expect(topicOutcomeLabel('other')).toBeUndefined();
+    expect(topicOutcomeOf('report')).toBe('report');
+    expect(topicOutcomeOf('explore')).toBe('explore');
+    expect(topicOutcomeOf('decide')).toBe('decide');
+    expect(topicOutcomeOf('')).toBeNull();
+    expect(topicOutcomeOf('other')).toBeNull();
+  });
+
+  it('builds the meta line from whichever of outcome and time box is set', () => {
+    expect(topicMetaLine({})).toBeUndefined();
+    expect(topicMetaLine({ outcome: 'decide' })).toBe('Decide');
+    expect(topicMetaLine({ timeBoxMinutes: 15 })).toBe('15 min');
+    expect(topicMetaLine({ outcome: 'report', timeBoxMinutes: 10 })).toBe('Report · 10 min');
+  });
+
+  it('applies agenda defaults to an untagged topic and marks them as defaults', () => {
+    const defaults = {
+      defaultOutcome: 'explore' as const,
+      defaultMinutes: 10,
+      minMinutes: { explore: 15 },
+    };
+    expect(effectiveTopicMeta({}, defaults)).toBe('Explore · 15 min (default)');
+    expect(effectiveTopicMeta({ outcome: 'decide' }, defaults)).toBe('Decide · 10 min (default)');
+    expect(effectiveTopicMeta({ timeBoxMinutes: 5 }, defaults)).toBe('Explore · 5 min (default)');
+    expect(effectiveTopicMeta({ outcome: 'report', timeBoxMinutes: 20 }, defaults)).toBe(
+      'Report · 20 min',
+    );
+    expect(effectiveTopicMeta({}, null)).toBeUndefined();
+  });
+
+  it('reads a time-box edit as clear, clamped minutes, or ignored', () => {
+    expect(topicTimeBoxEdit('')).toEqual({ kind: 'clear' });
+    expect(topicTimeBoxEdit('   ')).toEqual({ kind: 'clear' });
+    expect(topicTimeBoxEdit('15')).toEqual({ kind: 'set', minutes: 15 });
+    expect(topicTimeBoxEdit(' 7.6 ')).toEqual({ kind: 'set', minutes: 8 });
+    expect(topicTimeBoxEdit('0')).toEqual({ kind: 'set', minutes: 1 });
+    expect(topicTimeBoxEdit('-9')).toEqual({ kind: 'set', minutes: 1 });
+    expect(topicTimeBoxEdit('999')).toEqual({ kind: 'set', minutes: 120 });
+    expect(topicTimeBoxEdit('nope')).toEqual({ kind: 'ignore' });
+  });
+
+  it('sums revealed dots per live topic artifact and ignores other targets', () => {
+    const notes = new Set(['a', 'b']);
+    const dots = [
+      { forId: 'topics', forNote: 'a', dots: 2 },
+      { forId: 'topics', forNote: 'a', dots: 1 },
+      { forId: 'topics', forNote: 'b', dots: 1 },
+      { forId: 'topics', dots: 5 },
+      { forId: 'other', forNote: 'a', dots: 4 },
+      { forId: 'topics', forNote: 'gone', dots: 3 },
+    ];
+    expect(topicVotesFromDots(dots, 'topics', notes)).toEqual({ a: 3, b: 1 });
+    expect(topicVotesFromDots(dots, undefined, notes)).toEqual({});
+  });
+});
+
+describe('topic lane grouping', () => {
+  it('groups topics into their lanes in queue order and keeps empty lanes', () => {
+    const columns = topicColumns(undefined);
+    const queue = topicQueue({
+      cards: [card('a'), card('b'), card('c')],
+      votesByNote: { a: 1, b: 3, c: 2 },
+      revealed: true,
+      round: 1,
+    });
+    const lanes = topicLaneEntries(queue, columns);
+    expect(Object.keys(lanes)).toEqual(['to-discuss', 'discussing', 'discussed']);
+    expect(lanes['discussing']?.map((entry) => entry.card.noteId)).toEqual(['b']);
+    expect(lanes['to-discuss']?.map((entry) => entry.card.noteId)).toEqual(['c', 'a']);
+    expect(lanes['discussed']).toEqual([]);
+  });
+
+  it('keeps a stored zone over the rank lane when grouping', () => {
+    const columns = topicColumns(undefined);
+    const queue = topicQueue({
+      cards: [{ ...card('a'), zone: 'discussed' }, card('b')],
+      votesByNote: { a: 1, b: 3 },
+      revealed: true,
+      round: 1,
+    });
+    const lanes = topicLaneEntries(queue, columns);
+    expect(lanes['discussing']?.map((entry) => entry.card.noteId)).toEqual(['b']);
+    expect(lanes['discussed']?.map((entry) => entry.card.noteId)).toEqual(['a']);
   });
 });
 

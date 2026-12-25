@@ -156,7 +156,7 @@
   {:else if stage.kind === 'reflect'}
     <SpotlightReflect {view} {own} {carriedChallenges} />
   {:else if stage.kind === 'select'}
-    <SpotlightSelect {view} {volunteers} {queue} />
+    <SpotlightSelect {view} {volunteers} {queue} {column} />
   {:else if stage.kind === 'pick' || stage.kind === 'share' || stage.kind === 'consult' || stage.kind === 'takeaways' || stage.kind === 'satellites'}
     <SpotlightRound
       {view}
@@ -199,6 +199,7 @@
     {earlierAdvice}
     {earlierTakeaways}
     {earlierObservations}
+    {column}
   />
 </div>
 
@@ -214,7 +215,7 @@
     min-width: 0;
     color: var(--color-base-content);
   }
-  .spot :global(.spot-line) {
+  .spot-line {
     margin: 0;
     text-align: center;
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
@@ -227,46 +228,8 @@
     min-height: 0;
     width: 100%;
   }
-  .spot :global(.spot-pad) {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-  }
-  /* A pad's board holds at least one note plus its composer; a pad never collapses or spills. */
-  .spot :global(.spot-pad .board-frame) {
-    flex: none;
-    height: auto;
-    min-height: var(--note-min-h);
-  }
-  .spot :global(.spot-pad .board-frame .board-wrap) {
-    flex: none;
-  }
-  .spot :global(.spot-pad .board-frame .note-board) {
-    flex: none;
-    min-height: var(--note-min-h);
-    overflow: visible;
-  }
-  .spot :global(.spot-pad > .prompt-stack) {
-    flex: none;
-    min-height: 0;
-  }
   .spot[data-column] {
     height: auto;
-  }
-  .spot[data-column] :global(.spot-cards > li),
-  .spot[data-column] :global(.spot-note),
-  .spot[data-column] :global(.spot-mine) {
-    width: min(100%, var(--note-col-w));
-    min-height: var(--note-col-min-h);
-  }
-  .spot[data-column] :global(.spot-note) {
-    width: 100%;
-  }
-  .spot[data-column] :global(.spot-pad) {
-    flex: none;
-    min-height: 0;
   }
   /* On a phone the open circle is compact and the observations board takes its natural height,
      so the stage scrolls as one region and the notes are readable above the dock. */
@@ -274,31 +237,6 @@
     .spot[data-stage='open-seats'] {
       height: auto;
       min-height: 100%;
-    }
-    .spot[data-stage='open-seats'] :global(.seat-mode) {
-      flex: none;
-      min-height: 0;
-    }
-    .spot[data-stage='open-seats'] :global(.seat-ring) {
-      flex: none;
-      height: clamp(9rem, 30cqh, 15rem);
-      min-height: 0;
-    }
-    .spot[data-stage='open-seats'] :global(.spot-pad) {
-      flex: none;
-      min-height: 0;
-    }
-    .spot[data-stage='open-seats'] :global(.spot-pad .board-frame) {
-      flex: none;
-      height: auto;
-    }
-    .spot[data-stage='open-seats'] :global(.spot-pad .board-wrap) {
-      flex: none;
-    }
-    .spot[data-stage='open-seats'] :global(.spot-pad .note-board) {
-      flex: none;
-      min-height: 7rem;
-      overflow: visible;
     }
   }
 </style>

@@ -74,4 +74,9 @@
     padding: 0;
     list-style: none;
   }
+  .spot-line {
+    margin: 0;
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
 </style>

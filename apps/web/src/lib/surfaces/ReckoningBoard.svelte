@@ -8,6 +8,7 @@
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
+  import { submitOnEnter } from './interaction/keyboard';
   import { glideMoved, layoutRects } from './motion';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -178,10 +179,8 @@
 
   /** Enter saves a first step, Shift+Enter starts a new line, Escape cancels. */
   function stepKey(event: KeyboardEvent, card: BoardCard): void {
-    if (event.key === 'Enter' && !event.shiftKey) {
-      event.preventDefault();
-      saveStep(card);
-    } else if (event.key === 'Escape') {
+    if (submitOnEnter(event)) return;
+    if (event.key === 'Escape') {
       event.preventDefault();
       addingStep = null;
       stepDraft = '';

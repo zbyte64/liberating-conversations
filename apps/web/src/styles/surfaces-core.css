@@ -1220,6 +1220,43 @@
   height: auto;
 }
 
+/* A spotlight pad's boards hold at least one note plus its composer; a pad never collapses or
+   spills. On a phone the open circle is compact and the observations board takes its natural
+   height, so the stage scrolls as one region and the notes are readable above the dock. */
+.spot-pad .board-frame,
+.spot-pad > .prompt-stack > .board-frame {
+  flex: none;
+  height: auto;
+  min-height: var(--note-min-h);
+}
+
+.spot-pad .board-frame .board-wrap {
+  flex: none;
+}
+
+.spot-pad .board-frame .note-board {
+  flex: none;
+  min-height: var(--note-min-h);
+  overflow: visible;
+}
+
+@media (max-width: 47.99rem) {
+  .spot[data-stage='open-seats'] .spot-pad .board-frame {
+    flex: none;
+    height: auto;
+  }
+
+  .spot[data-stage='open-seats'] .spot-pad .board-wrap {
+    flex: none;
+  }
+
+  .spot[data-stage='open-seats'] .spot-pad .note-board {
+    flex: none;
+    min-height: 7rem;
+    overflow: visible;
+  }
+}
+
 /* The drawing gallery's themes board sits in a prompt stack at the foot of the page. */
 .drawing-surface.gallery > .prompt-stack {
   flex: 1 0 auto;

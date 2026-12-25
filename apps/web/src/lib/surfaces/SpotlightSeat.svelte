@@ -201,4 +201,20 @@
     text-transform: uppercase;
     opacity: 0.8;
   }
+  .spot-line {
+    margin: 0;
+    text-align: center;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  @media (max-width: 47.99rem) {
+    .seat-mode {
+      flex: none;
+      min-height: 0;
+    }
+    .seat-ring {
+      flex: none;
+      height: clamp(9rem, 30cqh, 15rem);
+      min-height: 0;
+    }
+  }
 </style>
