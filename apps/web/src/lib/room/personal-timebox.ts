@@ -1,10 +1,10 @@
 /**
  * A participant's personal timebox: a local countdown a person starts and clears on their own
  * device. No engine state and no room event is involved; the running box lives in this tab's
- * sessionStorage, keyed by room and step, so a reload keeps it and a new step starts clean.
+ * storage, keyed by room and step, so a reload keeps it and a new step starts clean.
  */
 
-/** The slice of `Storage` the timebox needs (the browser passes `sessionStorage`). */
+/** The slice of `Storage` the timebox needs (the environment passes its tab store). */
 export interface TimeboxStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -19,7 +19,7 @@ export interface PersonalTimebox {
 
 const PREFIX = 'libcon.timebox';
 
-/** The sessionStorage key for one room's step. */
+/** The tab-storage key for one room's step. */
 export function personalTimeboxKey(roomId: string, stepKey: string): string {
   return `${PREFIX}.${roomId}.${stepKey}`;
 }
