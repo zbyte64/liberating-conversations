@@ -24,13 +24,35 @@
   /**
    * The facilitator's own card beside the prompt card: the "Only you" sheet with a dashed
    * hairline, carrying the line to say, the step's advice and what comes next. Participants
-   * never render it.
+   * never render it. The line to say and the advice are clamped so the card is never taller
+   * than the step's own words; "Show all" beside the tag opens them.
    */
   interface Props {
     readonly guide: FacilitatorGuide;
   }
 
   let { guide }: Props = $props();
+
+  let expanded = $state(false);
+  let clamped = $state(false);
+  let nowEl = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    const el = nowEl;
+    if (el === null || expanded) return;
+    void guide.say;
+    void guide.note;
+    const lines = [...el.children].filter(
+      (child): child is HTMLElement => child instanceof HTMLElement,
+    );
+    const measure = (): void => {
+      clamped = lines.some((line) => line.scrollHeight > line.clientHeight + 2);
+    };
+    const resize = new ResizeObserver(measure);
+    for (const line of lines) resize.observe(line);
+    measure();
+    return () => resize.disconnect();
+  });
 </script>
 
 <aside
@@ -40,10 +62,26 @@
 >
   <div class="facilitator-head">
     <AudienceTag audience="you" testId="facilitator-only-tag" />
+    {#if clamped || expanded}
+      <button
+        type="button"
+        class="guide-more link"
+        aria-expanded={expanded}
+        data-testid="facilitator-more"
+        onclick={() => (expanded = !expanded)}
+      >
+        {expanded ? 'Show less' : 'Show all'}
+      </button>
+    {/if}
   </div>
 
   {#if guide.say || guide.note}
-    <div class="guide-now" data-testid="facilitator-now">
+    <div
+      class="guide-now"
+      data-testid="facilitator-now"
+      data-expanded={expanded ? 'true' : undefined}
+      bind:this={nowEl}
+    >
       {#if guide.say}
         <blockquote class="guide-say" data-testid="facilitator-say">
           <span class="sr-only">Say: </span>“{guide.say}”
@@ -109,6 +147,30 @@
     font-weight: 700;
     letter-spacing: 0.02em;
   }
+  .guide-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+    margin-left: auto;
+    padding: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: normal;
+    cursor: pointer;
+  }
+  /* The column view's 44px target overhangs the tag's row instead of making it taller. */
+  :global(.stage[data-column]) .guide-more {
+    min-height: 2.75rem;
+    margin-block: -0.5rem;
+  }
+  /* Two lines each until "Show all": the card stays as short as the step's words beside it. */
+  .guide-now:not([data-expanded]) > :is(.guide-say, .guide-note) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
   .guide-now,
   .guide-next {
     display: flex;
@@ -139,7 +201,13 @@
     font-weight: 600;
   }
   .guide-next-summary {
+    overflow: hidden;
     cursor: pointer;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .guide-next[open] .guide-next-summary {
+    white-space: normal;
   }
   .guide-next-summary .guide-label {
     margin-right: 0.5rem;

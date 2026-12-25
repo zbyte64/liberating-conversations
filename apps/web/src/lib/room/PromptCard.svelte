@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { FlowView } from '@libcon/agent-peer';
   import { isCustomStructureId } from '@libcon/structures';
-  import { ChevronDown, ChevronUp } from '@lucide/svelte';
+  import { ChevronDown, ChevronRight, ChevronUp } from '@lucide/svelte';
 
+  import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import PictogramStrip from '#lib/PictogramStrip.svelte';
   import PromptAnswers from '#lib/PromptAnswers.svelte';
   import { categoryOf } from '#lib/categories';
@@ -26,11 +27,11 @@
 
   /**
    * The poster's head: the words of a running step. The poster (FlowPanels) carries the category
-   * frame, sheet and shadow; the card itself is unframed and compact. One card carries the
-   * structure's category and glyph, the step title, the round and asker, the step's pictograms,
-   * the question and prompt, the target with its progress pips, who I am with, the one-tap
-   * answers, and what comes next. A fold control keeps it to its head, title and pictograms,
-   * remembered per device.
+   * frame, sheet and shadow; the card itself is unframed and compact, so the board keeps the
+   * height. Its rows: the title line (category glyph, step title, round and asker, the step's
+   * pictograms, what comes next, the structure glyph and the fold), the question, the prompt
+   * clamped with "Read all of it", and one row with who I am with, the target pips and the
+   * one-tap answers. A fold control keeps it to its title line, remembered per device.
    *
    * Where the step sits in the string stays the top line's job; the same facts are kept here as
    * text for screen readers only, so the screen never says them twice.
@@ -76,8 +77,14 @@
 
   const category = $derived(categoryOf(view.structureId));
   const pictograms = $derived(pictogramsOf(view, planStep));
-  const nextPictograms = $derived(
-    next?.planStep !== undefined ? pictogramsOfPlanStep(next.planStep) : [],
+  /** The next step's pictograms, as words for its tooltip and screen reader ("In pairs · 2 min"). */
+  const nextFacts = $derived(
+    (next?.planStep !== undefined ? pictogramsOfPlanStep(next.planStep) : [])
+      .map((pictogram) => (pictogram.detail !== undefined ? pictogram.detail : pictogram.label))
+      .join(' · '),
+  );
+  const nextTip = $derived(
+    next === undefined ? '' : `Next: ${next.title}${nextFacts !== '' ? ` (${nextFacts})` : ''}`,
   );
 
   /** The people this person is with, themselves excluded, each with their ink. */
@@ -195,25 +202,22 @@
     return undefined;
   });
 
-  /** True while the prompt or question is clamped to its lines, so the link only appears then. */
+  /** True while the prompt is clamped to its lines, so the link only appears then. */
   let promptEl = $state<HTMLElement | null>(null);
-  let questionEl = $state<HTMLElement | null>(null);
   let clamped = $state(false);
 
   $effect(() => {
-    if (folded || promptEl === null) {
+    const el = promptEl;
+    if (folded || el === null) {
       clamped = false;
       return;
     }
     void view.prompt;
-    void view.question;
-    const els: HTMLElement[] = [promptEl];
-    if (questionEl !== null) els.push(questionEl);
     const measure = (): void => {
-      clamped = els.some((el) => el.scrollHeight > el.clientHeight + 2);
+      clamped = el.scrollHeight > el.clientHeight + 2;
     };
     const resize = new ResizeObserver(measure);
-    for (const el of els) resize.observe(el);
+    resize.observe(el);
     measure();
     return () => resize.disconnect();
   });
@@ -235,7 +239,70 @@
       <span data-testid="round-count">{view.rounds}</span>{/if}
   </p>
 
-  <div class="prompt-card-head step-head">
+  <div class="title-line">
+    <div class="title-flow">
+      <span class="title-group">
+        <!-- The category is its glyph: the word is its tooltip and screen-reader text. -->
+        <span
+          class="category-mark tip"
+          data-testid="prompt-category"
+          data-tip={category.name}
+          data-tip-side="bottom"
+          data-tip-align="start"
+          {@attach longPressTip}
+        >
+          <CategoryGlyph id={category.id} size={22} />
+          <span class="sr-only">{category.name}</span>
+        </span>
+        <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
+          {view.stepTitle}
+        </h1>
+      </span>
+
+      {#if !folded && (view.rounds > 1 || askerName !== '' || isCustomStructureId(view.structureId))}
+        <span class="step-meta">
+          {#if view.rounds > 1}
+            <span class="round label-caps" data-testid="round">
+              round {view.round} of {view.rounds}
+            </span>
+          {/if}
+          {#if askerName !== ''}
+            <span class="asker label-caps" data-testid="asker">{askerName} asks this time</span>
+          {/if}
+          {#if isCustomStructureId(view.structureId)}
+            <span class="badge badge-outline badge-sm" data-testid="room-custom-structure">
+              Custom
+            </span>
+          {/if}
+        </span>
+      {/if}
+
+      <PictogramStrip {pictograms} label="What this step asks" />
+
+      {#if !folded && next !== undefined}
+        <p
+          class="next-up tip"
+          data-testid="next-up"
+          data-tip={nextTip}
+          data-tip-side="bottom"
+          data-tip-align="end"
+          {@attach longPressTip}
+        >
+          <span class="next-label">Next:</span>
+          {#if next.kind === 'structure'}
+            <span class="glyph {iconClass('category')}">
+              <StructureGlyph structureId={next.structureId} size={14} />
+            </span>
+          {/if}
+          <span class="next-title">{next.title}</span>
+          {#if nextFacts !== ''}
+            <span class="sr-only">({nextFacts})</span>
+          {/if}
+          <ChevronRight size={16} strokeWidth={1.75} class="next-chevron" aria-hidden="true" />
+        </p>
+      {/if}
+    </div>
+
     <span class="head-right">
       <!-- Glyph only: the top line writes the structure's name. -->
       <span
@@ -274,123 +341,67 @@
     </span>
   </div>
 
-  <!-- On a wide board the card is a banner: the lead (title, pictograms, what comes next) at the
-       left, the words and answers at the right, so the card costs width rather than the board's
-       height. Narrow, the two stack. -->
-  <div class="step-grid">
-    <div class="step-lead">
-      <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
-        {view.stepTitle}
-      </h1>
-
-      {#if !folded}
-        <div class="step-meta">
-          {#if view.rounds > 1}
-            <p class="round label-caps" data-testid="round">round {view.round} of {view.rounds}</p>
-          {/if}
-          {#if askerName !== ''}
-            <p class="asker label-caps" data-testid="asker">{askerName} asks this time</p>
-          {/if}
-          {#if isCustomStructureId(view.structureId)}
-            <span class="badge badge-outline badge-sm" data-testid="room-custom-structure">
-              Custom
-            </span>
-          {/if}
-        </div>
-      {/if}
-
-      <PictogramStrip
-        {pictograms}
-        category={{ id: category.id, name: category.name }}
-        label="What this step asks"
-      />
-
-      {#if !folded && next !== undefined}
-        <div class="next-up" data-testid="next-up">
-          <span class="next-label label-caps">Next:</span>
-          <span class="next-title">
-            {#if next.kind === 'structure'}
-              <span class="glyph {iconClass('category')}">
-                <StructureGlyph structureId={next.structureId} size={14} />
-              </span>
-            {/if}
-            <span>{next.title}</span>
-          </span>
-          {#if nextPictograms.length > 0}
-            <PictogramStrip
-              pictograms={nextPictograms}
-              size="sm"
-              captions={false}
-              label="Next step"
-            />
-          {/if}
-        </div>
-      {/if}
-    </div>
-
-    {#if !folded}
-      <div class="step-body">
-        <div class="prompt-block">
-          {#if view.question}
-            <p class="step-question" data-testid="step-question" bind:this={questionEl}>
-              {view.question}
-            </p>
-          {/if}
-          {#if view.prompt}
-            <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
-          {/if}
-          {#if clamped}
-            <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
-              Read all of it
-            </button>
-          {/if}
-          {#if skippedHere.length > 0}
-            <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
-          {/if}
-        </div>
-
-        {#if targetProgress !== undefined}
-          <p class="target-pips" data-testid="target-pips">
-            <span class="pips" aria-hidden="true">
-              {#each Array.from({ length: targetProgress.count }, (_, index) => index) as slot (slot)}
-                <span class="pip" class:filled={slot < targetProgress.filled}></span>
-              {/each}
-            </span>
-            <span class="target-caption">{targetProgress.caption}</span>
-          </p>
+  {#if !folded}
+    {#if view.question}
+      <p class="step-question" data-testid="step-question">{view.question}</p>
+    {/if}
+    {#if view.prompt}
+      <!-- Clamped; "Read all of it" sits over the end of the last line, so it costs no row. -->
+      <div class="prompt-wrap">
+        <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
+        {#if clamped}
+          <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
+            Read all of it
+          </button>
         {/if}
-
-        {#if company.length > 0}
-          <p class="company" data-testid="my-group">
-            <span class="sr-only">With {companyLabel}</span>
-            {#each company as member (member.peer)}
-              <span
-                class="company-chip"
-                style:background-color="color-mix(in oklab, {inkOf(member.peer)} 28%, transparent)"
-                aria-hidden="true"
-              >
-                <span
-                  class="ink-dot"
-                  style:background-color={inkOf(member.peer)}
-                  data-ink-owner={member.peer}
-                  aria-hidden="true"
-                ></span>
-                {member.name}
-              </span>
-            {/each}
-          </p>
-        {/if}
-
-        <PromptAnswers target={STEP_TARGET} about={view.stepTitle} />
       </div>
     {/if}
-  </div>
+    {#if skippedHere.length > 0}
+      <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
+    {/if}
+
+    <div class="step-foot">
+      {#if company.length > 0}
+        <p class="company" data-testid="my-group">
+          <span class="sr-only">With {companyLabel}</span>
+          {#each company as member (member.peer)}
+            <span
+              class="company-chip"
+              style:background-color="color-mix(in oklab, {inkOf(member.peer)} 28%, transparent)"
+              aria-hidden="true"
+            >
+              <span
+                class="ink-dot"
+                style:background-color={inkOf(member.peer)}
+                data-ink-owner={member.peer}
+                aria-hidden="true"
+              ></span>
+              {member.name}
+            </span>
+          {/each}
+        </p>
+      {/if}
+
+      {#if targetProgress !== undefined}
+        <p class="target-pips" data-testid="target-pips">
+          <span class="pips" aria-hidden="true">
+            {#each Array.from({ length: targetProgress.count }, (_, index) => index) as slot (slot)}
+              <span class="pip" class:filled={slot < targetProgress.filled}></span>
+            {/each}
+          </span>
+          <span class="target-caption">{targetProgress.caption}</span>
+        </p>
+      {/if}
+
+      <PromptAnswers target={STEP_TARGET} about={view.stepTitle} />
+    </div>
+  {/if}
 </div>
 
 <style>
   /* The poster (FlowPanels) is the frame: the step card is its unframed, compact head. */
   .prompt-card-step {
-    gap: 0.45rem;
+    gap: 0.3rem;
     min-width: 0;
     padding: 0;
     border: 0;
@@ -398,20 +409,100 @@
     background: transparent;
     box-shadow: none;
   }
-  .step-head {
-    align-items: center;
-    justify-content: flex-start;
+
+  /* The title line: everything that names the step flows in one wrapping row; the structure
+     glyph and the fold stay pinned at its right end. */
+  .title-line {
+    display: flex;
+    align-items: flex-start;
     gap: 0.5rem;
+    min-width: 0;
+  }
+  .title-flow {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.875rem;
+    min-width: 0;
+    min-height: 2.25rem;
+  }
+  /* The glyph never leaves its title for a line of its own. */
+  .title-group {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+  .category-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+  .step-title {
+    min-width: 0;
+    margin: 0;
+    font-size: clamp(1.375rem, 1.9vw, 1.75rem);
+    line-height: 1;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  /* Programmatic focus after a step change, for someone moving by keyboard (the browser's
+     focus-visible heuristic): a ring in the stage's ink. A pointer user sees no box. */
+  .step-title:focus {
+    outline: none;
+  }
+  .step-title:focus-visible {
+    outline: 2px solid var(--color-base-content);
+    outline-offset: 2px;
+    border-radius: var(--radius-field);
+  }
+  .step-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem 0.65rem;
+    min-width: 0;
+  }
+  .round,
+  .asker {
+    opacity: 0.75;
+  }
+  /* What comes next takes the rest of the line, right-aligned; squeezed, its name ellipsizes
+     and the tooltip carries it whole with the next step's pictograms. */
+  .next-up {
+    display: flex;
+    flex: 1 0 9rem;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+  .next-label {
+    flex: none;
+    opacity: 0.75;
+  }
+  .next-title {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+  .next-up :global(.next-chevron) {
+    flex: none;
+    opacity: 0.7;
   }
   .head-right {
     display: flex;
+    flex: none;
     align-items: center;
     gap: 0.25rem;
-    margin-left: auto;
-    min-width: 0;
   }
   .structure-name {
-    min-width: 0;
     margin: 0;
   }
   .glyph {
@@ -435,145 +526,72 @@
   .fold-toggle:hover {
     background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   }
-  .step-title {
-    max-width: 100%;
-    margin: 0;
-    font-size: clamp(1.5rem, 2.2vw, 2rem);
-    line-height: 0.98;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
-  }
-  /* Programmatic focus after a step change, for someone moving by keyboard (the browser's
-     focus-visible heuristic): a ring in the stage's ink. A pointer user sees no box. */
-  .step-title:focus {
-    outline: none;
-  }
-  .step-title:focus-visible {
-    outline: 2px solid var(--color-base-content);
-    outline-offset: 2px;
-    border-radius: var(--radius-field);
-  }
-  .step-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.15rem 0.65rem;
-    min-width: 0;
-  }
-  .round,
-  .asker {
-    margin: 0;
-    opacity: 0.75;
-  }
-  .step-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 0.55rem;
-    min-width: 0;
-  }
-  /* Narrow, the lead dissolves into the card's one column so the reading order is title,
-     pictograms, the words and answers, and only then what comes next. */
-  .step-lead {
-    display: contents;
-  }
-  .step-lead .next-up {
-    order: 2;
-  }
-  .step-body {
-    order: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    min-width: 0;
-  }
-  /* Base rule sits before the wide-card, phone and column rules so they reveal the link
-     whenever the prompt or question is clamped. */
-  .read-more {
-    display: none;
-    align-items: center;
-    min-height: 2rem;
-    padding: 0;
-    cursor: pointer;
-  }
-  /* A wide card (the prompt slot is the container): one banner row, lead left, words right.
-     The prompt is clamped to three lines here; "Read all of it" opens the rest. */
-  @media (min-width: 48rem) {
-    @container prompt (min-width: 27rem) {
-      .step-grid {
-        display: grid;
-        grid-template-columns: minmax(8.5rem, 13rem) minmax(0, 1fr);
-        column-gap: 1.25rem;
-        align-items: start;
-      }
-      .step-lead {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        min-width: 0;
-      }
-      .step-lead .next-up {
-        order: 0;
-        margin-top: 0.125rem;
-      }
-      .step-body {
-        order: 0;
-      }
-      .step-prompt {
-        display: -webkit-box;
-        overflow: hidden;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        line-clamp: 3;
-      }
-      .read-more {
-        display: inline-flex;
-      }
-    }
-  }
-  /* The column view reads top to bottom even on a wide screen: body before what comes next. */
-  :global(.stage[data-column]) .step-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-  :global(.stage[data-column]) .step-lead {
-    display: contents;
-  }
-  :global(.stage[data-column]) .step-lead .next-up {
-    order: 2;
-    margin-top: 0;
-  }
-  :global(.stage[data-column]) .step-body {
-    order: 1;
-  }
-  .prompt-block {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.3rem;
-    min-width: 0;
-  }
+
+  /* The question reads as the card's headline: a long one keeps to one line where the card is
+     wide enough. */
   .step-question {
     margin: 0;
-    max-width: 58ch;
+    max-width: 100ch;
     font-size: 1.125rem;
     font-weight: 700;
     line-height: 1.28;
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
+  .prompt-wrap {
+    position: relative;
+    min-width: 0;
+    max-width: 70ch;
+  }
+  /* Three lines on a phone and in the column view, two on a wider board. */
   .step-prompt {
+    display: -webkit-box;
     margin: 0;
-    max-width: 58ch;
+    overflow: hidden;
     font-size: 1rem;
     line-height: 1.4;
     opacity: 0.88;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  /* Over the end of the clamped last line, on the poster's sheet with a short fade in. Its hit
+     area reaches up over the line before (text, nothing to press) to a full touch target. */
+  .read-more {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: inline-flex;
+    align-items: center;
+    height: 1.4rem;
+    padding: 0 0 0 2.25rem;
+    background: linear-gradient(to right, transparent, var(--color-base-200) 2rem);
+    cursor: pointer;
+  }
+  .read-more::before {
+    content: '';
+    position: absolute;
+    inset: -1.35rem 0 0;
   }
   .skipped {
     margin: 0;
     font-size: 0.875rem;
+  }
+
+  /* Who I am with, the target and the one-tap answers share one row; the answers keep the
+     right end when the row has room. */
+  .step-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+    min-width: 0;
+    margin-top: 0.125rem;
+  }
+  .step-foot > :global(.prompt-answers) {
+    margin-left: auto;
   }
   .target-pips {
     display: flex;
@@ -621,153 +639,107 @@
     height: 1rem;
     border-radius: 9999px;
   }
-  .next-up {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem 0.65rem;
-    min-width: 0;
-    padding-top: 0.5rem;
-    border-top: 1px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
-    font-size: 0.875rem;
+
+  /* A wider board: two prompt lines; on a desktop the step's answers are a size smaller, so the
+     row is no taller than the title line's controls. */
+  @media (min-width: 48rem) {
+    :global(.stage:not([data-column])) .step-prompt {
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
   }
-  .next-label {
-    opacity: 0.75;
+  @media (min-width: 64rem) {
+    :global(.stage:not([data-column])) .step-foot :global(.prompt-answer) {
+      min-height: 2.25rem;
+    }
   }
-  .next-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    min-width: 0;
-    max-width: 100%;
-    font-weight: 600;
-    overflow-wrap: anywhere;
+  /* A narrow card (beside the facilitator's card) keeps the answers to glyph and count; each
+     button still names its answer. */
+  @container prompt (max-width: 40rem) {
+    .step-foot :global(.prompt-answer-label) {
+      display: none;
+    }
   }
 
-  /* Phone and column view: the card is the compact first item at the top of the step, in a
-     tighter rhythm, so the board's own composer under the card stays in view. */
+  /* Phone: the title and its controls share the first line, and what follows (round, pictograms,
+     what comes next) wraps under both at the card's full width. A tighter type scale keeps the
+     board's own composer under the card in view. */
   @media (max-width: 47.99rem) {
-    .prompt-card-step {
-      gap: 0.35rem;
+    .title-line {
+      flex-wrap: wrap;
+      row-gap: 0.25rem;
+      column-gap: 0.75rem;
     }
-    .step-grid,
-    .step-body {
-      gap: 0.45rem;
+    .title-flow {
+      display: contents;
     }
+    .title-group {
+      flex: 1 1 calc(100% - 5.5rem);
+    }
+    /* The 44px controls overhang the title's line by a few pixels rather than setting its
+       height. */
+    .head-right {
+      order: 1;
+      margin-block: -0.25rem;
+    }
+    .step-meta,
+    .title-flow > :global(.pictogram-strip),
     .next-up {
-      padding-top: 0.4rem;
+      order: 2;
     }
     .step-title {
-      font-size: 1.5rem;
+      font-size: 1.375rem;
     }
     .fold-toggle {
       width: 2.75rem;
       height: 2.75rem;
     }
     .step-question {
-      display: -webkit-box;
-      overflow: hidden;
       font-size: 1rem;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
     }
     .step-prompt {
-      display: -webkit-box;
-      overflow: hidden;
       font-size: 0.875rem;
       line-height: 1.38;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
-      line-clamp: 3;
     }
-    .read-more {
-      display: inline-flex;
-      min-height: 1.75rem;
-    }
-  }
-
-  :global(.stage[data-column]) .prompt-card-step {
-    gap: 0.35rem;
   }
   :global(.stage[data-column]) .fold-toggle {
     width: 2.75rem;
     height: 2.75rem;
   }
-  :global(.stage[data-column]) .step-question {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-  :global(.stage[data-column]) .step-prompt {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
-  :global(.stage[data-column]) .read-more {
-    display: inline-flex;
+  :global(.stage[data-column]) .title-flow {
+    min-height: 2.75rem;
   }
 
-  /* A landscape phone is too short to stack: the card collapses to its one-row folded form. */
+  /* A landscape phone is too short to stack: the card collapses to its title line. */
   @media (max-width: 47.99rem) and (max-height: 500px) {
-    .prompt-card-step {
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.35rem 0.75rem;
-      overflow: hidden;
-    }
-    .step-head {
-      flex: 0 1 auto;
-      gap: 0.5rem;
-    }
-    .head-right,
-    .structure-name,
-    .fold-toggle,
-    .step-body {
-      display: none;
-    }
-    .step-grid {
-      display: flex;
-      flex: 1 1 auto;
-      flex-direction: row;
+    .title-line {
       flex-wrap: nowrap;
       align-items: center;
-      gap: 0.35rem 0.75rem;
-      min-width: 0;
+    }
+    .title-group {
+      flex: 1 1 6rem;
+      min-height: 0;
     }
     .step-title {
-      flex: 1 1 6rem;
-      min-width: 0;
-      margin: 0;
       overflow: hidden;
       font-size: 1.125rem;
       line-height: 1.2;
       white-space: nowrap;
       text-overflow: ellipsis;
     }
-    .step-lead .next-up {
-      flex: 0 0 auto;
-      margin: 0;
-      padding: 0;
-      border: 0;
+    .head-right,
+    .step-meta,
+    .next-up,
+    .step-question,
+    .prompt-wrap,
+    .skipped,
+    .step-foot {
+      display: none;
     }
     .prompt-card-step :global(.pictogram-strip) {
       flex: none;
+      flex-wrap: nowrap;
       gap: 0.125rem 0.5rem;
-    }
-    .prompt-card-step :global(.pictogram) {
-      flex-direction: row;
-      gap: 0.25rem;
-      max-width: none;
-    }
-    .prompt-card-step :global(.pictogram-icon) {
-      width: 1rem;
-      height: 1rem;
     }
     .prompt-card-step :global(.pictogram-caption) {
       font-size: 0.75rem;
