@@ -28,10 +28,18 @@
     formatFeedbackMarkdown,
     nextPinNumber,
     type FeedbackPin,
+    type FeedbackReview,
   } from '#lib/gallery/feedback';
-  import { loadPinMap, newPinId, savePinMap, type PinMap } from '#lib/gallery/pin-store';
+  import {
+    loadPinMap,
+    loadReviewNotes,
+    newPinId,
+    savePinMap,
+    saveReviewNotes,
+    type PinMap,
+  } from '#lib/gallery/pin-store';
   import GalleryCell from '#lib/gallery/GalleryCell.svelte';
-  import PinPanel, { type PinDraft } from '#lib/gallery/PinPanel.svelte';
+  import PinPanel, { type PinDraft, type PinPlace } from '#lib/gallery/PinPanel.svelte';
   import { browserPreferences } from '#lib/storage-environment';
 
   /**
@@ -116,6 +124,7 @@
   let pinMode = $state(false);
   const storage = browserPreferences();
   let pinMap = $state<PinMap>({});
+  let reviewNotes = $state('');
   let draft = $state<PinDraft | null>(null);
   let copiedId = $state<string | null>(null);
   let highlightedId = $state<string | null>(null);
@@ -261,6 +270,7 @@
   });
 
   const allPins = $derived(Object.values(pinMap).flat());
+  const review = $derived<FeedbackReview>({ pins: allPins, notes: reviewNotes });
 
   function syncUrl(): void {
     // Keep the comma-separated lists readable in the address bar and in shared links.
@@ -337,31 +347,29 @@
 
   function pendingFor(screenId: string): { x: number; y: number; number: number } | null {
     if (draft === null || draft.id !== null || draft.screenId !== screenId) return null;
-    return { x: draft.x, y: draft.y, number: draft.number };
+    const place = draft.place;
+    return place.scope === 'screen' ? null : { x: place.x, y: place.y, number: draft.number };
   }
 
-  function handlePoint(
-    screenId: string,
-    point: {
-      readonly x: number;
-      readonly y: number;
-      readonly selector: string;
-      readonly text: string;
-    },
-  ): void {
+  function startDraft(screenId: string, place: PinPlace): void {
     draft = {
       id: null,
       screenId,
       number: nextPinNumber(pinMap[screenId] ?? []),
-      x: point.x,
-      y: point.y,
-      selector: point.selector,
-      text: point.text,
+      place,
       comment: '',
       severity: 'major',
       tag: '',
     };
-    status = `Pin #${draft.number} at ${point.x},${point.y} on ${screenId}. Add a comment to save it.`;
+    status =
+      place.scope === 'screen'
+        ? `Screen note #${draft.number} on ${screenId}. Add a comment to save it.`
+        : `Pin #${draft.number} at ${place.x},${place.y} on ${screenId}. Add a comment to save it.`;
+  }
+
+  function updateNotes(notes: string): void {
+    reviewNotes = notes;
+    saveReviewNotes(notes, storage);
   }
 
   function commitPins(next: PinMap): void {
@@ -377,13 +385,10 @@
     const current = draft;
     if (current === null) return;
     const pin: FeedbackPin = {
+      ...current.place,
       id: current.id ?? newPinId(),
       screenId: current.screenId,
       number: current.number,
-      x: current.x,
-      y: current.y,
-      selector: current.selector,
-      text: current.text,
       comment: values.comment,
       severity: values.severity,
       ...(values.tag !== null ? { tag: values.tag } : {}),
@@ -399,18 +404,8 @@
   }
 
   function editPin(pin: FeedbackPin): void {
-    draft = {
-      id: pin.id,
-      screenId: pin.screenId,
-      number: pin.number,
-      x: pin.x,
-      y: pin.y,
-      selector: pin.selector,
-      text: pin.text,
-      comment: pin.comment,
-      severity: pin.severity,
-      tag: pin.tag ?? '',
-    };
+    const { id, screenId, number, comment, severity, tag, ...place } = pin;
+    draft = { id, screenId, number, place, comment, severity, tag: tag ?? '' };
   }
 
   function deletePin(pin: FeedbackPin): void {
@@ -509,7 +504,10 @@
   }
 
   async function copyMarkdown(): Promise<void> {
-    const markdown = formatFeedbackMarkdown(allPins, { date: feedbackDate() });
+    const markdown = formatFeedbackMarkdown(review, {
+      date: feedbackDate(),
+      origin: window.location.origin,
+    });
     try {
       await navigator.clipboard.writeText(markdown);
       status = `Copied markdown for ${allPins.length} pin${allPins.length === 1 ? '' : 's'}.`;
@@ -530,14 +528,16 @@
 
   function exportFeedback(): void {
     const date = feedbackDate();
-    const pins = allPins;
-    download(formatFeedbackMarkdown(pins, { date }), `feedback-${date}.md`, 'text/markdown');
-    download(formatFeedbackJson(pins, { date }), `feedback-${date}.json`, 'application/json');
-    status = `Exported ${pins.length} pin${pins.length === 1 ? '' : 's'} as feedback-${date}.md and .json.`;
+    const options = { date, origin: window.location.origin };
+    const count = review.pins.length;
+    download(formatFeedbackMarkdown(review, options), `feedback-${date}.md`, 'text/markdown');
+    download(formatFeedbackJson(review, options), `feedback-${date}.json`, 'application/json');
+    status = `Exported ${count} pin${count === 1 ? '' : 's'} as feedback-${date}.md and .json.`;
   }
 
   onMount(() => {
     pinMap = loadPinMap(storage);
+    reviewNotes = loadReviewNotes(storage);
     syncUrl();
   });
 </script>
@@ -803,7 +803,9 @@
                           activePinId={draft?.id ?? null}
                           highlighted={highlightedId === cell.screenId}
                           copied={copiedId === cell.screenId}
-                          onpin={(point) => handlePoint(cell.screenId, point)}
+                          onpin={(point) => startDraft(cell.screenId, point)}
+                          onscreenpin={(board) =>
+                            startDraft(cell.screenId, { scope: 'screen', board })}
                           oncopy={copyScreenId}
                         />
                       </td>
@@ -821,6 +823,8 @@
 
     <PinPanel
       pins={allPins}
+      notes={reviewNotes}
+      onnotes={updateNotes}
       {draft}
       onsave={saveDraft}
       oncancel={() => (draft = null)}
