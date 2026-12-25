@@ -224,8 +224,9 @@
   .own-answer-text:not(.symbol-text) {
     min-height: 1.3em;
   }
+  /* The nudge reads as a placeholder yet keeps 5.3:1 or better on all six inks. */
   .own-answer-text::placeholder {
-    color: color-mix(in oklab, var(--color-ink-text) 62%, transparent);
+    color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
     opacity: 1;
   }
   /* An answer of one to three emoji reads large, like every symbol card. */
