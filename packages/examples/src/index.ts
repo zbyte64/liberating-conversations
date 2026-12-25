@@ -149,6 +149,7 @@ export {
 };
 
 export { runExample, stressExample } from './runner.js';
+export { hostForExample, type ExampleHostOptions } from './host.js';
 export {
   advanceViolation,
   invariantViolations,

@@ -13,7 +13,6 @@ import {
   build as buildCommand,
   currentStep,
   fixedClock,
-  SessionHost,
   type Clock,
   type Command,
   type SequencedEvent,
@@ -32,7 +31,7 @@ import { roleView, type RoleView } from '#lib/room-runtime';
 import { memoryRoomEnvironment } from '#lib/room-screen/memory-environment';
 import type { RoomEnvironment } from '#lib/room-screen/environment';
 
-import type { ExamplePersona, Frame } from '@libcon/examples';
+import { hostForExample, type ExamplePersona, type Frame } from '@libcon/examples';
 
 import type { ExampleCache } from './frames.js';
 
@@ -121,16 +120,13 @@ function artifactKindOf(state: SessionState, artifactId: string): string | undef
 export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRuntime {
   const { frame, persona, onChange } = options;
   const clock = fixedClock(frame.state.updatedAt);
-  const host = new SessionHost({
+  const host = hostForExample({
     sessionId: frame.state.sessionId,
     stateHost: frame.state.stateHost,
     roomHost: frame.state.roomHost,
     clock,
-    // The gallery is a review tool: a reviewer may click rapidly without hitting the room's
-    // per-person throttle.
-    rateLimit: { burst: 100_000, perSecond: 100_000 },
+    state: frame.state,
   });
-  host.adopt(frame.state);
 
   const environment = memoryRoomEnvironment({ roomId: frame.state.sessionId });
   const events: SequencedEvent[] = [];

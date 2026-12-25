@@ -9,7 +9,6 @@ import {
   BOARD_STEP_ID,
   DEFAULT_MEMBER_CAPABILITIES,
   HOST_CAPABILITIES,
-  SessionHost,
   cloneState,
   closedSeatsOf,
   currentStep,
@@ -31,6 +30,7 @@ import {
 } from '@libcon/engine';
 import { SHIPPED_BOARDS, findStructure, summarizeStructure } from '@libcon/structures';
 import { EXTRA_CAST } from './build.js';
+import { hostForExample } from './host.js';
 import type {
   ExampleCommand,
   ExampleCondition,
@@ -49,8 +49,6 @@ const CLONE_SKIP: Partial<Record<Command['type'], true>> = {
   colorNote: true,
   moveNote: true,
 };
-const RATE_LIMIT = { burst: 100_000, perSecond: 100_000 };
-
 const LONG_TAILS = [
   ' We should also check how this holds up over a full week, with the people closest to the work, and adjust if the first try feels heavier than it needs to.',
   ' The test is whether a busy Tuesday still feels manageable: if not, we learn where the gap is and change the next iteration before it spreads.',
@@ -106,11 +104,10 @@ function runBase(example: StructureExample): readonly Frame[] {
   const structure = findStructure(example.structureId);
   if (!structure) throw new Error(`${example.structureId}: no such structure`);
 
-  const host = new SessionHost({
+  const host = hostForExample({
     sessionId: `example-${example.structureId}`,
     stateHost: facilitator.id,
     clock: fixedClock(SESSION_CLOCK),
-    rateLimit: RATE_LIMIT,
   });
 
   const hostMember: SessionMember = {
