@@ -1125,9 +1125,12 @@
 }
 
 /* A board under a surface's own strip or pair stage takes the rest of the cell, and grows past
- * it (one note floor in `.board-wrap`) rather than being squeezed. */
+ * it (one note floor in `.board-wrap`) rather than being squeezed. The rest, not the whole
+ * cell: a full-height frame would push a hint line under it out of the poster, under the
+ * disclosures that follow it. */
 .surface > .board-frame {
   flex: 1 0 auto;
+  height: auto;
   min-height: 8rem;
 }
 
@@ -1224,6 +1227,31 @@
     flex: none;
     min-height: 7rem;
     overflow: visible;
+  }
+}
+
+/* A scene (a seat ring, an open circle, a consulting table) and the pads a person writes on.
+ * On a wide board the pads stand beside the scene, so the composer sits above the fold however
+ * tall the scene is; the side never narrows below one note (the face keeps its size).
+ * Narrower, and in the column view, the wrappers add no box: scene then pads read top to
+ * bottom in the surface's own flow, as before. */
+.scene-split,
+.scene-main,
+.scene-side {
+  display: contents;
+}
+@container board (min-width: 52rem) {
+  .stage:not([data-column]) .scene-split:has(> .scene-side > *) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(var(--zone-note-min), 1fr);
+    align-items: start;
+    gap: 0.75rem 1rem;
+  }
+  .stage:not([data-column]) .scene-split:has(> .scene-side > *) > :is(.scene-main, .scene-side) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
   }
 }
 

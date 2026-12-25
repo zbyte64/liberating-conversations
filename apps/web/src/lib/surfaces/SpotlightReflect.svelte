@@ -69,6 +69,7 @@
       <textarea
         class="textarea"
         data-testid="spotlight-challenge-input"
+        data-participate
         data-note-composer={own?.noteId === undefined ? 'challenge' : undefined}
         data-note-edit={own?.noteId === undefined ? undefined : ''}
         placeholder={challengePlaceholder}
