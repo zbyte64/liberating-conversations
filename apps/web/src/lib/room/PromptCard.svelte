@@ -346,21 +346,20 @@
       <p class="step-question" data-testid="step-question">{view.question}</p>
     {/if}
     {#if view.prompt}
-      <!-- Clamped; "Read all of it" sits over the end of the last line, so it costs no row. -->
-      <div class="prompt-wrap">
-        <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
-        {#if clamped}
-          <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
-            Read all of it
-          </button>
-        {/if}
-      </div>
+      <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
     {/if}
     {#if skippedHere.length > 0}
       <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
     {/if}
 
+    <!-- "Read all of it" opens the clamped prompt from the row under it, so it costs no row of
+         its own and covers no words. -->
     <div class="step-foot">
+      {#if clamped}
+        <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
+          Read all of it
+        </button>
+      {/if}
       {#if company.length > 0}
         <p class="company" data-testid="my-group">
           <span class="sr-only">With {companyLabel}</span>
@@ -538,14 +537,10 @@
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
-  .prompt-wrap {
-    position: relative;
-    min-width: 0;
-    max-width: 70ch;
-  }
   /* Three lines on a phone and in the column view, two on a wider board. */
   .step-prompt {
     display: -webkit-box;
+    max-width: 70ch;
     margin: 0;
     overflow: hidden;
     font-size: 1rem;
@@ -557,23 +552,16 @@
     -webkit-line-clamp: 3;
     line-clamp: 3;
   }
-  /* Over the end of the clamped last line, on the poster's sheet with a short fade in. Its hit
-     area reaches up over the line before (text, nothing to press) to a full touch target. */
+  /* As tall as the answers it sits beside: a full touch target that adds no height. */
   .read-more {
-    position: absolute;
-    right: 0;
-    bottom: 0;
     display: inline-flex;
+    flex: none;
     align-items: center;
-    height: 1.4rem;
-    padding: 0 0 0 2.25rem;
-    background: linear-gradient(to right, transparent, var(--color-base-200) 2rem);
+    min-height: 2.75rem;
+    padding: 0;
+    margin-right: 0.375rem;
+    white-space: nowrap;
     cursor: pointer;
-  }
-  .read-more::before {
-    content: '';
-    position: absolute;
-    inset: -1.35rem 0 0;
   }
   .skipped {
     margin: 0;
@@ -586,7 +574,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.375rem 0.75rem;
+    gap: 0.375rem;
     min-width: 0;
     margin-top: 0.125rem;
   }
@@ -617,12 +605,10 @@
   .pip.filled {
     background: var(--color-base-content);
   }
+  /* Each chip is an item of the row itself, so the chips pack around "Read all of it" and the
+     answers instead of pushing either onto a line of its own. */
   .company {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.375rem;
-    margin: 0;
+    display: contents;
   }
   .company-chip {
     display: inline-flex;
@@ -649,7 +635,8 @@
     }
   }
   @media (min-width: 64rem) {
-    :global(.stage:not([data-column])) .step-foot :global(.prompt-answer) {
+    :global(.stage:not([data-column])) .step-foot :global(.prompt-answer),
+    :global(.stage:not([data-column])) .read-more {
       min-height: 2.25rem;
     }
   }
@@ -731,7 +718,7 @@
     .step-meta,
     .next-up,
     .step-question,
-    .prompt-wrap,
+    .step-prompt,
     .skipped,
     .step-foot {
       display: none;
