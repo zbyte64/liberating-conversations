@@ -6,8 +6,8 @@
  * The page (`routes/r/[...roomId]/+page.svelte`) is a thin view over this module: it owns the
  * browser parts (the key in the fragment, the address bar, local storage) and forwards user
  * actions here. Everything that decides *who is the host* lives in one plain, testable place,
- * because that decision spans three objects — the room session (the lobby), `ResilientFlow`
- * (the resilience layer) and the transport (the relay's presence) — and a mistake in it (a
+ * because that decision spans three objects — the room session (the lobby), `FlowSession`
+ * (the flow layer) and the transport (the relay's presence) — and a mistake in it (a
  * guest that shows itself as the host) is invisible to every one of them alone.
  *
  * The two roles are distinct and this module keeps them apart:
@@ -23,12 +23,12 @@
  */
 import {
   FLOW_TOPIC,
-  ResilientFlow,
+  FlowSession,
   trace,
   type DegradationView,
   type FlowView,
   type PresenceView,
-  type ResilientFlowOptions,
+  type FlowSessionOptions,
 } from '@libcon/agent-peer';
 import { seatHash } from '@libcon/engine';
 import type { OwnerStateStore } from './owner-state.js';
@@ -72,10 +72,10 @@ export interface RuntimeStores {
   readonly sessionStorage: Storage | null;
 }
 
-/** A `ResilientFlow` options object without the fields the runtime decides. */
+/** A `FlowSession` options object without the fields the runtime decides. */
 export type RuntimeFlowOptions = Partial<
   Omit<
-    ResilientFlowOptions,
+    FlowSessionOptions,
     | 'role'
     | 'ownPeerId'
     | 'sessionId'
@@ -245,7 +245,7 @@ export function presenceOf(
   }
   // A socket the relay lists but the room roster does not (a knocker, a second tab of this
   // browser, the room's own host before admission) is still present for the owner's reclaim
-  // decision; it is not a deputy candidate, which `ResilientFlow` filters by roster membership.
+  // decision; it is not a deputy candidate, which `FlowSession` filters by roster membership.
   for (const peer of room.relayPeers ?? []) {
     if (peer === '' || peer === ownPeerId || seen.has(peer)) continue;
     seen.add(peer);
@@ -264,7 +264,7 @@ export function flowLinkFor(transport: {
   appTo?(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
   appAll?(topic: string, payload: Record<string, unknown>): Promise<void>;
   removeMember?(peerId: string): void;
-}): ResilientFlowOptions['transport'] {
+}): FlowSessionOptions['transport'] {
   return {
     send: (peer, body) => {
       trace('send', `${peer}:${String(body['type'])}`);
@@ -377,7 +377,7 @@ export interface AttachOptions {
 
 /** The attached composition the page holds. */
 export interface Attached {
-  readonly flow: ResilientFlow;
+  readonly flow: FlowSession;
   /** True when this browser created the room. */
   readonly roomHost: boolean;
   /** True when this session is (or starts as) the state host. */
@@ -420,7 +420,7 @@ export function attachFlow(options: AttachOptions): Attached {
   // The seat secret: the one this tab held before a refresh, else a new one. Only its hash
   // goes into the room (the flow's knock and admission), so the room can check a claim.
   const seat = options.context.previousSecret ?? newSeatSecret();
-  const created = new ResilientFlow({
+  const created = new FlowSession({
     ...(options.options ?? {}),
     role,
     ownPeerId,
@@ -529,7 +529,7 @@ export function attachFlow(options: AttachOptions): Attached {
 export type Banner = DegradationView;
 
 /** The banner for a session, if it has one. */
-export function bannerFor(flow: ResilientFlow | null): Banner | null {
+export function bannerFor(flow: FlowSession | null): Banner | null {
   if (!flow) return null;
   const view = flow.degradation();
   return view.degraded ? view : null;

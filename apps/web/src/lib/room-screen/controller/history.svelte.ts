@@ -3,10 +3,10 @@
  * device, saving the finished session to history, and the host's local-saving setting. Kept
  * apart from the room's wiring so the store decisions are tested on their own.
  */
-import type { ResilientFlow } from '@libcon/agent-peer';
+import type { FlowSession } from '@libcon/agent-peer';
 import type { Clock } from '@libcon/engine';
 
-import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
+import { exportSessionJson, type SessionFile } from '#lib/session-export';
 import { restoreEnabled, setRestoreEnabled, type RestoredSession } from '#lib/rejoin.js';
 
 import type { RoomEnvironment } from '../environment.js';
@@ -14,13 +14,13 @@ import type { RoomEnvironment } from '../environment.js';
 export interface SessionHistoryOptions {
   readonly environment: RoomEnvironment;
   readonly clock: Clock;
-  readonly flow: () => ResilientFlow | null;
+  readonly flow: () => FlowSession | null;
 }
 
 export class SessionHistory {
   readonly #environment: RoomEnvironment;
   readonly #clock: Clock;
-  readonly #flow: () => ResilientFlow | null;
+  readonly #flow: () => FlowSession | null;
 
   restoreOn = $state(false);
   restored = $state<RestoredSession | null>(null);
@@ -65,7 +65,7 @@ export class SessionHistory {
   /**
    * The string just ended: save it once, when this device opted in and the host allows it.
    */
-  onViewChange(flow: ResilientFlow, wasStopped: boolean): void {
+  onViewChange(flow: FlowSession, wasStopped: boolean): void {
     const next = flow.view();
     if (next.stopped && !wasStopped && this.restoreOn && !next.localSavingDisabled) {
       void this.saveHistory();

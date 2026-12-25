@@ -12,7 +12,7 @@
  *   `Hub`, admits the people who were invited, and is the state host itself — the bridge holds
  *   the room's state, badges itself as an agent, and drives the string.
  *
- * Nothing here is engine work: the session is a `ResilientFlow` from `@libcon/agent-peer`, so
+ * Nothing here is engine work: the session is a `FlowSession` from `@libcon/agent-peer`, so
  * migration, the commit rule and the views behave exactly as they do in a tab.
  */
 import { randomUUID } from 'node:crypto';
@@ -23,10 +23,10 @@ import {
   canInstruct,
   instructorsOf,
   parseAgentBody,
-  ResilientFlow,
+  FlowSession,
   trace,
   type FlowView,
-  type ResilientFlowOptions,
+  type FlowSessionOptions,
 } from '@libcon/agent-peer';
 import {
   build,
@@ -260,11 +260,6 @@ export interface BridgePeerOptions {
   readonly ledger?: BridgeLedger;
 }
 
-/** The session the peer currently runs. A reconnect replaces it (a new socket id). */
-interface SessionHolder {
-  current: ResilientFlow;
-}
-
 /**
  * The bridge's mailbox for facilitator instructions. Event-driven: a waiter resolves the
  * moment one arrives, otherwise the timeout resolves empty; `take` drains everything queued.
@@ -315,7 +310,7 @@ export const REMOVED_MESSAGE =
 
 /** The bridge as the MCP layer sees it: state in, commands out. */
 export class BridgePeer {
-  readonly #holder: SessionHolder;
+  readonly #session: FlowSession;
   readonly #participant: ParticipantType | null;
   readonly #hub: HubType | null;
   readonly #invite: BridgeInvite | undefined;
@@ -341,7 +336,7 @@ export class BridgePeer {
   #closed = false;
 
   constructor(options: {
-    readonly holder: SessionHolder;
+    readonly session: FlowSession;
     readonly participant: ParticipantType | null;
     readonly hub: HubType | null;
     readonly invite?: BridgeInvite;
@@ -354,7 +349,7 @@ export class BridgePeer {
     readonly persistence?: BridgePersistence;
     readonly ledger?: BridgeLedger;
   }) {
-    this.#holder = options.holder;
+    this.#session = options.session;
     this.#participant = options.participant;
     this.#hub = options.hub;
     this.#invite = options.invite;
@@ -366,9 +361,9 @@ export class BridgePeer {
     this.#metrics = options.metrics;
     this.#persistence = options.persistence;
     this.#ledger = options.ledger;
-    this.#subscribeSession(this.#holder.current);
+    this.#subscribeSession();
     if (this.#ledger !== undefined) {
-      this.#lastLedgerContent = ledgerContentOf(this.#ledgerForState(this.session.state));
+      this.#lastLedgerContent = ledgerContentOf(this.#ledgerForState(this.#session.state));
     }
   }
 
@@ -394,9 +389,9 @@ export class BridgePeer {
     return this.#headless;
   }
 
-  /** The session this peer runs (replaced on a reconnect: a new socket, the same person). */
-  get session(): ResilientFlow {
-    return this.#holder.current;
+  /** The session this peer runs (kept across a reconnect: a new socket, the same person). */
+  get session(): FlowSession {
+    return this.#session;
   }
 
   get peerId(): string {
@@ -464,26 +459,8 @@ export class BridgePeer {
     return () => this.#listeners.delete(listener);
   }
 
-  /**
-   * Swap in a session rebuilt under a new relay socket (a reconnect replaces it), keeping the
-   * listeners and persisting the state the new session carries.
-   */
-  replaceSession(session: ResilientFlow): void {
-    if (this.#closed) return;
-    this.#holder.current = session;
-    this.#subscribeSession(session);
-    for (const listener of this.#listeners) listener(session.view());
-    if (this.#persistence !== undefined && session.isHost) {
-      this.#pendingSave = { state: session.state, log: [...session.log] };
-      this.#lastQueuedState = session.state;
-      clearTimeout(this.#saveTimer);
-      this.#saveTimer = undefined;
-      void this.#drainSaves();
-    }
-    if (this.#ledger !== undefined && session.isHost) this.#queueLedger(session.state);
-  }
-
-  #subscribeSession(session: ResilientFlow): void {
+  #subscribeSession(): void {
+    const session = this.#session;
     this.#stopSessionListener?.();
     this.#stopSessionListener = session.onChange((view) => {
       for (const listener of this.#listeners) listener(view);
@@ -782,13 +759,13 @@ export class BridgePeer {
  * rode out a drop is refused as coming from a stranger, and replies and read receipts are
  * addressed to a socket the room no longer has.
  */
-function rosterPeerOf(session: ResilientFlow, socket: string): string {
+function rosterPeerOf(session: FlowSession, socket: string): string {
   const host = session.hostPeerId;
   const stateHost = session.state.stateHost;
   return socket !== '' && socket === host && stateHost !== '' ? stateHost : socket;
 }
 
-function socketPeerOf(session: ResilientFlow, member: string): string {
+function socketPeerOf(session: FlowSession, member: string): string {
   const host = session.hostPeerId;
   return member === session.state.stateHost && host !== '' && host !== session.ownPeerId
     ? host
@@ -802,7 +779,7 @@ function socketPeerOf(session: ResilientFlow, member: string): string {
  */
 function receiveAgentBody(
   inbox: InstructionQueue,
-  session: ResilientFlow | null,
+  session: FlowSession | null,
   socket: string,
   payload: Readonly<Record<string, unknown>>,
 ): void {
@@ -831,12 +808,12 @@ function receiveAgentBody(
   });
 }
 
-/** The transport shape `ResilientFlow` sends on: one peer, or everybody. */
+/** The transport shape `FlowSession` sends on: one peer, or everybody. */
 function flowLink(connection: {
   appTo(peer: string, topic: string, payload: Record<string, unknown>): Promise<unknown>;
   appAll(topic: string, payload: Record<string, unknown>): Promise<void>;
   remove?(peer: string): void;
-}): ResilientFlowOptions['transport'] {
+}): FlowSessionOptions['transport'] {
   return {
     send: (peer, body) => {
       trace('bridge-send', `${peer}:${String(body['type'] ?? '')}`);
@@ -851,7 +828,7 @@ function flowLink(connection: {
 }
 
 /** Ask the host for scopes, once its socket is known (before that a knock has no address). */
-function bridgeKnock(session: ResilientFlow, name: string, scope: readonly string[]): void {
+function bridgeKnock(session: FlowSession, name: string, scope: readonly string[]): void {
   if (session.hostPeerId === '') {
     trace('bridge-knock', 'held: host address unknown');
     return;
@@ -860,12 +837,12 @@ function bridgeKnock(session: ResilientFlow, name: string, scope: readonly strin
   session.knock(scope, { kind: 'bridge', agent: true, name });
 }
 
-/** The guest path: relay in, knock, replica, and a rebuild on reconnect. */
+/** The guest path: relay in, knock, replica, and a rebind on reconnect. */
 async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
-  const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
   let presence: readonly string[] = [];
-  let bridge: BridgePeer | null = null;
+  let currentPeerId = '';
+  let session: FlowSession | null = null;
   /** The socket id this person had before a reconnect (the rejoin claim names it). */
   let heldPeerId = '';
   /** The identity to claim as soon as the reconnected socket is admitted. */
@@ -894,63 +871,58 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         trace('bridge-presence', peers.join(','));
       },
       onAdmitted: () => {
-        trace(
-          'bridge-admitted',
-          holder.current === null ? 'before session' : holder.current.ownPeerId,
-        );
+        trace('bridge-admitted', session === null ? 'before session' : session.ownPeerId);
         // A reconnect's claim belongs *after* the transport admits the new socket: the room
         // drops app bodies from a socket it has not admitted, so an identity claim sent at
         // welcome would be lost (the hub answers the auto-knock with an admit first).
         if (rejoinFrom !== '') {
-          holder.current?.rejoin(rejoinFrom);
+          session?.rejoin(rejoinFrom);
           rejoinFrom = '';
         }
         // The room let this peer in: ask the state host for the scope it came for, once the host's
         // socket is known (the first heartbeat names it; a knock before that has no address).
         // The flow session may not exist yet (admission can beat `connect()` resolving), so
         // this is a no-op until `buildSession` has run; the knock retry loop covers it then.
-        if (holder.current !== null) bridgeKnock(holder.current, options.name, options.scope);
+        if (session !== null) bridgeKnock(session, options.name, options.scope);
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
-          receiveAgentBody(inbox, holder.current, from, payload);
+          receiveAgentBody(inbox, session, from, payload);
           return;
         }
-        if (topic !== FLOW_TOPIC || holder.current === null) {
+        if (topic !== FLOW_TOPIC || session === null) {
           trace('bridge-app-other', { from, topic, type: String(payload['type'] ?? '') });
           return;
         }
+        const current = session;
         trace('bridge-body', `${from}:${String(payload['type'])}`);
         // The first flow body from the state host names its socket; every later one is just
         // applied. Without this a guest would address its commands to the `'host'` label.
-        holder.current.setHostHint(from);
-        holder.current.receive(from, payload);
+        current.setHostHint(from);
+        current.receive(from, payload);
         // A control body (a heartbeat) does not change the replica, so `onChange` never fires
         // for it: the knock that waited for a host address goes out here, on the body that
         // supplied it. A knock for an already-admitted peer is a no-op at the host, and one
         // per 300 ms is enough — a knock per heartbeat would only fill the trace.
-        const session = holder.current;
-        if (session.state.roster.some((member) => member.peer === session.ownPeerId)) return;
+        if (current.state.roster.some((member) => member.peer === current.ownPeerId)) return;
         const now = Date.now();
         if (now - lastKnockAt < KNOCK_INTERVAL_MS) return;
         lastKnockAt = now;
-        bridgeKnock(session, options.name, options.scope);
+        bridgeKnock(current, options.name, options.scope);
       },
       onReconnected: (info) => {
         metrics.recordReconnect();
         trace('bridge-reconnected', { peer: info.peerId, previous: heldPeerId });
-        // A fresh socket id: rebuild the session under it and remember the identity to claim.
+        if (session === null) return;
+        // A fresh socket id: rebind the session under it and remember the identity to claim.
         // The claim itself waits for `onAdmitted` (a body from an unadmitted socket is lost);
         // the transport re-knocks by itself, so the admit arrives right after this.
-        // The new session keeps the seat secret of the old one: the claim proves the seat with it.
-        const previous = holder.current;
-        const seatSecret = previous?.seatSecret;
-        const next = buildSession(info.peerId, seatSecret);
-        bridge?.replaceSession(next);
-        previous?.close();
+        // The session keeps its seat secret: the claim proves the seat with it.
+        currentPeerId = info.peerId;
+        session.rebind(info.peerId);
         rejoinFrom = heldPeerId;
         heldPeerId = info.peerId;
-        bridgeKnock(next, options.name, options.scope);
+        bridgeKnock(session, options.name, options.scope);
       },
       onError: (code, message) => {
         trace('bridge-error', `${code}: ${message}`);
@@ -960,36 +932,36 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     },
   );
 
-  /** Build (or rebuild) the flow session for one socket id. */
-  function buildSession(ownPeerId: string, seatSecret?: string): ResilientFlow {
+  /** Build the flow session for the first socket id. */
+  function buildSession(ownPeerId: string): FlowSession {
     const link = flowLink({
       appTo: (peer, topic, payload) => participant.appTo(peer, topic, payload),
       appAll: (topic, payload) => participant.appAll(topic, payload),
     });
-    const session = new ResilientFlow({
+    currentPeerId = ownPeerId;
+    const created = new FlowSession({
       role: 'participant',
       ownPeerId,
       sessionId: options.invite.roomId,
       transport: link,
       ownName: options.name,
-      ...(seatSecret !== undefined ? { seatSecret } : {}),
       presence: () =>
         presence.map((peer) => ({
           peer,
-          kind: peer === ownPeerId ? 'bridge' : 'browser',
+          kind: peer === currentPeerId ? 'bridge' : 'browser',
           stable: true,
         })),
-      present: (peer) => peer === ownPeerId || presence.includes(peer),
+      present: (peer) => peer === currentPeerId || presence.includes(peer),
       ...(options.now ? { now: options.now } : {}),
       hostOffset: () => participant.clockEstimate?.offset ?? 0,
     });
-    holder.current = session;
+    session = created;
     // Knock with the seat this session's flow knock registered, as a reloading browser does:
     // after an outage the state host recognises the seat and lets the bridge straight back in
     // (no second Admit click), and the rejoin claim then moves its member to the new socket.
-    participant.setResume(seatHash(session.seatSecret));
+    participant.setResume(seatHash(created.seatSecret));
     trace('bridge-session', { peer: ownPeerId, mode: 'guest' });
-    return session;
+    return created;
   }
 
   const joined = await participant.connect();
@@ -997,12 +969,12 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   // The transport-level knock (the lobby's door): the relay carries it sealed, the Hub records
   // it and answers with `admit`. A reconnect re-knocks by itself.
   await participant.knock();
-  buildSession(joined.peerId);
+  const created = buildSession(joined.peerId);
   // Keep the clock estimate fresh: timers and the elapsed-time views read the host's clock.
   const ping = setInterval(() => void participant.ping().catch(() => undefined), 1_000);
   ping.unref();
   const peer = new BridgePeer({
-    holder,
+    session: created,
     participant,
     hub: null,
     invite: options.invite,
@@ -1012,7 +984,6 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     ping,
     metrics,
   });
-  bridge = peer;
 
   // Knock now and repeat a few times: the state host may not have the flow session up the
   // moment the room admitted this peer (the same race the page retries through).
@@ -1034,10 +1005,9 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
 
 /** The host path: open the Hub, admit the invited people, carry the state. */
 async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
-  const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
   let ownPeerId = '';
-  let bridge: BridgePeer | null = null;
+  let session: FlowSession | null = null;
   const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
   const hub = new Hub(
     {
@@ -1062,31 +1032,24 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
-          receiveAgentBody(inbox, holder.current, from, payload);
+          receiveAgentBody(inbox, session, from, payload);
           return;
         }
-        if (topic !== FLOW_TOPIC) return;
-        holder.current.receive(
-          from,
-          injectStartSeed(payload, options.ledger?.seed, holder.current.state),
-        );
+        if (topic !== FLOW_TOPIC || session === null) return;
+        session.receive(from, injectStartSeed(payload, options.ledger?.seed, session.state));
         if (payload['type'] !== 'flow-knock') return;
-        if (holder.current.state.roster.some((member) => member.peer === from)) return;
-        admitFlowKnock(holder, from, payload);
+        if (session.state.roster.some((member) => member.peer === from)) return;
+        admitFlowKnock(session, from, payload);
       },
       onReconnected: (info) => {
         metrics.recordReconnect();
-        const previous = holder.current;
-        const state = previous.state;
-        const log = [...previous.log];
-        const previousPeerId = previous.ownPeerId;
+        if (session === null) return;
+        const previousPeerId = session.ownPeerId;
         ownPeerId = info.peerId;
         trace('bridge-reconnected', { peer: info.peerId, previous: previousPeerId });
-        // The Hub re-admitted the sockets that stayed in the room; rebuild the state host on
+        // The Hub re-admitted the sockets that stayed in the room; rebind the state host on
         // the new socket, moving its own member and announcing the host the room should follow.
-        const next = buildHostSession({ state, log, previousPeerId });
-        bridge?.replaceSession(next);
-        previous.close();
+        session.rebind(info.peerId);
       },
       onError: (code, message) => {
         process.stderr.write(`bridge: ${code}: ${message}\n`);
@@ -1095,7 +1058,7 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   );
   const joined = await hub.connect();
   ownPeerId = joined.peerId;
-  const link: ResilientFlowOptions['transport'] = {
+  const link: FlowSessionOptions['transport'] = {
     send: (peer, body) => {
       void hub.appTo(peer, FLOW_TOPIC, body).catch(() => undefined);
     },
@@ -1120,8 +1083,8 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     readonly state: SessionState;
     readonly log: readonly SequencedEvent[];
     readonly previousPeerId: string;
-  }): ResilientFlow {
-    const session = new ResilientFlow({
+  }): FlowSession {
+    const created = new FlowSession({
       role: 'state-host',
       ownPeerId,
       sessionId: options.invite.roomId,
@@ -1147,16 +1110,16 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
           }
         : {}),
     });
-    holder.current = session;
+    session = created;
     trace('bridge-session', {
       peer: ownPeerId,
       mode: 'host',
       ...(resume !== undefined ? { resumed: true } : {}),
     });
-    return session;
+    return created;
   }
 
-  buildHostSession(
+  const created = buildHostSession(
     saved !== undefined
       ? {
           state: saved.state,
@@ -1166,8 +1129,8 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         }
       : undefined,
   );
-  bridge = new BridgePeer({
-    holder,
+  return new BridgePeer({
+    session: created,
     participant: null,
     hub,
     invite: options.invite,
@@ -1178,7 +1141,6 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
     ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
   });
-  return bridge;
 }
 
 /**
@@ -1190,11 +1152,10 @@ async function openHeadless(
   options: BridgePeerOptions,
   metrics: BridgeMetrics,
 ): Promise<BridgePeer> {
-  const holder = { current: null as unknown as ResilientFlow };
   const inbox = new InstructionQueue();
   const ownPeerId = 'bridge';
   const saved = options.persistence?.saved;
-  holder.current = new ResilientFlow({
+  const created = new FlowSession({
     role: 'state-host',
     ownPeerId,
     sessionId: options.invite.roomId,
@@ -1221,7 +1182,7 @@ async function openHeadless(
   });
   trace('bridge-session', { peer: ownPeerId, mode: 'headless' });
   return new BridgePeer({
-    holder,
+    session: created,
     participant: null,
     hub: null,
     invite: options.invite,
@@ -1252,14 +1213,14 @@ export function hostAdmissionFor(kind: string): {
  * a person gets the member defaults by omitting the list, a second agent observes.
  */
 function admitFlowKnock(
-  holder: SessionHolder,
+  session: FlowSession,
   from: string,
   payload: Record<string, unknown>,
 ): void {
   const agent = payload['agent'] === true;
   const admission = hostAdmissionFor(agent ? 'bridge' : 'browser');
   trace('bridge-admit-engine', { peer: from, name: payload['name'], agent });
-  holder.current.admitPeer(
+  session.admitPeer(
     from,
     typeof payload['name'] === 'string' && payload['name'] !== '' ? payload['name'] : from,
     admission.capabilities,

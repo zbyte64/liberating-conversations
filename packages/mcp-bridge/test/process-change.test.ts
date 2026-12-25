@@ -36,7 +36,7 @@ describe('MCP process changes (ADR 0054)', () => {
       webSocket: fakeRoom().factory,
     });
     try {
-      peer.session.inner.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+      peer.session.admitPeer('ada', 'Ada', ['observe', 'contribute']);
       const client = await clientFor(peer);
       const tools = (await client.listTools()).tools.map((tool) => tool.name);
       expect(tools).toEqual(

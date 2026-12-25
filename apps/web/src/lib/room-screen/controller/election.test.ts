@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ResilientFlow } from '@libcon/agent-peer';
+import type { FlowSession } from '@libcon/agent-peer';
 import { fixedClock } from '@libcon/engine';
 
 import { saveRejoinToken } from '#lib/rejoin.js';
@@ -102,7 +102,7 @@ describe('HostElection', () => {
       term: 5,
       follow: (peer: string) => followed.push(peer),
       receive: (from: string, body: Record<string, unknown>) => received.push([from, body]),
-    } as unknown as ResilientFlow;
+    } as unknown as FlowSession;
 
     election.recordHost('p1');
     election.receiveFlowBody('p2', 'flow', { type: 'flow-election', term: 6 }, flow);

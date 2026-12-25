@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { build } from '@libcon/engine';
 
-import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
+import { AGENT_TOPIC, FLOW_TOPIC, FlowSession, planForStructure } from '@libcon/agent-peer';
 import { DEFAULT_MEMBER_CAPABILITIES, invitedPeerId, seatHash } from '@libcon/engine';
 import { Hub, Participant, type SocketLike } from '@libcon/transport';
 
@@ -31,7 +31,7 @@ function inviteOf(roomId: string): BridgeInvite {
 
 interface HostRoom {
   readonly hub: Hub;
-  readonly flow: ResilientFlow;
+  readonly flow: FlowSession;
   readonly room: FakeRoom;
   readonly flowBodies: Array<{ from: string; type: string }>;
   readonly agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }>;
@@ -42,7 +42,7 @@ async function hostRoom(roomId: string): Promise<HostRoom> {
   const { room, factory } = fakeRoom();
   const flowBodies: Array<{ from: string; type: string }> = [];
   const agentBodies: Array<{ from: string; payload: Readonly<Record<string, unknown>> }> = [];
-  let flow: ResilientFlow | null = null;
+  let flow: FlowSession | null = null;
   const hub = new Hub(
     {
       roomId,
@@ -70,7 +70,7 @@ async function hostRoom(roomId: string): Promise<HostRoom> {
   await hub.connect();
   const peerId = hub.peerId;
   if (peerId === null) throw new Error('host room did not join');
-  flow = new ResilientFlow({
+  flow = new FlowSession({
     role: 'state-host',
     ownPeerId: peerId,
     sessionId: roomId,

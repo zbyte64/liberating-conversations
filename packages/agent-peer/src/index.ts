@@ -147,14 +147,7 @@ export {
   type ReworkCandidate,
   type TallyLike,
 } from './verdict.js';
-export {
-  committedSeq,
-  ResilientFlow,
-  type DegradationView,
-  type OwnerAwayView,
-  type PresenceView,
-  type ResilientFlowOptions,
-} from './resilient-flow.js';
+export type { DegradationView, OwnerAwayView, PresenceView } from './failover.js';
 export type { PromptAnswer } from '@libcon/engine';
 export {
   stepContractOf,

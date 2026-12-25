@@ -5,15 +5,15 @@
 import { describe, expect, it } from 'vitest';
 import { build } from '@libcon/engine';
 
-import { RESILIENCE_TIMING, type FlowHost, type SessionState } from '@libcon/engine';
+import { RESILIENCE_TIMING, type SessionState } from '@libcon/engine';
 
-import { planForStructure } from '../src/flow-session.js';
-import { ResilientFlow, type PresenceView } from '../src/resilient-flow.js';
+import type { PresenceView } from '../src/failover.js';
+import { FlowSession, planForStructure } from '../src/flow-session.js';
 
 class Bus {
   readonly queue: Array<{ from: string; to: string; body: Record<string, unknown> }> = [];
   readonly alive = new Set<string>();
-  readonly sessions = new Map<string, ResilientFlow>();
+  readonly sessions = new Map<string, FlowSession>();
 
   link(peer: string) {
     this.alive.add(peer);
@@ -66,8 +66,8 @@ async function settleAsync(bus: Bus): Promise<void> {
   }
 }
 
-function rawState(host: ResilientFlow): SessionState {
-  return (host.hostForShare as FlowHost).state;
+function rawState(host: FlowSession): SessionState {
+  return host.state;
 }
 
 function pulse(state: SessionState) {
@@ -84,7 +84,7 @@ describe('anonymous survey resilience (ADR 0042, amended)', () => {
     ];
     const present = new Set(['p1', 'p2', 'p3']);
     const make = (peer: string, role: 'state-host' | 'participant') => {
-      const session = new ResilientFlow({
+      const session = new FlowSession({
         role,
         ownPeerId: peer,
         sessionId: 'anon-resilience',

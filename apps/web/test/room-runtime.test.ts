@@ -16,8 +16,7 @@ import { build } from '@libcon/engine';
 import { applyEvent, createSession, RESILIENCE_TIMING, seatHash } from '@libcon/engine';
 import { generateRoomKey } from '@libcon/protocol';
 
-import { ResilientFlow } from '@libcon/agent-peer';
-import { planForStructure } from '@libcon/agent-peer';
+import { FlowSession, planForStructure } from '@libcon/agent-peer';
 import {
   attachFlow,
   bannerFor,
@@ -982,7 +981,7 @@ describe('rejoin and the degradation banner', () => {
     expect(on.restored?.state).toEqual({ stepTitle: 'Step 2' });
   });
 
-  it('is a ResilientFlow the page can drive like the inner session', () => {
+  it('is a FlowSession the page can drive', () => {
     const wire = new Wire();
     const attached = attachFlow({
       roomId: 'r1',
@@ -994,7 +993,7 @@ describe('rejoin and the degradation banner', () => {
       stores: stores(),
       ownerStore: memoryOwnerStateStore(),
     });
-    expect(attached.flow).toBeInstanceOf(ResilientFlow);
+    expect(attached.flow).toBeInstanceOf(FlowSession);
     attached.flow.command(build.startString(planForStructure('1-2-4-all')));
     expect(attached.flow.view().started).toBe(true);
     attached.flow.close();

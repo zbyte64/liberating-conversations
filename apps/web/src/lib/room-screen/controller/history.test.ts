@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ResilientFlow } from '@libcon/agent-peer';
+import type { FlowSession } from '@libcon/agent-peer';
 import { fixedClock } from '@libcon/engine';
 
 import { memoryHistoryStore, type HistoryStore } from '#lib/history';
@@ -14,7 +14,7 @@ import { SessionHistory } from './history.svelte.js';
 import { FakeTransport, ROOM_ID, ROOM_KEY } from './fake-transport.js';
 
 interface AttachedFixture {
-  readonly flow: ResilientFlow;
+  readonly flow: FlowSession;
   readonly session: RoomSession;
 }
 
@@ -159,7 +159,7 @@ describe('SessionHistory', () => {
         return real.ownPeerId;
       },
       view: () => ({ ...real.view(), stopped: true, localSavingDisabled: false }),
-    } as unknown as ResilientFlow;
+    } as unknown as FlowSession;
     const history = new SessionHistory({
       environment: {
         ...environment,

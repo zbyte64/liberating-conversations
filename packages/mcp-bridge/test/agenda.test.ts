@@ -36,7 +36,7 @@ describe('MCP agenda topic tools (ADR 0053)', () => {
       webSocket: fakeRoom().factory,
     });
     try {
-      peer.session.inner.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+      peer.session.admitPeer('ada', 'Ada', ['observe', 'contribute']);
       const client = await clientFor(peer);
       const names = (await client.listTools()).tools.map((tool) => tool.name);
       expect(names).toEqual(expect.arrayContaining(['set_topic_outcome', 'set_topic_time_box']));

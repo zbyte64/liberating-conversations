@@ -10,7 +10,7 @@ import {
   type DegradationView,
   type FlowView,
   type OwnerAwayView,
-  type ResilientFlow,
+  type FlowSession,
 } from '@libcon/agent-peer';
 import {
   build as buildCommand,
@@ -113,7 +113,7 @@ export class RoomController implements RoomControls {
   readonly actions: RoomActions;
 
   #session: RoomSession | null = null;
-  #flow: ResilientFlow | null = null;
+  #flow: FlowSession | null = null;
   #teardown: (() => void) | null = null;
   #releaseSeat: (() => void) | null = null;
   #watchdog: ReturnType<typeof setInterval> | null = null;
