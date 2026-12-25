@@ -337,6 +337,27 @@
   </li>
 {/snippet}
 
+{#snippet boardForm(board: BoardView)}
+  <!-- The composer heads its board so it stays in view however long the list grows. -->
+  <form class="board-form" onsubmit={(event) => addBoardNote(event, board.id)}>
+    <label class="min-w-0 flex-1">
+      <span class="sr-only">Add to {board.label}</span>
+      <input
+        class="input input-sm w-full text-base"
+        type="text"
+        placeholder="Add a note…"
+        data-testid="board-input"
+        data-participate
+        data-board={board.id}
+        data-note-composer={board.id}
+        bind:value={boardDrafts[board.id]}
+        maxlength="2000"
+      />
+    </label>
+    <button type="submit" class="btn btn-sm" data-testid="board-add">Add</button>
+  </form>
+{/snippet}
+
 <section
   class="side-boards"
   data-testid={testId}
@@ -376,6 +397,7 @@
           theirs.
         </p>
       {/if}
+      {@render boardForm(board)}
       {#if board.zones !== undefined && board.zones.length > 0}
         {@const columns = boardZoneColumns(board.notes, board.zones)}
         <div class="board-zones" data-testid="board-zones">
@@ -428,23 +450,6 @@
           </ul>
         </div>
       {/if}
-      <form class="board-form" onsubmit={(event) => addBoardNote(event, board.id)}>
-        <label class="min-w-0 flex-1">
-          <span class="sr-only">Add to {board.label}</span>
-          <input
-            class="input input-sm w-full text-base"
-            type="text"
-            placeholder="Add a note…"
-            data-testid="board-input"
-            data-participate
-            data-board={board.id}
-            data-note-composer={board.id}
-            bind:value={boardDrafts[board.id]}
-            maxlength="2000"
-          />
-        </label>
-        <button type="submit" class="btn btn-sm" data-testid="board-add">Add</button>
-      </form>
     </section>
   {/each}
 </section>
