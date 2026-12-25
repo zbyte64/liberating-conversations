@@ -150,6 +150,12 @@ export {
 
 export { runExample, stressExample } from './runner.js';
 export {
+  advanceViolation,
+  invariantViolations,
+  nextAdvanceCommand,
+  transitionViolation,
+} from './invariants.js';
+export {
   BASE_CAST,
   EXTRA_CAST,
   FACILITATOR,
@@ -183,6 +189,12 @@ export {
   boardNote,
   guard,
 } from './build.js';
+export type {
+  InvariantCheck,
+  InvariantOptions,
+  InvariantViolation,
+  ViewerProjection,
+} from './invariants.js';
 export type {
   ExampleCommand,
   ExampleCondition,

@@ -9,16 +9,12 @@
  * devices, and the recorded gestures run in order, so a failure found at random becomes a test
  * by copying its `case.json` into `e2e/fuzz/cases/`.
  *
- * What every string must do, whatever is in it, is asserted at every state the room reaches
- * (see `checkTransition` and `settle`):
+ * The pure data invariants (advancing, order, note persistence, privacy, anonymous scores,
+ * placeholder-free view text, one note id per card list) are checked in-process for arbitrary
+ * strings and rosters by `packages/examples/src/invariants.ts` and its Vitest property tests.
+ * The browser run keeps the screen invariants at every settled state:
  *
  * - the builder's gestures produce a string that is ready to run;
- * - the facilitator can always move on: Next, Finish or "Go on to the next structure" moves the
- *   room, and when Next is held the console says why and "Finish this structure" still works;
- * - the room walks the string in order: structures one after another, each step of a structure
- *   in order with only the steps the engine may skip left out, every round of a step, and the
- *   structure's summary after its last step, the last summary closing the session;
- * - what the room shows matches the string: structure titles, step titles, step and round counts;
  * - on a summary screen the facilitator can pick a different next structure from every shipped
  *   structure; the summary prompt then names the new structure on every page and the room runs
  *   it next;
@@ -38,7 +34,9 @@
  *   facilitator's, a `writer: 'role'` artifact needs the role holder or a taken seat); an
  *   artifact the person can write with no composer is a coverage failure;
  * - a structure sweep collects those note failures and walks on to the summary, throwing them
- *   together at the end and writing sweep/<structureId>.json for the sweep report;
+ *   together at the end and writing sweep/<structureId>.json for the sweep report; a sweep
+ *   posts the structure example's own note text as the body of each marker (with the unique
+ *   `KEEP …` marker suffix the walker tracks it by);
  * - every settled state's pages pass the visual invariants in `probes.ts` (occluded text,
  *   clipped or overflowing notes and containers, low contrast and placeholders, undersized or
  *   boundary-less targets, step widgets inside a note face, raw/placeholder content, repeated
@@ -68,8 +66,14 @@ import {
   STRUCTURES,
   summarizeStructure,
 } from '../../packages/structures/src/index.js';
+import {
+  Rng,
+  randomName,
+  randomStringScript,
+  randomText,
+} from '../../packages/examples/src/fuzz.js';
+import type { StructureExample } from '../../packages/examples/src/types.js';
 import { visualProbe, type IssueRect, type VisualCheck, type VisualIssue } from './probes';
-import { Rng, randomName, randomText } from './random';
 
 // --- The case file -------------------------------------------------------------------------
 
@@ -590,15 +594,6 @@ interface StringFileShape {
   readonly structures: readonly Plan[];
 }
 
-/** The steps the engine may pass over for a roster: widening, unclaimed rotation, extra station. */
-function skippable(step: PlanStep): boolean {
-  return (
-    step.skipWhenWhole === true ||
-    step.roles?.pick === 'rotate' ||
-    step.grouping.kind === 'stations'
-  );
-}
-
 /** The plan the shipped library has for a structure, in the shape the walker compares against. */
 function libraryPlan(structureId: string): Plan | undefined {
   const structure = findStructure(structureId);
@@ -773,7 +768,12 @@ export type FuzzMode =
   | { readonly kind: 'random'; readonly seed: number }
   | { readonly kind: 'replay'; readonly label: string; readonly fuzzCase: FuzzCase }
   /** One shipped structure, deterministic, no random gestures: the note-persistence sweep. */
-  | { readonly kind: 'structure'; readonly structureId: string };
+  | {
+      readonly kind: 'structure';
+      readonly structureId: string;
+      /** The structure's shipped example; its note text bodies the sweep's markers. */
+      readonly example?: StructureExample;
+    };
 
 export async function runFuzz(
   browser: Browser,
@@ -816,7 +816,6 @@ class Run {
   /** The host's last settled view, and the structure it was in (summaries do not say). */
   #previous: View | undefined;
   #structure = 0;
-  #endedEarly = false;
   #shotSeq = 0;
   readonly #shots: ShotRow[] = [];
   readonly #shot = new Set<string>();
@@ -846,6 +845,8 @@ class Run {
   #visualDirty = false;
   /** The structure a deterministic sweep builds, when the run is one. */
   readonly #structureId: string | undefined;
+  /** The structure's example, whose note text the sweep posts as realistic marker bodies. */
+  readonly #example: StructureExample | undefined;
   /** Marker notes posted in the running structure, and their last measured card size. */
   readonly #markers: Marker[] = [];
   readonly #observations = new Map<string, MarkerObservation>();
@@ -862,14 +863,13 @@ class Run {
   readonly #coverage = new Map<number, StructureCoverage>();
   /** Which persona took a seat, keyed by `structureIndex:seatKey` (roles and their sameAs steps). */
   readonly #seatTakers = new Map<string, number>();
-  /** Consent loop returns taken per `structureIndex:leavingStepId`, bounded by the step's max. */
-  readonly #loopPasses = new Map<string, number>();
 
   constructor(browser: Browser, testInfo: TestInfo, mode: FuzzMode, settings: FuzzSettings) {
     this.#browser = browser;
     this.#testInfo = testInfo;
     this.#settings = settings;
     this.#structureId = mode.kind === 'structure' ? mode.structureId : undefined;
+    this.#example = mode.kind === 'structure' ? mode.example : undefined;
     if (mode.kind === 'random') {
       this.#seed = mode.seed;
       this.#rng = new Rng(mode.seed);
@@ -885,16 +885,7 @@ class Run {
       this.#builder = [...mode.fuzzCase.builder];
       // The builder log names the strings the fuzzer authored (title, entry invitations): the
       // content-sanity probe must ignore them in a replay just as the live run did.
-      for (const line of mode.fuzzCase.builder) {
-        const match = /^(?:title|invitation \d+) (".*")$/.exec(line);
-        if (match?.[1] === undefined) continue;
-        try {
-          const text: unknown = JSON.parse(match[1]);
-          if (typeof text === 'string') this.#authored.push(text);
-        } catch {
-          // A log line that is not a JSON string is not a fuzzer-authored string.
-        }
-      }
+      this.#authored.push(...authoredFromBuilderLog(mode.fuzzCase.builder));
       this.#stringFile = mode.fuzzCase.stringFile;
     } else {
       this.#seed = seedOf(mode.structureId);
@@ -1350,9 +1341,55 @@ class Run {
       const letters = Array.from({ length: 4 }, () =>
         String.fromCharCode(65 + this.#rng.int(0, 25)),
       ).join('');
-      const text = `KEEP ${view.si}-${who} ${letters}`;
+      const marker = `KEEP ${view.si}-${who} ${letters}`;
+      const body = this.#exampleNoteBody(view, who, composer.candidate.composer);
+      const text = body === undefined ? marker : `${body} ${marker}`;
       await this.#do({ at, who, kind: 'mark', text });
     }
+  }
+
+  /**
+   * A short excerpt of the example's own note text for this step, round, person and artifact,
+   * when a structure sweep has an example to draw on. The unique `KEEP …` marker suffix is
+   * still appended by the caller: marker tracking matches a card by its whole text, so the
+   * body comes from the realistic example while the suffix keeps every marker unique and
+   * matchable. The excerpt is kept to one short phrase because the sweep's size invariant holds
+   * a marker card to the same height across every step and the summary, where long example
+   * paragraphs wrap differently on the verdict board and summary card.
+   */
+  #exampleNoteBody(
+    view: Extract<View, { kind: 'step' }>,
+    who: number,
+    artifactId: string | undefined,
+  ): string | undefined {
+    const example = this.#example;
+    if (example === undefined || artifactId === undefined) return undefined;
+    const candidates: { by: string; artifactId: string; text: string }[] = [];
+    for (const step of example.steps) {
+      if (step.stepIndex !== view.sx || step.round !== view.round) continue;
+      for (const entry of step.commands) {
+        if (entry.command.type !== 'postNote') continue;
+        if (typeof entry.command.text !== 'string') continue;
+        const text = entry.command.text.replace(/\s+/g, ' ').trim();
+        if (text === '') continue;
+        candidates.push({ by: entry.by, artifactId: entry.command.artifactId, text });
+      }
+    }
+    const sameArtifact = candidates.filter((candidate) => candidate.artifactId === artifactId);
+    const pool = sameArtifact.length > 0 ? sameArtifact : candidates;
+    const excerpt = (text: string): string => {
+      if (text.length <= 28) return text;
+      const cut = text.slice(0, 28);
+      const boundary = cut.lastIndexOf(' ');
+      return boundary > 0 ? cut.slice(0, boundary) : cut;
+    };
+    const facilitator = example.personas.find((persona) => persona.role === 'facilitator')?.id;
+    const participants = example.personas
+      .filter((persona) => persona.role === 'participant')
+      .map((persona) => persona.id);
+    const exampleWho = who === 0 ? facilitator : participants[who - 1];
+    const found = pool.find((candidate) => candidate.by === exampleWho) ?? pool[0];
+    return found === undefined ? undefined : excerpt(found.text);
   }
 
   async #takeSeatTarget(page: Page): Promise<Target | undefined> {
@@ -2623,7 +2660,6 @@ class Run {
         // The facilitator's way out of any step: the expanded console's "Finish this structure".
         await consoleClick(page, 'end-structure');
         await page.getByTestId('end-structure-confirm').click({ timeout: ROOM_MS });
-        this.#endedEarly = true;
         const toggle = page.getByTestId('console-toggle');
         if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'true') {
           await toggle.click({ timeout: ROOM_MS });
@@ -2739,9 +2775,7 @@ class Run {
   /** Check a state the room reached, then remember it. */
   async #settle(view: View): Promise<View> {
     this.#currentAt = this.#key(view);
-    this.#checkTransition(this.#previous, view);
     if (view.kind === 'step') this.#structure = view.si;
-    if (view.kind !== 'summary') this.#endedEarly = false;
     this.#previous = view;
     if (this.#structureId !== undefined) {
       const structureIndex = view.kind === 'step' ? view.si : this.#structure;
@@ -2777,7 +2811,6 @@ class Run {
     await this.#observeInks(at);
     await this.#checkComposerLabels(at);
     await this.#checkMarkers(view);
-    if (view.kind === 'summary') await this.#checkSummaryParity(at);
     await this.#checkVisual(view, options?.afterAdvance === true);
     this.#visualDirty = false;
   }
@@ -2929,34 +2962,6 @@ class Run {
     }
   }
 
-  /** Every present person sees the same non-private summary items at a summary state. */
-  async #checkSummaryParity(at: string): Promise<void> {
-    const read = (page: Page): Promise<string[]> =>
-      page.evaluate(() => {
-        const items: string[] = [];
-        for (const card of document.querySelectorAll<HTMLElement>(
-          '[data-testid="summary-artifact"], [data-testid="summary-note-card"]',
-        )) {
-          if (card.querySelector('[data-testid="summary-private"]') !== null) continue;
-          for (const text of card.querySelectorAll<HTMLElement>('[data-testid$="-text"]')) {
-            const value = (text.textContent ?? '').replace(/\s+/g, ' ').trim();
-            if (value !== '') items.push(value);
-          }
-        }
-        return [...new Set(items)].sort();
-      });
-    const host = await read(this.#host);
-    for (const { who, page } of this.#present) {
-      if (who === 0) continue;
-      const got = await read(page);
-      if (got.join('\u0000') !== host.join('\u0000')) {
-        throw new InvariantError(
-          `${this.#name(who)} sees summary items [${got.join(' | ')}] while the facilitator sees [${host.join(' | ')}] at ${at}`,
-        );
-      }
-    }
-  }
-
   /** A guest's page shows the same place as the facilitator's. */
   async #sync(who: number, hostView: View): Promise<void> {
     const want = signature(hostView);
@@ -2991,236 +2996,63 @@ class Run {
     await this.#checkVisual(view, false);
   }
 
-  #plan(si: number): { entry: Entry; plan: Plan } {
-    const entry = this.#entries[si - 1];
-    const plan = entry ? this.#plans.get(entry.structureId) : undefined;
-    if (!entry || !plan)
-      throw new InvariantError(`the room shows structure ${si}, which the string does not have`);
-    return { entry, plan };
-  }
-
-  /** The string's order, checked from one settled state to the next. */
-  #checkTransition(previous: View | undefined, view: View): void {
-    const fail = (why: string): never => {
-      throw new InvariantError(
-        `${why} — from ${previous ? signature(previous) : 'Start'} to ${signature(view)}`,
-      );
-    };
-    const passed = (plan: Plan, from: number, to: number): void => {
-      for (let index = from; index < to; index += 1) {
-        const step = plan.steps[index] as PlanStep;
-        if (!skippable(step))
-          fail(`step ${index + 1} “${step.title}” of ${plan.title} was skipped`);
-      }
-    };
-
-    if (view.kind === 'step') {
-      const { entry, plan } = this.#plan(view.si);
-      if (view.structureCount !== this.#entries.length) {
-        fail(
-          `the room counts ${view.structureCount} structures, the string has ${this.#entries.length}`,
-        );
-      }
-      if (view.structure !== plan.title)
-        fail(`the structure is titled “${view.structure}”, not “${plan.title}”`);
-      const fullRun = entry.run !== 'next-step';
-      if (fullRun) {
-        const step = plan.steps[view.sx];
-        if (view.stepCount !== plan.steps.length) {
-          fail(`${plan.title} counts ${view.stepCount} steps, its plan has ${plan.steps.length}`);
-        }
-        if (!step) return fail(`${plan.title} has no step ${view.sx + 1}`);
-        if (view.title !== step.title)
-          fail(`step ${view.sx + 1} is titled “${view.title}”, not “${step.title}”`);
-        if (view.rounds !== step.rounds)
-          fail(`“${step.title}” runs ${view.rounds} rounds, its plan says ${step.rounds}`);
-      }
-      if (view.round < 1 || view.round > view.rounds) fail(`round ${view.round} of ${view.rounds}`);
-
-      if (!previous) {
-        if (view.si !== 1) fail('the session did not start on the first structure');
-        if (view.round !== 1) fail('the session did not start on round 1');
-        if (fullRun) passed(plan, 0, view.sx);
-        return;
-      }
-      if (previous.kind === 'summary') {
-        if (view.si !== this.#structure + 1)
-          fail('the next structure is not the one after the summary');
-        if (view.round !== 1) fail('a structure did not start on round 1');
-        if (fullRun) passed(plan, 0, view.sx);
-        return;
-      }
-      if (previous.kind !== 'step') return fail('the room reached a step from nowhere');
-      if (previous.si !== view.si) fail('the room changed structure without a summary');
-      if (!fullRun) return;
-      if (view.sx === previous.sx) {
-        if (view.round !== previous.round + 1)
-          fail(`round ${previous.round} was followed by round ${view.round}`);
-        return;
-      }
-      if (view.sx < previous.sx) {
-        // A consent step with a published loop returns the room to its questions/resolve step
-        // while a proposal still needs the loop (ADR 0049): that go-back is the rule, not drift.
-        const leaving = plan.steps[previous.sx] as PlanStep;
-        const loop = leaving.loop;
-        const back = plan.steps[view.sx];
-        const returnsTo =
-          loop?.while === 'consent-unresolved' &&
-          previous.round === previous.rounds &&
-          view.round === 1 &&
-          back !== undefined &&
-          (back.id === loop.questions || back.id === loop.resolve);
-        if (!returnsTo) fail('the room went back a step');
-        const max = loop?.max ?? 3;
-        const key = `${view.si}:${leaving.id}`;
-        const passes = (this.#loopPasses.get(key) ?? 0) + 1;
-        this.#loopPasses.set(key, passes);
-        if (passes >= max) {
-          fail(`“${leaving.title}” looped back ${passes} times, past its rule's ${max} passes`);
-        }
-        return;
-      }
-      if (previous.round !== previous.rounds)
-        fail(
-          `the room left “${previous.title}” after round ${previous.round} of ${previous.rounds}`,
-        );
-      if (view.round !== 1) fail('a step did not start on round 1');
-      passed(plan, previous.sx + 1, view.sx);
-      return;
-    }
-
-    if (view.kind === 'summary') {
-      if (previous?.kind !== 'step') return fail('a summary came without a structure before it');
-      const { plan } = this.#plan(previous.si);
-      if (view.title !== plan.title)
-        fail(`the summary is for “${view.title}”, not “${plan.title}”`);
-      if (view.last !== (previous.si === this.#entries.length)) {
-        fail(
-          view.last
-            ? 'a summary closed the session early'
-            : 'the last summary did not close the session',
-        );
-      }
-      const { entry } = this.#plan(previous.si);
-      if (!this.#endedEarly && entry.run !== 'next-step') {
-        if (previous.sx !== plan.steps.length - 1 || previous.round !== previous.rounds) {
-          fail(`${plan.title} ended before its last step`);
-        }
-      }
-      return;
-    }
-    fail(`the room reached “${view.kind}”`);
-  }
-
   // --- The string ----------------------------------------------------------------------------
 
   /** A random string, made the way a facilitator makes one: in the builder, before Start. */
   async #buildString(): Promise<void> {
     if (this.#structureId !== undefined) return this.#buildStructureString(this.#structureId);
-    const rng = this.#rng;
     const page = this.#host;
-    const log = (line: string) => this.#builder.push(line);
     const entries = page.getByTestId('builder-entry');
-    const structureOf = async (index: number) =>
-      (await entries.nth(index).getAttribute('data-structure')) ?? '?';
-
-    if (rng.chance(0.35)) {
-      const templates = page.locator('[data-testid="builder-template"]:enabled:visible');
-      const templateCount = await templates.count();
-      if (templateCount > 0) {
-        const index = rng.int(0, templateCount - 1);
-        log(
-          `template “${((await templates.nth(index).textContent({ timeout: BUILDER_MS })) ?? '').trim().split('\n')[0]}”`,
-        );
-        await templates.nth(index).click({ timeout: BUILDER_MS });
+    const script = randomStringScript(this.#rng, {
+      maxStructures: this.#settings.maxStructures,
+    });
+    this.#builder.push(...script.log);
+    this.#authored.push(...authoredFromBuilderLog(script.log));
+    for (const op of script.ops) {
+      switch (op.kind) {
+        case 'template':
+          await page
+            .locator(`[data-testid="builder-template"][data-template="${op.templateId}"]`)
+            .click({ timeout: BUILDER_MS });
+          break;
+        case 'remove': {
+          const before = await entries.count();
+          await entries.nth(op.index).getByTestId('builder-remove').click({ timeout: BUILDER_MS });
+          await expect(entries).toHaveCount(before - 1, { timeout: BUILDER_MS });
+          break;
+        }
+        case 'add': {
+          if (!(await page.getByTestId('builder-picker').isVisible())) {
+            await page.getByTestId('builder-picker-toggle').click({ timeout: BUILDER_MS });
+          }
+          const before = await entries.count();
+          await page
+            .locator(`[data-testid="builder-pick"][data-structure="${op.structureId}"]:enabled`)
+            .click({ timeout: BUILDER_MS });
+          await expect(entries).toHaveCount(before + 1, { timeout: BUILDER_MS });
+          break;
+        }
+        case 'move': {
+          const direction = op.direction === 'up' ? 'builder-move-up' : 'builder-move-down';
+          await entries.nth(op.index).getByTestId(direction).click({ timeout: BUILDER_MS });
+          break;
+        }
+        case 'duration':
+          await entries
+            .nth(op.index)
+            .getByTestId('builder-duration')
+            .fill(String(op.scale), { timeout: BUILDER_MS });
+          break;
+        case 'invitation':
+          await entries
+            .nth(op.index)
+            .getByTestId('builder-entry-invitation')
+            .fill(op.text, { timeout: BUILDER_MS });
+          break;
+        case 'title':
+          await page.getByTestId('builder-title').fill(op.text, { timeout: BUILDER_MS });
+          break;
       }
-    }
-    const size = rng.int(1, this.#settings.maxStructures);
-    while ((await entries.count()) > size) {
-      const removes = entries.locator('[data-testid="builder-remove"]:enabled:visible');
-      const removeCount = await removes.count();
-      if (removeCount === 0) {
-        throw new InvariantError(
-          `the builder offered no enabled remove for ${await entries.count()} entries — after: ${this.#builder.join('; ')}`,
-        );
-      }
-      const index = rng.int(0, removeCount - 1);
-      log(`remove ${index + 1} (${await structureOf(index)})`);
-      await removes.nth(index).click({ timeout: BUILDER_MS });
-    }
-    let addAttempts = 0;
-    while ((await entries.count()) < size && addAttempts < 20) {
-      addAttempts += 1;
-      // "More" suggestions live in a closed <details> until a person opens it; only visible
-      // entries are pickable, so never choose a hidden one.
-      const nextPicks = page.locator('[data-testid="builder-next-pick"]:enabled:visible');
-      const suggested = await nextPicks.count();
-      if (suggested > 0 && rng.chance(0.3)) {
-        const pick = nextPicks.nth(rng.int(0, suggested - 1));
-        log(`add next ${await pick.getAttribute('data-structure')}`);
-        await pick.click({ timeout: BUILDER_MS });
-        continue;
-      }
-      if (!(await page.getByTestId('builder-picker').isVisible())) {
-        await page.getByTestId('builder-picker-toggle').click({ timeout: BUILDER_MS });
-      }
-      const picks = page.locator('[data-testid="builder-pick"]:enabled:visible');
-      const pickCount = await picks.count();
-      if (pickCount === 0) {
-        throw new InvariantError(
-          `the builder offered no enabled structure to add — after: ${this.#builder.join('; ')}`,
-        );
-      }
-      const pick = picks.nth(rng.int(0, pickCount - 1));
-      log(`add ${await pick.getAttribute('data-structure')}`);
-      await pick.click({ timeout: BUILDER_MS });
-    }
-    if ((await entries.count()) < size) {
-      throw new InvariantError(
-        `the builder stopped growing at ${await entries.count()} of ${size} entries — after: ${this.#builder.join('; ')}`,
-      );
-    }
-    for (let moves = rng.int(0, 2); moves > 0; moves -= 1) {
-      const index = rng.int(0, (await entries.count()) - 1);
-      const direction = rng.pick(['builder-move-up', 'builder-move-down']);
-      const button = entries.nth(index).getByTestId(direction);
-      if ((await button.isVisible()) && (await button.isEnabled())) {
-        log(`${direction.replace('builder-', '')} ${index + 1}`);
-        await button.click({ timeout: BUILDER_MS });
-      }
-    }
-    const count = await entries.count();
-    for (let index = 0; index < count; index += 1) {
-      const entry = entries.nth(index);
-      if (rng.chance(0.85)) {
-        // Short: timers run out inside the step as often as not.
-        const scale = rng.pick([250, 300, 400, 500, 750, 1000]);
-        log(`duration ${index + 1} ${scale / 10}%`);
-        await entry.getByTestId('builder-duration').fill(String(scale), { timeout: BUILDER_MS });
-      }
-      if (rng.chance(0.3)) {
-        const invitation = randomText(rng, { nonBlank: true, max: 200 });
-        this.#authored.push(invitation);
-        log(`invitation ${index + 1} ${JSON.stringify(invitation)}`);
-        await entry
-          .getByTestId('builder-entry-invitation')
-          .fill(invitation, { timeout: BUILDER_MS });
-      }
-    }
-    if (rng.chance(0.5)) {
-      const title = randomText(rng, { nonBlank: true, max: 60 });
-      this.#authored.push(title);
-      log(`title ${JSON.stringify(title)}`);
-      await page.getByTestId('builder-title').fill(title, { timeout: BUILDER_MS });
-    }
-    const boards = page.locator('[data-testid="builder-board-add"]:enabled');
-    const boardCount = await boards.count();
-    if (rng.chance(0.3) && boardCount > 0) {
-      const board = boards.nth(rng.int(0, boardCount - 1));
-      log(
-        `side board ${((await board.textContent({ timeout: BUILDER_MS })) ?? '').trim().split('\n')[0]}`,
-      );
-      await board.click({ timeout: BUILDER_MS });
     }
 
     const notReady = page.getByTestId('builder-not-ready');
@@ -3626,6 +3458,22 @@ ${rows}</table>\n`,
 
 function firstLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+}
+
+/** The builder strings the fuzzer authored (title, entry invitations), from its log lines. */
+function authoredFromBuilderLog(log: readonly string[]): string[] {
+  const authored: string[] = [];
+  for (const line of log) {
+    const match = /^(?:title|invitation \d+) (".*")$/.exec(line);
+    if (match?.[1] === undefined) continue;
+    try {
+      const text: unknown = JSON.parse(match[1]);
+      if (typeof text === 'string') authored.push(text);
+    } catch {
+      // A log line that is not a JSON string is not a fuzzer-authored string.
+    }
+  }
+  return authored;
 }
 
 function escapeHtml(text: string): string {
