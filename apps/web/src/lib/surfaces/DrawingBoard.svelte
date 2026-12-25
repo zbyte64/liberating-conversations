@@ -15,12 +15,7 @@
 
   import { DragDropProvider } from '@dnd-kit/svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import {
-    Feedback,
-    PointerActivationConstraints,
-    PointerSensor,
-    type DragEndEvent,
-  } from '@dnd-kit/dom';
+  import { Feedback, type DragEndEvent } from '@dnd-kit/dom';
   import {
     decodeMarks,
     encodeMark,
@@ -56,6 +51,9 @@
   import SymbolChip from './SymbolChip.svelte';
   import { asCard, type SurfaceProps } from './props';
   import { getUndoContext, type UndoEntry } from '../ui/undo.svelte';
+  import { createPointerDrag } from './interaction/pointer-drag.svelte';
+  import { pressSensor } from './interaction/dnd';
+  import { arrowVector } from './interaction/keyboard';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -65,22 +63,7 @@
 
   // A pen and a finger press in the page; a mouse needs 4px of travel, a finger a 250ms press,
   // so a tap still arms a symbol. Chips are buttons, so the drag may start on them.
-  const SENSORS = [
-    PointerSensor.configure({
-      activationConstraints: (event) =>
-        event.pointerType === 'touch'
-          ? [new PointerActivationConstraints.Delay({ value: 250, tolerance: 5 })]
-          : [new PointerActivationConstraints.Distance({ value: 4 })],
-      preventActivation: () => false,
-    }),
-  ];
-
-  const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-  };
+  const SENSORS = [pressSensor()];
 
   const drawingArtifact = $derived(view.artifacts.find((artifact) => artifact.kind === 'drawing'));
   const drawingId = $derived(drawingArtifact?.artifactId);
@@ -203,37 +186,41 @@
     return event.pointerType === 'pen' ? { ...point, pressure: event.pressure } : point;
   }
 
-  function pressPage(event: PointerEvent) {
-    if (!canDraw || event.button !== 0) return;
-    const point = pointAt(event);
-    if (point === null) return;
-    pageEl?.setPointerCapture(event.pointerId);
-    if (armed !== null) {
-      add(stampMark(point, armed));
-      armed = null;
-      return;
-    }
-    stroke = {
-      kind: 'stroke',
-      colour,
-      size,
-      pressure: event.pointerType === 'pen',
-      points: [point],
-    };
-  }
-
-  function moveOnPage(event: PointerEvent) {
-    if (stroke === null) return;
-    const point = pointAt(event);
-    if (point !== null) stroke.points.push(point);
-  }
-
   function endStroke() {
     if (stroke === null) return;
     const done = stroke;
     stroke = null;
     add({ ...done, points: fitPoints(done.points) });
   }
+
+  /** One press on the page: a tap stamps the armed symbol, otherwise a pen stroke begins. */
+  const pageDrag = createPointerDrag<null, 'stroke'>({
+    begin: (event) => {
+      if (!canDraw) return null;
+      const point = pointAt(event);
+      if (point === null) return null;
+      if (armed !== null) {
+        add(stampMark(point, armed));
+        armed = null;
+        return null;
+      }
+      stroke = {
+        kind: 'stroke',
+        colour,
+        size,
+        pressure: event.pointerType === 'pen',
+        points: [point],
+      };
+      return 'stroke';
+    },
+    move: (event) => {
+      if (stroke === null) return;
+      const point = pointAt(event);
+      if (point !== null) stroke.points.push(point);
+    },
+    end: endStroke,
+    cancel: endStroke,
+  });
 
   function dropped(event: DragEndEvent) {
     const symbol = SYMBOLS.find((name) => `symbol:${name}` === String(event.operation.source?.id));
@@ -244,7 +231,7 @@
   }
 
   function keyOnPage(event: KeyboardEvent) {
-    const step = ARROWS[event.key];
+    const step = arrowVector(event.key);
     if (step !== undefined) {
       event.preventDefault();
       cursor = nudge(cursor, step[0], step[1]);
@@ -341,10 +328,10 @@
             data-testid="drawing-art"
             role="application"
             tabindex={0}
-            onpointerdown={pressPage}
-            onpointermove={moveOnPage}
-            onpointerup={endStroke}
-            onpointercancel={endStroke}
+            onpointerdown={(event) => pageDrag.start(event, null)}
+            onpointermove={pageDrag.move}
+            onpointerup={pageDrag.end}
+            onpointercancel={pageDrag.cancel}
             onkeydown={keyOnPage}
             onfocus={() => (focused = true)}
             onblur={() => (focused = false)}

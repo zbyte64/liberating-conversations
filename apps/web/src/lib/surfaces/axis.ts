@@ -43,18 +43,18 @@ export function lanesOf(values: readonly (number | undefined)[], gap: number): n
   return lanes;
 }
 
+/** An axis path's two ends as board fractions (0–1). */
+export interface AxisEnds {
+  readonly from: { readonly x: number; readonly y: number };
+  readonly to: { readonly x: number; readonly y: number };
+}
+
 /**
  * The arrow key that moves a value up the axis (`1`) or down it (`-1`), from the axis's own
  * direction: on a line that runs right, Right is up; on one that runs up, Up is up. `0` for a
  * key the axis does not use.
  */
-export function directionOf(
-  axis: {
-    readonly from: { readonly x: number; readonly y: number };
-    readonly to: { readonly x: number; readonly y: number };
-  },
-  key: string,
-): 1 | -1 | 0 {
+export function directionOf(axis: AxisEnds, key: string): 1 | -1 | 0 {
   const dx = axis.to.x - axis.from.x;
   const dy = axis.to.y - axis.from.y;
   const horizontal = Math.abs(dx) >= Math.abs(dy);
@@ -69,4 +69,58 @@ export function directionOf(
   if (key === up) return 1;
   if (key === down) return -1;
   return 0;
+}
+
+/**
+ * A dot's fan-out offset from its axis in rem, perpendicular to the axis on screen: two dots at
+ * the same value sit side by side along the line's normal instead of on top of each other. The
+ * offset is scaled by the board's aspect so it stays perpendicular to the rendered line, and a
+ * lane of `0` (or an axis measured as a point) sits on the line.
+ */
+export function laneOffset(
+  ends: AxisEnds,
+  lane: number,
+  aspect: number,
+  rem: number,
+): { readonly x: number; readonly y: number } {
+  if (lane === 0) return { x: 0, y: 0 };
+  const dx = (ends.to.x - ends.from.x) * aspect;
+  const dy = ends.to.y - ends.from.y;
+  const length = Math.hypot(dx, dy);
+  if (length <= 0) return { x: 0, y: 0 };
+  return {
+    x: (lane * rem * -dy) / length,
+    y: (lane * rem * dx) / length,
+  };
+}
+
+/**
+ * A closed polygon through one value per axis, as SVG points in the board's 1000-wide viewBox
+ * (the height keeps the board's aspect). Null while any axis is unset or the board cannot map
+ * every axis yet, so a STAR is never drawn from half its corners.
+ */
+export function polygonPoints(
+  axes: readonly string[],
+  values: readonly (number | undefined)[],
+  pointAt: (axisId: string, value: number) => { readonly x: number; readonly y: number } | null,
+  height: number,
+): string | null {
+  if (axes.length === 0 || values.some((value) => value === undefined)) return null;
+  const points: string[] = [];
+  for (const [index, axis] of axes.entries()) {
+    const point = pointAt(axis, values[index] ?? 0);
+    if (point === null) return null;
+    points.push(`${point.x * 1000},${point.y * height}`);
+  }
+  return points.join(' ');
+}
+
+/** An axis's display name: its board label with its line break flattened to a space. */
+export function axisTitle(axis: { readonly label: string }): string {
+  return axis.label.replace(/\n/g, ' ');
+}
+
+/** A position on an axis as the percentage its readout shows. */
+export function axisPercent(value: number): string {
+  return `${Math.round(value * 100)}%`;
 }

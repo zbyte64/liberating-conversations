@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { directionOf, lanesOf, meanOf, roundPosition } from '#lib/surfaces/axis';
+import {
+  directionOf,
+  laneOffset,
+  lanesOf,
+  meanOf,
+  polygonPoints,
+  roundPosition,
+} from '#lib/surfaces/axis';
 
 interface Line {
   readonly from: { readonly x: number; readonly y: number };
@@ -46,5 +53,38 @@ describe('the axis board helpers', () => {
 
   it('stores a position at the engine precision', () => {
     expect(roundPosition(0.123456)).toBe(0.123);
+  });
+
+  it('fans a lane perpendicular to the axis, scaled by the board aspect', () => {
+    // A horizontal axis's normal is vertical: a lane of +1 sits below it.
+    const below = laneOffset(RIGHT, 1, 1.6, 1.1);
+    expect(below.x).toBeCloseTo(0, 10);
+    expect(below.y).toBeCloseTo(1.1, 10);
+    // A vertical axis's normal is horizontal.
+    const beside = laneOffset(UP, 1, 1.6, 1.1);
+    expect(Math.abs(beside.x)).toBeCloseTo(1.1, 10);
+    expect(beside.y).toBeCloseTo(0, 10);
+    // Lane zero and a zero-length axis sit on the line.
+    expect(laneOffset(RIGHT, 0, 1.6, 1.1)).toEqual({ x: 0, y: 0 });
+    expect(laneOffset({ from: { x: 0.5, y: 0.5 }, to: { x: 0.5, y: 0.5 } }, 1, 1.6, 1.1)).toEqual({
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it('draws a polygon through every axis, refusing unset values or a missing mapping', () => {
+    const pointAt = (axis: string, value: number) =>
+      axis === 'x' ? { x: value, y: 0.5 } : { x: 0.5, y: 1 - value };
+    expect(polygonPoints(['x', 'y'], [0, 1], pointAt, 500)).toBe('0,250 500,0');
+    expect(polygonPoints(['x', 'y'], [0, undefined], pointAt, 500)).toBeNull();
+    expect(polygonPoints([], [], pointAt, 500)).toBeNull();
+    expect(
+      polygonPoints(
+        ['x', 'missing'],
+        [0, 0],
+        (axis, value) => (axis === 'x' ? { x: value, y: 0.5 } : null),
+        500,
+      ),
+    ).toBeNull();
   });
 });

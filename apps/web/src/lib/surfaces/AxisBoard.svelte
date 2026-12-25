@@ -16,7 +16,16 @@
   import { asPlacedCard, type SurfaceProps } from './props';
   import { audienceCue } from './audience';
   import { clamp01, type BoardCard } from './board';
-  import { directionOf, lanesOf, meanOf, roundPosition } from './axis';
+  import {
+    axisPercent,
+    axisTitle as titleOf,
+    directionOf,
+    laneOffset,
+    lanesOf,
+    meanOf,
+    polygonPoints,
+    roundPosition,
+  } from './axis';
   import { rungMark } from './ladder';
   import { reducedMotion, settle as settleMotion } from './motion';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -24,11 +33,15 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import AxisColumn from './AxisColumn.svelte';
   import NoteBoard from './NoteBoard.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import SvgBoard from './SvgBoard.svelte';
-  import { boardAspect, type BoardPoint, type SvgBoardApi } from './svg-board';
+  import { boardAspect, type BoardPoint } from './svg-board';
   import { inkOf } from './template';
+  import { createBoardApi } from './interaction/board-api.svelte';
+  import { axisPointAtValue, axisValueAtPointer } from './interaction/hit-test';
+  import { createPointerDrag } from './interaction/pointer-drag.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -47,8 +60,6 @@
   const LANE_REM = 1.1;
   const reduced = $derived(typeof window !== 'undefined' && reducedMotion());
   const undo = getUndoContext();
-
-  const axisTitle = (axis: BoardAxis): string => axis.label.replace(/\n/g, ' ');
 
   /**
    * Whose placements this board shows: everybody's on a step the room shares, otherwise mine and
@@ -115,71 +126,49 @@
     if (before !== undefined) {
       const id = positionId;
       undo?.push({
-        label: `Undo: move "${axisTitle(axis)}"`,
+        label: `Undo: move "${titleOf(axis)}"`,
         undo: () => actions.dispatch(build.setPosition(id, axis.id, before)),
       });
     }
   }
 
-  /** The SVG board's imperative API, and a tick that changes when its frame document loads. */
-  let svgBoard = $state<SvgBoardApi | null>(null);
-  let boardEpoch = $state(0);
-  function receiveBoard(api: SvgBoardApi): void {
-    svgBoard = api;
-  }
-  function boardReady(): void {
-    boardEpoch += 1;
-  }
+  /** The SVG board's imperative API and its readiness tick. */
+  const boardApi = createBoardApi();
 
   function axisPointOf(axisId: string, value: number): BoardPoint | null {
-    void boardEpoch;
-    return svgBoard?.axisPointAt(axisId, value) ?? null;
+    void boardApi.epoch;
+    return axisPointAtValue(boardApi.api, axisId, value);
   }
 
   /** Each axis's start (0) and end (1) as board fractions, for arrow-key direction. */
   const axisEnds = $derived.by(() => {
-    void boardEpoch;
+    void boardApi.epoch;
     const ends = new SvelteMap<string, { from: BoardPoint; to: BoardPoint }>();
     for (const axis of axes) {
-      const from = svgBoard?.axisPointAt(axis.id, 0) ?? null;
-      const to = svgBoard?.axisPointAt(axis.id, 1) ?? null;
+      const from = axisPointAtValue(boardApi.api, axis.id, 0);
+      const to = axisPointAtValue(boardApi.api, axis.id, 1);
       if (from !== null && to !== null) ends.set(axis.id, { from, to });
     }
     return ends;
   });
 
-  let drag = $state<{ axis: BoardAxis; pointer: number } | null>(null);
   /** On a phone the axes fit the screen; zoomed, they keep their readable size and scroll. */
   let zoomed = $state(false);
 
   function valueAt(axis: BoardAxis, event: PointerEvent): number | undefined {
-    const value = svgBoard?.axisValueAt(axis.id, event.clientX, event.clientY) ?? null;
-    return value === null ? undefined : value;
+    return axisValueAtPointer(boardApi.api, axis.id, event);
   }
 
-  function grab(event: PointerEvent, axis: BoardAxis): void {
-    if (event.button !== 0 || !(event.currentTarget instanceof HTMLElement)) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag = { axis, pointer: event.pointerId };
-  }
-
-  function moveDot(event: PointerEvent): void {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    const value = valueAt(drag.axis, event);
-    if (value !== undefined) setLive(drag.axis, value);
-  }
-
-  function letGo(event: PointerEvent): void {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    commit(drag.axis);
-    drag = null;
-  }
-
-  function abandon(event: PointerEvent): void {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    settle(drag.axis.id);
-    drag = null;
-  }
+  /** One pointer drag along the axis under it: drag, then commit; a cancelled drag settles back. */
+  const drag = createPointerDrag<BoardAxis, BoardAxis>({
+    begin: (_event, axis) => axis,
+    move: (event, axis) => {
+      const value = valueAt(axis, event);
+      if (value !== undefined) setLive(axis, value);
+    },
+    end: (_event, axis) => commit(axis),
+    cancel: (_event, axis) => settle(axis.id),
+  });
 
   /** Arrow keys step along the axis (Shift for bigger steps); Home and End go to its ends. */
   function keyOn(event: KeyboardEvent, axis: BoardAxis): void {
@@ -274,14 +263,13 @@
 
   /** A polygon through one value per axis, or `null` while any axis is unset. */
   function pointsOf(values: readonly (number | undefined)[]): string | null {
-    if (board === undefined || values.some((value) => value === undefined)) return null;
-    const points: string[] = [];
-    for (const [index, axis] of axes.entries()) {
-      const point = axisPointOf(axis.id, values[index] ?? 0);
-      if (point === null) return null;
-      points.push(`${point.x * 1000},${point.y * height}`);
-    }
-    return points.join(' ');
+    if (board === undefined) return null;
+    return polygonPoints(
+      axes.map((axis) => axis.id),
+      values,
+      axisPointOf,
+      height,
+    );
   }
 
   /** The STAR shapes: mine, each other shown person's, and the mean of the shown shapes. */
@@ -325,23 +313,14 @@
   });
 
   /** A dot's fan-out offset from its axis, in rem, perpendicular to the axis on screen. */
-  function laneOffset(axisId: string, lane: number): BoardPoint {
-    if (lane === 0) return { x: 0, y: 0 };
+  function offsetOf(axisId: string, lane: number): BoardPoint {
     const ends = axisEnds.get(axisId);
-    if (ends === undefined) return { x: 0, y: 0 };
-    const dx = (ends.to.x - ends.from.x) * aspect;
-    const dy = ends.to.y - ends.from.y;
-    const length = Math.hypot(dx, dy);
-    if (length <= 0) return { x: 0, y: 0 };
-    return {
-      x: (lane * LANE_REM * -dy) / length,
-      y: (lane * LANE_REM * dx) / length,
-    };
+    return ends === undefined ? { x: 0, y: 0 } : laneOffset(ends, lane, aspect, LANE_REM);
   }
 
   function dotStyle(axis: BoardAxis, value: number, lane: number): string {
     const point = axisPointOf(axis.id, value) ?? { x: 0.5, y: 0.5 };
-    const offset = laneOffset(axis.id, lane);
+    const offset = offsetOf(axis.id, lane);
     return `left: ${point.x * 100}%; top: ${point.y * 100}%; transform: translate(calc(-50% + ${offset.x.toFixed(
       3,
     )}rem), calc(-50% + ${offset.y.toFixed(3)}rem))`;
@@ -350,14 +329,10 @@
   /** A dot's name sits just below it (0.8rem from centre) and above the dots in paint order. */
   function labelStyle(axis: BoardAxis, value: number, lane: number): string {
     const point = axisPointOf(axis.id, value) ?? { x: 0.5, y: 0.5 };
-    const offset = laneOffset(axis.id, lane);
+    const offset = offsetOf(axis.id, lane);
     return `left: ${point.x * 100}%; top: ${point.y * 100}%; transform: translate(calc(-50% + ${offset.x.toFixed(
       3,
     )}rem), calc(0.8rem + ${offset.y.toFixed(3)}rem))`;
-  }
-
-  function percent(value: number): string {
-    return `${Math.round(value * 100)}%`;
   }
 </script>
 
@@ -435,125 +410,16 @@
     <div class="axis-layout">
       <div class="axis-column">
         {#if column}
-          <div class="axis-column-groups" data-testid="axis-column">
-            {#each axes as axis (axis.id)}
-              {@const value = myValue(axis)}
-              {@const placing = others.filter((person) => valueOf(person, axis) !== undefined)}
-              <div class="prompt-stack axis-group">
-                <ZonePrompt
-                  structureId={view.structureId}
-                  groupId={`axis-${axis.id}`}
-                  label={axisTitle(axis)}
-                  prompt={axis.low !== undefined || axis.high !== undefined
-                    ? [axis.low, axis.high].filter((word) => word !== undefined).join(' → ')
-                    : undefined}
-                  count={placing.length + (value === undefined ? 0 : 1)}
-                  noun="placement"
-                  answers={false}
-                />
-                <div class="axis-slider" class:unplaced={value === undefined}>
-                  <span class="axis-slider-value">
-                    {axisTitle(axis)}:
-                    {value === undefined ? 'Not placed yet' : percent(value)}
-                  </span>
-                  {#if value === undefined}
-                    <div class="axis-slider-row">
-                      <span class="axis-slider-track" aria-hidden="true"></span>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline"
-                        data-testid="axis-place"
-                        data-axis={axis.id}
-                        onclick={() => {
-                          setLive(axis, 0.5);
-                          commit(axis);
-                        }}
-                      >
-                        Place
-                      </button>
-                    </div>
-                  {:else}
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="1"
-                      value={Math.round(value * 100)}
-                      data-testid="axis-dot-mine"
-                      data-axis={axis.id}
-                      aria-label={axisTitle(axis)}
-                      aria-valuetext={percent(value)}
-                      oninput={(event) => setLive(axis, Number(event.currentTarget.value) / 100)}
-                      onchange={(event) => {
-                        setLive(axis, Number(event.currentTarget.value) / 100);
-                        commit(axis);
-                      }}
-                      onkeydown={(event) => keyOn(event, axis)}
-                    />
-                  {/if}
-                </div>
-                {#if placing.length > 0}
-                  <ul class="axis-others" aria-label="Other people on {axisTitle(axis)}">
-                    {#each placing as person (person.owner)}
-                      {@const theirs = valueOf(person, axis) ?? 0}
-                      <li
-                        class="axis-other"
-                        data-testid="axis-dot"
-                        data-owner={person.owner}
-                        data-axis={axis.id}
-                      >
-                        <span
-                          class="axis-other-swatch"
-                          aria-hidden="true"
-                          style:--dot-ink={view.visibility === 'all'
-                            ? inkOf(person.owner, view.roster)
-                            : 'var(--color-base-content)'}
-                        ></span>
-                        {#if view.visibility === 'all'}
-                          {person.ownerName}
-                          <RelayedBy name={person.relayedBy} />
-                        {:else}
-                          Someone
-                        {/if}:
-                        {percent(theirs)}
-                      </li>
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
-            {/each}
-            {#if axes.some((axis) => myValue(axis) === undefined)}
-              <div class="prompt-stack axis-group axis-unplaced">
-                <ZonePrompt
-                  structureId={view.structureId}
-                  groupId="axis-unplaced"
-                  label="Not placed yet"
-                  prompt="Axes still waiting for your dot."
-                  count={axes.filter((axis) => myValue(axis) === undefined).length}
-                  noun="axis"
-                  nouns="axes"
-                  answers={false}
-                />
-                <ul class="axis-unplaced-list">
-                  {#each axes.filter((axis) => myValue(axis) === undefined) as axis (axis.id)}
-                    <li>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-outline"
-                        data-axis={axis.id}
-                        onclick={() => {
-                          setLive(axis, 0.5);
-                          commit(axis);
-                        }}
-                      >
-                        Place {axisTitle(axis)} at the middle
-                      </button>
-                    </li>
-                  {/each}
-                </ul>
-              </div>
-            {/if}
-          </div>
+          <AxisColumn
+            {view}
+            {axes}
+            {others}
+            {myValue}
+            {valueOf}
+            onLive={setLive}
+            onCommit={commit}
+            onKey={keyOn}
+          />
         {:else}
           <div class="axis-field" class:zoomed style:--board-aspect={aspect}>
             <div class="zoom-row">
@@ -570,7 +436,7 @@
             </div>
             <div class="diagram-scroll">
               <div class="axis-frame" style:--board-aspect={aspect} data-testid="axis-frame">
-                <SvgBoard {board} onapi={receiveBoard} onready={boardReady}>
+                <SvgBoard {board} onapi={boardApi.onapi} onready={boardApi.onready}>
                   <svg
                     class="axis-overlay"
                     viewBox="0 0 1000 {height}"
@@ -615,7 +481,7 @@
                           role="img"
                           aria-label="{view.visibility === 'all'
                             ? person.ownerName
-                            : 'Someone'}: {axisTitle(axis)}, {percent(value)}"
+                            : 'Someone'}: {titleOf(axis)}, {axisPercent(value)}"
                           style="{dotStyle(axis, value, lane)}; --dot-ink: {view.visibility ===
                           'all'
                             ? inkOf(person.owner, view.roster)
@@ -645,24 +511,24 @@
                     <div
                       class="axis-dot mine"
                       class:unset={value === undefined}
-                      class:dragging={drag?.axis.id === axis.id}
+                      class:dragging={drag.dragging?.id === axis.id}
                       role="slider"
                       tabindex="0"
                       data-testid="axis-dot-mine"
                       data-axis={axis.id}
-                      aria-label={axisTitle(axis)}
+                      aria-label={titleOf(axis)}
                       aria-valuemin="0"
                       aria-valuemax="100"
                       aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
-                      aria-valuetext={value === undefined ? 'Not placed yet' : percent(value)}
+                      aria-valuetext={value === undefined ? 'Not placed yet' : axisPercent(value)}
                       style="left: {point.x * 100}%; top: {point.y * 100}%; --dot-ink: {inkOf(
                         ownPeerId,
                         view.roster,
                       )}"
-                      onpointerdown={(event) => grab(event, axis)}
-                      onpointermove={moveDot}
-                      onpointerup={letGo}
-                      onpointercancel={abandon}
+                      onpointerdown={(event) => drag.start(event, axis)}
+                      onpointermove={drag.move}
+                      onpointerup={drag.end}
+                      onpointercancel={drag.cancel}
                       onkeydown={(event) => keyOn(event, axis)}
                     ></div>
                   {/each}
@@ -695,7 +561,7 @@
                         commit(axis);
                       }}
                     >
-                      Place {axisTitle(axis)} at the middle
+                      Place {titleOf(axis)} at the middle
                     </button>
                   </li>
                 {/each}
@@ -781,21 +647,5 @@
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.25;
-  }
-  .axis-slider-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-  .axis-slider-track {
-    flex: 1 1 auto;
-    height: 0.375rem;
-    border-radius: var(--radius-pill, 9999px);
-    background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
-  }
-  .axis-slider input[type='range'] {
-    width: 100%;
-    min-height: 2.75rem;
-    accent-color: var(--color-base-content);
   }
 </style>

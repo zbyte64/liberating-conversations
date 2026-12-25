@@ -395,3 +395,123 @@ export function isNewLink(
   const born = steps.indexOf(bornStepId);
   return start >= 0 && born >= start;
 }
+
+/** A person's card on the network map: identity, name and their shared place (when placed). */
+export interface NetworkPerson {
+  readonly noteId: string;
+  readonly text: string;
+  readonly pos?: Place | undefined;
+}
+
+/** One person's chip as laid out on the map: their card, chip box and centre place. */
+export interface PlacedChip<C extends NetworkPerson> {
+  readonly card: C;
+  readonly box: Box;
+  readonly place: Place;
+}
+
+/**
+ * Every person's chip and place on the square: a person with a place keeps it unless a label
+ * or another chip is in the way, and an unplaced person goes on the step's band. `localPos`
+ * holds my optimistic places until the room echoes them. The result stays in `people` order.
+ */
+export function placeChips<C extends NetworkPerson>(
+  people: readonly C[],
+  localPos: ReadonlyMap<string, Place>,
+  stepId: string,
+  square: Square,
+): PlacedChip<C>[] {
+  const known: { id: string; box: Box; at: Place }[] = [];
+  const unplaced: { id: string; box: Box }[] = [];
+  for (const person of people) {
+    const box = chipBox(person.text);
+    const at = localPos.get(person.noteId) ?? person.pos;
+    if (at === undefined) unplaced.push({ id: person.noteId, box });
+    else known.push({ id: person.noteId, box, at });
+  }
+  const spots = placePeople(square, bandOfStep(stepId), ringLabelRects(square), known, unplaced);
+  return people.map((card) => ({
+    card,
+    box: chipBox(card.text),
+    place: spots.get(card.noteId) ?? { x: 0.5, y: 0.5 },
+  }));
+}
+
+/** The nominal square of the room step's small maps, in pixels (scaled to each map box). */
+export const MINI_MAP_SIDE = 320;
+
+/** The map link fields a small map reads. */
+export interface MiniMapLink {
+  readonly noteId: string;
+  readonly owner: string;
+  readonly a: string;
+  readonly b: string;
+  readonly relation: string;
+}
+
+/** One author's small map in the room step, laid out with the same ring rules as the big map. */
+export interface MiniMap<C extends NetworkPerson> extends OwnerMap {
+  readonly mapLinks: readonly MiniMapLink[];
+  readonly nodes: readonly C[];
+  readonly boxes: ReadonlyMap<string, Box>;
+  readonly spots: ReadonlyMap<string, Place>;
+  readonly square: Square;
+  readonly ownerName: string;
+}
+
+/**
+ * The room step's small maps: one per author who put a person on a map or drew a link. Each
+ * map carries the owner's group's people and only their own links, placed with `placePeople`
+ * on a nominal square so every map reads at the same scale before CSS scales it to its box.
+ */
+export function miniMaps<
+  C extends NetworkPerson & { readonly owner: string; readonly ownerName: string },
+>(options: {
+  readonly people: readonly C[];
+  readonly groups: readonly { readonly members: readonly string[] }[];
+  readonly links: readonly MiniMapLink[];
+  readonly mapOwners: readonly string[];
+  readonly localPos: ReadonlyMap<string, Place>;
+  readonly stepId: string;
+  readonly roster: readonly { readonly peer: string; readonly name: string }[];
+}): MiniMap<C>[] {
+  const maps = ownerMaps(
+    options.mapOwners,
+    options.groups,
+    options.links.map((link) => ({ id: link.noteId, owner: link.owner })),
+  );
+  const square: Square = { side: MINI_MAP_SIDE, left: 0, top: 0 };
+  return maps.map((map) => {
+    const linkIds = new Set(map.linkIds);
+    const mapLinks = options.links.filter((link) => linkIds.has(link.noteId));
+    const endpoints = new Set(mapLinks.flatMap((link) => [link.a, link.b]));
+    const nodes = options.people.filter(
+      (person) => map.members.includes(person.owner) || endpoints.has(person.noteId),
+    );
+    const boxes = new Map(nodes.map((person) => [person.noteId, chipBox(person.text)]));
+    const known = nodes.flatMap((person) => {
+      const at = options.localPos.get(person.noteId) ?? person.pos;
+      const box = boxes.get(person.noteId);
+      return at === undefined || box === undefined ? [] : [{ id: person.noteId, box, at }];
+    });
+    const placedIds = new Set(known.map((entry) => entry.id));
+    const unplaced = nodes.flatMap((person) => {
+      if (placedIds.has(person.noteId)) return [];
+      const box = boxes.get(person.noteId);
+      return box === undefined ? [] : [{ id: person.noteId, box }];
+    });
+    const spots = placePeople(square, bandOfStep(options.stepId), [], known, unplaced);
+    const ownerName =
+      nodes.find((person) => person.owner === map.owner)?.ownerName ??
+      options.roster.find((member) => member.peer === map.owner)?.name ??
+      'Someone';
+    return { ...map, mapLinks, nodes, boxes, spots, square, ownerName };
+  });
+}
+
+/** The artifact ids the network map's steps declare. */
+export const PEOPLE_ARTIFACT = 'people';
+export const ROLES_ARTIFACT = 'roles';
+export const LINKS_ARTIFACT = 'links';
+export const COMMITMENTS_ARTIFACT = 'commitments';
+export const INTRODUCTIONS_ARTIFACT = 'introductions';

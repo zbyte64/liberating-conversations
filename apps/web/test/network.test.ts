@@ -4,7 +4,9 @@ import {
   closingTriangles,
   isArrowed,
   isNewLink,
+  miniMaps,
   ownerMaps,
+  placeChips,
   placeOfTopLeft,
   placePeople,
   ringLabelRects,
@@ -235,5 +237,115 @@ describe('the network map helpers', () => {
     expect(isNewLink('weave', 'weave', steps)).toBe(true);
     expect(isNewLink('room', 'weave', steps)).toBe(true);
     expect(isNewLink('room', undefined, steps)).toBe(false);
+  });
+});
+
+describe('network map layout', () => {
+  const phone = { side: 224, left: 71, top: 0 };
+
+  function person(noteId: string, text = noteId, owner = 'ada', pos?: { x: number; y: number }) {
+    return {
+      noteId,
+      text,
+      owner,
+      ownerName: owner === 'ada' ? 'Ada' : 'Bo',
+      ...(pos !== undefined ? { pos } : {}),
+    };
+  }
+
+  it('places nothing for an empty map, and one unplaced person on the step band', () => {
+    expect(placeChips([], new Map(), 'core', square)).toEqual([]);
+    const chips = placeChips([person('a')], new Map(), 'periphery', phone);
+    expect(chips).toHaveLength(1);
+    expect(ringOf(chips[0]!.place)).toBe('periphery');
+  });
+
+  it('keeps a chosen place when it is clear and uses an optimistic place first', () => {
+    const chosen = { x: 0.25, y: 0.25 };
+    const local = new Map([['b', { x: 0.7, y: 0.7 }]]);
+    const chips = placeChips(
+      [person('a', 'Ada', 'ada', chosen), person('b', 'Bo', 'bo', { x: 0.2, y: 0.8 })],
+      local,
+      'core',
+      square,
+    );
+    expect(chips[0]?.place).toEqual(chosen);
+    expect(chips[1]?.place).toEqual({ x: 0.7, y: 0.7 });
+  });
+
+  it('keeps a crowded phone square with long names inside the square and clear of each other', () => {
+    const names = ['Ben', 'Pat', 'Ana', 'Kim', 'Lee', 'Maximiliana Rodriguez-Smith'];
+    const people = names.map((name, index) => person(`p${index}`, name));
+    const chips = placeChips(people, new Map(), 'core', phone);
+    const rects = chips.map(({ box, place }) => rectAt(topLeftOf(place, phone, box), box));
+    for (const rect of rects) {
+      expect(rect.x).toBeGreaterThanOrEqual(phone.left);
+      expect(rect.y).toBeGreaterThanOrEqual(phone.top);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(phone.left + phone.side);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(phone.top + phone.side);
+    }
+    for (const [index, rect] of rects.entries()) {
+      for (const other of rects.slice(index + 1)) expect(overlapping(rect, other)).toBe(false);
+    }
+  });
+
+  it('places a full wall of people on a desktop square without losing any', () => {
+    const desktop = { side: 700, left: 0, top: 0 };
+    const people = Array.from({ length: 24 }, (_, index) => person(`p${index}`, `Person ${index}`));
+    const chips = placeChips(people, new Map(), 'core', desktop);
+    expect(chips).toHaveLength(24);
+    expect(new Set(chips.map((chip) => chip.card.noteId)).size).toBe(24);
+    for (const chip of chips) {
+      expect(chip.place.x).toBeGreaterThanOrEqual(0);
+      expect(chip.place.x).toBeLessThanOrEqual(1);
+      expect(chip.place.y).toBeGreaterThanOrEqual(0);
+      expect(chip.place.y).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('builds no mini map for owners with no people or links', () => {
+    expect(
+      miniMaps({
+        people: [],
+        groups: [],
+        links: [],
+        mapOwners: [],
+        localPos: new Map(),
+        stepId: 'core',
+        roster: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it('splits the room step into small maps with scaled spots and the fallback owner name', () => {
+    const maps = miniMaps({
+      people: [
+        person('a', 'Ada', 'ada', { x: 0.5, y: 0.5 }),
+        person('b', 'Maximiliana Rodriguez-Smith', 'bo', { x: 0.2, y: 0.2 }),
+      ],
+      groups: [{ members: ['ada', 'bo'] }],
+      links: [
+        { noteId: 'l1', owner: 'ada', a: 'a', b: 'b', relation: 'knows' },
+        { noteId: 'l2', owner: 'bo', a: 'a', b: 'b', relation: 'knows' },
+      ],
+      mapOwners: ['ada', 'bo', 'solo'],
+      localPos: new Map(),
+      stepId: 'core',
+      roster: [{ peer: 'ada', name: 'Ada' }],
+    });
+    expect(maps).toHaveLength(3);
+    expect(maps[0]?.mapLinks.map((link) => link.noteId)).toEqual(['l1']);
+    expect(maps[1]?.mapLinks.map((link) => link.noteId)).toEqual(['l2']);
+    expect(maps[0]?.square).toEqual({ side: 320, left: 0, top: 0 });
+    expect(maps[0]?.ownerName).toBe('Ada');
+    expect(maps[1]?.ownerName).toBe('Bo');
+    expect(maps[2]?.ownerName).toBe('Someone');
+    expect(maps[2]?.nodes).toEqual([]);
+    for (const map of maps) {
+      for (const place of map.spots.values()) {
+        expect(place.x).toBeGreaterThanOrEqual(0);
+        expect(place.x).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });

@@ -19,22 +19,16 @@
   // each card.
 
   import { untrack } from 'svelte';
-  import type { Attachment } from 'svelte/attachments';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
-  import RelayedBy from '#lib/RelayedBy.svelte';
-  import ZonePrompt from '#lib/ZonePrompt.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
-  import { composerWriterState } from '#lib/room/composer';
-  import { audienceCue } from './audience';
   import { asPlacedCard, type SurfaceProps } from './props';
-  import { clamp01, inkOfCard, tiltOf, type BoardCard } from './board';
+  import { clamp01, type BoardCard } from './board';
   import { getUndoContext } from '../ui/undo.svelte';
   import CircleMark from './CircleMark.svelte';
-  import { rungMark } from './ladder';
-  import { autoList } from './motion';
-  import NoteBoard from './NoteBoard.svelte';
+  import TemplateCards from './TemplateCards.svelte';
+  import TemplateFirstSteps from './TemplateFirstSteps.svelte';
+  import TemplateJournal from './TemplateJournal.svelte';
   import {
     SCENARIO_QUADRANTS,
     clampToPlaneQuadrant,
@@ -42,8 +36,18 @@
     rankedVoteTitles,
   } from './scenario';
   import SvgBoard from './SvgBoard.svelte';
-  import { boardAspect, type SvgBoardApi } from './svg-board';
-  import { attachmentOf, briefly, CARD_CENTRE, type Place } from './template';
+  import { boardAspect } from './svg-board';
+  import { attachmentOf, briefly, type Place } from './template';
+  import {
+    cardCentre,
+    cardPlaceAt,
+    journalPageOwners,
+    journalZoneOf,
+    templateDisplayItems,
+    templateOccupiedZones,
+  } from './template-layout';
+  import { createBoardApi } from './interaction/board-api.svelte';
+  import { zoneAtPoint, zoneCentre, zonesAtPoint } from './interaction/hit-test';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -119,8 +123,6 @@
 
   /** The artifact a new card goes to: the one chosen, else the step's last-declared card artifact. */
   let chosenArtifact = $state<string | undefined>(undefined);
-  /** On a phone the diagram fits the screen; zoomed, it keeps its readable size and scrolls. */
-  let zoomed = $state(false);
   const addTo = $derived(
     cardArtifacts.find((artifact) => artifact.id === chosenArtifact) ?? cardArtifacts.at(-1),
   );
@@ -171,19 +173,8 @@
   let zoneNotice = $state<string | null>(null);
   let lastZoneAttempt = $state<{ readonly noteId: string; readonly zone: string } | null>(null);
 
-  /** The SVG board's imperative API, and a tick that changes when its frame document loads. */
-  let svgBoard = $state<SvgBoardApi | null>(null);
-  let boardEpoch = $state(0);
-  function receiveBoard(api: SvgBoardApi): void {
-    svgBoard = api;
-  }
-  function boardReady(): void {
-    boardEpoch += 1;
-  }
-
-  function boardZonesAtCentre(x: number, y: number): string[] {
-    return svgBoard === null ? [] : svgBoard.zonesAtPlace({ x, y });
-  }
+  /** The SVG board's imperative API and its readiness tick. */
+  const boardApi = createBoardApi();
 
   /** The slot words the board shows (ADR 0040 §6): fixed text or the rank-th voted card. */
   const slotTexts = $derived.by(() => {
@@ -235,37 +226,23 @@
       cardArtifacts.length > 0 &&
       cardArtifacts.every((artifact) => !declaredStatus.has(artifact.id)),
   );
-  const pageOwners = $derived([
-    ...new Map(items.map((card) => [card.owner, card.ownerName] as const)),
-  ]);
+  const pageOwners = $derived(journalPageOwners(items));
   /** The zones a journal page lists in order: the board's declared zones. */
   const journalZones = $derived(declaredZones);
 
   const occupied = $derived.by(() => {
     // A hit-test for an older card with no stored zone reruns once the frame is loaded.
-    void boardEpoch;
-    const zones = new SvelteSet<string>();
-    for (const card of items) {
-      if (card.zone !== undefined) {
-        zones.add(card.zone);
-        continue;
-      }
-      if (card.pos === undefined) continue;
-      for (const id of boardZonesAtCentre(card.pos.x + CARD_CENTRE.x, card.pos.y + CARD_CENTRE.y)) {
-        zones.add(id);
-      }
-    }
-    return zones;
+    void boardApi.epoch;
+    return templateOccupiedZones(items, (centre) => zonesAtPoint(boardApi.api, centre));
   });
 
   /** Cards as drawn: a zone-only card on an SVG board sits at a deterministic spot in its zone. */
   const displayItems = $derived.by(() => {
-    void boardEpoch;
-    return items.map((card) => {
-      if (card.pos !== undefined || card.zone === undefined) return card;
-      const spot = svgBoard?.zoneSpot(card.zone, card.noteId);
-      return spot === undefined || spot === null ? card : { ...card, pos: spot };
-    });
+    void boardApi.epoch;
+    return templateDisplayItems(
+      items,
+      (zone, noteId) => boardApi.api?.zoneSpot(zone, noteId) ?? null,
+    );
   });
 
   /**
@@ -286,15 +263,10 @@
     scenario && view.surface?.highlight === undefined ? quadrants.get(ownPeerId) : undefined,
   );
 
+  const journalZoneIds = $derived(declaredZones.map((zone) => zone.id));
   /** The quarter a card belongs to on a journal page: its stored zone, else its place. */
   function zoneOfCard(card: BoardCard): string | undefined {
-    if (card.zone !== undefined && declaredZones.some((zone) => zone.id === card.zone)) {
-      return card.zone;
-    }
-    if (card.pos === undefined) return undefined;
-    const centre = { x: card.pos.x + CARD_CENTRE.x, y: card.pos.y + CARD_CENTRE.y };
-    const id = `${centre.y < 0.5 ? 'top' : 'bottom'}-${centre.x < 0.5 ? 'left' : 'right'}`;
-    return declaredZones.some((zone) => zone.id === id) ? id : undefined;
+    return journalZoneOf(card, journalZoneIds);
   }
 
   /**
@@ -303,10 +275,8 @@
    */
   function placedAt(x: number, y: number): Place {
     if (activeBoardZone !== undefined) {
-      const centre = svgBoard?.zoneCentre(activeBoardZone.id);
-      if (centre) {
-        return { x: clamp01(centre.x - CARD_CENTRE.x), y: clamp01(centre.y - CARD_CENTRE.y) };
-      }
+      const centre = zoneCentre(boardApi.api, activeBoardZone.id);
+      if (centre) return cardPlaceAt(centre);
     }
     if (myQuadrant !== undefined) return clampToPlaneQuadrant({ x, y }, myQuadrant);
     return { x: clamp01(x), y: clamp01(y) };
@@ -319,7 +289,7 @@
   const arrived = new SvelteSet<string>();
   $effect(() => {
     if (activeBoardZone === undefined) return;
-    void boardEpoch;
+    void boardApi.epoch;
     for (const card of items) {
       if (
         card.owner !== ownPeerId ||
@@ -329,7 +299,7 @@
       ) {
         continue;
       }
-      const spot = svgBoard?.zoneSpot(activeBoardZone.id, card.noteId);
+      const spot = boardApi.api?.zoneSpot(activeBoardZone.id, card.noteId);
       if (spot === undefined || spot === null) continue;
       arrived.add(card.noteId);
       queueMicrotask(() =>
@@ -343,9 +313,7 @@
   function inHighlight(card: BoardCard): boolean {
     if (card.zone !== undefined) return highlight.has(card.zone);
     if (card.pos === undefined) return false;
-    return boardZonesAtCentre(card.pos.x + CARD_CENTRE.x, card.pos.y + CARD_CENTRE.y).some((zone) =>
-      highlight.has(zone),
-    );
+    return zonesAtPoint(boardApi.api, cardCentre(card.pos)).some((zone) => highlight.has(zone));
   }
 
   /**
@@ -360,51 +328,21 @@
     );
   }
 
-  /** The card a first step is being written for, and its draft. */
-  let attachingTo = $state<string | null>(null);
-  let stepDraft = $state('');
-
-  function postStep(card: BoardCard): void {
-    const text = stepDraft.trim();
-    if (text === '' || !attach || !canAttach(card)) return;
-    actions.saveNote(attach.notesId, text, card.noteId);
-    stepDraft = '';
-    attachingTo = null;
-  }
-
-  function stepKey(event: KeyboardEvent, card: BoardCard): void {
-    // The card's own keys (Enter edits, arrows move, Delete tears) stay off this field.
-    event.stopPropagation();
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      postStep(card);
-    } else if (event.key === 'Escape') {
-      attachingTo = null;
-    }
-  }
-
-  const focusOnMount: Attachment<HTMLInputElement> = (node) => {
-    node.focus();
-  };
-
   /** The zone a card's centre sits in on an SVG board: a spot wins over the region under it. */
   function zoneAtPlace(point: Place): string | undefined {
-    if (svgBoard === null) return undefined;
-    const hits = svgBoard.zonesAtPlace(point);
-    const spot = hits.find((id) => svgBoard?.zoneRole(id) === 'spot');
-    return spot ?? hits[0];
+    return zoneAtPoint(boardApi.api, point, true);
   }
 
   function previousZoneOf(card: BoardCard): string | undefined {
     if (!board) return undefined;
     if (card.zone !== undefined) return card.zone;
     if (card.pos === undefined) return undefined;
-    return zoneAtPlace({ x: card.pos.x + CARD_CENTRE.x, y: card.pos.y + CARD_CENTRE.y });
+    return zoneAtPlace(cardCentre(card.pos));
   }
 
   /** Whether a drag or nudge may start; a full zone refuses here and says why. */
   function canMoveCard(card: BoardCard, x: number, y: number): boolean {
-    const zone = board ? zoneAtPlace({ x: x + CARD_CENTRE.x, y: y + CARD_CENTRE.y }) : undefined;
+    const zone = board ? zoneAtPlace(cardCentre({ x, y })) : undefined;
     if (zone === undefined) {
       zoneNotice = null;
       return true;
@@ -423,7 +361,7 @@
   function moveCard(card: BoardCard, x: number, y: number): void {
     const from = card.pos;
     const previousZone = previousZoneOf(card);
-    const zone = board ? zoneAtPlace({ x: x + CARD_CENTRE.x, y: y + CARD_CENTRE.y }) : undefined;
+    const zone = board ? zoneAtPlace(cardCentre({ x, y })) : undefined;
     if (zone !== undefined) {
       const refusal = refusalFor(card, zone);
       if (refusal !== null) {
@@ -608,101 +546,30 @@
         </button>
       {/if}
       {#if attach && (steps.length > 0 || canAttach(card))}
-        <ul class="first-steps" aria-label={attach.label} {@attach autoList}>
-          {#each steps as step (step.noteId)}
-            {@const stepSymbols = symbolsOf(step.text)}
-            <li
-              class="first-step note-face"
-              data-testid="first-step"
-              data-note={step.noteId}
-              data-note-id={step.noteId}
-              style:background={inkOfCard(step, view.roster)}
-              style:--tilt="{tiltOf(step.noteId)}deg"
-            >
-              <span class="first-step-text note-text">
-                {#if stepSymbols}
-                  <span class="note-symbol" aria-hidden="true">{stepSymbols.join(' ')}</span>
-                  <span class="sr-only">{step.text}</span>
-                {:else}
-                  {step.text}
-                {/if}
-              </span>
-              <span class="note-foot first-step-by">
-                <span class="note-author">{step.ownerName}</span>
-                <RelayedBy name={step.relayedBy} />
-              </span>
-              {#if step.owner === ownPeerId}
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs btn-circle"
-                  data-testid="first-step-remove"
-                  aria-label="Remove this {attach.label.toLowerCase()}"
-                  onkeydown={(event) => event.stopPropagation()}
-                  onclick={(event) => {
-                    event.stopPropagation();
-                    actions.dispatch(build.deleteNote(step.artifactId, step.noteId));
-                  }}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    class="size-3"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M6 6l12 12M18 6 6 18" />
-                  </svg>
-                </button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if canAttach(card)}
-          {#if attachingTo === card.noteId}
-            <input
-              class="input input-sm mt-1 w-full"
-              data-testid="first-step-input"
-              data-note-composer={attach.notesId}
-              placeholder="{attach.label}… Enter adds it"
-              maxlength="2000"
-              bind:value={stepDraft}
-              onkeydown={(event) => stepKey(event, card)}
-              onclick={(event) => event.stopPropagation()}
-              onblur={() => {
-                if (stepDraft.trim() === '') attachingTo = null;
-              }}
-              {@attach focusOnMount}
-            />
-          {:else}
-            <button
-              type="button"
-              class="btn btn-xs btn-outline mt-1"
-              data-testid="first-step-add"
-              onkeydown={(event) => event.stopPropagation()}
-              onclick={(event) => {
-                event.stopPropagation();
-                attachingTo = card.noteId;
-                stepDraft = '';
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                class="size-3"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              {attach.label}
-            </button>
-          {/if}
-        {/if}
+        <TemplateFirstSteps
+          {view}
+          {ownPeerId}
+          {attach}
+          {card}
+          {steps}
+          canAttach={canAttach(card)}
+        />
       {/if}
+    {/snippet}
+
+    {#snippet diagramBackdrop()}
+      <div class="template-board-art">
+        <SvgBoard
+          {board}
+          zones={declaredZones}
+          {slotText}
+          activeZone={activeId}
+          highlight={boardHighlight}
+          {occupied}
+          onapi={boardApi.onapi}
+          onready={boardApi.onready}
+        />
+      </div>
     {/snippet}
 
     {#if journalPages}
@@ -711,106 +578,20 @@
           Nothing is circled yet. Circle an idea or two in the Circle step, and they appear here.
         </p>
       {:else}
-        <div class="journal-pages" data-testid="journal-pages">
-          {#each pageOwners as [owner, ownerName] (owner)}
-            {@const mine = items.filter((card) => card.owner === owner)}
-            <section class="journal-page" data-testid="journal-page" data-owner={owner}>
-              <header class="journal-page-head">
-                <h3 class="journal-page-title">{ownerName}</h3>
-                <div class="journal-page-art" style:--board-aspect={currentAspect ?? 8 / 5}>
-                  <SvgBoard {board} zones={declaredZones} {slotText} />
-                </div>
-              </header>
-              <div class="journal-quarters">
-                {#each journalZones as zone (zone.id)}
-                  {@const title = zoneTitles.get(zone.id) ?? zone.label}
-                  {@const cards = mine.filter((card) => zoneOfCard(card) === zone.id)}
-                  <section
-                    class="journal-quarter"
-                    data-testid="journal-quarter"
-                    data-zone={zone.id}
-                  >
-                    <div class="prompt-stack">
-                      <ZonePrompt
-                        structureId={view.structureId}
-                        groupId={zone.id}
-                        label={title}
-                        prompt={zone.prompt}
-                        count={cards.length}
-                        level={4}
-                        answers={false}
-                      />
-                      {#if cards.length > 0}
-                        <ul class="journal-quarter-cards">
-                          {#each cards as card (card.noteId)}
-                            {@const symbols = symbolsOf(card.text)}
-                            <li
-                              class="journal-card note-face"
-                              class:circled={card.status !== undefined}
-                              data-testid="journal-card"
-                              data-circled={card.status !== undefined}
-                              data-note-id={card.noteId}
-                              style:background={inkOfCard(card, view.roster)}
-                              style:--tilt="{tiltOf(card.noteId)}deg"
-                            >
-                              <p class="note-text">
-                                {#if symbols}
-                                  <span class="note-symbol" aria-hidden="true">
-                                    {symbols.join(' ')}
-                                  </span>
-                                  <span class="sr-only">{card.text}</span>
-                                {:else}
-                                  {card.text}
-                                {/if}
-                              </p>
-                            </li>
-                          {/each}
-                        </ul>
-                      {:else}
-                        <p class="journal-quarter-empty">Nothing circled</p>
-                      {/if}
-                    </div>
-                  </section>
-                {/each}
-              </div>
-              {#each mine.filter((card) => zoneOfCard(card) === undefined) as card (card.noteId)}
-                {@const looseSymbols = symbolsOf(card.text)}
-                <article
-                  class="journal-loose note-face"
-                  data-testid="journal-card"
-                  data-note-id={card.noteId}
-                  style:background={inkOfCard(card, view.roster)}
-                  style:--tilt="{tiltOf(card.noteId)}deg"
-                >
-                  <p class="note-text">
-                    {#if looseSymbols}
-                      <span class="note-symbol" aria-hidden="true">{looseSymbols.join(' ')}</span>
-                      <span class="sr-only">{card.text}</span>
-                    {:else}
-                      {card.text}
-                    {/if}
-                  </p>
-                </article>
-              {/each}
-            </section>
-          {/each}
-        </div>
+        <TemplateJournal
+          {view}
+          {board}
+          {items}
+          {pageOwners}
+          {declaredZones}
+          {journalZones}
+          {zoneTitles}
+          {slotText}
+          {currentAspect}
+        />
       {/if}
     {:else if addTo}
       {@const cardsId = addTo.id}
-      {@const audience = audienceCue(view, cardsId)}
-      {@const targetArtifact = view.artifacts.find((artifact) => artifact.artifactId === cardsId)}
-      {@const writer =
-        targetArtifact === undefined
-          ? { disabled: false, hide: false }
-          : composerWriterState({
-              artifact: targetArtifact,
-              ownPeerId,
-              roleHolders: view.roleHolders,
-              canFacilitate: view.canFacilitate,
-              nameOf: (peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer,
-              openSeat: view.openSeats !== undefined,
-            })}
       {#if cardArtifacts.length > 1}
         <div class="template-add-to" role="group" aria-label="Write new cards to">
           <span class="label-caps">Write to</span>
@@ -831,129 +612,24 @@
           </div>
         </div>
       {/if}
-      {#snippet columnBoard(cards: BoardCard[], allowAdd: boolean)}
-        <NoteBoard
-          {cards}
-          {ownPeerId}
-          roster={view.roster}
-          stepId={view.stepId}
-          rungLabel={journal ? undefined : (stepId) => rungMark(view.structureSteps, stepId)}
-          audience={audience.audience}
-          audienceLabel={audience.label}
-          testId="template-cards"
-          emptyText="No cards in this group yet."
-          composerArtifact={cardsId}
-          composerPlaceholder="Write to {addTo.label}…"
-          composerDisabled={writer.disabled}
-          composerDisabledLabel={writer.label}
-          onAdd={allowAdd && !writer.hide ? (text) => actions.saveNote(cardsId, text) : undefined}
-          onEdit={(card, text) => {
-            undo?.push({
-              label: `Undo: edit "${briefly(card.text)}"`,
-              undo: () => actions.dispatch(build.editNote(card.artifactId, card.noteId, card.text)),
-            });
-            actions.dispatch(build.editNote(card.artifactId, card.noteId, text));
-          }}
-          onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
-          cardExtras={cardMark}
-          {cardStrip}
-        />
-      {/snippet}
-      {#if column}
-        {@const unplacedCards = displayItems.filter((card) => columnZoneOf(card) === undefined)}
-        <!-- The cards waiting for a place come first, with the composer: that is where the step
-             starts, and each card moves down into its zone with "Move to…". -->
-        <div class="template-column" data-testid="template-column">
-          <div class="prompt-stack" data-testid="template-zone" data-zone="unplaced">
-            <ZonePrompt
-              structureId={view.structureId}
-              groupId="unplaced"
-              label="Not placed yet"
-              prompt="Write a card here, then use Move to… to give it a place."
-              count={unplacedCards.length}
-              noun="card"
-              answers={false}
-            />
-            {@render columnBoard(unplacedCards, true)}
-          </div>
-          {#each declaredZones as zone (zone.id)}
-            {@const cards = displayItems.filter((card) => columnZoneOf(card) === zone.id)}
-            <div class="prompt-stack" data-testid="template-zone" data-zone={zone.id}>
-              <ZonePrompt
-                structureId={view.structureId}
-                groupId={zone.id}
-                label={zone.label.replace(/\n/g, ' ')}
-                prompt={zone.prompt}
-                count={cards.length}
-                noun="card"
-              />
-              {@render columnBoard(cards, false)}
-            </div>
-          {/each}
-        </div>
-      {:else}
-        <div class="template-frame" class:zoomed style:--board-aspect={currentAspect ?? 8 / 5}>
-          <div class="zoom-row">
-            <button
-              type="button"
-              class="btn btn-sm btn-ghost"
-              aria-pressed={zoomed}
-              data-testid="diagram-zoom"
-              onclick={() => (zoomed = !zoomed)}
-            >
-              {zoomed ? 'Fit to screen' : 'Zoom in'}
-            </button>
-            {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
-          </div>
-          <NoteBoard
-            cards={displayItems}
-            {ownPeerId}
-            roster={view.roster}
-            stepId={view.stepId}
-            rungLabel={journal ? undefined : (stepId) => rungMark(view.structureSteps, stepId)}
-            audience={audience.audience}
-            audienceLabel={audience.label}
-            testId="template-cards"
-            emptyText="Write your first card, then drag it to where it sits on the diagram."
-            trayHint="Drag each card to where it sits on the diagram."
-            composerArtifact={cardsId}
-            composerPlaceholder="Write to {addTo.label}…"
-            composerDisabled={writer.disabled}
-            composerDisabledLabel={writer.label}
-            onAdd={writer.hide ? undefined : (text) => actions.saveNote(cardsId, text)}
-            onEdit={(card, text) => {
-              undo?.push({
-                label: `Undo: edit "${briefly(card.text)}"`,
-                undo: () =>
-                  actions.dispatch(build.editNote(card.artifactId, card.noteId, card.text)),
-              });
-              actions.dispatch(build.editNote(card.artifactId, card.noteId, text));
-            }}
-            clampPlace={(_card, place) => placedAt(place.x, place.y)}
-            canMove={canMoveCard}
-            {moveRollback}
-            onMove={moveCard}
-            onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
-            cardExtras={cardMark}
-            {cardStrip}
-          >
-            {#snippet backdrop()}
-              <div class="template-board-art">
-                <SvgBoard
-                  {board}
-                  zones={declaredZones}
-                  {slotText}
-                  activeZone={activeId}
-                  highlight={boardHighlight}
-                  occupied={[...occupied]}
-                  onapi={receiveBoard}
-                  onready={boardReady}
-                />
-              </div>
-            {/snippet}
-          </NoteBoard>
-        </div>
-      {/if}
+      <TemplateCards
+        {view}
+        {ownPeerId}
+        {addTo}
+        {displayItems}
+        {declaredZones}
+        {journal}
+        {column}
+        aspect={currentAspect ?? 8 / 5}
+        zoneOf={columnZoneOf}
+        clampPlace={(_card, place) => placedAt(place.x, place.y)}
+        canMove={canMoveCard}
+        {moveRollback}
+        onMove={moveCard}
+        cardExtras={cardMark}
+        {cardStrip}
+        backdropArt={diagramBackdrop}
+      />
     {:else}
       <div class="template-frame no-notes" style:--board-aspect={currentAspect ?? 8 / 5}>
         <div class="template-board-art">
@@ -963,9 +639,9 @@
             {slotText}
             activeZone={activeId}
             highlight={boardHighlight}
-            occupied={[...occupied]}
-            onapi={receiveBoard}
-            onready={boardReady}
+            {occupied}
+            onapi={boardApi.onapi}
+            onready={boardApi.onready}
           />
         </div>
       </div>
