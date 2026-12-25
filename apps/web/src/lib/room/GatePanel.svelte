@@ -24,6 +24,10 @@
     type PersonalTimebox,
     type TimeboxStorage,
   } from '#lib/room/personal-timebox';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * An asynchronous step's gate, shown in place of the step timer: the deadline as a local date
@@ -36,10 +40,9 @@
     readonly roomId: string;
     /** The local time when this view was measured (for the countdowns). */
     readonly measuredAt: number;
-    readonly onMarkDone: (done: boolean) => void;
   }
 
-  let { view, roomId, measuredAt, onMarkDone }: Props = $props();
+  let { view, roomId, measuredAt }: Props = $props();
 
   const gate = $derived(view.gate);
   const personalMs = $derived(view.personalTimerMs ?? null);
@@ -177,7 +180,7 @@
           data-testid="gate-done"
           onclick={(event) => {
             if (event.detail > 1) return;
-            onMarkDone(!mine);
+            actions.dispatch(build.markDone(!mine));
           }}
         >
           {#if mine}

@@ -4,6 +4,7 @@
  * snapshot/events or history results/search.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession } from '@libcon/agent-peer';
 import { snapshotOf, type LsStringPlan, type SessionState } from '@libcon/engine';
@@ -114,17 +115,17 @@ function room(): { host: FlowSession; participant: FlowSession } {
 
 function ran(): { host: FlowSession; participant: FlowSession; state: SessionState } {
   const sessions = room();
-  sessions.host.startString(privacyString());
+  sessions.host.command(build.startString(privacyString()));
   sessions.participant.saveNote('journal', 'BO UNCIRCLED');
   sessions.participant.saveNote('takeaway', 'BO SECRET TAKEAWAY');
-  sessions.host.advance();
+  sessions.host.command(build.advance());
   return { ...sessions, state: sessions.host.state };
 }
 
 describe('privacy in the summary, exports and history', () => {
   it('keeps another author’s takeaway and uncircled card out of the summary', () => {
     const { host, participant } = ran();
-    host.finishStructure();
+    host.command(build.finishStructure());
     const hostItems = host.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     expect(hostItems.join('\n')).not.toContain('BO SECRET TAKEAWAY');
     expect(hostItems.join('\n')).not.toContain('BO UNCIRCLED');

@@ -24,7 +24,8 @@ const baseURL = process.env['PLAYWRIGHT_BASE_URL'] ?? `http://${HOST}:${PORT}`;
 export default defineConfig({
   testDir: './e2e',
   // Random by design: run with `pnpm fuzz`. Pinned fuzz cases (`e2e/fuzz/cases.spec.ts`) stay in.
-  testIgnore: '**/fuzz/random.spec.ts',
+  // The gallery spec needs the dev server (`playwright.gallery.config.ts`, `pnpm e2e:gallery`).
+  testIgnore: ['**/fuzz/random.spec.ts', '**/gallery.spec.ts'],
   fullyParallel: true,
   forbidOnly: Boolean(process.env['CI']),
   retries: process.env['CI'] ? 2 : 0,

@@ -16,15 +16,18 @@
    * focus stays inside the sheet, and Shift+Tab from the first wraps to the last.
    */
   let {
-    open = $bindable(false),
+    open,
     id,
     title,
     testid,
     wide = false,
+    onOpenChange,
     children,
     actions,
   }: {
-    open?: boolean;
+    open: boolean;
+    /** Called when the sheet asks to close (Escape, the close button). */
+    onOpenChange: (open: boolean) => void;
     id: string;
     title: string;
     testid?: string;
@@ -85,7 +88,7 @@
   });
 
   function close(): void {
-    open = false;
+    onOpenChange(false);
     restoreFocus(true);
   }
 

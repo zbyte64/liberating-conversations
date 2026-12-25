@@ -6,7 +6,7 @@
   import type { SurfaceProps } from './props';
   import ScorePanel from './ScorePanel.svelte';
 
-  let { view, ownPeerId, onScore }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onScore'> = $props();
+  let { view, ownPeerId }: Pick<SurfaceProps, 'view' | 'ownPeerId'> = $props();
   const column = $derived(viewPrefs.column);
 </script>
 
@@ -26,7 +26,6 @@
           sealed={view.sealed.find((entry) => entry.artifactId === score.artifactId)}
           structureId={view.structureId}
           {ownPeerId}
-          {onScore}
           roster={view.roster}
           artifacts={view.artifacts}
           readOnly={view.surface?.readOnly === true}

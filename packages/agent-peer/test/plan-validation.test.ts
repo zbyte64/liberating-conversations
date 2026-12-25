@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { FlowTransport, LsStringPlan } from '@libcon/engine';
 import { ONE_TWO_FOUR_ALL_ID, parseLsString, type StructureInput } from '@libcon/structures';
@@ -83,7 +84,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     const structure = tampered.structures[0];
     if (!structure) throw new Error('the plan has a structure');
     structure.summary = 'A changed summary';
-    session.startString(tampered);
+    session.command(build.startString(tampered));
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
 
@@ -91,7 +92,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     const step = changedStep.structures[0]?.steps[0];
     if (!step) throw new Error('the plan has a step');
     step.prompt = 'A changed prompt';
-    session.startString(changedStep);
+    session.command(build.startString(changedStep));
     expect(session.view().started).toBe(false);
   });
 
@@ -115,7 +116,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     );
     expect(plan.structures[0]?.invitation).toBe('Why now?');
     expect(plan.structures[0]?.steps[0]?.durationMs).toBe(8 * 60_000);
-    session.startString(plan);
+    session.command(build.startString(plan));
     expect(session.view().refusal).toBe('');
     expect(session.view().started).toBe(true);
     expect(session.view().structureTitle).toBe('1-2-4-All');
@@ -137,7 +138,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     const step = tampered.structures[0]?.steps[0];
     if (!step) throw new Error('the plan has a step');
     step.tempo = { kind: 'async', gate: { hand: true, silence: 'abstain' } };
-    session.startString(tampered);
+    session.command(build.startString(tampered));
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
   });
@@ -160,7 +161,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
   it('accepts a schema-valid custom x- plan', () => {
     const session = host();
     const plan = customPlan();
-    session.startString(plan);
+    session.command(build.startString(plan));
     expect(session.view().refusal).toBe('');
     expect(session.view().started).toBe(true);
     expect(session.view().structureId).toBe('x-demo');
@@ -173,7 +174,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     const structure = malformed.structures[0];
     if (!structure) throw new Error('the plan has a structure');
     (structure.steps[0] as { durationMs: number }).durationMs = 0;
-    session.startString(malformed);
+    session.command(build.startString(malformed));
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
 
@@ -185,7 +186,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
       steps: [{ structureId: 'not-an-x-id', run: 'full', carryOver: [] }],
       structures: [{ ...baseStructure, id: 'not-an-x-id' }],
     };
-    session.startString(unknown);
+    session.command(build.startString(unknown));
     expect(session.view().started).toBe(false);
   });
 
@@ -206,18 +207,20 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     expect(session.view().refusal).toBe('');
     expect(session.state.proposals).toHaveLength(1);
 
-    session.startString(
-      planForString(
-        parseLsString({
-          id: 'change-next-check',
-          title: 'Change next check',
-          summary: 'Two library structures.',
-          invitation: 'Question?',
-          steps: [{ structureId: '1-2-4-all' }, { structureId: 'fifteen-percent-solutions' }],
-        }),
+    session.command(
+      build.startString(
+        planForString(
+          parseLsString({
+            id: 'change-next-check',
+            title: 'Change next check',
+            summary: 'Two library structures.',
+            invitation: 'Question?',
+            steps: [{ structureId: '1-2-4-all' }, { structureId: 'fifteen-percent-solutions' }],
+          }),
+        ),
       ),
     );
-    session.finishStructure();
+    session.command(build.finishStructure());
     const before = session.state.string.steps[1]?.structureId;
     const badNext = structuredClone(
       planForStructure('impromptu-networking'),

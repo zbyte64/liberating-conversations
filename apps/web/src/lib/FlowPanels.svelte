@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
 
   import type { FlowView } from '@libcon/agent-peer';
-  import type { NoteOrigin, ScoreValue } from '@libcon/engine';
+  import { build } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
@@ -22,7 +22,10 @@
   import { pinnedRoleOf } from '#lib/surfaces/pinned';
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import SpeakingOrderStrip from '#lib/room/SpeakingOrderStrip.svelte';
+  import { useRoomActions } from '#lib/room-actions';
   import { surfaceFor } from '#lib/surfaces/index';
+
+  const actions = useRoomActions();
 
   // The board of a running session: what the step collects. The step's name, round and prompt
   // live on the prompt card (`lib/room/PromptCard.svelte`) and the time in the top line; the
@@ -45,194 +48,12 @@
     readonly timeLeft: string;
     /** This browser's own peer id. */
     readonly ownPeerId: string;
-    readonly onNextStructure: () => void;
-    /** On a summary screen, run another structure next (a facilitator's `changeNext`). */
-    readonly onChangeNext: (structureId: string) => void;
-    readonly onSaveNote: (
-      artifact: string,
-      text: string,
-      attachedTo?: string,
-      broughtFrom?: NoteOrigin,
-      options?: {
-        readonly slot?: string;
-        readonly due?: string;
-        readonly review?: string;
-        readonly driver?: string;
-        readonly rule?: 'lazy-consent';
-        readonly replyTo?: string;
-      },
-    ) => void;
-    readonly onVote: (options: {
-      artifactId: string;
-      forOwner: string;
-      forId: string;
-      noteFor?: string;
-      remove?: boolean;
-    }) => void;
-    /** Reveal a held artifact's values to the room (a facilitator's action). */
-    readonly onRelease: (artifactId: string, stepId?: string) => void;
-    /** Score one routed card in a rating round (`rate`). */
-    readonly onRate: (artifactId: string, noteId: string, score: number) => void;
     /** True when the running entry's time box is already past, as this browser measures it. */
     readonly timeBoxOverrun?: boolean;
-    /** Set or clear one cell of a grid artifact (`setCell`, ADR 0043). */
-    readonly onSetCell: (
-      artifactId: string,
-      row: string,
-      column: string,
-      value: boolean | number | string | null,
-    ) => void;
-    /** Flag one entry of this person's own list. */
-    readonly onFlagEntry: (artifactId: string, entry: string, tags: readonly string[]) => void;
-    /** Edit one of this person's own note cards in place. */
-    readonly onEditNote: (
-      artifactId: string,
-      noteId: string,
-      text: string,
-      attachedTo?: string,
-      options?: {
-        readonly review?: string | null;
-        readonly driver?: string | null;
-        readonly rule?: 'lazy-consent' | null;
-      },
-    ) => void;
-    /** Move one of this person's own note cards on its board: a position, a zone, or both. */
-    readonly onMoveNote: (
-      artifactId: string,
-      noteId: string,
-      x?: number,
-      y?: number,
-      zone?: string,
-    ) => void;
-    /** Set or clear the status of one of this person's own cards (a step's declared statuses). */
-    readonly onMarkNote: (
-      artifactId: string,
-      noteId: string,
-      status: string | null,
-      reason?: string,
-    ) => void;
-    /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
-    readonly onSpotlight: (
-      round: number,
-      change: { readonly client?: string | null; readonly consultants?: readonly string[] },
-    ) => void;
-    /** Tear one of this person's own note cards off the board. */
-    readonly onDeleteNote: (artifactId: string, noteId: string) => void;
-    readonly onMakeListener: (artifactId: string, noteId: string) => void;
-    readonly onSetPosition: (artifactId: string, axis: string, value: number) => void;
-    readonly onLink: (artifactId: string, from: string, to: string, relation: string) => void;
-    readonly onDraw: (artifactId: string, mark: string) => void;
-    readonly onUndoMark: (artifactId: string) => void;
-    /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
-    readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
-    /** Confirm an amended proposal's current text (ADR 0049). */
-    readonly onConfirmProposal?: (artifactId: string, noteId: string) => void;
-    /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
-    readonly onPlaceCard: (
-      artifactId: string,
-      noteId: string,
-      values: Readonly<Record<string, number>> | null,
-    ) => void;
-    /** Score one card on one criterion, or answer one survey question (ADR 0042). */
-    readonly onScore: (
-      artifactId: string,
-      target: {
-        readonly noteId?: string;
-        readonly criterion?: string;
-        readonly question?: string;
-        readonly value: ScoreValue;
-      },
-    ) => void;
-    /** Join or leave a joinable commitment as a helper. */
-    readonly onJoinCommitment: (options: {
-      readonly artifactId: string;
-      readonly owner: string;
-      readonly join: boolean;
-      readonly stepId?: string;
-    }) => void;
-    /** Take a free seat in an open-seat step. */
-    readonly onTakeSeat: () => void;
-    /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
-    readonly onLeaveSeat: (peer?: string) => void;
-    /** Write a note on one string-level side board. */
-    readonly onPostBoardNote: (boardId: string, text: string) => void;
-    /** Edit one of this person's own notes on a side board. */
-    readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
-    /** Tear off one of this person's own notes on a side board. */
-    readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
-    /** Mark a side-board note `addressed` or `retired`, or clear the mark with `null`. */
-    readonly onMarkBoardNote: (
-      boardId: string,
-      noteId: string,
-      status: 'addressed' | 'retired' | null,
-    ) => void;
-    /** Set or clear a side-board note's review date (ADR 0051). */
-    readonly onSetBoardReview?: (boardId: string, noteId: string, review: string | null) => void;
-    /** Move a side-board note to one of its board's zones, or clear it (ADR 0051). */
-    readonly onMoveBoardNote?: (boardId: string, noteId: string, zone: string | null) => void;
-    /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
-    readonly onKeepBoardNote: (boardId: string, noteId: string, keep: boolean) => void;
-    /** Mark a commitment done or dropped, or clear it back to open. */
-    readonly onMarkCommitment: (
-      stepId: string,
-      artifactId: string,
-      status: 'done' | 'dropped' | null,
-    ) => void;
     /** True while the room's side-boards drawer is open: the inline review yields to it. */
     readonly boardsOpen?: boolean;
-    /** Start the next run of a string with cadence (facilitator, ADR 0048). */
-    readonly onStartNextRun?: () => void;
     /** Current speaker's time left in ms as this browser shows it now (ADR 0052). */
     readonly speakerMs?: number | null;
-    /** Start a spoken round (facilitate, ADR 0052). */
-    readonly onStartTurnRound?: (options?: {
-      readonly seconds?: number | null;
-      readonly noPass?: boolean;
-    }) => void;
-    /** End the current speaker's turn, or a facilitator's silent-speaker advance. */
-    readonly onEndTurn?: () => void;
-    /** Pass the current speaker's own turn. */
-    readonly onPassTurn?: () => void;
-    /** Stop the running spoken round (facilitate). */
-    readonly onStopTurnRound?: () => void;
-    /** Set or clear the running round's per-speaker seconds (facilitate). */
-    readonly onSetTurnSeconds?: (seconds: number | null) => void;
-    /** Set or clear the outcome tag on one of this person's own agenda topic cards (ADR 0053). */
-    readonly onSetTopicOutcome?: (
-      artifactId: string,
-      noteId: string,
-      outcome: 'report' | 'explore' | 'decide' | null,
-    ) => void;
-    /** Set or clear the time box on one of this person's own agenda topic cards (ADR 0053). */
-    readonly onSetTopicTimeBox?: (
-      artifactId: string,
-      noteId: string,
-      minutes: number | null,
-    ) => void;
-    /** Accept or object to an agenda expansion proposal (ADR 0053). */
-    readonly onDecideProposal?: (
-      type: 'acceptProposal' | 'rejectProposal',
-      proposalId: string,
-    ) => void;
-    /** Answer an open agenda expansion proposal (ADR 0053); null clears this person's answer. */
-    readonly onAnswerExpansion?: (
-      proposalId: string,
-      option: 'agree' | 'not-yet' | 'object' | null,
-    ) => void;
-    /** Ask the room to change the process by consent (ADR 0054). */
-    readonly onProposeProcessChange?: (options: {
-      readonly kind: 'extend' | 'skip' | 'repeat' | 'next-structure' | 'other';
-      readonly minutes?: number;
-      readonly text?: string;
-      readonly structureId?: string;
-    }) => void;
-    /** Answer an open process change (ADR 0054); null clears this person's answer. */
-    readonly onAnswerProcessChange?: (
-      changeId: string,
-      option: 'agree' | 'not-yet' | 'object' | null,
-    ) => void;
-    /** Withdraw one's own open process change. */
-    readonly onWithdrawProcessChange?: (changeId: string) => void;
     /** The running step's poster head: the prompt card and the facilitator's card. */
     readonly head?: Snippet;
   }
@@ -241,54 +62,8 @@
     view,
     timeLeft,
     ownPeerId,
-    onNextStructure,
-    onChangeNext,
-    onSaveNote,
-    onVote,
-    onRelease,
-    onRate,
-    onSetCell,
-    onScore,
-    onFlagEntry,
-    onEditNote,
-    onMoveNote,
-    onMarkNote,
-    onSpotlight,
-    onDeleteNote,
-    onMakeListener,
-    onSetPosition,
-    onLink,
-    onDraw,
-    onUndoMark,
-    onChoose,
-    onConfirmProposal,
-    onPlaceCard,
-    onJoinCommitment,
-    onTakeSeat,
-    onLeaveSeat,
-    onPostBoardNote,
-    onEditBoardNote,
-    onDeleteBoardNote,
-    onMarkBoardNote,
-    onSetBoardReview,
-    onMoveBoardNote,
-    onKeepBoardNote,
-    onMarkCommitment,
     boardsOpen = false,
-    onStartNextRun,
     speakerMs = null,
-    onStartTurnRound,
-    onEndTurn,
-    onPassTurn,
-    onStopTurnRound,
-    onSetTurnSeconds,
-    onSetTopicOutcome,
-    onSetTopicTimeBox,
-    onDecideProposal,
-    onAnswerExpansion,
-    onProposeProcessChange,
-    onAnswerProcessChange,
-    onWithdrawProcessChange,
     timeBoxOverrun,
     head,
   }: Props = $props();
@@ -518,18 +293,9 @@
     summary={view.summary}
     roster={view.roster}
     canFacilitate={view.canFacilitate}
-    onNext={onNextStructure}
-    {onChangeNext}
     cadence={view.cadence}
-    {onStartNextRun}
     proposals={view.proposals}
     canDecideProposal={view.capabilities.includes('design')}
-    {...onDecideProposal !== undefined
-      ? {
-          onDecideProposal: (type, proposalId) => onDecideProposal(type, proposalId),
-        }
-      : {}}
-    {...onAnswerExpansion !== undefined ? { onAnswerExpansion } : {}}
   />
 {/if}
 
@@ -549,17 +315,7 @@
     data-testid="flow"
   >
     {#if view.stepId !== '' && !view.summary && !view.stopped}
-      <SpeakingOrderStrip
-        {view}
-        {ownPeerId}
-        {speakerMs}
-        part="live"
-        onStart={(options) => onStartTurnRound?.(options)}
-        onEnd={() => onEndTurn?.()}
-        onPass={() => onPassTurn?.()}
-        onStop={() => onStopTurnRound?.()}
-        onSetSeconds={(seconds) => onSetTurnSeconds?.(seconds)}
-      />
+      <SpeakingOrderStrip {view} {ownPeerId} {speakerMs} part="live" />
     {/if}
     {#if cohortWait !== ''}
       <p
@@ -582,22 +338,13 @@
           prompt="The role in one sentence, and its term"
           waiting="The facilitator is writing the role and term."
           saveLabel="Save role and term"
-          onSave={(text) => onSaveNote(pinnedRole.artifactId, text)}
-          onEdit={(noteId, text) => onEditNote(pinnedRole.artifactId, noteId, text)}
-          onDelete={(noteId) => onDeleteNote(pinnedRole.artifactId, noteId)}
         />
       </div>
     {/if}
     {#if view.selection !== undefined}
       <SelectionPanel {view} />
     {/if}
-    <ProcessChangePanel
-      {view}
-      part="open"
-      {...onProposeProcessChange !== undefined ? { onPropose: onProposeProcessChange } : {}}
-      {...onAnswerProcessChange !== undefined ? { onAnswer: onAnswerProcessChange } : {}}
-      {...onWithdrawProcessChange !== undefined ? { onWithdraw: onWithdrawProcessChange } : {}}
-    />
+    <ProcessChangePanel {view} part="open" />
     {#if view.timeBox && !view.summary && !view.stopped}
       <p
         class="text-sm"
@@ -640,7 +387,7 @@
               type="button"
               class="btn btn-sm min-h-[2.75rem]"
               data-testid="leave-seat"
-              onclick={() => onLeaveSeat()}
+              onclick={() => actions.dispatch(build.leaveSeat())}
             >
               Leave the seat
             </button>
@@ -652,7 +399,7 @@
               class="btn btn-sm btn-primary min-h-[2.75rem]"
               data-testid="take-seat"
               disabled={!seatState.canTake}
-              onclick={() => onTakeSeat()}
+              onclick={() => actions.dispatch(build.takeSeat())}
             >
               Take the seat
             </button>
@@ -682,49 +429,12 @@
             bind:this={surfaceHost}
             data-column={column ? '' : undefined}
           >
-            <Surface
-              {view}
-              {timeLeft}
-              {ownPeerId}
-              {onSaveNote}
-              {onEditNote}
-              {onMoveNote}
-              {onMarkNote}
-              {onSpotlight}
-              {onDeleteNote}
-              {onMakeListener}
-              {onSetPosition}
-              {onLink}
-              {onDraw}
-              {onUndoMark}
-              {onVote}
-              {onFlagEntry}
-              {onRate}
-              {onSetCell}
-              {onScore}
-              {onRelease}
-              {onChoose}
-              {onConfirmProposal}
-              {onPlaceCard}
-              {onJoinCommitment}
-              {onTakeSeat}
-              {onLeaveSeat}
-              {onPostBoardNote}
-              {onEditBoardNote}
-              {onDeleteBoardNote}
-              {onMarkBoardNote}
-              {onSetBoardReview}
-              {onMoveBoardNote}
-              {onKeepBoardNote}
-              {onMarkCommitment}
-              {onSetTopicOutcome}
-              {onSetTopicTimeBox}
-            />
+            <Surface {view} {timeLeft} {ownPeerId} />
           </div>
         {:else}
           {#if view.grids.length > 0}
             <div class="min-h-0 flex-1 overflow-y-auto">
-              <GridBoard {view} {ownPeerId} {onSetCell} />
+              <GridBoard {view} {ownPeerId} />
             </div>
           {/if}
           {#if view.grids.length === 0 || view.scores.length > 0 || genericArtifacts.length > 0}
@@ -751,14 +461,6 @@
                 roleHolders={view.roleHolders}
                 {ownPeerId}
                 {nameOf}
-                {onVote}
-                {onChoose}
-                {onPlaceCard}
-                {onScore}
-                {onJoinCommitment}
-                {onMarkCommitment}
-                {onEditNote}
-                {onDeleteNote}
               />
               {#each attachedGroups as group (group.id)}
                 <section
@@ -795,10 +497,11 @@
                     emptyText="No ideas here yet."
                     onEdit={attachedReadOnly
                       ? undefined
-                      : (card, text) => onEditNote(card.artifactId, card.noteId, text)}
+                      : (card, text) =>
+                          actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
                     onDelete={attachedReadOnly
                       ? undefined
-                      : (card) => onDeleteNote(card.artifactId, card.noteId)}
+                      : (card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
                   />
                 </section>
               {/each}
@@ -832,25 +535,9 @@
     </article>
 
     {#if view.stepId !== '' && !view.summary && !view.stopped}
-      <SpeakingOrderStrip
-        {view}
-        {ownPeerId}
-        {speakerMs}
-        part="disclosure"
-        onStart={(options) => onStartTurnRound?.(options)}
-        onEnd={() => onEndTurn?.()}
-        onPass={() => onPassTurn?.()}
-        onStop={() => onStopTurnRound?.()}
-        onSetSeconds={(seconds) => onSetTurnSeconds?.(seconds)}
-      />
+      <SpeakingOrderStrip {view} {ownPeerId} {speakerMs} part="disclosure" />
     {/if}
-    <ProcessChangePanel
-      {view}
-      part="propose"
-      {...onProposeProcessChange !== undefined ? { onPropose: onProposeProcessChange } : {}}
-      {...onAnswerProcessChange !== undefined ? { onAnswer: onAnswerProcessChange } : {}}
-      {...onWithdrawProcessChange !== undefined ? { onWithdraw: onWithdrawProcessChange } : {}}
-    />
+    <ProcessChangePanel {view} part="propose" />
 
     {#if boardReview}
       <!-- Grows with its boards and lets the stage board scroll: as a shrinkable flex item it
@@ -868,13 +555,6 @@
           roster={view.roster}
           openFirst
           canFacilitate={view.canFacilitate}
-          {onPostBoardNote}
-          {onEditBoardNote}
-          {onDeleteBoardNote}
-          {onMarkBoardNote}
-          {onSetBoardReview}
-          {onMoveBoardNote}
-          {onKeepBoardNote}
         />
       </section>
     {/if}

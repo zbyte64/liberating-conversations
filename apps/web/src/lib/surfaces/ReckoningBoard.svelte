@@ -30,9 +30,12 @@
     type Column,
   } from './reckoning';
   import { getUndoContext } from '../ui/undo.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
-    $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const TITLES: Record<Column, string> = {
     left: 'Guarantees failure',
@@ -130,7 +133,7 @@
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    onSaveNote(WAYS_ID, text);
+    actions.saveNote(WAYS_ID, text);
     draft = '';
   }
 
@@ -139,10 +142,10 @@
     const text = wayEdit.trim();
     if (text !== '' && text !== card.text) {
       const before = card.text;
-      onEditNote(WAYS_ID, card.noteId, text);
+      actions.dispatch(build.editNote(WAYS_ID, card.noteId, text));
       stack?.push({
         label: `Undo: edit "${briefly(before)}"`,
-        undo: () => onEditNote(WAYS_ID, card.noteId, before),
+        undo: () => actions.dispatch(build.editNote(WAYS_ID, card.noteId, before)),
       });
     }
     editingWay = null;
@@ -153,10 +156,10 @@
     const before = card.status ?? null;
     const next = card.status === status ? null : status;
     focusWanted = { noteId: card.noteId, status: next, toggle };
-    onMarkNote(WAYS_ID, card.noteId, next);
+    actions.dispatch(build.markNote(WAYS_ID, card.noteId, next));
     stack?.push({
       label: `Undo: ${status === WE_DO ? 'we do' : 'stop'} on "${briefly(card.text)}"`,
-      undo: () => onMarkNote(WAYS_ID, card.noteId, before),
+      undo: () => actions.dispatch(build.markNote(WAYS_ID, card.noteId, before)),
     });
   }
 
@@ -167,7 +170,7 @@
 
   function saveStep(card: BoardCard): void {
     const text = stepDraft.trim();
-    if (text !== '') onSaveNote(FIRST_STEPS_ID, text, card.noteId);
+    if (text !== '') actions.saveNote(FIRST_STEPS_ID, text, card.noteId);
     addingStep = null;
     stepDraft = '';
     void focusIn(card.noteId, 'first-step-add');
@@ -191,10 +194,11 @@
     const text = stepEdit.trim();
     if (text !== '' && text !== step.text) {
       const before = step.text;
-      onEditNote(FIRST_STEPS_ID, step.noteId, text, step.attachedTo);
+      actions.dispatch(build.editNote(FIRST_STEPS_ID, step.noteId, text, step.attachedTo));
       stack?.push({
         label: `Undo: edit "${briefly(before)}"`,
-        undo: () => onEditNote(FIRST_STEPS_ID, step.noteId, before, step.attachedTo),
+        undo: () =>
+          actions.dispatch(build.editNote(FIRST_STEPS_ID, step.noteId, before, step.attachedTo)),
       });
     }
     editingStep = null;
@@ -256,9 +260,6 @@
     prompt="Worst result: what would guarantee failure?"
     waiting="No worst result set yet."
     saveLabel="Set worst result"
-    onSave={(text) => onSaveNote(WORST_ID, text)}
-    onEdit={(noteId, text) => onEditNote(WORST_ID, noteId, text)}
-    onDelete={(noteId) => onDeleteNote(WORST_ID, noteId)}
   />
 
   {#if declared.has(WAYS_ID)}
@@ -329,7 +330,7 @@
                         class="spec-tear btn btn-xs btn-circle btn-outline"
                         data-testid="tear-way"
                         aria-label="Set this note aside: {card.text}"
-                        onclick={() => onDeleteNote(WAYS_ID, card.noteId)}
+                        onclick={() => actions.dispatch(build.deleteNote(WAYS_ID, card.noteId))}
                       >
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M6 6l12 12M18 6L6 18" />
@@ -512,7 +513,8 @@
                               class="spec-tear btn btn-xs btn-circle btn-outline"
                               data-testid="first-step-tear"
                               aria-label="Set this first step aside: {step.text}"
-                              onclick={() => onDeleteNote(FIRST_STEPS_ID, step.noteId)}
+                              onclick={() =>
+                                actions.dispatch(build.deleteNote(FIRST_STEPS_ID, step.noteId))}
                             >
                               <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M6 6l12 12M18 6L6 18" />

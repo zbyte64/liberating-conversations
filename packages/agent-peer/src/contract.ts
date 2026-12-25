@@ -24,7 +24,7 @@ import {
 } from '@libcon/engine';
 import { GRID_TEXT_MAX } from '@libcon/structures';
 
-import type { FlowView, GateView } from './flow-session.js';
+import type { FlowView, GateView } from './view/types.js';
 
 /** One visible card a choice, vote or placement input is cast over. */
 export interface ContractCard {

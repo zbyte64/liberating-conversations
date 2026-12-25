@@ -5,17 +5,7 @@
   import type { SurfaceProps } from './props';
   import SideBoards from './SideBoards.svelte';
 
-  let {
-    view,
-    ownPeerId,
-    onPostBoardNote,
-    onEditBoardNote,
-    onDeleteBoardNote,
-    onMarkBoardNote,
-    onSetBoardReview,
-    onMoveBoardNote,
-    onKeepBoardNote,
-  }: SurfaceProps = $props();
+  let { view, ownPeerId }: SurfaceProps = $props();
 </script>
 
 <section class="side-boards-surface p-1 md:p-3" data-testid="side-boards-surface">
@@ -25,13 +15,6 @@
     structureId={view.structureId}
     roster={view.roster}
     canFacilitate={view.canFacilitate}
-    {onPostBoardNote}
-    {onEditBoardNote}
-    {onDeleteBoardNote}
-    {onMarkBoardNote}
-    {...onSetBoardReview !== undefined ? { onSetBoardReview } : {}}
-    {...onMoveBoardNote !== undefined ? { onMoveBoardNote } : {}}
-    {...onKeepBoardNote !== undefined ? { onKeepBoardNote } : {}}
   />
 </section>
 

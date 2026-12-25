@@ -1,0 +1,132 @@
+/**
+ * `projectView` is a pure projection of a `SessionState`: the same input always gives the same
+ * view, and nothing the caller passes is mutated. Refusals clear on the session's state path,
+ * not inside the projection.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_MEMBER_CAPABILITIES,
+  type FlowTransport,
+  HOST_CAPABILITIES,
+  SessionHost,
+  fixedClock,
+} from '@libcon/engine';
+
+import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { projectView } from '../src/view/project-view.js';
+import type { ViewInput } from '../src/view/types.js';
+
+function hostOf(): SessionHost {
+  const host = new SessionHost({
+    sessionId: 'project-view',
+    stateHost: 'host',
+    clock: fixedClock(1_000),
+  });
+  host.addMember({
+    peer: 'host',
+    name: 'Host',
+    capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+    agent: false,
+    joinedAt: 0,
+  });
+  const started = host.run('host', { type: 'start', string: planForStructure('1-2-4-all') });
+  if (!started.accepted) throw new Error(started.reason);
+  const state = host.state;
+  const structure = state.string.structures.find(
+    (candidate) => candidate.id === state.current?.structureId,
+  );
+  const step = structure?.steps[state.current?.stepIndex ?? 0];
+  const notes = step?.artifacts.find((artifact) => artifact.kind === 'notes');
+  if (notes !== undefined) {
+    const posted = host.run('host', { type: 'postNote', artifactId: notes.id, text: 'first idea' });
+    if (!posted.accepted) throw new Error(posted.reason);
+  }
+  return host;
+}
+
+function inputOf(overrides: Partial<ViewInput> = {}): ViewInput {
+  return {
+    peer: 'host',
+    now: 1_000,
+    hostOffset: 0,
+    refusal: { reason: '', id: 0, command: null },
+    log: [],
+    ...overrides,
+  };
+}
+
+describe('projectView', () => {
+  it('projects a host state without any session object and leaves its inputs alone', () => {
+    const host = hostOf();
+    const state = host.state;
+    const stateBefore = structuredClone(state);
+    const input = inputOf();
+    const inputBefore = structuredClone(input);
+
+    const first = projectView(state, input);
+    const second = projectView(state, input);
+
+    expect(first.started).toBe(true);
+    expect(first.myNotesBoard.length).toBeGreaterThan(0);
+    expect(second).toEqual(first);
+    expect(state).toEqual(stateBefore);
+    expect(input).toEqual(inputBefore);
+  });
+
+  it('shows the refusal it is given and never clears it itself', () => {
+    const state = hostOf().state;
+    const view = projectView(
+      state,
+      inputOf({
+        refusal: { reason: 'invalid', id: 3, command: { type: 'advanceStep' } },
+      }),
+    );
+    expect(view.refusal).toBe('invalid');
+    expect(view.refusalId).toBe(3);
+    expect(view.refusedCommand).toEqual({ type: 'advanceStep' });
+    expect(projectView(state, inputOf()).refusal).toBe('');
+  });
+
+  it('clears a refusal in the session once the peer moves to another step', () => {
+    let hostSession: FlowSession | null = null;
+    let participantSession: FlowSession | null = null;
+    const toParticipant: FlowTransport = {
+      send: (_to, body) => participantSession?.receive('host', body),
+      broadcast: (body) => participantSession?.receive('host', body),
+    };
+    const toHost: FlowTransport = {
+      send: (_to, body) => hostSession?.receive('p1', body),
+      broadcast: (body) => hostSession?.receive('p1', body),
+    };
+    const host = new FlowSession({
+      role: 'state-host',
+      ownPeerId: 'host',
+      sessionId: 'project-view-refusal',
+      transport: toParticipant,
+      now: () => 1_000,
+    });
+    const participant = new FlowSession({
+      role: 'participant',
+      ownPeerId: 'p1',
+      sessionId: 'project-view-refusal',
+      transport: toHost,
+      now: () => 1_000,
+    });
+    hostSession = host;
+    participantSession = participant;
+    host.admitPeer('p1', 'Ada', ['facilitate', 'contribute']);
+    host.command({ type: 'start', string: planForStructure('1-2-4-all') });
+    const before = participant.view().stepIndex;
+    participant.command({
+      type: 'placeCard',
+      artifactId: 'map',
+      noteId: 'n9',
+      values: null,
+    });
+    expect(participant.view().refusal).toBe('unknown-artifact');
+    host.command({ type: 'advanceStep' });
+    expect(participant.view().stepIndex).not.toBe(before);
+    expect(participant.view().refusal).toBe('');
+    expect(participant.view().refusedCommand).toBeNull();
+  });
+});

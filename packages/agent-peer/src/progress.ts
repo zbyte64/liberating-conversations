@@ -8,7 +8,7 @@
  */
 import { currentStep, isGuestMember, type SessionState } from '@libcon/engine';
 
-import type { FlowView, GateView } from './flow-session.js';
+import type { FlowView, GateView } from './view/types.js';
 
 /** One human member's progress in the current step. */
 export interface StepMemberProgress {

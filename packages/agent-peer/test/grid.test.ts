@@ -4,6 +4,7 @@
  * as pure data.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { FlowSession, stepContractOf, type ContractGridInput } from '../src/index.js';
 
@@ -60,14 +61,14 @@ describe('grid views and the step contract (ADR 0043)', () => {
       },
     ]);
 
-    p1.setCell('appreciations', 'p2', 'value', 'you ask the good questions');
+    p1.command(build.setCell('appreciations', 'p2', 'value', 'you ask the good questions'));
     expect(p2.view().grids[0]?.cells['p2']?.['value']).toEqual([
       { owner: 'p1', ownerName: 'p1', value: 'you ask the good questions' },
     ]);
     expect(p1.view().grids[0]?.mine['p2']?.['value']).toBe('you ask the good questions');
 
     // Writing one's own row is refused under others-rows.
-    p2.setCell('appreciations', 'p2', 'value', 'about me');
+    p2.command(build.setCell('appreciations', 'p2', 'value', 'about me'));
     expect(p2.view().refusal).toBe('invalid');
     expect(p2.view().grids[0]?.mine['p2']).toBeUndefined();
   });

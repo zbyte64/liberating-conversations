@@ -44,16 +44,12 @@
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
   import { attachmentOf, briefly, CARD_CENTRE, type Place } from './template';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onEditNote,
-    onMoveNote,
-    onMarkNote,
-    onDeleteNote,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const board = $derived(view.surface?.board);
@@ -337,7 +333,9 @@
       if (spot === undefined || spot === null) continue;
       arrived.add(card.noteId);
       queueMicrotask(() =>
-        onMoveNote(card.artifactId, card.noteId, spot.x, spot.y, activeBoardZone.id),
+        actions.dispatch(
+          build.moveNote(card.artifactId, card.noteId, spot.x, spot.y, activeBoardZone.id),
+        ),
       );
     }
   });
@@ -369,7 +367,7 @@
   function postStep(card: BoardCard): void {
     const text = stepDraft.trim();
     if (text === '' || !attach || !canAttach(card)) return;
-    onSaveNote(attach.notesId, text, card.noteId);
+    actions.saveNote(attach.notesId, text, card.noteId);
     stepDraft = '';
     attachingTo = null;
   }
@@ -438,10 +436,13 @@
     if (from) {
       undo?.push({
         label: `Undo: move "${briefly(card.text)}"`,
-        undo: () => onMoveNote(card.artifactId, card.noteId, from.x, from.y, previousZone),
+        undo: () =>
+          actions.dispatch(
+            build.moveNote(card.artifactId, card.noteId, from.x, from.y, previousZone),
+          ),
       });
     }
-    onMoveNote(card.artifactId, card.noteId, x, y, zone);
+    actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y, zone));
   }
 
   /** Keyboard placement: move a card into a declared zone without changing its place. */
@@ -457,10 +458,13 @@
     if (previousZone !== undefined) {
       undo?.push({
         label: `Undo: move "${briefly(card.text)}" to another zone`,
-        undo: () => onMoveNote(card.artifactId, card.noteId, undefined, undefined, previousZone),
+        undo: () =>
+          actions.dispatch(
+            build.moveNote(card.artifactId, card.noteId, undefined, undefined, previousZone),
+          ),
       });
     }
-    onMoveNote(card.artifactId, card.noteId, undefined, undefined, zone);
+    actions.dispatch(build.moveNote(card.artifactId, card.noteId, undefined, undefined, zone));
     return true;
   }
 
@@ -592,9 +596,12 @@
             event.stopPropagation();
             undo?.push({
               label: `Undo: ${journal ? 'circle' : status} on "${briefly(card.text)}"`,
-              undo: () => onMarkNote(card.artifactId, card.noteId, card.status ?? null),
+              undo: () =>
+                actions.dispatch(build.markNote(card.artifactId, card.noteId, card.status ?? null)),
             });
-            onMarkNote(card.artifactId, card.noteId, card.status === status ? null : status);
+            actions.dispatch(
+              build.markNote(card.artifactId, card.noteId, card.status === status ? null : status),
+            );
           }}
         >
           {journal ? (card.status === status ? 'Circled' : 'Circle') : status}
@@ -633,7 +640,7 @@
                   onkeydown={(event) => event.stopPropagation()}
                   onclick={(event) => {
                     event.stopPropagation();
-                    onDeleteNote(step.artifactId, step.noteId);
+                    actions.dispatch(build.deleteNote(step.artifactId, step.noteId));
                   }}
                 >
                   <svg
@@ -839,15 +846,15 @@
           composerPlaceholder="Write to {addTo.label}…"
           composerDisabled={writer.disabled}
           composerDisabledLabel={writer.label}
-          onAdd={allowAdd && !writer.hide ? (text) => onSaveNote(cardsId, text) : undefined}
+          onAdd={allowAdd && !writer.hide ? (text) => actions.saveNote(cardsId, text) : undefined}
           onEdit={(card, text) => {
             undo?.push({
               label: `Undo: edit "${briefly(card.text)}"`,
-              undo: () => onEditNote(card.artifactId, card.noteId, card.text),
+              undo: () => actions.dispatch(build.editNote(card.artifactId, card.noteId, card.text)),
             });
-            onEditNote(card.artifactId, card.noteId, text);
+            actions.dispatch(build.editNote(card.artifactId, card.noteId, text));
           }}
-          onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+          onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
           cardExtras={cardMark}
           {cardStrip}
         />
@@ -913,19 +920,20 @@
             composerPlaceholder="Write to {addTo.label}…"
             composerDisabled={writer.disabled}
             composerDisabledLabel={writer.label}
-            onAdd={writer.hide ? undefined : (text) => onSaveNote(cardsId, text)}
+            onAdd={writer.hide ? undefined : (text) => actions.saveNote(cardsId, text)}
             onEdit={(card, text) => {
               undo?.push({
                 label: `Undo: edit "${briefly(card.text)}"`,
-                undo: () => onEditNote(card.artifactId, card.noteId, card.text),
+                undo: () =>
+                  actions.dispatch(build.editNote(card.artifactId, card.noteId, card.text)),
               });
-              onEditNote(card.artifactId, card.noteId, text);
+              actions.dispatch(build.editNote(card.artifactId, card.noteId, text));
             }}
             clampPlace={(_card, place) => placedAt(place.x, place.y)}
             canMove={canMoveCard}
             {moveRollback}
             onMove={moveCard}
-            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+            onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
             cardExtras={cardMark}
             {cardStrip}
           >

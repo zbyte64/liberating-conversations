@@ -23,10 +23,14 @@
   import { cascade } from '#lib/surfaces/motion';
   import { arrivals } from '#lib/surfaces/motion-kind';
   import { longPressTip } from '#lib/ui/tip';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: Props = $props();
+  let { view, ownPeerId }: Props = $props();
 
   /** The artifact the wall reads: the one the surface names, or the first held one. */
   const wallId = $derived(
@@ -93,7 +97,7 @@
   /** Copy a carried note into the wall's artifact, keeping where it was born. */
   function holdForWall(card: BoardCard): void {
     if (wallId === undefined) return;
-    onSaveNote(wallId, card.text, undefined, {
+    actions.saveNote(wallId, card.text, undefined, {
       noteId: card.noteId,
       owner: card.owner,
       stepId: card.bornStepId,
@@ -199,10 +203,12 @@
             emptyText={wallHeld
               ? 'Your held ideas appear here.'
               : 'Your ideas go straight to the wall.'}
-            onAdd={(text) => onSaveNote(wallId, text)}
-            onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-            onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-            onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+            onAdd={(text) => actions.saveNote(wallId, text)}
+            onEdit={(card, text) =>
+              actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+            onMove={(card, x, y) =>
+              actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+            onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
           />
         </div>
       </div>

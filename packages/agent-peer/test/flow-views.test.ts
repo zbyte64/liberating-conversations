@@ -3,11 +3,13 @@
  * and the carried copies on my notes board. A hub routes each session's traffic to the others.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
-import { FlowSession, planForStructure, type FlowView } from '../src/flow-session.js';
+import { FlowSession, planForStructure } from '../src/flow-session.js';
+import type { FlowView } from '../src/view/types.js';
 
 /** One session per peer; the host is the state host, the rest are participants. */
 function hub(peers: readonly string[]): Map<string, FlowSession> {
@@ -58,25 +60,27 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
     const sessions = roomOf(7);
     const host = session(sessions, 'host');
     host.start('what-so-what-now-what');
-    host.advance();
+    host.command(build.advance());
     session(sessions, 'p1').saveNote('what-list', 'fear');
     session(sessions, 'p2').saveNote('what-list', 'gap');
-    host.advance();
+    host.command(build.advance());
     const gap = session(sessions, 'p2')
       .view()
       .myNotesBoard.find((card) => card.text === 'gap')?.noteId;
     expect(gap).toBeDefined();
-    session(sessions, 'p1').vote({
-      artifactId: 'what-dots',
-      forOwner: 'p2',
-      forId: 'what-list',
-      noteFor: gap,
-      side: 'yes',
-    });
+    session(sessions, 'p1').command(
+      build.vote({
+        artifactId: 'what-dots',
+        forOwner: 'p2',
+        forId: 'what-list',
+        noteFor: gap,
+        side: 'yes',
+      }),
+    );
     expect(host.view().dots).toContainEqual(
       expect.objectContaining({ forOwner: 'p2', forNote: gap, dots: 1, voters: ['p1'] }),
     );
-    host.advance();
+    host.command(build.advance());
     const rung = host
       .view()
       .priorRungs.find((prior) => prior.stepId === 'what-all' && prior.artifactId === 'what-list');
@@ -95,22 +99,24 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
     const fifteen = planForStructure('fifteen-percent-solutions');
     const second = fifteen.steps[0];
     if (second === undefined) throw new Error('15% has an entry');
-    host.startString({
-      ...one,
-      id: 'carry-notes',
-      steps: [
-        ...one.steps,
-        {
-          ...second,
-          carryOver: [{ fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' }],
-        },
-      ],
-      structures: [...one.structures, ...fifteen.structures],
-    });
+    host.command(
+      build.startString({
+        ...one,
+        id: 'carry-notes',
+        steps: [
+          ...one.steps,
+          {
+            ...second,
+            carryOver: [{ fromArtifact: 'notes', toArtifact: 'solo-notes', scope: 'own' }],
+          },
+        ],
+        structures: [...one.structures, ...fifteen.structures],
+      }),
+    );
     session(sessions, 'p1').saveNote('notes', 'mine');
-    host.advance();
-    host.finishStructure();
-    host.nextStructure();
+    host.command(build.advance());
+    host.command(build.finishStructure());
+    host.command(build.nextStructure());
     expect(
       session(sessions, 'p1')
         .view()
@@ -143,12 +149,12 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     const sessions = roomOf(1);
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
-    host.startString(fifteenString());
+    host.command(build.startString(fifteenString()));
     p1.saveNote('notes', 'carried in');
-    host.advance();
-    host.finishStructure();
-    host.nextStructure();
-    host.advance();
+    host.command(build.advance());
+    host.command(build.finishStructure());
+    host.command(build.nextStructure());
+    host.command(build.advance());
     expect(host.view().stepId).toBe('consultation');
     const kept = p1.view().myNotesBoard.find((card) => card.text === 'carried in');
     expect(kept).toMatchObject({ artifactId: 'solo-notes', stepId: 'solo', held: false });
@@ -163,7 +169,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     host.start('fifteen-percent-solutions');
     p1.saveNote('solo-notes', 'ADA KEPT');
     p2.saveNote('solo-notes', 'BO KEPT');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const p1Items = p1.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     const p2Items = p2.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     expect(p1Items).toContain('ADA KEPT');
@@ -180,7 +186,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     p1.saveNote('solo-notes', 'ADA KEPT');
     advanceTo(sessions, 'consultation');
     advanceTo(sessions, 'share');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const authorItems = p1.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     const hostItems = host.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     expect(authorItems).toContain('ADA KEPT');
@@ -196,9 +202,9 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     ada.saveNote('solo-notes', 'ADA KEPT');
     const kept = ada.view().myNotesBoard.find((card) => card.text === 'ADA KEPT');
     if (kept === undefined) throw new Error('the kept card is on Ada’s board');
-    host.advance();
+    host.command(build.advance());
     expect(bo.view().artifacts.some((card) => card.text === 'ADA KEPT')).toBe(false);
-    ada.markNote('solo-notes', kept.noteId, 'shared');
+    ada.command(build.markNote('solo-notes', kept.noteId, 'shared'));
     expect(ada.view().refusal).toBe('');
     expect(bo.view().artifacts.some((card) => card.text === 'ADA KEPT')).toBe(true);
     expect(ada.view().myNotesBoard.find((card) => card.noteId === kept.noteId)).toMatchObject({
@@ -206,8 +212,8 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
       status: 'shared',
       stepId: 'consultation',
     });
-    host.advance();
-    host.finishStructure();
+    host.command(build.advance());
+    host.command(build.finishStructure());
     const hostItems = host.view().summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
     expect(hostItems).toContain('ADA KEPT');
   });
@@ -222,30 +228,39 @@ describe('carried cards keep their words in summaries', () => {
     const map = planForStructure('impact-effort-map');
     const mapEntry = map.steps[0];
     if (mapEntry === undefined) throw new Error('Impact & Effort has an entry');
-    host.startString({
-      ...brainwriting,
-      id: 'brainwriting-to-map',
-      steps: [
-        ...brainwriting.steps,
-        {
-          ...mapEntry,
-          carryOver: [{ fromArtifact: 'ideas', toArtifact: 'options', scope: 'own' }],
-        },
-      ],
-      structures: [...brainwriting.structures, ...map.structures],
-    });
+    host.command(
+      build.startString({
+        ...brainwriting,
+        id: 'brainwriting-to-map',
+        steps: [
+          ...brainwriting.steps,
+          {
+            ...mapEntry,
+            carryOver: [{ fromArtifact: 'ideas', toArtifact: 'options', scope: 'own' }],
+          },
+        ],
+        structures: [...brainwriting.structures, ...map.structures],
+      }),
+    );
     p1.saveNote('ideas', 'Carried idea');
     const carried = p1.view().myNotesBoard.find((card) => card.text === 'Carried idea');
     if (carried === undefined) throw new Error('the idea is on the board');
-    host.finishStructure();
-    host.nextStructure();
+    host.command(build.finishStructure());
+    host.command(build.nextStructure());
     expect(host.view().stepId).toBe('options');
-    host.advance(); // place
-    p1.placeCard('placements', carried.noteId, { effort: 0.2, impact: 0.8 });
-    host.advance(); // reveal
-    host.advance(); // choose
-    p1.vote({ artifactId: 'picks', forOwner: 'p1', forId: 'options', noteFor: carried.noteId });
-    host.finishStructure();
+    host.command(build.advance()); // place
+    p1.command(build.placeCard('placements', carried.noteId, { effort: 0.2, impact: 0.8 }));
+    host.command(build.advance()); // reveal
+    host.command(build.advance()); // choose
+    p1.command(
+      build.vote({
+        artifactId: 'picks',
+        forOwner: 'p1',
+        forId: 'options',
+        noteFor: carried.noteId,
+      }),
+    );
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     const items = summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
@@ -271,8 +286,8 @@ describe('what a person wrote alone stays theirs (15% Solutions)', () => {
     ada.saveNote('solo-notes', 'brought');
     const brought = ada.view().myNotesBoard.find((card) => card.text === 'brought')?.noteId;
     if (brought === undefined) throw new Error('the card was posted');
-    ada.markNote('solo-notes', brought, 'shared');
-    ada.flagEntry('solo-notes', brought, ['control']);
+    ada.command(build.markNote('solo-notes', brought, 'shared'));
+    ada.command(build.flagEntry('solo-notes', brought, ['control']));
 
     const texts = (view: FlowView): string[] => [
       ...view.artifacts.map((value) => value.text),
@@ -282,7 +297,7 @@ describe('what a person wrote alone stays theirs (15% Solutions)', () => {
     expect(texts(bo.view())).not.toContain('brought');
 
     // The group step: only the brought card came along, with its "no permission needed" flag.
-    host.advance();
+    host.command(build.advance());
     expect(bo.view().stepId).toBe('consultation');
     expect(texts(bo.view())).toContain('brought');
     expect(texts(bo.view())).not.toContain('kept back');
@@ -291,7 +306,7 @@ describe('what a person wrote alone stays theirs (15% Solutions)', () => {
     );
 
     // The room: the group's rung holds the brought card as shared; the solo rung stays Ada's.
-    host.advance();
+    host.command(build.advance());
     const room = bo.view();
     expect(texts(room)).not.toContain('kept back');
     expect(room.priorRungs.find((rung) => rung.stepId === 'consultation')?.entries).toContainEqual(
@@ -314,7 +329,7 @@ describe('skipped steps in the agent-peer view', () => {
     };
     expect(host.view().nextSkips).toEqual([skip]);
     expect(host.view().skippedSteps).toEqual([]);
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('what-all');
     expect(host.view().skippedSteps).toEqual([skip]);
     expect(host.view().nextSkips).toEqual([]);
@@ -324,7 +339,7 @@ describe('skipped steps in the agent-peer view', () => {
     const host = session(roomOf(2), 'host');
     host.start('troika-consulting');
     for (let advances = 0; advances < 20 && host.view().stepId !== 'r3-takeaways'; advances += 1) {
-      host.advance();
+      host.command(build.advance());
     }
     expect(host.view().stepId).toBe('r3-takeaways');
     expect(host.view().nextSkips).toContainEqual({
@@ -344,7 +359,7 @@ function advanceTo(sessions: Map<string, FlowSession>, stepId: string): FlowSess
   for (let guard = 0; guard < 80; guard += 1) {
     if (host.view().stepId === stepId) return host;
     if (host.view().summary) throw new Error(`summary up before reaching ${stepId}`);
-    host.advance();
+    host.command(build.advance());
   }
   throw new Error(`never reached ${stepId}`);
 }
@@ -357,7 +372,7 @@ describe('the summary is the room’s harvest', () => {
     const p2 = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
     p1.saveNote('solo-notes', 'ADA KEPT');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const mine = p1.view().summary;
     expect(mine?.roomHasItems).toBe(true);
     expect(mine?.artifacts.find((artifact) => artifact.items.includes('ADA KEPT'))?.onlyYou).toBe(
@@ -375,7 +390,8 @@ describe('the summary is the room’s harvest', () => {
     const p1 = session(sessions, 'p1');
     host.start('1-2-4-all');
     p1.saveNote('notes', 'one idea');
-    for (let guard = 0; guard < 10 && host.view().stepId !== 'all'; guard += 1) host.advance();
+    for (let guard = 0; guard < 10 && host.view().stepId !== 'all'; guard += 1)
+      host.command(build.advance());
     const card = p1.view().myNotesBoard.find((candidate) => candidate.text === 'one idea');
     if (card === undefined) throw new Error('the idea is on the board');
     for (let index = 0; index < 3; index += 1) {
@@ -386,8 +402,8 @@ describe('the summary is the room’s harvest', () => {
         artifactId: card.artifactId,
       });
     }
-    host.release('ideas');
-    host.finishStructure();
+    host.command(build.release('ideas'));
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     const items = [...(summary?.artifacts ?? []), ...(summary?.notes ?? [])]
       .flatMap((artifact) => artifact.items)
@@ -414,13 +430,15 @@ describe('structure summaries show their own outputs', () => {
       for (const peer of [host, p1, p2]) {
         const card = peer.view().myCard;
         if (!card) throw new Error(`no card dealt in round ${round}`);
-        peer.rate({ artifactId: 'scores', noteId: card.noteId, score: scoreFor(card.text) });
+        peer.command(
+          build.rate({ artifactId: 'scores', noteId: card.noteId, score: scoreFor(card.text) }),
+        );
       }
     }
     advanceTo(sessions, 'countdown');
-    for (let round = 1; round <= 5; round += 1) host.release('scores', `r${round}`);
+    for (let round = 1; round <= 5; round += 1) host.command(build.release('scores', `r${round}`));
     advanceTo(sessions, 'wrap-up');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     const items = summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
@@ -442,26 +460,28 @@ describe('structure summaries show their own outputs', () => {
     const min = planForStructure('min-specs');
     const minEntry = min.steps[0];
     if (!minEntry) throw new Error('Min Specs has an entry');
-    host.startString({
-      ...one,
-      id: 'min-after-124',
-      steps: [
-        ...one.steps,
-        {
-          ...minEntry,
-          carryOver: [{ fromArtifact: 'notes', toArtifact: 'purpose', scope: 'own' }],
-        },
-      ],
-      structures: [...one.structures, ...min.structures],
-    });
+    host.command(
+      build.startString({
+        ...one,
+        id: 'min-after-124',
+        steps: [
+          ...one.steps,
+          {
+            ...minEntry,
+            carryOver: [{ fromArtifact: 'notes', toArtifact: 'purpose', scope: 'own' }],
+          },
+        ],
+        structures: [...one.structures, ...min.structures],
+      }),
+    );
     p1.saveNote('notes', 'leaked note from the first structure');
-    host.finishStructure();
-    host.nextStructure();
+    host.command(build.finishStructure());
+    host.command(build.nextStructure());
     // The carried note arrived as the facilitator's purpose; the facilitator can edit it.
     const purpose = host.view().artifacts.find((artifact) => artifact.artifactId === 'purpose');
     expect(purpose?.text).toBe('leaked note from the first structure');
     if (purpose?.noteId === undefined) throw new Error('the carried purpose has a card id');
-    host.editNote('purpose', purpose.noteId, 'Ship the release safely');
+    host.command(build.editNote('purpose', purpose.noteId, 'Ship the release safely'));
     expect(host.view().artifacts.find((artifact) => artifact.artifactId === 'purpose')?.text).toBe(
       'Ship the release safely',
     );
@@ -478,7 +498,7 @@ describe('structure summaries show their own outputs', () => {
     advanceTo(sessions, 'sieve');
     const struck = host.view().artifacts.find((card) => card.text === 'Spec struck');
     if (struck?.noteId === undefined) throw new Error('the spec to strike is on the board');
-    host.markNote('specs', struck.noteId, 'struck', 'not essential');
+    host.command(build.markNote('specs', struck.noteId, 'struck', 'not essential'));
 
     advanceTo(sessions, 'first-steps');
     const surviving = host
@@ -489,7 +509,7 @@ describe('structure summaries show their own outputs', () => {
     expect(surviving).toEqual(['Spec one', 'Spec three', 'Spec two']);
 
     p1.saveNote('my-first-step', 'Start with the checklist');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     const items = summary?.artifacts.flatMap((artifact) => artifact.items).sort() ?? [];
@@ -507,26 +527,28 @@ describe('structure summaries show their own outputs', () => {
     const triz = planForStructure('creative-destruction');
     const trizEntry = triz.steps[0];
     if (!trizEntry) throw new Error('Creative Destruction has an entry');
-    host.startString({
-      ...one,
-      id: 'triz-after-124',
-      steps: [
-        ...one.steps,
-        {
-          ...trizEntry,
-          carryOver: [{ fromArtifact: 'notes', toArtifact: 'worst', scope: 'own' }],
-        },
-      ],
-      structures: [...one.structures, ...triz.structures],
-    });
+    host.command(
+      build.startString({
+        ...one,
+        id: 'triz-after-124',
+        steps: [
+          ...one.steps,
+          {
+            ...trizEntry,
+            carryOver: [{ fromArtifact: 'notes', toArtifact: 'worst', scope: 'own' }],
+          },
+        ],
+        structures: [...one.structures, ...triz.structures],
+      }),
+    );
     p1.saveNote('notes', 'an earlier note, not the worst result');
-    host.finishStructure();
-    host.nextStructure();
+    host.command(build.finishStructure());
+    host.command(build.nextStructure());
     const carried = host.view().artifacts.find((artifact) => artifact.artifactId === 'worst');
     expect(carried?.text).toBe('an earlier note, not the worst result');
     if (carried?.noteId === undefined) throw new Error('the carried worst result has a card id');
     // The facilitator can clear somebody else's carried framing card and write the real one.
-    host.deleteNote('worst', carried.noteId);
+    host.command(build.deleteNote('worst', carried.noteId));
     expect(
       host.view().artifacts.find((artifact) => artifact.artifactId === 'worst')?.text ?? '',
     ).toBe('');
@@ -540,12 +562,12 @@ describe('structure summaries show their own outputs', () => {
     advanceTo(sessions, 'reckoning');
     const stop = p1.view().myNotesBoard.find((card) => card.text === 'Skip the review');
     if (stop === undefined) throw new Error('the way to stop is on the board');
-    host.markNote('ways', stop.noteId, 'we-do');
+    host.command(build.markNote('ways', stop.noteId, 'we-do'));
     advanceTo(sessions, 'destruction');
-    host.markNote('ways', stop.noteId, 'stop');
+    host.command(build.markNote('ways', stop.noteId, 'stop'));
     p1.saveNote('first-steps', 'Ask for a second reviewer', stop.noteId);
     advanceTo(sessions, 'share');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     const items = summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
@@ -566,16 +588,16 @@ describe('structure summaries show their own outputs', () => {
     p1.saveNote('solo-notes', 'brought card');
     const brought = p1.view().myNotesBoard.find((card) => card.text === 'brought card');
     if (brought === undefined) throw new Error('the brought card is on the board');
-    p1.markNote('solo-notes', brought.noteId, 'shared');
+    p1.command(build.markNote('solo-notes', brought.noteId, 'shared'));
     p2.saveNote('solo-notes', 'second brought');
     const second = p2.view().myNotesBoard.find((card) => card.text === 'second brought');
     if (second === undefined) throw new Error('the second brought card is on the board');
-    p2.markNote('solo-notes', second.noteId, 'shared');
+    p2.command(build.markNote('solo-notes', second.noteId, 'shared'));
     advanceTo(sessions, 'consultation');
     advanceTo(sessions, 'share');
     p1.saveNote('my-next-step', 'I will ask for help');
     p2.saveNote('my-next-step', 'I will book the room');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     const items = summary?.artifacts.flatMap((artifact) => artifact.items) ?? [];
@@ -600,25 +622,27 @@ describe('carry-over defaults and transition screens', () => {
     const fifteen = planForStructure('fifteen-percent-solutions');
     const fifteenEntry = fifteen.steps[0];
     if (!fifteenEntry) throw new Error('15% has an entry');
-    host.startString({
-      ...one,
-      id: 'kickoff-check',
-      steps: [
-        ...one.steps,
-        {
-          ...fifteenEntry,
-          carryOver: [{ fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' }],
-        },
-      ],
-      structures: [...one.structures, ...fifteen.structures],
-    });
+    host.command(
+      build.startString({
+        ...one,
+        id: 'kickoff-check',
+        steps: [
+          ...one.steps,
+          {
+            ...fifteenEntry,
+            carryOver: [{ fromArtifact: 'ideas', toArtifact: 'solo-notes', scope: 'own' }],
+          },
+        ],
+        structures: [...one.structures, ...fifteen.structures],
+      }),
+    );
     p1.saveNote('notes', 'old raw note p1');
     host.saveNote('notes', 'old raw note host');
     advanceTo(sessions, 'all');
     p1.saveNote('ideas', 'released idea p1');
     host.saveNote('ideas', 'released idea host');
-    host.release('ideas');
-    host.finishStructure();
+    host.command(build.release('ideas'));
+    host.command(build.finishStructure());
 
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
@@ -631,7 +655,7 @@ describe('carry-over defaults and transition screens', () => {
     const p1Raw = summary?.notes.find((artifact) => artifact.items.includes('old raw note p1'));
     expect(p1Raw?.label).toBe('Notes');
 
-    host.nextStructure();
+    host.command(build.nextStructure());
     expect(host.view().structureId).toBe('fifteen-percent-solutions');
     const seededCards = p1
       .view()
@@ -651,20 +675,22 @@ describe('carry-over defaults and transition screens', () => {
     const p1 = session(sessions, 'p1');
     const impromptu = planForStructure('impromptu-networking');
     const one = planForStructure('1-2-4-all');
-    host.startString({
-      ...impromptu,
-      id: 'repeated-solo',
-      steps: [...impromptu.steps, ...one.steps],
-      structures: [...impromptu.structures, ...one.structures],
-    });
+    host.command(
+      build.startString({
+        ...impromptu,
+        id: 'repeated-solo',
+        steps: [...impromptu.steps, ...one.steps],
+        structures: [...impromptu.structures, ...one.structures],
+      }),
+    );
     p1.saveNote('notes', 'ADA IMPROMPTU ANSWER');
     for (let guard = 0; guard < 30 && host.view().summary === null; guard += 1) {
       const view = host.view();
-      if (view.stepIndex + 1 < view.stepCount) host.advance();
-      else host.finishStructure();
+      if (view.stepIndex + 1 < view.stepCount) host.command(build.advance());
+      else host.command(build.finishStructure());
     }
     expect(host.view().summary).not.toBeNull();
-    host.nextStructure();
+    host.command(build.nextStructure());
     const view = p1.view();
     expect(view.structureId).toBe('1-2-4-all');
     expect(view.stepId).toBe('solo');
@@ -672,7 +698,7 @@ describe('carry-over defaults and transition screens', () => {
     expect(view.myNotesBoard.map((card) => card.text)).not.toContain('ADA IMPROMPTU ANSWER');
     expect(view.priorRungs).toEqual([]);
     expect(view.harvest.map((entry) => entry.text)).not.toContain('ADA IMPROMPTU ANSWER');
-    host.advance();
+    host.command(build.advance());
     expect(
       p1.view().priorRungs.flatMap((rung) => rung.entries.map((entry) => entry.text)),
     ).not.toContain('ADA IMPROMPTU ANSWER');
@@ -684,16 +710,16 @@ describe('carry-over defaults and transition screens', () => {
     const p1 = session(sessions, 'p1');
     host.start('folding-spectrogram');
     host.saveNote('statement-1', 'FIRST STATEMENT');
-    host.advance();
+    host.command(build.advance());
     expect(
       p1.view().artifacts.find((artifact) => artifact.artifactId === 'statement-1')?.text,
     ).toBe('FIRST STATEMENT');
-    host.advance();
+    host.command(build.advance());
     expect(
       p1.view().artifacts.filter((artifact) => artifact.artifactId.startsWith('statement-')),
     ).toEqual([expect.objectContaining({ artifactId: 'statement-2', text: '' })]);
     host.saveNote('statement-2', 'SECOND STATEMENT');
-    host.advance();
+    host.command(build.advance());
     const statements = p1
       .view()
       .artifacts.filter((artifact) => artifact.artifactId.startsWith('statement-'))
@@ -711,7 +737,7 @@ describe('carry-over defaults and transition screens', () => {
     p1.saveNote('notes', 'heard in the rounds');
     advanceTo(sessions, 'harvest');
     host.saveNote('harvest', 'What the room said');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     expect(summary).not.toBeNull();
     expect(summary?.artifacts.flatMap((artifact) => artifact.items)).toEqual([
@@ -900,7 +926,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     p1.saveNote('ideas', 'First idea');
     p2.saveNote('ideas', 'Second idea');
     host.saveNote('ideas', 'Third idea');
@@ -924,9 +950,9 @@ describe('democratic primitives in the agent-peer view', () => {
       depth: 3,
     });
 
-    p1.choose('verdict', first, 'agree');
-    p2.choose('verdict', first, 'object');
-    host.choose('verdict', second, 'not-yet');
+    p1.command(build.choose('verdict', first, 'agree'));
+    p2.command(build.choose('verdict', first, 'object'));
+    host.command(build.choose('verdict', second, 'not-yet'));
 
     const before = p1.view().choices.find((choice) => choice.artifactId === 'verdict');
     expect(before?.revealed).toBe(false);
@@ -942,7 +968,7 @@ describe('democratic primitives in the agent-peer view', () => {
       reveal: 'release',
     });
 
-    host.release('verdict');
+    host.command(build.release('verdict'));
     const after = p1.view().choices.find((choice) => choice.artifactId === 'verdict');
     expect(after?.revealed).toBe(true);
     const firstAfter = after?.cards.find((card) => card.noteId === first);
@@ -964,7 +990,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     p1.saveNote('ideas', 'Place me');
     const noteId = p1.view().artifacts.find((artifact) => artifact.text === 'Place me')?.noteId;
     if (noteId === undefined) throw new Error('the card to place is visible');
@@ -979,9 +1005,9 @@ describe('democratic primitives in the agent-peer view', () => {
     const budgetDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'budget');
     expect(budgetDecl).toMatchObject({ jar: 10, step: 5 });
 
-    p1.placeCard('map', noteId, { impact: 0.1, effort: 0.5 });
-    p2.placeCard('map', noteId, { impact: 0.5, effort: 0.2 });
-    host.placeCard('map', noteId, { impact: 0.9, effort: 0.8 });
+    p1.command(build.placeCard('map', noteId, { impact: 0.1, effort: 0.5 }));
+    p2.command(build.placeCard('map', noteId, { impact: 0.5, effort: 0.2 }));
+    host.command(build.placeCard('map', noteId, { impact: 0.9, effort: 0.8 }));
 
     const before = p1.view().placements.find((placement) => placement.artifactId === 'map');
     expect(before?.revealed).toBe(false);
@@ -1003,7 +1029,7 @@ describe('democratic primitives in the agent-peer view', () => {
       expect.objectContaining({ artifactId: 'map', cast: 3 }),
     );
 
-    host.release('map');
+    host.command(build.release('map'));
     const after = p1.view().placements.find((placement) => placement.artifactId === 'map');
     expect(after?.revealed).toBe(true);
     const cardAfter = after?.cards.find((card) => card.noteId === noteId);
@@ -1031,7 +1057,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     advanceTo(sessions, 'assemble');
 
     const partsDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'parts');
@@ -1070,24 +1096,30 @@ describe('democratic primitives in the agent-peer view', () => {
     expect(p2Who.slot).toBe('who');
     expect(p1What.slot).toBe('what');
 
-    p1.vote({
-      artifactId: 'slot-votes',
-      forOwner: 'p2',
-      forId: 'parts',
-      noteFor: p2Who.noteId,
-    });
-    p1.vote({
-      artifactId: 'slot-votes',
-      forOwner: 'p1',
-      forId: 'parts',
-      noteFor: p1What.noteId,
-    });
-    p2.vote({
-      artifactId: 'slot-votes',
-      forOwner: 'p1',
-      forId: 'parts',
-      noteFor: p1Who.noteId,
-    });
+    p1.command(
+      build.vote({
+        artifactId: 'slot-votes',
+        forOwner: 'p2',
+        forId: 'parts',
+        noteFor: p2Who.noteId,
+      }),
+    );
+    p1.command(
+      build.vote({
+        artifactId: 'slot-votes',
+        forOwner: 'p1',
+        forId: 'parts',
+        noteFor: p1What.noteId,
+      }),
+    );
+    p2.command(
+      build.vote({
+        artifactId: 'slot-votes',
+        forOwner: 'p1',
+        forId: 'parts',
+        noteFor: p1Who.noteId,
+      }),
+    );
 
     // Before release, each voter sees only their own dots; the sealed count names how many
     // people have voted, not what they cast.
@@ -1104,7 +1136,7 @@ describe('democratic primitives in the agent-peer view', () => {
     expect(p1.view().myDots).toHaveLength(2);
     expect(p1.view().myDots.every((dot) => dot.points === 2)).toBe(true);
 
-    host.release('slot-votes');
+    host.command(build.release('slot-votes'));
     const slots = host.view().slotTallies;
     expect(slots).toEqual([
       {
@@ -1143,28 +1175,28 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     const p3 = session(sessions, 'p3');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     expect(p1.view().openSeats).toBeUndefined();
     advanceTo(sessions, 'seats');
     expect(p1.view().openSeats).toEqual({ seats: 3, seated: [], mine: false });
 
-    p1.takeSeat();
-    p2.takeSeat();
-    p3.takeSeat();
+    p1.command(build.takeSeat());
+    p2.command(build.takeSeat());
+    p3.command(build.takeSeat());
     expect(p1.view().openSeats).toEqual({ seats: 3, seated: ['p1', 'p2', 'p3'], mine: true });
-    host.takeSeat();
+    host.command(build.takeSeat());
     expect(host.view().refusal).toBe('invalid');
     expect(host.view().openSeats?.mine).toBe(false);
 
-    p1.leaveSeat();
+    p1.command(build.leaveSeat());
     expect(host.view().openSeats).toEqual({ seats: 3, seated: ['p2', 'p3'], mine: false });
-    host.takeSeat();
+    host.command(build.takeSeat());
     expect(host.view().openSeats).toEqual({
       seats: 3,
       seated: ['p2', 'p3', 'host'],
       mine: true,
     });
-    host.leaveSeat('p2');
+    host.command(build.leaveSeat('p2'));
     expect(host.view().openSeats).toEqual({ seats: 3, seated: ['p3', 'host'], mine: true });
   });
 
@@ -1176,14 +1208,14 @@ describe('democratic primitives in the agent-peer view', () => {
     host.admitPeer('bot', 'Bot', ['observe', 'contribute'], { agent: true });
     const bot = session(sessions, 'bot');
     bot.resync();
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     const p1 = session(sessions, 'p1');
     expect(p1.view().boards).toEqual([
       { id: 'parking', label: 'Parking lot', prompt: 'Leave it for later.', notes: [] },
     ]);
 
-    p1.postBoardNote('parking', 'First later topic');
-    host.postBoardNote('parking', 'Second later topic');
+    p1.command(build.postBoardNote('parking', 'First later topic'));
+    host.command(build.postBoardNote('parking', 'Second later topic'));
     const board = p1.view().boards[0];
     expect(board?.notes.map((note) => note.text)).toEqual([
       'First later topic',
@@ -1193,9 +1225,9 @@ describe('democratic primitives in the agent-peer view', () => {
     const firstId = board?.notes[0]?.noteId;
     if (firstId === undefined) throw new Error('the board note has an id');
 
-    p1.editBoardNote('parking', firstId, 'First later topic, edited');
+    p1.command(build.editBoardNote('parking', firstId, 'First later topic, edited'));
     expect(p1.view().boards[0]?.notes[0]?.text).toBe('First later topic, edited');
-    host.markBoardNote('parking', firstId, 'addressed');
+    host.command(build.markBoardNote('parking', firstId, 'addressed'));
     expect(p1.view().boards[0]?.notes[0]).toMatchObject({
       status: 'addressed',
       statusBy: 'host',
@@ -1208,13 +1240,13 @@ describe('democratic primitives in the agent-peer view', () => {
     expect(bot.view().sealed).toEqual([]);
     expect(bot.view().boards[0]?.notes).toHaveLength(2);
 
-    host.markBoardNote('parking', firstId, null);
+    host.command(build.markBoardNote('parking', firstId, null));
     expect(p1.view().boards[0]?.notes[0]?.status).toBeUndefined();
-    host.deleteBoardNote('parking', firstId);
+    host.command(build.deleteBoardNote('parking', firstId));
     expect(host.view().refusal).toBe('unknown-note');
-    p1.deleteBoardNote('parking', firstId);
+    p1.command(build.deleteBoardNote('parking', firstId));
     expect(p1.view().boards[0]?.notes.map((note) => note.text)).toEqual(['Second later topic']);
-    host.advance();
+    host.command(build.advance());
     expect(p1.view().stepId).toBe('assemble');
     expect(p1.view().boards[0]?.notes).toHaveLength(1);
   });
@@ -1224,7 +1256,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     advanceTo(sessions, 'commit');
     expect(
       p1.view().artifacts.find((artifact) => artifact.artifactId === 'promises'),
@@ -1241,7 +1273,7 @@ describe('democratic primitives in the agent-peer view', () => {
       joined: false,
     });
 
-    p2.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    p2.command(build.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true }));
     expect(
       p2
         .view()
@@ -1257,7 +1289,7 @@ describe('democratic primitives in the agent-peer view', () => {
         ),
     ).toMatchObject({ helpers: ['p2'], joined: false });
 
-    host.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    host.command(build.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true }));
     expect(
       p1
         .view()
@@ -1265,7 +1297,7 @@ describe('democratic primitives in the agent-peer view', () => {
           (artifact) => artifact.artifactId === 'promises' && artifact.owner === 'p1',
         ),
     ).toMatchObject({ helpers: ['p2', 'host'], joined: false });
-    p2.joinCommitment({ artifactId: 'promises', owner: 'p1', join: false });
+    p2.command(build.joinCommitment({ artifactId: 'promises', owner: 'p1', join: false }));
     expect(
       p1
         .view()
@@ -1274,7 +1306,7 @@ describe('democratic primitives in the agent-peer view', () => {
         ),
     ).toMatchObject({ helpers: ['host'] });
 
-    p1.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true });
+    p1.command(build.joinCommitment({ artifactId: 'promises', owner: 'p1', join: true }));
     expect(p1.view().refusal).toBe('invalid');
   });
 
@@ -1283,7 +1315,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     p1.saveNote('ideas', 'First idea');
     p2.saveNote('ideas', 'Second idea');
     host.saveNote('ideas', 'Third idea');
@@ -1296,15 +1328,21 @@ describe('democratic primitives in the agent-peer view', () => {
     };
     const first = idea('First idea');
     const second = idea('Second idea');
-    p1.choose('verdict', first, 'agree');
-    p2.choose('verdict', first, 'object');
-    host.choose('verdict', second, 'not-yet');
-    p1.placeCard('map', first, { impact: 0.1, effort: 0.5 });
-    p2.placeCard('map', first, { impact: 0.5, effort: 0.2 });
-    host.placeCard('map', first, { impact: 0.9, effort: 0.8 });
-    p1.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first });
-    p2.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first });
-    host.vote({ artifactId: 'budget', forOwner: 'p2', forId: 'ideas', noteFor: second });
+    p1.command(build.choose('verdict', first, 'agree'));
+    p2.command(build.choose('verdict', first, 'object'));
+    host.command(build.choose('verdict', second, 'not-yet'));
+    p1.command(build.placeCard('map', first, { impact: 0.1, effort: 0.5 }));
+    p2.command(build.placeCard('map', first, { impact: 0.5, effort: 0.2 }));
+    host.command(build.placeCard('map', first, { impact: 0.9, effort: 0.8 }));
+    p1.command(
+      build.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first }),
+    );
+    p2.command(
+      build.vote({ artifactId: 'budget', forOwner: 'p1', forId: 'ideas', noteFor: first }),
+    );
+    host.command(
+      build.vote({ artifactId: 'budget', forOwner: 'p2', forId: 'ideas', noteFor: second }),
+    );
     p1.saveNote('whys', 'Root purpose');
     const root = p1.view().myNotesBoard.find((card) => card.text === 'Root purpose');
     if (root === undefined) throw new Error('the root card is on p1’s board');
@@ -1314,8 +1352,8 @@ describe('democratic primitives in the agent-peer view', () => {
     if (secondRoot === undefined) throw new Error('the second root is on p1’s board');
     p1.saveNote('whys', 'Second why', secondRoot.noteId);
 
-    host.release('verdict');
-    host.release('map');
+    host.command(build.release('verdict'));
+    host.command(build.release('map'));
     advanceTo(sessions, 'assemble');
     p2.saveNote('parts', 'run', undefined, undefined, { slot: 'who' });
     p1.saveNote('parts', 'Ada', undefined, undefined, { slot: 'who' });
@@ -1329,17 +1367,25 @@ describe('democratic primitives in the agent-peer view', () => {
     const ada = piece('Ada');
     const run = piece('run');
     const meeting = piece('the meeting');
-    p1.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada });
-    p2.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada });
-    p1.vote({ artifactId: 'slot-votes', forOwner: 'p2', forId: 'parts', noteFor: run });
-    p1.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: meeting });
-    host.release('slot-votes');
+    p1.command(
+      build.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada }),
+    );
+    p2.command(
+      build.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: ada }),
+    );
+    p1.command(
+      build.vote({ artifactId: 'slot-votes', forOwner: 'p2', forId: 'parts', noteFor: run }),
+    );
+    p1.command(
+      build.vote({ artifactId: 'slot-votes', forOwner: 'p1', forId: 'parts', noteFor: meeting }),
+    );
+    host.command(build.release('slot-votes'));
     for (let guard = 0; guard < 10; guard += 1) {
       const view = host.view();
       if (view.summary !== null || view.stepIndex + 1 >= view.stepCount) break;
-      host.advance();
+      host.command(build.advance());
     }
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     if (summary === null) throw new Error('the structure summary is up');
     const items = summary.artifacts.flatMap((artifact) => artifact.items);
@@ -1391,7 +1437,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
-    host.startString(primitivePlan());
+    host.command(build.startString(primitivePlan()));
     advanceTo(sessions, 'build');
     p1.saveNote('pieces', 'Piece one');
     p2.saveNote('pieces', 'Piece two');
@@ -1441,11 +1487,11 @@ describe('changing the next structure on the summary', () => {
     const sessions = roomOf(1);
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
-    host.startString(twoStructures());
+    host.command(build.startString(twoStructures()));
     advanceTo(sessions, 'all');
     p1.saveNote('ideas', 'our idea');
-    host.release('ideas', 'all');
-    host.finishStructure();
+    host.command(build.release('ideas', 'all'));
+    host.command(build.finishStructure());
     expect(p1.view().summary?.next?.structureId).toBe('impromptu-networking');
     host.changeNext('fifteen-percent-solutions');
     expect(p1.view().summary?.next).toEqual({
@@ -1453,7 +1499,7 @@ describe('changing the next structure on the summary', () => {
       title: fifteen?.title,
     });
     expect(p1.view().summary?.prompt).toContain(fifteen?.title);
-    host.nextStructure();
+    host.command(build.nextStructure());
     expect(p1.view().structureId).toBe('fifteen-percent-solutions');
     expect(p1.view().myNotesBoard.map((card) => card.text)).toContain('our idea');
   });
@@ -1461,8 +1507,8 @@ describe('changing the next structure on the summary', () => {
   it('leaves the next structure alone when a participant asks to change it', () => {
     const sessions = roomOf(1);
     const host = session(sessions, 'host');
-    host.startString(twoStructures());
-    host.finishStructure();
+    host.command(build.startString(twoStructures()));
+    host.command(build.finishStructure());
     session(sessions, 'p1').changeNext('fifteen-percent-solutions');
     expect(host.view().summary?.next?.structureId).toBe('impromptu-networking');
   });
@@ -1483,14 +1529,16 @@ describe('proposal-forming driver sentence: statement surface beside the compose
         (artifact) => artifact.artifactId === 'driver-pieces' && artifact.slot === 'conditions',
       );
     if (piece?.noteId === undefined) throw new Error('the driver piece exists');
-    host.advance(); // driver-choose
-    p1.vote({
-      artifactId: 'driver-votes',
-      forOwner: 'p1',
-      forId: 'driver-pieces',
-      noteFor: piece.noteId,
-    });
-    host.advance(); // driver-sentence
+    host.command(build.advance()); // driver-choose
+    p1.command(
+      build.vote({
+        artifactId: 'driver-votes',
+        forOwner: 'p1',
+        forId: 'driver-pieces',
+        noteFor: piece.noteId,
+      }),
+    );
+    host.command(build.advance()); // driver-sentence
     const view = p1.view();
     expect(view.stepId).toBe('driver-sentence');
     expect(view.surface?.component).toBe('statement-builder');
@@ -1514,16 +1562,16 @@ describe('focus-review bound sum-up seat view', () => {
     const p2 = session(sessions, 'p2');
     host.start('focus-review');
     expect(host.view().openSeats).toEqual({ seats: 1, seated: [], mine: false });
-    p1.takeSeat();
+    p1.command(build.takeSeat());
     p1.saveNote('self-feedback', 'I kept meetings clear.');
-    host.advance(); // reviewers
-    host.advance(); // sum-up
+    host.command(build.advance()); // reviewers
+    host.command(build.advance()); // sum-up
     expect(p2.view().openSeats).toEqual({ seats: 1, seated: [], mine: false, only: ['p1'] });
     expect(p1.view().openSeats).toEqual({ seats: 1, seated: [], mine: false, only: ['p1'] });
-    p2.takeSeat();
+    p2.command(build.takeSeat());
     expect(p2.view().refusal).toBe('invalid');
     expect(p2.view().openSeats?.seated).toEqual([]);
-    host.finishStructure();
+    host.command(build.finishStructure());
     expect(host.view().summary).toBeDefined();
   });
 });
@@ -1566,15 +1614,15 @@ describe('composer attachments and accurate summaries', () => {
     advanceTo(sessions, 'reckoning');
     const stop = p1.view().myNotesBoard.find((card) => card.text === 'Skip the review');
     if (stop === undefined) throw new Error('the way to stop is on the board');
-    host.markNote('ways', stop.noteId, 'we-do');
+    host.command(build.markNote('ways', stop.noteId, 'we-do'));
     advanceTo(sessions, 'destruction');
-    host.markNote('ways', stop.noteId, 'stop');
+    host.command(build.markNote('ways', stop.noteId, 'stop'));
     advanceTo(sessions, 'share');
     const shareView = p1.view();
     expect(
       shareView.artifacts.find((artifact) => artifact.artifactId === 'ways')?.carryStatus,
     ).toEqual(['stop']);
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     const ignored = summary?.artifacts.find((artifact) =>
       artifact.items.includes('Ignore the logs'),
@@ -1594,7 +1642,7 @@ describe('composer attachments and accurate summaries', () => {
     p1.saveNote('pieces', 'Ada', undefined, undefined, { slot: 'who' });
     advanceTo(sessions, 'choose');
     advanceTo(sessions, 'assemble');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     const parts = summary?.artifacts.find((artifact) => artifact.label === 'Statement parts');
     expect(parts?.items).toEqual(['Who: Ada', 'What: not chosen yet', 'Why: not chosen yet']);

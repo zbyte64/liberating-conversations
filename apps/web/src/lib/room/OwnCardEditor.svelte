@@ -12,6 +12,10 @@
     proposalHasExtras,
     type ProposalExtras,
   } from '#lib/room/composer';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * The edit form, metadata and delete control for one of this person's own cards of a
@@ -27,21 +31,9 @@
     readonly card: ArtifactView;
     /** Show the driver/review lines here; boards that already print them under the face pass false. */
     readonly showMeta?: boolean;
-    readonly onEditNote: (
-      artifactId: string,
-      noteId: string,
-      text: string,
-      attachedTo?: string,
-      options?: {
-        readonly review?: string | null;
-        readonly driver?: string | null;
-        readonly rule?: 'lazy-consent' | null;
-      },
-    ) => void;
-    readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   }
 
-  let { artifact, card, showMeta = true, onEditNote, onDeleteNote }: Props = $props();
+  let { artifact, card, showMeta = true }: Props = $props();
 
   let editing = $state(false);
   let draft = $state('');
@@ -85,7 +77,7 @@
       (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
         (card.rule === 'lazy-consent');
     if (text !== card.text || metadataChanged) {
-      onEditNote(artifact.artifactId, card.noteId, text, undefined, options);
+      actions.dispatch(build.editNote(artifact.artifactId, card.noteId, text, undefined, options));
     }
     cancelEditing();
   }
@@ -102,7 +94,8 @@
   }
 
   function deleteCard(): void {
-    if (card.noteId !== undefined) onDeleteNote(artifact.artifactId, card.noteId);
+    if (card.noteId !== undefined)
+      actions.dispatch(build.deleteNote(artifact.artifactId, card.noteId));
   }
 </script>
 

@@ -27,8 +27,12 @@
     type SlotPick,
     type StatementCardInput,
   } from '@libcon/agent-peer';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onVote }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const notesDecl = $derived(
@@ -185,12 +189,14 @@
   function cast(card: StatementCardInput): void {
     if (votesId === undefined) return;
     if (takeBackLocked && myCardDots(card, view.myDots) > 0) return;
-    onVote({
-      artifactId: votesId,
-      forOwner: card.owner,
-      forId: card.artifactId,
-      noteFor: card.noteId,
-    });
+    actions.dispatch(
+      build.vote({
+        artifactId: votesId,
+        forOwner: card.owner,
+        forId: card.artifactId,
+        noteFor: card.noteId,
+      }),
+    );
   }
 
   /** Enter saves, Shift+Enter makes a new line: the same composer gesture as every board. */
@@ -209,7 +215,7 @@
     const full = slotFullText(typed, prefix);
     drafts[slot.id] = '';
     saved[slot.id] = true;
-    onSaveNote(notesId, full, undefined, undefined, { slot: slot.id });
+    actions.saveNote(notesId, full, undefined, undefined, { slot: slot.id });
   }
 
   /** Save an edit made on one of the author's own cards; the slot composer stays blank. */
@@ -218,7 +224,9 @@
     if (notesId === undefined) return;
     const text = editDraft.trim();
     if (text !== '' && text !== card.text) {
-      onEditNote(notesId, card.noteId, slotFullText(text, prefixFor(card.slot)));
+      actions.dispatch(
+        build.editNote(notesId, card.noteId, slotFullText(text, prefixFor(card.slot))),
+      );
     }
     editingNote = null;
     editDraft = '';
@@ -271,8 +279,7 @@
       prompt="Record the assembled sentence, changing no words"
       waiting="The facilitator is recording the driver sentence."
       saveLabel="Record driver sentence"
-      onSave={(text) => onSaveNote(facilitatorNote.artifactId, text)}
-      onEdit={(noteId, text) => onEditNote(facilitatorNote.artifactId, noteId, text)}
+      clearable={false}
     />
   {/if}
 

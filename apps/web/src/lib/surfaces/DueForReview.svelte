@@ -10,18 +10,16 @@
     requestRetire,
     reviewInputValue,
   } from './board-controls';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   interface Props {
     readonly reviews: readonly DueReviewView[];
-    readonly onSetBoardReview: (boardId: string, noteId: string, review: string | null) => void;
-    readonly onMarkBoardNote: (
-      boardId: string,
-      noteId: string,
-      status: 'addressed' | 'retired' | null,
-    ) => void;
   }
 
-  let { reviews, onSetBoardReview, onMarkBoardNote }: Props = $props();
+  let { reviews }: Props = $props();
 
   /** The new review date each due entry's form is set to, keyed by board id and note id. */
   let drafts = $state<Record<string, string>>({});
@@ -34,14 +32,14 @@
       boardControlKey(boardId, noteId),
       boardId,
       noteId,
-      (board, note, review) => onSetBoardReview(board, note, review),
+      (board, note, review) => actions.dispatch(build.setBoardReview(board, note, review)),
     );
   }
 
   function clickRetire(boardId: string, noteId: string): void {
     const result = requestRetire(pendingRetire, boardControlKey(boardId, noteId));
     pendingRetire = result.pending;
-    if (result.confirmed) onMarkBoardNote(boardId, noteId, 'retired');
+    if (result.confirmed) actions.dispatch(build.markBoardNote(boardId, noteId, 'retired'));
   }
 </script>
 

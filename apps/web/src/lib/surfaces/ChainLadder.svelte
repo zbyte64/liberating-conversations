@@ -21,8 +21,11 @@
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { briefly } from './template';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSaveNote }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   /** The self-attaching notes declaration this step draws. */
   const column = $derived(viewPrefs.column);
@@ -70,7 +73,7 @@
     const text = whyDraft.trim();
     if (text === '' || artifactId === undefined || whyFor === null) return;
     if (!canAttachAt(depth, maxDepth)) return;
-    onSaveNote(artifactId, text, whyFor);
+    actions.saveNote(artifactId, text, whyFor);
     whyFor = null;
     whyDraft = '';
   }
@@ -91,7 +94,7 @@
     event.preventDefault();
     const text = rootDraft.trim();
     if (text === '' || artifactId === undefined) return;
-    onSaveNote(artifactId, text);
+    actions.saveNote(artifactId, text);
     rootDraft = '';
   }
 

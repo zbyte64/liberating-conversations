@@ -2,20 +2,19 @@
   // Commitments carried in from an earlier run or a ledger file (ADR 0046). They sit in the side
   // boards drawer, beside the kept entries, so they are reachable on every step of the run.
   import type { OpenCommitmentView } from '@libcon/agent-peer';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   interface Props {
     readonly commitments: readonly OpenCommitmentView[];
     readonly ownPeerId: string;
     /** A facilitator may mark a carried commitment as well as its owner. */
     readonly canFacilitate: boolean;
-    readonly onMarkCommitment: (
-      stepId: string,
-      artifactId: string,
-      status: 'done' | 'dropped' | null,
-    ) => void;
   }
 
-  let { commitments, ownPeerId, canFacilitate, onMarkCommitment }: Props = $props();
+  let { commitments, ownPeerId, canFacilitate }: Props = $props();
 </script>
 
 {#if commitments.length > 0}
@@ -50,7 +49,10 @@
                   type="button"
                   class="btn btn-xs btn-ghost"
                   data-testid="commitment-reopen"
-                  onclick={() => onMarkCommitment(commitment.stepId, commitment.artifactId, null)}
+                  onclick={() =>
+                    actions.dispatch(
+                      build.markCommitment(commitment.stepId, commitment.artifactId, null),
+                    )}
                 >
                   Reopen
                 </button>
@@ -62,7 +64,10 @@
                 type="button"
                 class="btn btn-xs"
                 data-testid="commitment-done"
-                onclick={() => onMarkCommitment(commitment.stepId, commitment.artifactId, 'done')}
+                onclick={() =>
+                  actions.dispatch(
+                    build.markCommitment(commitment.stepId, commitment.artifactId, 'done'),
+                  )}
               >
                 Mark done
               </button>
@@ -71,7 +76,9 @@
                 class="btn btn-xs btn-ghost"
                 data-testid="commitment-drop"
                 onclick={() =>
-                  onMarkCommitment(commitment.stepId, commitment.artifactId, 'dropped')}
+                  actions.dispatch(
+                    build.markCommitment(commitment.stepId, commitment.artifactId, 'dropped'),
+                  )}
               >
                 Drop
               </button>

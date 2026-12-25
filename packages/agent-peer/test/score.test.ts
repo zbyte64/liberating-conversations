@@ -4,6 +4,7 @@
  * per-person answers, and the `score` step-contract inputs.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { redactForAgent, type LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -226,7 +227,7 @@ describe('score views and contract (ADR 0042)', () => {
   it('reveals an anonymous survey as spreads only, with no per-person values in views or snapshots', () => {
     const sessions = roomOf(['host', 'p1', 'p2', 'p3', 'agent']);
     const host = session(sessions, 'host');
-    host.startString(surveyString());
+    host.command(build.startString(surveyString()));
 
     const contract = stepContractOf(host.state, host.view());
     expect(contract.unsupported).toBeUndefined();
@@ -242,36 +243,48 @@ describe('score views and contract (ADR 0042)', () => {
       over: [],
     });
 
-    session(sessions, 'p1').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'green',
-    });
-    session(sessions, 'p2').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'amber',
-    });
-    session(sessions, 'p1').score({
-      artifactId: 'pulse',
-      question: 'support',
-      value: 'red',
-    });
-    session(sessions, 'p2').score({
-      artifactId: 'pulse',
-      question: 'support',
-      value: 'red',
-    });
-    session(sessions, 'p3').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'green',
-    });
-    session(sessions, 'p3').score({
-      artifactId: 'pulse',
-      question: 'support',
-      value: 'amber',
-    });
+    session(sessions, 'p1').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'green',
+      }),
+    );
+    session(sessions, 'p2').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'amber',
+      }),
+    );
+    session(sessions, 'p1').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'support',
+        value: 'red',
+      }),
+    );
+    session(sessions, 'p2').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'support',
+        value: 'red',
+      }),
+    );
+    session(sessions, 'p3').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'green',
+      }),
+    );
+    session(sessions, 'p3').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'support',
+        value: 'amber',
+      }),
+    );
 
     const before = host.view();
     expect(before.scores[0]).toMatchObject({
@@ -286,7 +299,7 @@ describe('score views and contract (ADR 0042)', () => {
       direction: 'green',
     });
 
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('read');
     const after = host.view();
     expect(after.scores[0]?.revealed).toBe(true);
@@ -316,17 +329,21 @@ describe('score views and contract (ADR 0042)', () => {
     const sessions = roomOf(['host', 'p1', 'p2']);
     const host = session(sessions, 'host');
     host.start('team-pulse');
-    session(sessions, 'p1').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'green',
-    });
-    session(sessions, 'p2').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'amber',
-    });
-    host.advance();
+    session(sessions, 'p1').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'green',
+      }),
+    );
+    session(sessions, 'p2').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'amber',
+      }),
+    );
+    host.command(build.advance());
     const direction = host.view().scores[0]?.items.find((item) => item.key === 'direction');
     expect(direction?.spreads[0]?.suppressed).toBe(true);
     expect(direction?.spreads[0]?.count).toBe(0);
@@ -343,7 +360,7 @@ describe('score views and contract (ADR 0042)', () => {
     expect(scoredHost.view().structureId).toBe('scored-options');
     session(scored, 'p1').saveNote('options', 'Ship');
     session(scored, 'p2').saveNote('options', 'Park');
-    scoredHost.advance();
+    scoredHost.command(build.advance());
     const card = (text: string): string => {
       const found = scoredHost
         .view()
@@ -352,19 +369,23 @@ describe('score views and contract (ADR 0042)', () => {
       return found.noteId;
     };
     const ship = card('Ship');
-    session(scored, 'p1').score({
-      artifactId: 'scores',
-      noteId: ship,
-      criterion: 'impact',
-      value: 5,
-    });
-    session(scored, 'p2').score({
-      artifactId: 'scores',
-      noteId: ship,
-      criterion: 'impact',
-      value: 4,
-    });
-    scoredHost.advance();
+    session(scored, 'p1').command(
+      build.score({
+        artifactId: 'scores',
+        noteId: ship,
+        criterion: 'impact',
+        value: 5,
+      }),
+    );
+    session(scored, 'p2').command(
+      build.score({
+        artifactId: 'scores',
+        noteId: ship,
+        criterion: 'impact',
+        value: 4,
+      }),
+    );
+    scoredHost.command(build.advance());
     expect(scoredHost.view().stepId).toBe('review');
     expect(scoredHost.view().scores[0]?.revealed).toBe(true);
     expect(scoredHost.view().scores[0]?.items[0]?.total).toBe(9);
@@ -377,22 +398,28 @@ describe('score views and contract (ADR 0042)', () => {
     const surveyHost = session(survey, 'host');
     surveyHost.start('team-pulse');
     expect(surveyHost.view().scores[0]?.anonymous).toBe(true);
-    session(survey, 'p1').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'green',
-    });
-    session(survey, 'p2').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'amber',
-    });
-    session(survey, 'p3').score({
-      artifactId: 'pulse',
-      question: 'direction',
-      value: 'amber',
-    });
-    surveyHost.advance();
+    session(survey, 'p1').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'green',
+      }),
+    );
+    session(survey, 'p2').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'amber',
+      }),
+    );
+    session(survey, 'p3').command(
+      build.score({
+        artifactId: 'pulse',
+        question: 'direction',
+        value: 'amber',
+      }),
+    );
+    surveyHost.command(build.advance());
     expect(surveyHost.view().stepId).toBe('read');
     const read = surveyHost.view().scores[0];
     expect(read?.revealed).toBe(true);
@@ -401,7 +428,7 @@ describe('score views and contract (ADR 0042)', () => {
       ['Amber', 2],
       ['Green', 1],
     ]);
-    surveyHost.finishStructure();
+    surveyHost.command(build.finishStructure());
     const summaryLines = surveyHost
       .view()
       .summary?.artifacts.flatMap((artifact) => artifact.items)
@@ -417,10 +444,10 @@ describe('score views and contract (ADR 0042)', () => {
   it('renders card scores as per-criterion spreads and orders by the total sort key only', () => {
     const sessions = roomOf(['host', 'p1', 'p2']);
     const host = session(sessions, 'host');
-    host.startString(scoringString());
+    host.command(build.startString(scoringString()));
     session(sessions, 'p1').saveNote('ideas', 'Ship');
     session(sessions, 'p2').saveNote('ideas', 'Park');
-    host.advance();
+    host.command(build.advance());
     const hostView = host.view();
     const ship = hostView.artifacts.find(
       (artifact) => artifact.noteId !== undefined && artifact.text === 'Ship',
@@ -448,18 +475,22 @@ describe('score views and contract (ADR 0042)', () => {
     });
 
     const score = (peer: string, noteId: string, impact: number, effort: number) => {
-      session(sessions, peer).score({
-        artifactId: 'scores',
-        noteId,
-        criterion: 'impact',
-        value: impact,
-      });
-      session(sessions, peer).score({
-        artifactId: 'scores',
-        noteId,
-        criterion: 'effort',
-        value: effort,
-      });
+      session(sessions, peer).command(
+        build.score({
+          artifactId: 'scores',
+          noteId,
+          criterion: 'impact',
+          value: impact,
+        }),
+      );
+      session(sessions, peer).command(
+        build.score({
+          artifactId: 'scores',
+          noteId,
+          criterion: 'effort',
+          value: effort,
+        }),
+      );
     };
     score('p1', ship, 5, 1);
     score('p2', ship, 4, 2);
@@ -472,7 +503,7 @@ describe('score views and contract (ADR 0042)', () => {
         .scores[0]?.items.find((item) => item.key === ship)?.spreads,
     ).toEqual([]);
 
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('review');
     const view = host.view().scores[0];
     expect(view?.revealed).toBe(true);

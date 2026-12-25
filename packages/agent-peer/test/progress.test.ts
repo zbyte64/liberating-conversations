@@ -4,6 +4,7 @@
  * the step is agents-excluded.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { invitedPeerId, seatHash, type LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -69,7 +70,7 @@ describe('progressOf', () => {
     const host = hostSession();
     host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
     host.admitPeer('claude', 'Claude', ['observe', 'contribute'], { agent: true });
-    host.startString(excludedPlan());
+    host.command(build.startString(excludedPlan()));
     host.command({
       type: 'postNote',
       artifactId: 'ideas',
@@ -113,7 +114,7 @@ describe('progressOf', () => {
   it('marks an invited, not yet joined member as invited and absent', () => {
     const host = hostSession();
     host.command({ type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) });
-    host.startString(excludedPlan());
+    host.command(build.startString(excludedPlan()));
     const progress: StepProgress = progressOf(host.state, host.view());
     const invited = progress.members.find((member) => member.name === 'New Person');
     expect(invited).toMatchObject({
@@ -130,7 +131,7 @@ describe('progressOf', () => {
     const host = hostSession();
     const seat = seatHash('cd'.repeat(32));
     const guest = invitedPeerId(seat);
-    host.startString(excludedPlan());
+    host.command(build.startString(excludedPlan()));
     host.command({
       type: 'inviteGuest',
       name: 'Outside',

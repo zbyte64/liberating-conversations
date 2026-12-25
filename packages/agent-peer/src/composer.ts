@@ -1,4 +1,4 @@
-import type { ArtifactView } from './flow-session.js';
+import type { ArtifactView } from './view/types.js';
 
 /**
  * The cards an `attachTo` notes artifact can hang on in the running step: the live cards of

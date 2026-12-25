@@ -4,6 +4,7 @@
  * read-only with copy naming who writes it until the holder answers.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { FlowTransport, LsStringPlan } from '@libcon/engine';
 import { SELECTION_RULE } from '@libcon/engine';
@@ -182,11 +183,11 @@ function nominated(
     return found;
   };
   const host = session('host');
-  host.startString(planOf(purpose, visibility));
+  host.command(build.startString(planOf(purpose, visibility)));
   host.saveNote('role', 'Chair for three months');
-  session('p1').setCell('nominations', 'p1', 'nominee', 'p2');
-  session('p2').setCell('nominations', 'p2', 'nominee', 'p2');
-  host.advance();
+  session('p1').command(build.setCell('nominations', 'p1', 'nominee', 'p2'));
+  session('p2').command(build.setCell('nominations', 'p2', 'nominee', 'p2'));
+  host.command(build.advance());
   const roleCard = host.state.artifacts.find(
     (artifact) => artifact.stepId === 'answer' && artifact.artifactId === 'role' && artifact.noteId,
   );
@@ -214,9 +215,9 @@ describe('selection view (ADR 0050)', () => {
     expect(consentForP2?.hidden).toBe(true);
     expect(consentForP2?.readOnly).toBe(true);
 
-    session('p1').choose('consent', roleCard, 'agree');
+    session('p1').command(build.choose('consent', roleCard, 'agree'));
     expect(session('p1').view().refusal).toBe('');
-    session('p2').choose('consent', roleCard, 'agree');
+    session('p2').command(build.choose('consent', roleCard, 'agree'));
     expect(session('p2').view().refusal).toBe('missing-capability');
   });
 
@@ -232,9 +233,9 @@ describe('selection view (ADR 0050)', () => {
     expect(p1Choice).toMatchObject({ readOnly: true, writer: 'role' });
     expect(p2Choice?.readOnly).toBeUndefined();
 
-    session('p1').choose('answer', roleCard, 'accept');
+    session('p1').command(build.choose('answer', roleCard, 'accept'));
     expect(session('p1').view().refusal).toBe('missing-capability');
-    session('p2').choose('answer', roleCard, 'accept');
+    session('p2').command(build.choose('answer', roleCard, 'accept'));
     const card = session('p2')
       .view()
       .choices.find((choice) => choice.artifactId === 'answer')

@@ -4,6 +4,10 @@
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { PERMISSION_WORDS, permissionWords } from '#lib/room/permission-words';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * Who is in the room, with the host's permission controls. Shown before the session starts
@@ -15,12 +19,9 @@
     readonly roster: FlowView['roster'];
     readonly canHost: boolean;
     readonly ownPeerId: string;
-    readonly onGrant: (peer: string, capabilities: readonly string[]) => void;
-    readonly onRevoke: (peer: string, capabilities: readonly string[]) => void;
-    readonly onKick: (peer: string) => void;
   }
 
-  let { roster, canHost, ownPeerId, onGrant, onRevoke, onKick }: Props = $props();
+  let { roster, canHost, ownPeerId }: Props = $props();
 
   const others = $derived(roster.filter((member) => member.peer !== ownPeerId));
   const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer, roster)] ?? NOTE_COLORS[0];
@@ -89,11 +90,11 @@
                     onchange={(event) => {
                       if (event.currentTarget.checked) {
                         if (capability === 'relay') relayWarned = member.peer;
-                        onGrant(member.peer, [capability]);
+                        actions.dispatch(build.grant(member.peer, [capability]));
                       } else {
                         if (relayWarned === member.peer && capability === 'relay')
                           relayWarned = null;
-                        onRevoke(member.peer, [capability]);
+                        actions.dispatch(build.revoke(member.peer, [capability]));
                       }
                     }}
                   />
@@ -116,7 +117,7 @@
                 type="button"
                 class="btn btn-sm btn-outline"
                 data-testid="revoke-all"
-                onclick={() => onRevoke(member.peer, member.capabilities)}
+                onclick={() => actions.dispatch(build.revoke(member.peer, member.capabilities))}
               >
                 Take back all permissions
               </button>
@@ -143,7 +144,7 @@
                   data-testid="kick-confirm"
                   onclick={() => {
                     confirming = null;
-                    onKick(member.peer);
+                    actions.dispatch(build.kick(member.peer));
                   }}
                 >
                   Remove {member.name}

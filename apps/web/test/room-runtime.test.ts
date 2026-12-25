@@ -11,6 +11,7 @@
  * state (phase, own socket, roster) and its transport (the sealed `app` channel).
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { applyEvent, createSession, RESILIENCE_TIMING, seatHash } from '@libcon/engine';
 import { generateRoomKey } from '@libcon/protocol';
@@ -22,12 +23,10 @@ import {
   bannerFor,
   flowLinkFor,
   hostFromElection,
-  ownerAwayText,
   presenceOf,
   readRejoinContext,
   resumeSeatOf,
   returningHostAction,
-  ownRoleTitle,
   roleOf,
   roleFor,
   roleView,
@@ -37,6 +36,7 @@ import {
   type RuntimeRoom,
   type RuntimeStores,
 } from '../src/lib/room-runtime.js';
+import { ownerAwayText, ownRoleTitle } from '../src/lib/room-screen/labels.js';
 import { memoryOwnerStateStore } from '../src/lib/owner-state.js';
 import { memorySessionStore, tokenKey, type RejoinToken } from '../src/lib/rejoin.js';
 import type { RoomState } from '../src/lib/room-session.js';
@@ -808,7 +808,7 @@ describe('rejoin and the degradation banner', () => {
     wire.sessions.set('h1', host.flow);
     // The host's own socket is in the session at once, so its token is confirmed and kept.
     expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"h1"');
-    host.flow.startString(planForStructure('1-2-4-all'));
+    host.flow.command(build.startString(planForStructure('1-2-4-all')));
     host.flow.saveNote('notes', 'Hosty’s saved card');
     for (let attempt = 0; attempt < 20 && !ownerStore.records.has('r1'); attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -865,7 +865,7 @@ describe('rejoin and the degradation banner', () => {
     // Only now that the session lists the new socket is the browser's token updated.
     expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"h9"');
     // End the session: the saved copy goes with it.
-    reloaded.flow.finishStructure();
+    reloaded.flow.command(build.finishStructure());
     for (let attempt = 0; attempt < 20 && ownerStore.records.has('r1'); attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -983,7 +983,7 @@ describe('rejoin and the degradation banner', () => {
       stores: stores(),
     });
     expect(attached.flow).toBeInstanceOf(ResilientFlow);
-    attached.flow.startString(planForStructure('1-2-4-all'));
+    attached.flow.command(build.startString(planForStructure('1-2-4-all')));
     expect(attached.flow.view().started).toBe(true);
     attached.flow.close();
   });

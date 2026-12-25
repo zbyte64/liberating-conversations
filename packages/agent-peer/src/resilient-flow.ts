@@ -35,6 +35,7 @@ import {
   rankDeputies,
   redactForAgent,
   redactStateForViewer,
+  build,
   snapshotOf,
   type Command,
   type FlowHost,
@@ -43,20 +44,17 @@ import {
   type NoteOrigin,
   type PeerLivenessView,
   type ProcessChangeKind,
-  type ProcessChangeOption,
-  type PromptAnswer,
   type ResilienceLink,
   type PromotionInfo,
-  type ScoreValue,
   type SequencedEvent,
   type SessionState,
-  type StepRef,
   seatHash,
   seatSecretFromBytes,
 } from '@libcon/engine';
 
 import { trace } from './diagnostics.js';
-import { changeNextCommand, FLOW_TOPIC, FlowSession, type FlowView } from './flow-session.js';
+import { changeNextCommand, FLOW_TOPIC, FlowSession } from './flow-session.js';
+import type { FlowView } from './view/types.js';
 
 /** The room's flow bodies travel on the `flow` topic (the page's `onApp`). */
 export { FLOW_TOPIC, FlowSession };
@@ -1159,18 +1157,8 @@ export class ResilientFlow {
   }
 
   start(structureId: string, plan?: LsStringPlan, ledger?: Ledger): void {
-    if (plan) this.inner.startString(plan, ledger);
+    if (plan) this.command(build.startString(plan, ledger));
     else this.inner.start(structureId, ledger);
-  }
-
-  /**
-   * Start a string. The state host starts it on its own engine; a participant sends the start
-   * to the host like every other command (the plans travel with it). The one path matters:
-   * the host's engine is the only place a session can be started, and it is reached through
-   * {@link command}, which runs it here or sends it.
-   */
-  startString(plan: LsStringPlan, ledger?: Ledger): void {
-    this.command({ type: 'start', string: plan, ...(ledger !== undefined ? { ledger } : {}) });
   }
 
   /** The seat secret this session holds; the page keeps it so a reload can prove the seat. */
@@ -1200,28 +1188,6 @@ export class ResilientFlow {
   /** The state host drops a knock its door already answered (the room's own authority). */
   dropKnock(peer: string): void {
     this.inner.dropKnock(peer);
-  }
-
-  advance(from?: StepRef): void {
-    this.command(from ? { type: 'advanceStep', from } : { type: 'advanceStep' });
-  }
-
-  finishStructure(): void {
-    this.command({ type: 'finishStructure' });
-  }
-
-  /** Start the next run of a string with cadence (facilitator, `startNextRun`, ADR 0048). */
-  startNextRun(): void {
-    this.command({ type: 'startNextRun' });
-  }
-
-  /** Name this run's asker (facilitator, `setAsker`, ADR 0048). */
-  setAsker(peer: string): void {
-    this.command({ type: 'setAsker', peer });
-  }
-
-  nextStructure(): void {
-    this.command({ type: 'nextStructure' });
   }
 
   /** On a summary screen, run `structureId` next instead (`changeNext`). */
@@ -1266,67 +1232,6 @@ export class ResilientFlow {
     });
   }
 
-  /** Answer agree, not yet or object to an open process change; null clears this person's answer. */
-  answerProcessChange(changeId: string, option: ProcessChangeOption | null): void {
-    this.command({ type: 'answerProcessChange', changeId, option });
-  }
-
-  /** Withdraw one's own open process change. */
-  withdrawProcessChange(changeId: string): void {
-    this.command({ type: 'withdrawProcessChange', changeId });
-  }
-
-  startTimer(): void {
-    this.command({ type: 'startTimer' });
-  }
-
-  pauseTimer(): void {
-    this.command({ type: 'pauseTimer' });
-  }
-
-  resumeTimer(): void {
-    this.command({ type: 'resumeTimer' });
-  }
-
-  extendTimer(byMs = 60_000): void {
-    this.command({ type: 'extendTimer', byMs });
-  }
-
-  skipTimer(): void {
-    this.command({ type: 'skipTimer' });
-  }
-
-  /** Start a spoken round (facilitate, ADR 0052). */
-  startTurnRound(
-    options: { readonly seconds?: number | null; readonly noPass?: boolean } = {},
-  ): void {
-    this.command({
-      type: 'startTurnRound',
-      ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
-      ...(options.noPass !== undefined ? { noPass: options.noPass } : {}),
-    });
-  }
-
-  /** End this person's turn, or a facilitator's advance past a silent speaker. */
-  endTurn(): void {
-    this.command({ type: 'endTurn' });
-  }
-
-  /** Pass this person's own turn; refused in a no-pass round. */
-  passTurn(): void {
-    this.command({ type: 'passTurn' });
-  }
-
-  /** Stop the running spoken round (facilitate, ADR 0052). */
-  stopTurnRound(): void {
-    this.command({ type: 'stopTurnRound' });
-  }
-
-  /** Set or clear the running round's per-speaker seconds (facilitate, ADR 0052). */
-  setTurnSeconds(seconds: number | null): void {
-    this.command({ type: 'setTurnSeconds', seconds });
-  }
-
   /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */
   get preferredInk(): number | null {
     return this.inner.preferredInk;
@@ -1358,333 +1263,6 @@ export class ResilientFlow {
     } = {},
   ): void {
     this.inner.saveNote(artifactId, text, attachedTo, broughtFrom, options);
-  }
-
-  /** Edit one of this person's own cards in place; its identity and place stay. */
-  editNote(
-    artifactId: string,
-    noteId: string,
-    text: string,
-    attachedTo?: string,
-    options: {
-      readonly review?: string | null;
-      readonly driver?: string | null;
-      readonly rule?: 'lazy-consent' | null;
-    } = {},
-  ): void {
-    this.command({
-      type: 'editNote',
-      artifactId,
-      noteId,
-      text,
-      ...(attachedTo !== undefined ? { attachedTo } : {}),
-      ...(options.review !== undefined ? { review: options.review } : {}),
-      ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      ...(options.rule !== undefined ? { rule: options.rule } : {}),
-    });
-  }
-
-  /** Confirm an amended proposal's current text (proposer's two-sided confirmation). */
-  confirmProposal(artifactId: string, noteId: string, relayFor?: string): void {
-    this.command({
-      type: 'confirmProposal',
-      artifactId,
-      noteId,
-      ...(relayFor !== undefined ? { relayFor } : {}),
-    });
-  }
-
-  /** Record the agreed proposals as decisions (facilitate; idempotent). */
-  recordDecisions(proposals: string, boardId?: string): void {
-    this.command({
-      type: 'recordDecisions',
-      proposals,
-      ...(boardId !== undefined ? { boardId } : {}),
-    });
-  }
-
-  /**
-   * Set a note card to an ink (0–5): one's own card, or any card as a facilitator; `null`
-   * returns it to its author's own ink.
-   */
-  colorNote(artifactId: string, noteId: string, ink: number | null): void {
-    this.command({ type: 'colorNote', artifactId, noteId, ink });
-  }
-
-  /** Move one of this person's own cards on its board: a position (0–1), a zone, or both. */
-  moveNote(artifactId: string, noteId: string, x?: number, y?: number, zone?: string): void {
-    this.command({
-      type: 'moveNote',
-      artifactId,
-      noteId,
-      ...(x !== undefined ? { x } : {}),
-      ...(y !== undefined ? { y } : {}),
-      ...(zone !== undefined ? { zone } : {}),
-    });
-  }
-
-  /** Tear one of this person's own cards off the board. */
-  deleteNote(artifactId: string, noteId: string): void {
-    this.command({ type: 'deleteNote', artifactId, noteId });
-  }
-
-  /** Take one presenter's station card down so they listen (a facilitator, before the walk). */
-  makeListener(artifactId: string, noteId: string): void {
-    this.command({ type: 'makeListener', artifactId, noteId });
-  }
-
-  /** Set one card's status (`markNote`), or clear it with `null`; a reason goes with a status. */
-  markNote(artifactId: string, noteId: string, status: string | null, reason?: string): void {
-    this.command({
-      type: 'markNote',
-      artifactId,
-      noteId,
-      status,
-      ...(reason !== undefined ? { reason } : {}),
-    });
-  }
-  /** Choose a round's spotlight: its client (`null` clears it) and up to three consultants. */
-  spotlight(
-    round: number,
-    change: { readonly client?: string | null; readonly consultants?: readonly string[] },
-  ): void {
-    this.command({
-      type: 'spotlight',
-      round,
-      ...(change.client !== undefined ? { client: change.client } : {}),
-      ...(change.consultants !== undefined ? { consultants: [...change.consultants] } : {}),
-    });
-  }
-
-  /** Reveal a held artifact's values to the room (a facilitator's action). */
-  release(artifactId: string, stepId?: string): void {
-    this.command({ type: 'release', artifactId, ...(stepId !== undefined ? { stepId } : {}) });
-  }
-
-  /** Mark this person done with the current async step's gate (or no longer done). */
-  markDone(done: boolean, stepId?: string, relayFor?: string): void {
-    this.command({
-      type: 'markDone',
-      done,
-      ...(stepId !== undefined ? { stepId } : {}),
-      ...(relayFor !== undefined ? { relayFor } : {}),
-    });
-  }
-
-  /**
-   * Close an async step's gate by hand, or one cohort node inside a span (`facilitate`).
-   * The step stays until advanced.
-   */
-  closeGate(nodeId?: string, stepId?: string): void {
-    this.command({
-      type: 'closeGate',
-      ...(nodeId !== undefined ? { nodeId } : {}),
-      ...(stepId !== undefined ? { stepId } : {}),
-    });
-  }
-
-  /** Flag one entry of this person's own list ("control", "share"). */
-  flagEntry(artifactId: string, entry: string, tags: readonly string[]): void {
-    this.command({ type: 'flagEntry', artifactId, entry, tags: [...tags] });
-  }
-
-  /** Give an admitted peer scopes (`host:grant`); the engine refuses what you do not hold. */
-  grant(peer: string, capabilities: readonly string[]): void {
-    this.command({ type: 'grant', peer, capabilities: [...capabilities] });
-  }
-
-  /** Take scopes back (`host:grant`); revocation is immediate on every replica. */
-  revoke(peer: string, capabilities: readonly string[]): void {
-    this.command({ type: 'revoke', peer, capabilities: [...capabilities] });
-  }
-
-  /** Remove somebody from the session (`host:kick`): the engine bans the peer for the room. */
-  kick(peer: string): void {
-    this.command({ type: 'kick', peer });
-  }
-
-  /**
-   * Give, change or withdraw this person's one-tap answer on the running step's prompt card
-   * (ADR 0056): `target` is `'step'` or `'zone:<zoneId>'`; `null` withdraws.
-   */
-  answerPrompt(target: string, answer: PromptAnswer | null): void {
-    this.command({ type: 'answerPrompt', target, answer });
-  }
-
-  /** One dot for somebody's entry or note card (`vote`), or the same command to take it back. */
-  vote(options: {
-    readonly artifactId: string;
-    readonly forOwner: string;
-    readonly forId: string;
-    readonly noteFor?: string;
-    readonly side?: 'yes' | 'no';
-    readonly allocation?: number;
-    readonly relayFor?: string;
-  }): void {
-    this.command({ type: 'vote', side: 'yes', ...options });
-  }
-
-  /** One score for a routed card (`rate`), 1 to 5. A later score in the same round replaces it. */
-  rate(options: {
-    readonly artifactId: string;
-    readonly noteId: string;
-    readonly score: number;
-  }): void {
-    this.command({ type: 'rate', ...options });
-  }
-
-  /** Score one card on one criterion, or answer one survey question (ADR 0042). */
-  score(options: {
-    readonly artifactId: string;
-    readonly noteId?: string;
-    readonly criterion?: string;
-    readonly question?: string;
-    readonly value: ScoreValue;
-    readonly relayFor?: string;
-  }): void {
-    this.command({
-      type: 'score',
-      artifactId: options.artifactId,
-      ...(options.noteId !== undefined ? { noteId: options.noteId } : {}),
-      ...(options.criterion !== undefined ? { criterion: options.criterion } : {}),
-      ...(options.question !== undefined ? { question: options.question } : {}),
-      value: options.value,
-      ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
-    });
-  }
-
-  /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
-  choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): void {
-    this.command({
-      type: 'choose',
-      artifactId,
-      noteId,
-      option,
-      ...(relayFor !== undefined ? { relayFor } : {}),
-    });
-  }
-
-  /** Place one card on some of a `placement` artifact's axes, or lift it with `null`. */
-  placeCard(
-    artifactId: string,
-    noteId: string,
-    values: Readonly<Record<string, number>> | null,
-    relayFor?: string,
-  ): void {
-    this.command({
-      type: 'placeCard',
-      artifactId,
-      noteId,
-      values: values === null ? null : { ...values },
-      ...(relayFor !== undefined ? { relayFor } : {}),
-    });
-  }
-
-  /** Set or clear one cell of a `grid` artifact (`setCell`), or relay a member's cell. */
-  setCell(
-    artifactId: string,
-    row: string,
-    column: string,
-    value: boolean | number | string | null,
-    relayFor?: string,
-  ): void {
-    this.command({
-      type: 'setCell',
-      artifactId,
-      row,
-      column,
-      value,
-      ...(relayFor !== undefined ? { relayFor } : {}),
-    });
-  }
-
-  /** Join or leave a joinable commitment as a helper; `owner` names whose promise it is. */
-  joinCommitment(options: {
-    readonly artifactId: string;
-    readonly owner: string;
-    readonly join: boolean;
-    readonly stepId?: string;
-    readonly relayFor?: string;
-  }): void {
-    this.command({ type: 'joinCommitment', ...options });
-  }
-
-  /** Take a free seat in an open-seat step (`roles.pick: 'open'`). */
-  takeSeat(): void {
-    this.command({ type: 'takeSeat' });
-  }
-
-  /** Leave an open seat; a facilitator may name `peer` to free somebody else's seat. */
-  leaveSeat(peer?: string): void {
-    this.command(peer === undefined ? { type: 'leaveSeat' } : { type: 'leaveSeat', peer });
-  }
-
-  /** Write a note on one string-level side board, optionally with a review date (ADR 0051). */
-  postBoardNote(boardId: string, text: string, review?: string): void {
-    this.command({
-      type: 'postBoardNote',
-      boardId,
-      text,
-      ...(review !== undefined ? { review } : {}),
-    });
-  }
-
-  /** Edit one of this person's own notes on a side board. */
-  editBoardNote(boardId: string, noteId: string, text: string): void {
-    this.command({ type: 'editBoardNote', boardId, noteId, text });
-  }
-
-  /** Tear off one of this person's own notes on a side board. */
-  deleteBoardNote(boardId: string, noteId: string): void {
-    this.command({ type: 'deleteBoardNote', boardId, noteId });
-  }
-
-  /**
-   * Mark a side-board note `addressed` or `retired`, or clear the mark with `null` (anyone
-   * admitted; ADR 0035 §5, ADR 0051).
-   */
-  markBoardNote(boardId: string, noteId: string, status: 'addressed' | 'retired' | null): void {
-    this.command({ type: 'markBoardNote', boardId, noteId, status });
-  }
-
-  /** Set or clear a side-board note's review date (ADR 0051). */
-  setBoardReview(boardId: string, noteId: string, review: string | null): void {
-    this.command({ type: 'setBoardReview', boardId, noteId, review });
-  }
-
-  /** Place a side-board note in one of its board's zones, or clear it with null (ADR 0051). */
-  moveBoardNote(boardId: string, noteId: string, zone: string | null): void {
-    this.command({ type: 'moveBoardNote', boardId, noteId, zone });
-  }
-
-  /** Keep or unkeep this person's own entry on a ledger board (ADR 0046). */
-  keepBoardNote(boardId: string, noteId: string, keep: boolean): void {
-    this.command({ type: 'keepBoardNote', boardId, noteId, keep });
-  }
-
-  /** Mark a commitment done or dropped, or clear it back to open (ADR 0046). */
-  markCommitment(stepId: string, artifactId: string, status: 'done' | 'dropped' | null): void {
-    this.command({ type: 'markCommitment', stepId, artifactId, status });
-  }
-
-  /** This person's place on one axis of a position artifact (`setPosition`), 0–1. */
-  setPosition(artifactId: string, axis: string, value: number): void {
-    this.command({ type: 'setPosition', artifactId, axis, value });
-  }
-
-  /** Join two cards of a links artifact with one of its relations (`link`). */
-  link(artifactId: string, from: string, to: string, relation: string): void {
-    this.command({ type: 'link', artifactId, from, to, relation });
-  }
-
-  /** Add one stroke or stamp (a drawing mark, contract §2.4) to this person's drawing. */
-  draw(artifactId: string, mark: string): void {
-    this.command({ type: 'draw', artifactId, mark });
-  }
-
-  /** Remove this person's last mark from their drawing (`undoMark`). */
-  undoMark(artifactId: string): void {
-    this.command({ type: 'undoMark', artifactId });
   }
 
   // ------------------------------------------------------------------ inbound
@@ -1852,6 +1430,7 @@ export class ResilientFlow {
 
   /** The view the page renders: the host's own engine view, or the participant replica's. */
   #announce(): void {
+    this.inner.refreshRefusal();
     const view = this.inner.view();
     if (this.#host) this.#captureStep(this.#host.state);
     for (const listener of this.#listeners) listener(view);

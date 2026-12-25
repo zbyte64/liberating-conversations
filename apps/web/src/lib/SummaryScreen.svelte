@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { FlowView, SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
-  import type { CadenceStatus } from '@libcon/engine';
+  import { build, type CadenceStatus } from '@libcon/engine';
   import { ChevronRight } from '@lucide/svelte';
   import CategoryGlyph from '#lib/CategoryGlyph.svelte';
   import { categoryOf, firstOccurrences } from '#lib/categories';
@@ -14,6 +14,9 @@
   import { formatDuration, nextSuggestions, palette, type PaletteEntry } from '#lib/builder';
   import { longPressTip } from '#lib/ui/tip';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   // The screen shown between two structures of an LS string (ROADMAP Phase 3, bullet 5).
   //
@@ -35,40 +38,21 @@
     /** The room's replicated roster, for the author inks. */
     readonly roster?: readonly InkMember[];
     readonly canFacilitate: boolean;
-    readonly onNext: () => void;
-    readonly onChangeNext: (structureId: string) => void;
     /** The string's cadence and current run, when the string repeats (ADR 0048). */
     readonly cadence?: CadenceStatus | null;
-    /** Start the next run of a cadence string (facilitator). */
-    readonly onStartNextRun?: () => void;
     /** The expansion proposal open on this summary, when there is one (ADR 0053). */
     readonly proposals?: FlowView['proposals'];
     /** True when this person holds `design` and may accept or object to the expansion. */
     readonly canDecideProposal?: boolean;
-    /** Accept or object to the expansion proposal (facilitator). */
-    readonly onDecideProposal?: (
-      type: 'acceptProposal' | 'rejectProposal',
-      proposalId: string,
-    ) => void;
-    /** Answer the expansion proposal as this person (ADR 0053). */
-    readonly onAnswerExpansion?: (
-      proposalId: string,
-      option: 'agree' | 'not-yet' | 'object' | null,
-    ) => void;
   }
 
   let {
     summary,
     roster,
     canFacilitate,
-    onNext,
-    onChangeNext,
     cadence = null,
-    onStartNextRun,
     proposals = [],
     canDecideProposal = false,
-    onDecideProposal,
-    onAnswerExpansion,
   }: Props = $props();
 
   let pickerOpen = $state(false);
@@ -135,7 +119,7 @@
 
   async function pick(structureId: string): Promise<void> {
     pickerOpen = false;
-    onChangeNext(structureId);
+    actions.changeNext(structureId);
     await tick();
     pickerTrigger?.focus();
   }
@@ -372,14 +356,20 @@
   {/snippet}
 
   {#snippet expansionPanel()}
-    {#if proposals.length > 0 && onDecideProposal}
+    {#if proposals.length > 0}
       <div class="flex flex-col gap-2" data-testid="summary-expansion">
         <Proposals
           {proposals}
           current={null}
           canDecide={canDecideProposal}
-          onDecide={onDecideProposal}
-          {...onAnswerExpansion !== undefined ? { onAnswer: onAnswerExpansion } : {}}
+          onDecide={(type, proposalId) =>
+            actions.dispatch(
+              type === 'acceptProposal'
+                ? build.acceptProposal(proposalId)
+                : build.rejectProposal(proposalId),
+            )}
+          onAnswer={(proposalId, option) =>
+            actions.dispatch(build.answerExpansion(proposalId, option))}
         />
       </div>
     {/if}
@@ -409,12 +399,12 @@
             Download this run before you start the next one. Kept entries and open commitments carry
             over; everything else stays in this export.
           </p>
-          {#if canFacilitate && onStartNextRun}
+          {#if canFacilitate}
             <button
               type="button"
               class="btn btn-primary btn-lg self-start"
               data-testid="start-next-run"
-              onclick={onStartNextRun}
+              onclick={() => actions.dispatch(build.startNextRun())}
             >
               Start run {cadence.run + 1} now
               <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -499,7 +489,7 @@
           class="btn btn-primary btn-lg"
           data-testid="next-structure"
           disabled={summary.nextBlocked !== undefined}
-          onclick={onNext}
+          onclick={() => actions.dispatch(build.nextStructure())}
         >
           Go on to the next structure
           <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />

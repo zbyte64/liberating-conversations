@@ -4,6 +4,7 @@
  * counts and no content, and the contract/progress projections follow the viewer's node.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { LsStringPlan } from '@libcon/engine';
 import { parseLsString } from '@libcon/structures';
@@ -103,11 +104,11 @@ describe('cohort tempo overrides in planForString', () => {
 describe('cohort spans through a FlowSession', () => {
   it('gives two people different steps, names whom a closed node waits for, and refuses its writes', () => {
     const { sessions, host, humans } = cohortRoom(7);
-    host.startString(cohortString());
+    host.command(build.startString(cohortString()));
     const span = host.state.cohorts;
     if (span === null) throw new Error('span did not open');
     for (const peer of humans) session(sessions, peer).saveNote('notes', `${peer} solo secret`);
-    for (const peer of humans) session(sessions, peer).markDone(true);
+    for (const peer of humans) session(sessions, peer).command(build.markDone(true));
 
     const pairs = span.nodes.filter((node) => node.stepIndex === 1);
     const foursome = span.nodes.find((node) => node.stepIndex === 2 && node.inputs.length === 2);
@@ -119,7 +120,7 @@ describe('cohort spans through a FlowSession', () => {
       throw new Error('pairs missing');
     }
 
-    for (const peer of pairA.members) session(sessions, peer).markDone(true);
+    for (const peer of pairA.members) session(sessions, peer).command(build.markDone(true));
     const a = pairA.members[0] as string;
     const aView = session(sessions, a).view();
     expect(aView.stepId).toBe('pairs');
@@ -146,7 +147,7 @@ describe('cohort spans through a FlowSession', () => {
     );
 
     // Pair B closes too: its foursome opens for pair A while pair C stays on pairs.
-    for (const peer of pairB.members) session(sessions, peer).markDone(true);
+    for (const peer of pairB.members) session(sessions, peer).command(build.markDone(true));
     const fourView = session(sessions, a).view();
     expect(fourView.stepId).toBe('foursomes');
     expect(fourView.stepIndex).toBe(2);
@@ -172,13 +173,13 @@ describe('cohort spans through a FlowSession', () => {
   it('names the other open peers when the closed node is on the last level', () => {
     // With 4 people foursomes is skipped: pairs is the span's last level, so pair A waits on B.
     const { sessions, host, humans } = cohortRoom(3);
-    host.startString(cohortString());
-    for (const peer of humans) session(sessions, peer).markDone(true);
+    host.command(build.startString(cohortString()));
+    for (const peer of humans) session(sessions, peer).command(build.markDone(true));
     const pairs = host.state.cohorts?.nodes.filter((node) => node.stepIndex === 1) ?? [];
     expect(pairs).toHaveLength(2);
     const [first, second] = pairs;
     if (first === undefined || second === undefined) throw new Error('pairs missing');
-    for (const peer of first.members) session(sessions, peer).markDone(true);
+    for (const peer of first.members) session(sessions, peer).command(build.markDone(true));
     const a = first.members[0] as string;
     const waiting = session(sessions, a).view();
     expect(waiting.stepId).toBe('pairs');
@@ -187,14 +188,14 @@ describe('cohort spans through a FlowSession', () => {
     session(sessions, a).saveNote('notes', 'late in a closed last-level pair');
     expect(session(sessions, a).view().refusal).toBe('gate-closed');
 
-    for (const peer of second.members) session(sessions, peer).markDone(true);
+    for (const peer of second.members) session(sessions, peer).command(build.markDone(true));
     expect(session(sessions, a).view().stepId).toBe('all');
     expect(session(sessions, a).view().cohort).toBeNull();
   });
 
   it('gives an agent the span overview with counts and no content', () => {
     const { sessions, host, humans, agent } = cohortRoom(7);
-    host.startString(cohortString());
+    host.command(build.startString(cohortString()));
     for (const peer of humans) session(sessions, peer).saveNote('notes', `${peer} secret solo`);
 
     const view = agent.view();

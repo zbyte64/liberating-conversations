@@ -8,6 +8,7 @@
  * reconnect comes back as the same person.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { AGENT_TOPIC, FLOW_TOPIC, ResilientFlow, planForStructure } from '@libcon/agent-peer';
 import { DEFAULT_MEMBER_CAPABILITIES, invitedPeerId, seatHash } from '@libcon/engine';
@@ -121,7 +122,7 @@ describe('a guest bridge peer', () => {
       expect(me?.capabilities).toEqual(['observe', 'contribute', 'organize']);
 
       // The agent cannot write in an excluded step, and can write in the shared harvest.
-      host.flow.startString(planForStructure('1-2-4-all'));
+      host.flow.command(build.startString(planForStructure('1-2-4-all')));
       await peer.waitFor(() => peer.view.stepId === 'solo');
       expect(peer.view.stepId).toBe('solo');
       const excluded = await peer.command({ type: 'postNote', artifactId: 'notes', text: 'no' });
@@ -282,7 +283,7 @@ describe('the facilitator ↔ agent channel', () => {
       host.flow.admitPeer(peer.peerId, 'Claude');
       await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
       const waiting = peer.waitForInstructions(30_000);
-      host.flow.kick(peer.peerId);
+      host.flow.command(build.kick(peer.peerId));
       await expect(waiting).rejects.toThrow(/removed this agent/);
       await expect(peer.replyToFacilitators('Still here?')).rejects.toThrow(/removed this agent/);
     } finally {
@@ -305,7 +306,7 @@ describe('the facilitator ↔ agent channel', () => {
       await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
       host.flow.admitPeer(peer.peerId, 'Claude');
       await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
-      host.flow.startString(planForStructure('1-2-4-all'));
+      host.flow.command(build.startString(planForStructure('1-2-4-all')));
       await peer.waitFor(() => peer.view.stepId === 'solo');
       host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept from the agent' });
       await peer.waitFor(() =>
@@ -314,7 +315,7 @@ describe('the facilitator ↔ agent channel', () => {
       expect(peer.view.artifacts.some((artifact) => artifact.text === 'kept from the agent')).toBe(
         false,
       );
-      host.flow.kick(peer.peerId);
+      host.flow.command(build.kick(peer.peerId));
       await peer.waitFor(() => peer.removed);
       // The event stream still carries the session; the view must stay redacted now that the
       // removed agent is no longer in the roster.

@@ -7,17 +7,18 @@
   import type { ArtifactView, ScoreView, SealedView } from '@libcon/agent-peer';
   import {
     anonymousSurveyHiddenLine,
+    build,
     formatSpread,
     scoreLevels,
     scoreValueLabel,
     type ScoreValue,
   } from '@libcon/engine';
+  import { getRoomActions } from '#lib/room-actions';
 
   import { sealedSentence } from '#lib/surfaces/sealed';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf, type InkMember } from './board';
-  import type { SurfaceProps } from './props';
 
   interface Props {
     readonly score: ScoreView;
@@ -25,7 +26,16 @@
     /** The structure whose category colours the panel's prompt card. */
     readonly structureId?: string;
     readonly ownPeerId: string;
-    readonly onScore: SurfaceProps['onScore'];
+    /** Explicit score handler (the guest page); the room's components use the context. */
+    readonly onScore?: (
+      artifactId: string,
+      target: {
+        readonly noteId?: string;
+        readonly criterion?: string;
+        readonly question?: string;
+        readonly value: ScoreValue;
+      },
+    ) => void;
     /** A read-only surface (a review step) shows the spread without answer controls. */
     readonly readOnly?: boolean;
     /** The room's replicated roster, so each option carries its author's ink. */
@@ -44,6 +54,24 @@
     roster = [],
     artifacts = [],
   }: Props = $props();
+
+  const actions = getRoomActions();
+
+  function submitScore(
+    artifactId: string,
+    target: {
+      readonly noteId?: string;
+      readonly criterion?: string;
+      readonly question?: string;
+      readonly value: ScoreValue;
+    },
+  ): void {
+    if (onScore !== undefined) {
+      onScore(artifactId, target);
+      return;
+    }
+    actions?.dispatch(build.score({ artifactId, ...target }));
+  }
 
   /** The ink of one scoring card: its author's (or chosen) ink, like the note it came from. */
   function inkFor(item: ScoreView['items'][number]): string {
@@ -166,7 +194,7 @@
                         data-testid="score-level"
                         data-level={String(level)}
                         onclick={() =>
-                          onScore(score.artifactId, {
+                          submitScore(score.artifactId, {
                             noteId: item.key,
                             criterion: criterion.id,
                             value: level,
@@ -211,7 +239,8 @@
                     aria-label={levelText(level)}
                     data-testid="score-level"
                     data-level={String(level)}
-                    onclick={() => onScore(score.artifactId, { question: item.key, value: level })}
+                    onclick={() =>
+                      submitScore(score.artifactId, { question: item.key, value: level })}
                   >
                     {levelText(level)}
                   </button>

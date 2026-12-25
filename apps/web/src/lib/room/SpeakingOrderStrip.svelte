@@ -4,6 +4,10 @@
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { speakingOrderModeOf, speakingOrderOf } from '#lib/room/speaking-order';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   /**
    * The spoken-round companion (ADR 0052): a compact strip usable on any step. It is data
@@ -20,14 +24,6 @@
     readonly ownPeerId: string;
     /** Current speaker's time left in ms as this browser shows it now; null without a timer. */
     readonly speakerMs?: number | null;
-    readonly onStart: (options?: {
-      readonly seconds?: number | null;
-      readonly noPass?: boolean;
-    }) => void;
-    readonly onEnd: () => void;
-    readonly onPass: () => void;
-    readonly onStop: () => void;
-    readonly onSetSeconds: (seconds: number | null) => void;
     /**
      * Which half to render: the live notice (an active or pre-armed round) stays above the
      * poster, the idle start disclosure below it. `all` renders whichever applies in one place.
@@ -35,17 +31,7 @@
     readonly part?: 'all' | 'live' | 'disclosure';
   }
 
-  let {
-    view,
-    ownPeerId,
-    speakerMs = null,
-    onStart,
-    onEnd,
-    onPass,
-    onStop,
-    onSetSeconds,
-    part = 'all',
-  }: Props = $props();
+  let { view, ownPeerId, speakerMs = null, part = 'all' }: Props = $props();
 
   const model = $derived(
     speakingOrderOf({
@@ -107,7 +93,7 @@
       return;
     }
     problem = '';
-    onStart({ seconds, noPass: startNoPass });
+    actions.dispatch(build.startTurnRound({ seconds, noPass: startNoPass }));
   }
 
   function applySeconds(): void {
@@ -117,7 +103,7 @@
       return;
     }
     problem = '';
-    onSetSeconds(seconds);
+    actions.dispatch(build.setTurnSeconds(seconds));
   }
 
   function inkOf(peer: string): string {
@@ -256,7 +242,7 @@
               type="button"
               class="btn btn-primary btn-sm"
               data-testid="turn-done"
-              onclick={onEnd}
+              onclick={() => actions.dispatch(build.endTurn())}
             >
               Done
             </button>
@@ -266,7 +252,7 @@
               type="button"
               class="btn btn-outline btn-sm"
               data-testid="turn-pass"
-              onclick={onPass}
+              onclick={() => actions.dispatch(build.passTurn())}
             >
               Pass
             </button>
@@ -276,7 +262,7 @@
               type="button"
               class="btn btn-outline btn-sm"
               data-testid="turn-next"
-              onclick={onEnd}
+              onclick={() => actions.dispatch(build.endTurn())}
             >
               Next speaker
             </button>
@@ -286,7 +272,7 @@
               type="button"
               class="btn btn-outline btn-sm"
               data-testid="turn-stop"
-              onclick={onStop}
+              onclick={() => actions.dispatch(build.stopTurnRound())}
             >
               Stop round
             </button>

@@ -15,9 +15,12 @@
   import { asCard, type SurfaceProps } from './props';
   import { inRound } from './spotlight';
   import { PHASE_LABEL, PHASES, phaseOf, roundOf, seatsOf, type Seat } from './troika';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote }: SurfaceProps =
-    $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const phase = $derived(phaseOf(view.stepId));
@@ -165,10 +168,16 @@
         audience={audience?.audience}
         audienceLabel={audience?.label}
         {emptyText}
-        onAdd={readOnly ? undefined : (text) => onSaveNote(artifactId, text)}
-        onEdit={readOnly ? undefined : (card, text) => onEditNote(artifactId, card.noteId, text)}
-        onMove={readOnly ? undefined : (card, x, y) => onMoveNote(artifactId, card.noteId, x, y)}
-        onDelete={readOnly ? undefined : (card) => onDeleteNote(artifactId, card.noteId)}
+        onAdd={readOnly ? undefined : (text) => actions.saveNote(artifactId, text)}
+        onEdit={readOnly
+          ? undefined
+          : (card, text) => actions.dispatch(build.editNote(artifactId, card.noteId, text))}
+        onMove={readOnly
+          ? undefined
+          : (card, x, y) => actions.dispatch(build.moveNote(artifactId, card.noteId, x, y))}
+        onDelete={readOnly
+          ? undefined
+          : (card) => actions.dispatch(build.deleteNote(artifactId, card.noteId))}
       />
     </div>
   </section>

@@ -1,0 +1,90 @@
+/**
+ * What the room's components may do, provided once by the room page and read from context.
+ *
+ * A component renders `FlowView` data and sends a gesture through these actions: pure commands
+ * are dispatched straight through to the flow session (`actions.dispatch(build.x(...))`), while
+ * the few operations that need the session's own state (a note's preferred ink, the next entry
+ * on a summary) are named methods here. Boards without the context (a read-only view, a test)
+ * can still render their data and hide the controls that need actions.
+ */
+import { getContext, setContext } from 'svelte';
+
+import type { Command, NoteOrigin, ProcessChangeKind } from '@libcon/engine';
+import type { PromptAnswer, PromptAnswerTally } from '#lib/prompt-answers';
+import type { BoardCard } from '#lib/surfaces/board';
+
+/** The options a new note card may carry (slot, due date, reply target, ink). */
+export interface RoomSaveNoteOptions {
+  readonly slot?: string;
+  readonly due?: string;
+  readonly review?: string;
+  readonly driver?: string;
+  readonly rule?: 'lazy-consent';
+  readonly relayFor?: string;
+  readonly ink?: number;
+  readonly replyTo?: string;
+}
+
+/** Process-change kinds a person may ask the room for. */
+export interface RoomProposeProcessChangeOptions {
+  readonly kind: ProcessChangeKind;
+  readonly minutes?: number;
+  readonly text?: string;
+  readonly structureId?: string;
+}
+
+export interface RoomActions {
+  /** This browser's own peer id. */
+  readonly ownPeerId: string;
+  /** True when this person holds `facilitate`. */
+  readonly canFacilitate: boolean;
+  /** Send one command through the room's flow session. */
+  dispatch(command: Command): void;
+
+  /** Add one note card to the running step's board. */
+  saveNote(
+    artifactId: string,
+    text: string,
+    attachedTo?: string,
+    broughtFrom?: NoteOrigin,
+    options?: RoomSaveNoteOptions,
+  ): void;
+  /** Post a reply that stacks under `card` on its own artifact. */
+  reply(card: BoardCard, text: string): void;
+  /** Set the ink (0–5) of `card`; `null` returns it to its author's own ink. */
+  recolor(card: BoardCard, ink: number | null): void;
+  /** Whether the viewer may recolour `card`: its author, or a facilitator. */
+  canRecolor(card: BoardCard): boolean;
+
+  /** The running step's one-tap answer tally for one prompt card. */
+  tally(target: string): PromptAnswerTally;
+  /** Give, change or withdraw this person's one-tap answer on one prompt card. */
+  answer(target: string, answer: PromptAnswer | null): void;
+
+  /** The ink new notes take, or null when new notes keep their author's ink. */
+  readonly preferredInk: number | null;
+  /** Choose the ink new notes take, or clear the choice with `null`. */
+  setPreferredInk(ink: number | null): void;
+
+  /** Run `structureId` next on a summary screen (a facilitator's `changeNext`). */
+  changeNext(structureId: string): void;
+  /** Ask the room to change the process by consent (ADR 0054). */
+  proposeProcessChange(options: RoomProposeProcessChangeOptions): void;
+}
+
+const KEY = Symbol('room-actions');
+
+export function setRoomActions(actions: RoomActions): RoomActions {
+  return setContext(KEY, actions);
+}
+
+export function getRoomActions(): RoomActions | undefined {
+  return getContext<RoomActions | undefined>(KEY);
+}
+
+/** The room's actions for a component that only renders inside a room. */
+export function useRoomActions(): RoomActions {
+  const actions = getRoomActions();
+  if (actions === undefined) throw new Error('RoomActions context is missing');
+  return actions;
+}

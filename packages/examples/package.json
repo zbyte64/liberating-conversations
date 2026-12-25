@@ -1,0 +1,27 @@
+{
+  "name": "@libcon/examples",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Realistic session examples for every shipped structure, run through the engine to produce deterministic screens.",
+  "license": "CC-BY-SA-4.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build": "pnpm run typecheck"
+  },
+  "dependencies": {
+    "@libcon/engine": "workspace:*",
+    "@libcon/structures": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

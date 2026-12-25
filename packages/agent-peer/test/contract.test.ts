@@ -5,6 +5,7 @@
  * command's own capability for, and views carry `relayedBy` as the relayer's name.
  */
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { seatHash, type FlowTransport, type LsStringPlan } from '@libcon/engine';
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -67,7 +68,7 @@ function oneStepPlan(
 describe('stepContractOf on consent-round', () => {
   it('states the propose step as one prefixed text input', () => {
     const host = hostSession();
-    host.startString(planForStructure('consent-round'));
+    host.command(build.startString(planForStructure('consent-round')));
     expect(host.view().stepId).toBe('propose');
     const contract = stepContractOf(host.state, host.view());
     expect(contract).toMatchObject({
@@ -103,7 +104,7 @@ describe('stepContractOf on consent-round', () => {
     const host = hostSession();
     host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
     host.admitPeer('bo', 'Bo', ['observe', 'contribute']);
-    host.startString(planForStructure('consent-round'));
+    host.command(build.startString(planForStructure('consent-round')));
     host.command({
       type: 'postNote',
       artifactId: 'proposals',
@@ -117,9 +118,9 @@ describe('stepContractOf on consent-round', () => {
       relayFor: 'bo',
     });
     // propose -> clarify -> reactions -> consent
-    host.advance();
-    host.advance();
-    host.advance();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.advance());
 
     const contract = stepContractOf(host.state, host.view());
     expect(contract.stepId).toBe('consent');
@@ -151,16 +152,16 @@ describe('stepContractOf on consent-round', () => {
 
   it('states the resolve step with the verdict unsealed, amendments and the strategy choice', () => {
     const host = hostSession();
-    host.startString(planForStructure('consent-round'));
+    host.command(build.startString(planForStructure('consent-round')));
     host.command({
       type: 'postNote',
       artifactId: 'proposals',
       text: 'We propose that we meet monthly',
     });
-    host.advance(); // clarify
-    host.advance(); // reactions
-    host.advance(); // consent
-    host.advance(); // resolve
+    host.command(build.advance()); // clarify
+    host.command(build.advance()); // reactions
+    host.command(build.advance()); // consent
+    host.command(build.advance()); // resolve
     expect(host.view().stepId).toBe('resolve');
     const contract = stepContractOf(host.state, host.view());
     expect(contract.stepId).toBe('resolve');
@@ -198,30 +199,32 @@ describe('stepContractOf on consent-round', () => {
 describe('stepContractOf on an agents-excluded step', () => {
   it('keeps the ask and the choices but leaves every over list empty', () => {
     const host = hostSession();
-    host.startString(
-      oneStepPlan('x-excluded-fixture', 'agents-excluded', [
-        { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
-        {
-          id: 'verdict',
-          kind: {
-            kind: 'choice',
-            of: 'ideas',
-            options: [
-              { id: 'agree', label: 'Agree' },
-              { id: 'not-yet', label: 'Not yet' },
-              { id: 'object', label: 'Object' },
-            ],
-            consent: true,
+    host.command(
+      build.startString(
+        oneStepPlan('x-excluded-fixture', 'agents-excluded', [
+          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
+          {
+            id: 'verdict',
+            kind: {
+              kind: 'choice',
+              of: 'ideas',
+              options: [
+                { id: 'agree', label: 'Agree' },
+                { id: 'not-yet', label: 'Not yet' },
+                { id: 'object', label: 'Object' },
+              ],
+              consent: true,
+            },
+            label: 'Consent',
           },
-          label: 'Consent',
-        },
-        {
-          id: 'map',
-          kind: { kind: 'placement', of: 'ideas', axes: ['x'] },
-          label: 'Map',
-          reveal: 'release',
-        },
-      ]),
+          {
+            id: 'map',
+            kind: { kind: 'placement', of: 'ideas', axes: ['x'] },
+            label: 'Map',
+            reveal: 'release',
+          },
+        ]),
+      ),
     );
     host.command({ type: 'postNote', artifactId: 'ideas', text: 'kept away from agents' });
     const contract = stepContractOf(host.state, host.view());
@@ -244,10 +247,12 @@ describe('stepContractOf on an agents-excluded step', () => {
 
   it('reports a step with an unsupported artifact kind as unsupported with no inputs', () => {
     const host = hostSession();
-    host.startString(
-      oneStepPlan('x-drawing-fixture', 'all', [
-        { id: 'drawing', kind: { kind: 'drawing' }, label: 'My drawing', carry: 'none' },
-      ]),
+    host.command(
+      build.startString(
+        oneStepPlan('x-drawing-fixture', 'all', [
+          { id: 'drawing', kind: { kind: 'drawing' }, label: 'My drawing', carry: 'none' },
+        ]),
+      ),
     );
     const contract = stepContractOf(host.state, host.view());
     expect(contract.inputs).toEqual([]);
@@ -285,10 +290,12 @@ describe('proxy authorship through the flow layer', () => {
     host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
     host.admitPeer('bridge', 'Bridge', ['observe', 'relay']);
     bridge.resync();
-    host.startString(
-      oneStepPlan('x-relay-fixture', 'all', [
-        { id: 'notes', kind: { kind: 'notes' }, label: 'Notes' },
-      ]),
+    host.command(
+      build.startString(
+        oneStepPlan('x-relay-fixture', 'all', [
+          { id: 'notes', kind: { kind: 'notes' }, label: 'Notes' },
+        ]),
+      ),
     );
     bridge.command({ type: 'postNote', artifactId: 'notes', text: 'without relay' });
     expect(bridge.view().refusal).toBe('missing-capability');

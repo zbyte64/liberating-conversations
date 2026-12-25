@@ -26,16 +26,12 @@
   import StepComposer from '../room/StepComposer.svelte';
   import OwnCardEditor from '../room/OwnCardEditor.svelte';
   import { canEditOwnCard } from '../room/composer';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    onChoose,
-    onSaveNote,
-    onEditNote,
-    onDeleteNote,
-    onConfirmProposal,
-    ownPeerId,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   /** The edit forms of this person's own proposals, keyed by note id, for a face tap. */
@@ -180,7 +176,7 @@
     event.preventDefault();
     const text = (drafts[cardId] ?? '').trim();
     if (text === '') return;
-    onSaveNote(rework.artifactId, text, cardId);
+    actions.saveNote(rework.artifactId, text, cardId);
     drafts[cardId] = '';
   }
 
@@ -189,7 +185,7 @@
     const key = `${artifactId}:${cardId}`;
     const text = (attachDrafts[key] ?? '').trim();
     if (text === '') return;
-    onSaveNote(artifactId, text, cardId);
+    actions.saveNote(artifactId, text, cardId);
     attachDrafts[key] = '';
   }
 
@@ -197,7 +193,7 @@
     event.preventDefault();
     const text = (replyDrafts[questionId] ?? '').trim();
     if (text === '') return;
-    onSaveNote(artifactId, text, undefined, undefined, { replyTo: questionId });
+    actions.saveNote(artifactId, text, undefined, undefined, { replyTo: questionId });
     replyDrafts[questionId] = '';
   }
 
@@ -590,8 +586,6 @@
                   artifact={card}
                   {card}
                   showMeta={false}
-                  {onEditNote}
-                  {onDeleteNote}
                 />
               {/if}
             </div>
@@ -612,9 +606,6 @@
           roleHolders={view.roleHolders}
           canFacilitate={view.canFacilitate}
           nameOf={(peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer}
-          onSaveNote={(artifactId, text, attachedTo, options) =>
-            onSaveNote(artifactId, text, attachedTo, undefined, options)}
-          {onEditNote}
         />
       </div>
     {:else if proposalCards.length === 0}
@@ -760,7 +751,9 @@
                         event.preventDefault();
                         const text = (editDrafts[card.noteId] ?? card.text).trim();
                         if (text === '' || text === card.text) return;
-                        onEditNote(proposalArtifact.artifactId, card.noteId, text);
+                        actions.dispatch(
+                          build.editNote(proposalArtifact.artifactId, card.noteId, text),
+                        );
                         editDrafts[card.noteId] = text;
                       }}
                     >
@@ -804,10 +797,12 @@
                         data-option={option.id}
                         data-note={card.noteId}
                         onclick={() =>
-                          onChoose(
-                            choice.artifactId,
-                            card.noteId,
-                            card.mine === option.id ? null : option.id,
+                          actions.dispatch(
+                            build.choose(
+                              choice.artifactId,
+                              card.noteId,
+                              card.mine === option.id ? null : option.id,
+                            ),
                           )}
                       >
                         {option.label}
@@ -868,7 +863,8 @@
                       class="btn btn-sm btn-outline"
                       data-testid="confirm-proposal"
                       data-note={card.noteId}
-                      onclick={() => onConfirmProposal?.(choice.of, card.noteId)}
+                      onclick={() =>
+                        actions.dispatch(build.confirmProposal(choice.of, card.noteId))}
                     >
                       Confirm amended text
                     </button>
@@ -946,13 +942,15 @@
                                         data-option={option.id}
                                         data-note={note.noteId}
                                         onclick={() =>
-                                          onChoose(
-                                            strategyChoice.artifactId,
-                                            note.noteId ?? '',
-                                            strategyOf(strategyChoice, note.noteId ?? '') ===
-                                              option.id
-                                              ? null
-                                              : option.id,
+                                          actions.dispatch(
+                                            build.choose(
+                                              strategyChoice.artifactId,
+                                              note.noteId ?? '',
+                                              strategyOf(strategyChoice, note.noteId ?? '') ===
+                                                option.id
+                                                ? null
+                                                : option.id,
+                                            ),
                                           )}
                                       >
                                         {option.label}

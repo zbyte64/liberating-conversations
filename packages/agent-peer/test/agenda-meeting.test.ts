@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import { buildTemplate, findTemplate, lsStringSchema } from '@libcon/structures';
 
@@ -49,17 +50,17 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     const sessions = hub(['host'], () => now);
     const host = sessions.get('host');
     if (!host) throw new Error('host missing');
-    host.startString(agendaPlan());
+    host.command(build.startString(agendaPlan()));
     host.saveNote('topics', 'Budget for the offsite');
     const noteId =
       host.state.artifacts.find(
         (value) => value.artifactId === 'topics' && value.text === 'Budget for the offsite',
       )?.noteId ?? '';
     host.command({ type: 'setTopicOutcome', artifactId: 'topics', noteId, outcome: 'decide' });
-    host.advance();
-    host.advance();
-    host.choose('verdict', noteId, 'agree');
-    host.finishStructure();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.choose('verdict', noteId, 'agree'));
+    host.command(build.finishStructure());
     const proposal = host.state.proposals[0];
     expect(proposal?.kind).toBe('agenda-expansion');
     expect(proposal?.string.steps.map((step) => step.structureId)).toEqual([
@@ -77,21 +78,21 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     if (!host) throw new Error('host missing');
     const template = findTemplate('circle-meeting');
     if (!template) throw new Error('circle-meeting template missing');
-    host.startString(planForString(buildTemplate(template)));
-    host.finishStructure(); // check-in summary
-    host.nextStructure(); // admin
-    host.finishStructure(); // admin summary
-    host.nextStructure(); // agenda
+    host.command(build.startString(planForString(buildTemplate(template))));
+    host.command(build.finishStructure()); // check-in summary
+    host.command(build.nextStructure()); // admin
+    host.command(build.finishStructure()); // admin summary
+    host.command(build.nextStructure()); // agenda
     host.saveNote('topics', 'Budget for the offsite');
     const noteId =
       host.state.artifacts.find(
         (value) => value.artifactId === 'topics' && value.text === 'Budget for the offsite',
       )?.noteId ?? '';
     host.command({ type: 'setTopicOutcome', artifactId: 'topics', noteId, outcome: 'decide' });
-    host.advance();
-    host.advance();
-    host.choose('verdict', noteId, 'agree');
-    host.finishStructure();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.choose('verdict', noteId, 'agree'));
+    host.command(build.finishStructure());
     const proposal = host.state.proposals[0];
     expect(proposal?.kind).toBe('agenda-expansion');
     expect(proposal?.entryIndex).toBe(2);
@@ -118,7 +119,7 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     const plan = agendaPlan();
     // A stale pre-start design proposal stays in state; a summary must not show it.
     host.command({ type: 'proposeString', string: plan });
-    host.startString(plan);
+    host.command(build.startString(plan));
     host.saveNote('topics', 'Hiring plan');
     const card = host.state.artifacts.find(
       (value) => value.artifactId === 'topics' && value.text === 'Hiring plan',
@@ -136,11 +137,11 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
       noteId,
       minutes: 12,
     });
-    host.advance();
-    host.advance();
-    host.choose('verdict', noteId, 'agree');
-    p1.choose('verdict', noteId, 'agree');
-    host.finishStructure();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.choose('verdict', noteId, 'agree'));
+    p1.command(build.choose('verdict', noteId, 'agree'));
+    host.command(build.finishStructure());
 
     const summaryView = host.view();
     expect(summaryView.proposals).toHaveLength(1);
@@ -163,7 +164,7 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     host.command({ type: 'answerExpansion', proposalId, option: 'agree' });
     p1.command({ type: 'answerExpansion', proposalId, option: 'agree' });
     host.command({ type: 'acceptProposal', proposalId });
-    host.nextStructure();
+    host.command(build.nextStructure());
 
     expect(host.state.string.steps[1]?.structureId).toBe('1-2-4-all');
     const started = host.view();

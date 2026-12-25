@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { build } from '@libcon/engine';
 
 import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
 import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -78,7 +79,7 @@ describe('flow session: facilitator console', () => {
     expect(host.view().stepCount).toBe(4);
     expect(host.view().groups).toHaveLength(2); // solo: one group per person
     // Two people: pairs and foursomes would each seat the whole room, so both are skipped.
-    host.advance();
+    host.command(build.advance());
     seen.push(host.view().stepTitle);
     expect(host.view().stepIndex).toBe(3);
     expect(host.view().groups).toHaveLength(1);
@@ -89,19 +90,19 @@ describe('flow session: facilitator console', () => {
   it('drives the timer: start, pause, resume, extend and skip', () => {
     const { host } = room();
     host.start('1-2-4-all');
-    host.startTimer();
+    host.command(build.startTimer());
     let view = host.view();
     expect(view.timeLeft).toBe('4:00');
     expect(view.timerRunning).toBe(true);
-    host.pauseTimer();
+    host.command(build.pauseTimer());
     view = host.view();
     expect(view.timerPaused).toBe(true);
     expect(view.timeLeft).toBe('4:00');
-    host.extendTimer(60_000);
+    host.command(build.extendTimer(60_000));
     expect(host.view().timeLeft).toBe('5:00');
-    host.resumeTimer();
+    host.command(build.resumeTimer());
     expect(host.view().timerRunning).toBe(true);
-    host.skipTimer();
+    host.command(build.skipTimer());
     view = host.view();
     expect(view.timeLeft).toBe('0:00');
     expect(view.timerRunning).toBe(false);
@@ -153,7 +154,7 @@ describe('flow session: facilitator console', () => {
       artifactId: 'map',
       noteId: 'n9',
     });
-    host.advance();
+    host.command(build.advance());
     expect(participant.view().stepIndex).toBe(3);
     expect(participant.view().refusal).toBe('');
     expect(participant.view().refusedCommand).toBeNull();
@@ -166,19 +167,19 @@ describe('flow session: facilitator console', () => {
     expect(
       participant.view().artifacts.find((artifact) => artifact.artifactId === 'pieces')?.readOnly,
     ).toBeUndefined();
-    host.advance();
+    host.command(build.advance());
     expect(participant.view().stepId).toBe('choose');
     expect(
       participant.view().artifacts.find((artifact) => artifact.artifactId === 'pieces')?.readOnly,
     ).toBeUndefined();
-    host.advance();
+    host.command(build.advance());
     expect(participant.view().stepId).toBe('assemble');
     const pieces = participant
       .view()
       .artifacts.find((artifact) => artifact.artifactId === 'pieces');
     expect(pieces?.readOnly).toBe(true);
     if (pieces?.noteId === undefined) throw new Error('the carried piece is on the board');
-    participant.editNote('pieces', pieces.noteId, 'only senior engineers');
+    participant.command(build.editNote('pieces', pieces.noteId, 'only senior engineers'));
     expect(participant.view().refusal).toBe('invalid');
   });
 });
@@ -246,7 +247,7 @@ describe('flow session: participant view', () => {
       steps: [{ structureId: definition.id, run: 'full', carryOver: [] }],
       structures: [summarizeStructure(definition)],
     };
-    host.startString(plan);
+    host.command(build.startString(plan));
     participant.saveNote('notes', 'in a zone');
     const noteId = participant.view().myNotesBoard[0]?.noteId;
     if (noteId === undefined) throw new Error('the note is on the board');
@@ -266,12 +267,12 @@ describe('flow session: participant view', () => {
   it('shows a circled card with its status, who set it and why', () => {
     const { host, participant } = room();
     host.start('spiral-journal');
-    host.advance(); // protect
+    host.command(build.advance()); // protect
     participant.saveNote('journal', 'keep me');
-    for (let step = 0; step < 4; step += 1) host.advance(); // circle
+    for (let step = 0; step < 4; step += 1) host.command(build.advance()); // circle
     const card = participant.view().myNotesBoard[0];
     if (!card) throw new Error('no card on the journal');
-    participant.markNote('journal', card.noteId, 'circled', 'the core');
+    participant.command(build.markNote('journal', card.noteId, 'circled', 'the core'));
     expect(participant.view().myNotesBoard[0]).toMatchObject({
       text: 'keep me',
       status: 'circled',
@@ -283,7 +284,7 @@ describe('flow session: participant view', () => {
   it("shows time left from the host's schedule, whatever this browser's clock says", () => {
     const { host, participantId } = room();
     host.start('1-2-4-all');
-    host.startTimer();
+    host.command(build.startTimer());
     // A participant whose clock is 30 s ahead of the host renders the same countdown once its
     // offset estimate matches (the offset is "host clock − my clock").
     const skewed = new FlowSession({
@@ -307,9 +308,9 @@ describe('flow session: the Troika client rotation', () => {
     host.admitPeer('p2', 'Bo', []);
     host.start('troika-consulting');
     // reflect, r1-present, r1-questions: three advances reach r1-consult.
-    host.advance();
-    host.advance();
-    host.advance();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r1-consult');
     const { role, artifacts } = participant.view();
     expect(role).toBeDefined();
@@ -324,9 +325,9 @@ describe('flow session: the All view', () => {
     host.start('1-2-4-all');
     participant.saveNote('notes', 'from Ada');
     host.saveNote('notes', 'from the host');
-    host.advance();
-    host.advance();
-    host.advance();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.advance());
     const view = host.view();
     expect(view.stepTitle).toContain('Harvest');
     expect(view.harvest.map((entry) => entry.text).sort()).toEqual(['from Ada', 'from the host']);
@@ -392,9 +393,9 @@ describe('flow session: group-visible steps keep their material to the group', (
     const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve', 'Fay'];
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('troika-consulting');
-    host.advance();
-    host.advance();
-    host.advance();
+    host.command(build.advance());
+    host.command(build.advance());
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r1-consult');
     const members = session('ada').view().myGroup?.members ?? [];
     const consultants = members.filter((peer) => session(peer).view().role === 'consultant');
@@ -420,7 +421,7 @@ describe('flow session: group-visible steps keep their material to the group', (
     host.start('shift-and-share');
     session('ada').saveNote('stations', 'Ada: soil');
     session('bo').saveNote('stations', 'Bo: water');
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r1-present');
     const adaCard = session('ada')
       .view()
@@ -430,10 +431,10 @@ describe('flow session: group-visible steps keep their material to the group', (
     expect(adaCard).toBeDefined();
     const visitor = (session('ada').view().myGroup?.members ?? []).find((peer) => peer !== 'ada');
     expect(visitor).toBeDefined();
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r1-feedback');
     session(visitor as string).saveNote('feedback', 'Try a grid', adaCard);
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r2-present');
     expect(session(visitor as string).view().myGroup?.members ?? []).not.toContain('ada');
     expect(
@@ -449,11 +450,11 @@ describe('flow session: group-visible steps keep their material to the group', (
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('shift-and-share');
     expect(host.view().nextHold).toMatch(/set up a station/);
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('stations');
     for (const name of names) session(name.toLowerCase()).saveNote('stations', `${name} topic`);
     expect(host.view().nextHold).toMatch(/^There are 3 stations for 1 listening/);
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('stations');
     for (const [peer, name] of [
       ['ada', 'Ada'],
@@ -465,10 +466,10 @@ describe('flow session: group-visible steps keep their material to the group', (
           (artifact) => artifact.artifactId === 'stations' && artifact.ownerName === name,
         )?.noteId;
       expect(noteId).toBeDefined();
-      session(peer).deleteNote('stations', noteId as string);
+      session(peer).command(build.deleteNote('stations', noteId as string));
     }
     expect(host.view().nextHold).toBeUndefined();
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('r1-present');
   });
 
@@ -479,7 +480,7 @@ describe('flow session: group-visible steps keep their material to the group', (
     ]);
     host.start('min-specs');
     host.saveNote('purpose', 'Ship the release safely');
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('max-specs');
     const purposes = session('p1')
       .view()
@@ -503,9 +504,9 @@ describe('flow session: 15% help is shared with the group and facilitators, not 
         (artifact) => artifact.artifactId === 'solo-notes' && artifact.text === 'ADA MOVES',
       );
     if (brought?.noteId === undefined) throw new Error('Ada wrote a card');
-    ada.markNote('solo-notes', brought.noteId, 'shared');
+    ada.command(build.markNote('solo-notes', brought.noteId, 'shared'));
 
-    host.advance();
+    host.command(build.advance());
     expect(ada.view().stepId).toBe('consultation');
     const members = ada.view().myGroup?.members ?? [];
     const helper = members.find((peer) => peer !== 'ada');
@@ -679,7 +680,11 @@ describe('flow session: per-step tempo and the reveal gate', () => {
 
   it('shows the gate, quorum, done count and deadline offset, then releases on close', () => {
     const { host, participant, clocks } = gateRoom();
-    host.startString(asyncGatePlan({ afterMs: 60_000, quorum: 2, hand: true, silence: 'abstain' }));
+    host.command(
+      build.startString(
+        asyncGatePlan({ afterMs: 60_000, quorum: 2, hand: true, silence: 'abstain' }),
+      ),
+    );
     const hostView = host.view();
     expect(hostView.tempo).toBe('async');
     expect(hostView.personalTimerMs).toBe(120_000);
@@ -713,14 +718,14 @@ describe('flow session: per-step tempo and the reveal gate', () => {
     );
     expect(host.view().heldCounts['ideas']).toBe(1);
 
-    participant.markDone(true);
+    participant.command(build.markDone(true));
     expect(participant.view().gate?.done).toEqual({ count: 1, total: 2, mine: true });
     expect(host.view().gate?.done).toEqual({ count: 1, total: 2, mine: false });
 
     clocks.participant += 5_000;
     expect(participant.view().gate?.remainingMs).toBe(55_000);
 
-    host.closeGate();
+    host.command(build.closeGate());
     expect(host.view().gate).toMatchObject({
       open: false,
       closedReason: 'hand',
@@ -731,7 +736,7 @@ describe('flow session: per-step tempo and the reveal gate', () => {
     );
     expect(host.view().stepId).toBe('write');
 
-    host.advance();
+    host.command(build.advance());
     expect(host.view().stepId).toBe('talk');
     expect(host.view().tempo).toBe('sync');
     expect(host.view().gate).toBeNull();
@@ -766,7 +771,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
     listRoom.participant.setPreferredInk(2);
     listRoom.host.start('impromptu-networking');
     for (let guard = 0; guard < 10 && listRoom.host.view().stepId !== 'harvest'; guard += 1) {
-      listRoom.host.advance();
+      listRoom.host.command(build.advance());
     }
     expect(listRoom.host.view().stepId).toBe('harvest');
     listRoom.participant.saveNote('harvest', 'heard');
@@ -797,11 +802,11 @@ describe('flow session: note ink, replies and preferred ink', () => {
     const reply = participant.view().myNotesBoard.find((card) => card.text === 'Reply');
     expect(reply).toMatchObject({ ink: 4, replyTo: root.noteId, owner: 'p1' });
     if (reply === undefined) throw new Error('the reply card is on the board');
-    participant.colorNote('notes', reply.noteId, 2);
+    participant.command(build.colorNote('notes', reply.noteId, 2));
     expect(
       participant.view().myNotesBoard.find((card) => card.noteId === reply.noteId),
     ).toMatchObject({ ink: 2, replyTo: root.noteId });
-    participant.colorNote('notes', reply.noteId, null);
+    participant.command(build.colorNote('notes', reply.noteId, null));
     expect(
       participant.view().myNotesBoard.find((card) => card.noteId === reply.noteId)?.ink,
     ).toBeUndefined();
@@ -819,7 +824,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
     });
     const reply = participant.view().myNotesBoard.find((card) => card.text === 'Reply');
     if (reply === undefined) throw new Error('the reply card is on the board');
-    host.finishStructure();
+    host.command(build.finishStructure());
     const summary = host.view().summary;
     if (summary === null) throw new Error('the summary is showing');
     const views = [...summary.artifacts, ...summary.notes].filter(

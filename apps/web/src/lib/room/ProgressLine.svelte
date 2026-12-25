@@ -41,8 +41,6 @@
     readonly roomId: string;
     /** The local time when the view was measured, for the gate countdown. */
     readonly measuredAt: number;
-    /** A participant toggling "I'm done" on an async step's gate. */
-    readonly onMarkDone: (done: boolean) => void;
   }
 
   let {
@@ -57,7 +55,6 @@
     identity,
     roomId,
     measuredAt,
-    onMarkDone,
   }: Props = $props();
 
   // A step's full length is not in the view; the most remaining time seen for this step is.
@@ -281,7 +278,7 @@
   {/if}
 
   {#if !summaryUp && view.tempo === 'async' && view.gate}
-    <GatePanel {view} {roomId} {measuredAt} {onMarkDone} />
+    <GatePanel {view} {roomId} {measuredAt} />
   {/if}
 
   {#if !summaryUp}

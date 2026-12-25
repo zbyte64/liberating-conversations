@@ -27,16 +27,12 @@
     type QueueTopic,
     type TopicColumn,
   } from './topics';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let {
-    view,
-    ownPeerId,
-    onSaveNote,
-    onVote,
-    onChoose,
-    onSetTopicOutcome,
-    onSetTopicTimeBox,
-  }: SurfaceProps = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
@@ -255,7 +251,7 @@
     event.preventDefault();
     const text = topicDraft.trim();
     if (text === '' || topicArtifactId === undefined) return;
-    onSaveNote(topicArtifactId, text);
+    actions.saveNote(topicArtifactId, text);
     topicDraft = '';
   }
 
@@ -275,12 +271,14 @@
   function castDot(card: BoardCard): void {
     if (votesId === undefined) return;
     if (takeBackLocked && myDotOn(card)) return;
-    onVote({
-      artifactId: votesId,
-      forOwner: card.owner,
-      forId: card.artifactId,
-      noteFor: card.noteId,
-    });
+    actions.dispatch(
+      build.vote({
+        artifactId: votesId,
+        forOwner: card.owner,
+        forId: card.artifactId,
+        noteFor: card.noteId,
+      }),
+    );
   }
 
   function tallyOf(optionId: string): number {
@@ -413,10 +411,12 @@
                       value={entry.card.outcome ?? ''}
                       onchange={(event) => {
                         const value = event.currentTarget.value;
-                        onSetTopicOutcome?.(
-                          entry.card.artifactId,
-                          entry.card.noteId,
-                          value === '' ? null : (value as 'report' | 'explore' | 'decide'),
+                        actions.dispatch(
+                          build.setTopicOutcome(
+                            entry.card.artifactId,
+                            entry.card.noteId,
+                            value === '' ? null : (value as 'report' | 'explore' | 'decide'),
+                          ),
                         );
                       }}
                     >
@@ -440,13 +440,17 @@
                       onchange={(event) => {
                         const raw = event.currentTarget.value.trim();
                         if (raw === '') {
-                          onSetTopicTimeBox?.(entry.card.artifactId, entry.card.noteId, null);
+                          actions.dispatch(
+                            build.setTopicTimeBox(entry.card.artifactId, entry.card.noteId, null),
+                          );
                           return;
                         }
                         const parsed = Number(raw);
                         if (!Number.isFinite(parsed)) return;
                         const minutes = Math.min(120, Math.max(1, Math.round(parsed)));
-                        onSetTopicTimeBox?.(entry.card.artifactId, entry.card.noteId, minutes);
+                        actions.dispatch(
+                          build.setTopicTimeBox(entry.card.artifactId, entry.card.noteId, minutes),
+                        );
                       }}
                     />
                     <span class="topic-minutes-label">min</span>
@@ -579,7 +583,10 @@
             aria-pressed={mine}
             data-testid="topic-poll-option"
             data-option={option.id}
-            onclick={() => onChoose(choice.artifactId, pollCard.noteId, mine ? null : option.id)}
+            onclick={() =>
+              actions.dispatch(
+                build.choose(choice.artifactId, pollCard.noteId, mine ? null : option.id),
+              )}
           >
             <span>{option.label}</span>
             {#if pollRevealed}

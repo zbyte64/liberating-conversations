@@ -19,6 +19,10 @@
     zoneAfterMoveAttempt,
   } from './board-controls';
   import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   interface Props {
     readonly boards: readonly BoardView[];
@@ -32,20 +36,6 @@
     readonly testId?: string;
     /** True for a facilitator, who may delete an imported ledger entry. */
     readonly canFacilitate?: boolean;
-    readonly onPostBoardNote: (boardId: string, text: string) => void;
-    readonly onEditBoardNote: (boardId: string, noteId: string, text: string) => void;
-    readonly onDeleteBoardNote: (boardId: string, noteId: string) => void;
-    readonly onMarkBoardNote: (
-      boardId: string,
-      noteId: string,
-      status: 'addressed' | 'retired' | null,
-    ) => void;
-    /** Set or clear one entry's review date (ADR 0051). */
-    readonly onSetBoardReview?: (boardId: string, noteId: string, review: string | null) => void;
-    /** Move one entry to a zone its board declares, or clear its zone (ADR 0051). */
-    readonly onMoveBoardNote?: (boardId: string, noteId: string, zone: string | null) => void;
-    /** Keep or unkeep one of this person's own entries on a ledger board. */
-    readonly onKeepBoardNote?: (boardId: string, noteId: string, keep: boolean) => void;
   }
 
   let {
@@ -56,13 +46,6 @@
     openFirst = false,
     testId = 'side-boards',
     canFacilitate = false,
-    onPostBoardNote,
-    onEditBoardNote,
-    onDeleteBoardNote,
-    onMarkBoardNote,
-    onSetBoardReview,
-    onMoveBoardNote,
-    onKeepBoardNote,
   }: Props = $props();
 
   /** What a person is typing on each side board, keyed by board id. */
@@ -82,7 +65,7 @@
     event.preventDefault();
     const text = (boardDrafts[boardId] ?? '').trim();
     if (text === '') return;
-    onPostBoardNote(boardId, text);
+    actions.dispatch(build.postBoardNote(boardId, text));
     boardDrafts[boardId] = '';
   }
 
@@ -95,7 +78,7 @@
     event.preventDefault();
     const text = editDraft.trim();
     editingNote = null;
-    if (text !== '') onEditBoardNote(boardId, noteId, text);
+    if (text !== '') actions.dispatch(build.editBoardNote(boardId, noteId, text));
   }
 
   function editKey(event: KeyboardEvent): void {
@@ -114,7 +97,7 @@
       boardControlKey(boardId, noteId),
       boardId,
       noteId,
-      (board, note, review) => onSetBoardReview?.(board, note, review),
+      (board, note, review) => actions.dispatch(build.setBoardReview(board, note, review)),
     );
   }
 
@@ -125,14 +108,14 @@
     currentZone: string | undefined,
   ): string {
     return zoneAfterMoveAttempt(currentZone, value, (zone) =>
-      onMoveBoardNote?.(boardId, noteId, zone),
+      actions.dispatch(build.moveBoardNote(boardId, noteId, zone)),
     );
   }
 
   function clickRetire(boardId: string, noteId: string): void {
     const result = requestRetire(pendingRetire, boardControlKey(boardId, noteId));
     pendingRetire = result.pending;
-    if (result.confirmed) onMarkBoardNote(boardId, noteId, 'retired');
+    if (result.confirmed) actions.dispatch(build.markBoardNote(boardId, noteId, 'retired'));
   }
 </script>
 
@@ -225,7 +208,7 @@
             type="button"
             class="btn btn-xs"
             data-testid="board-restore"
-            onclick={() => onMarkBoardNote(board.id, note.noteId, null)}
+            onclick={() => actions.dispatch(build.markBoardNote(board.id, note.noteId, null))}
           >
             Restore
           </button>
@@ -234,7 +217,10 @@
             type="button"
             class="btn btn-xs"
             data-testid="board-mark"
-            onclick={() => onMarkBoardNote(board.id, note.noteId, addressed ? null : 'addressed')}
+            onclick={() =>
+              actions.dispatch(
+                build.markBoardNote(board.id, note.noteId, addressed ? null : 'addressed'),
+              )}
           >
             {addressed ? 'Reopen' : 'Mark addressed'}
           </button>
@@ -273,35 +259,34 @@
             class:btn-primary={note.kept === true}
             aria-pressed={note.kept === true}
             data-testid="board-keep"
-            onclick={() => onKeepBoardNote?.(board.id, note.noteId, note.kept !== true)}
+            onclick={() =>
+              actions.dispatch(build.keepBoardNote(board.id, note.noteId, note.kept !== true))}
           >
             Keep for next time
           </button>
         {/if}
-        {#if onSetBoardReview}
-          <label class="board-control">
-            <span class="sr-only">Review date for this note (UTC)</span>
-            <input
-              type="date"
-              class="input input-xs"
-              data-testid="board-review-date"
-              data-note={note.noteId}
-              title="Review date (UTC)"
-              value={reviewInputValue(reviewDrafts[key], note.review)}
-              oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
-            />
-          </label>
-          <button
-            type="button"
-            class="btn btn-xs"
-            data-testid="board-review-set"
-            disabled={reviewDrafts[key] === undefined}
-            onclick={() => saveReview(board.id, note.noteId)}
-          >
-            Set review date (UTC)
-          </button>
-        {/if}
-        {#if board.zones !== undefined && board.zones.length > 0 && onMoveBoardNote}
+        <label class="board-control">
+          <span class="sr-only">Review date for this note (UTC)</span>
+          <input
+            type="date"
+            class="input input-xs"
+            data-testid="board-review-date"
+            data-note={note.noteId}
+            title="Review date (UTC)"
+            value={reviewInputValue(reviewDrafts[key], note.review)}
+            oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
+          />
+        </label>
+        <button
+          type="button"
+          class="btn btn-xs"
+          data-testid="board-review-set"
+          disabled={reviewDrafts[key] === undefined}
+          onclick={() => saveReview(board.id, note.noteId)}
+        >
+          Set review date (UTC)
+        </button>
+        {#if board.zones !== undefined && board.zones.length > 0}
           <label class="board-control">
             <span class="sr-only">Zone for this note</span>
             <select
@@ -340,7 +325,7 @@
             type="button"
             class="btn btn-xs"
             data-testid="board-delete"
-            onclick={() => onDeleteBoardNote(board.id, note.noteId)}
+            onclick={() => actions.dispatch(build.deleteBoardNote(board.id, note.noteId))}
           >
             Delete
           </button>

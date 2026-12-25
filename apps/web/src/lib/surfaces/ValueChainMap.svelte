@@ -16,8 +16,12 @@
     uniqueInitials,
     type ChipSize,
   } from './value-chain';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onLink }: Pick<SurfaceProps, 'view' | 'ownPeerId' | 'onLink'> = $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: Pick<SurfaceProps, 'view' | 'ownPeerId'> = $props();
 
   const board = $derived(view.surface?.board);
   const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
@@ -191,7 +195,7 @@
     if (connecting === null || linksId === undefined) return;
     const { from, to } = connecting;
     connecting = null;
-    onLink(linksId, from, to, relation);
+    actions.dispatch(build.link(linksId, from, to, relation));
   }
 </script>
 

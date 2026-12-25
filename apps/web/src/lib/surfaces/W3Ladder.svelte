@@ -36,11 +36,14 @@
     rankCards,
     takesNewCards,
   } from '#lib/surfaces/w3';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onMoveNote, onDeleteNote, onVote }: Props =
-    $props();
+  let { view, ownPeerId }: Props = $props();
 
   type PriorRung = SurfaceProps['view']['priorRungs'][number];
   type RungEntry = PriorRung['entries'][number];
@@ -112,12 +115,14 @@
   /** A dot (or a claim) on a card: the same vote again takes it back. */
   function cast(card: BoardCard): void {
     if (votes === undefined || (takeBackLocked && myDot(card))) return;
-    onVote({
-      artifactId: votes.artifactId,
-      forOwner: card.owner,
-      forId: card.artifactId,
-      noteFor: card.noteId,
-    });
+    actions.dispatch(
+      build.vote({
+        artifactId: votes.artifactId,
+        forOwner: card.owner,
+        forId: card.artifactId,
+        noteFor: card.noteId,
+      }),
+    );
   }
 
   function nameOf(peer: string): string {
@@ -125,7 +130,7 @@
   }
 
   function addCard(text: string): void {
-    if (board !== undefined) onSaveNote(board.artifactId, text);
+    if (board !== undefined) actions.saveNote(board.artifactId, text);
   }
 
   /** Whether a card from a filled rung can be brought up to the active board. */
@@ -156,7 +161,7 @@
     if (board === undefined || clean === undefined || origin === undefined || !offers(clean)) {
       return;
     }
-    onSaveNote(board.artifactId, clean, undefined, origin);
+    actions.saveNote(board.artifactId, clean, undefined, origin);
   }
 
   function dragStart(event: DragEvent, text: string, origin: NoteOrigin | undefined): void {
@@ -260,9 +265,11 @@
               ranked={ranking}
               emptyText="Nothing on this rung yet."
               onAdd={boardOpen ? addCard : undefined}
-              onEdit={(card, text) => onEditNote(card.artifactId, card.noteId, text)}
-              onMove={(card, x, y) => onMoveNote(card.artifactId, card.noteId, x, y)}
-              onDelete={(card) => onDeleteNote(card.artifactId, card.noteId)}
+              onEdit={(card, text) =>
+                actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+              onMove={(card, x, y) =>
+                actions.dispatch(build.moveNote(card.artifactId, card.noteId, x, y))}
+              onDelete={(card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
               dotCount={ranking || claiming ? dotCount : undefined}
               myDot={ranking || claiming ? myDot : undefined}
               onDot={ranking ? cast : undefined}

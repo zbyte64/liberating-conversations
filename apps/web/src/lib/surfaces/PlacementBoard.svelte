@@ -41,9 +41,12 @@
     type PlacementMove,
     type SpreadSummary,
   } from './placement';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onPlaceCard, onSaveNote, onEditNote, onDeleteNote, onVote }: SurfaceProps =
-    $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
   const board = $derived(view.surface?.board);
@@ -220,12 +223,12 @@
       queue.drop(move.artifactId, move.noteId);
       return;
     }
-    onPlaceCard(move.artifactId, move.noteId, move.values);
+    actions.dispatch(build.placeCard(move.artifactId, move.noteId, move.values));
     stack?.push({
       label: `Undo: ${before === null ? 'place' : 'move'} "${briefly(card.text)}"`,
       undo: () => {
         queue.drop(move.artifactId, move.noteId);
-        onPlaceCard(move.artifactId, move.noteId, before);
+        actions.dispatch(build.placeCard(move.artifactId, move.noteId, before));
       },
     });
   }
@@ -272,13 +275,15 @@
   function castVote(placement: PlacementView, card: PlacementCardView, remove = false): void {
     if (votesId === undefined) return;
     if (votesLocked && (remove || voteFor(placement, card).mine)) return;
-    onVote({
-      artifactId: votesId,
-      forOwner: card.owner,
-      forId: placement.of,
-      noteFor: card.noteId,
-      ...(remove ? { remove: true } : {}),
-    });
+    actions.dispatch(
+      build.vote({
+        artifactId: votesId,
+        forOwner: card.owner,
+        forId: placement.of,
+        noteFor: card.noteId,
+        ...(remove ? { remove: true } : {}),
+      }),
+    );
   }
 
   function rankedPicksFor(placement: PlacementView) {
@@ -551,11 +556,11 @@
   function clearPlacement(placement: PlacementView, card: PlacementCardView): void {
     const before = card.mine;
     queue.drop(placement.artifactId, card.noteId);
-    onPlaceCard(placement.artifactId, card.noteId, null);
+    actions.dispatch(build.placeCard(placement.artifactId, card.noteId, null));
     if (before !== null) {
       stack?.push({
         label: `Undo: take "${briefly(card.text)}" off the plane`,
-        undo: () => onPlaceCard(placement.artifactId, card.noteId, before),
+        undo: () => actions.dispatch(build.placeCard(placement.artifactId, card.noteId, before)),
       });
     }
   }
@@ -872,10 +877,12 @@
             stepId={view.stepId}
             testId="placement-write-board"
             onEdit={(card, text) => {
-              if (card.noteId !== undefined) onEditNote(card.artifactId, card.noteId, text);
+              if (card.noteId !== undefined)
+                actions.dispatch(build.editNote(card.artifactId, card.noteId, text));
             }}
             onDelete={(card) => {
-              if (card.noteId !== undefined) onDeleteNote(card.artifactId, card.noteId);
+              if (card.noteId !== undefined)
+                actions.dispatch(build.deleteNote(card.artifactId, card.noteId));
             }}
           />
         {/if}
@@ -890,9 +897,6 @@
           roleHolders={view.roleHolders}
           canFacilitate={view.canFacilitate}
           nameOf={(peer) => view.roster.find((member) => member.peer === peer)?.name ?? peer}
-          onSaveNote={(artifactId, text, attachedTo, options) =>
-            onSaveNote(artifactId, text, attachedTo, undefined, options)}
-          {onEditNote}
         />
       </div>
     {:else}

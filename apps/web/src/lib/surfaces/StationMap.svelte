@@ -29,10 +29,14 @@
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import { longPressTip } from '#lib/ui/tip';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
+
+  const actions = useRoomActions();
 
   type Props = SurfaceProps;
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMakeListener }: Props = $props();
+  let { view, ownPeerId }: Props = $props();
 
   const undo = getUndoContext();
   const column = $derived(viewPrefs.column);
@@ -109,7 +113,7 @@
   function saveStation(): void {
     const text = stationDraft.trim();
     if (text === '') return;
-    onSaveNote(STATIONS, text);
+    actions.saveNote(STATIONS, text);
     stationDraft = '';
   }
 
@@ -122,7 +126,7 @@
   function saveFeedback(): void {
     const text = feedbackDraft.trim();
     if (text === '' || myStationId === null) return;
-    onSaveNote(FEEDBACK, text, myStationId);
+    actions.saveNote(FEEDBACK, text, myStationId);
     feedbackDraft = '';
     feedbackOpen = false;
   }
@@ -130,7 +134,7 @@
   function saveInspired(): void {
     const text = inspiredDraft.trim();
     if (text === '') return;
-    onSaveNote(INSPIRED, text);
+    actions.saveNote(INSPIRED, text);
     inspiredDraft = '';
   }
 
@@ -143,10 +147,10 @@
     const text = editDraft.trim();
     if (text !== '' && text !== card.text) {
       const previous = card.text;
-      onEditNote(STATIONS, card.noteId, text);
+      actions.dispatch(build.editNote(STATIONS, card.noteId, text));
       undo?.push({
         label: 'Undo: edit station',
-        undo: () => onEditNote(STATIONS, card.noteId, previous),
+        undo: () => actions.dispatch(build.editNote(STATIONS, card.noteId, previous)),
       });
     }
     editingId = null;
@@ -200,7 +204,7 @@
             data-tip="Set this feedback aside"
             data-tip-side="left"
             {@attach longPressTip}
-            onclick={() => onDeleteNote(FEEDBACK, slip.noteId)}
+            onclick={() => actions.dispatch(build.deleteNote(FEEDBACK, slip.noteId))}
           >
             <X size={14} strokeWidth={1.5} class="icon-negate" />
           </button>
@@ -570,7 +574,7 @@
                 data-tip="Set your station card aside"
                 data-tip-side="left"
                 {@attach longPressTip}
-                onclick={() => onDeleteNote(STATIONS, card.noteId)}
+                onclick={() => actions.dispatch(build.deleteNote(STATIONS, card.noteId))}
               >
                 <X size={14} strokeWidth={1.5} class="icon-negate" />
               </button>
@@ -587,7 +591,7 @@
                 class="btn btn-sm station-make-listener"
                 data-testid="station-make-listener"
                 aria-label="Make {card.ownerName} a listener"
-                onclick={() => onMakeListener(STATIONS, card.noteId)}
+                onclick={() => actions.dispatch(build.makeListener(STATIONS, card.noteId))}
               >
                 Make listener
               </button>

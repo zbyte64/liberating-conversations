@@ -30,9 +30,12 @@
   } from './sieve';
   import { briefly } from './template';
   import { getUndoContext } from '../ui/undo.svelte';
+  import { build } from '@libcon/engine';
+  import { useRoomActions } from '#lib/room-actions';
 
-  let { view, ownPeerId, onSaveNote, onEditNote, onDeleteNote, onMarkNote }: SurfaceProps =
-    $props();
+  const actions = useRoomActions();
+
+  let { view, ownPeerId }: SurfaceProps = $props();
 
   // A torn spec leaves at once under reduced motion: a zero-length `fly` still starts an animation
   // on the element, which the document counts as running.
@@ -109,7 +112,7 @@
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    onSaveNote(SPECS_ID, text);
+    actions.saveNote(SPECS_ID, text);
     draft = '';
   }
 
@@ -117,7 +120,7 @@
     event.preventDefault();
     const text = firstStepDraft.trim();
     if (text === '') return;
-    onSaveNote(FIRST_STEP_ID, text);
+    actions.saveNote(FIRST_STEP_ID, text);
     firstStepDraft = '';
   }
 
@@ -132,10 +135,10 @@
     const text = editText.trim();
     if (text !== '' && text !== card.text) {
       const before = card.text;
-      onEditNote(SPECS_ID, card.noteId, text);
+      actions.dispatch(build.editNote(SPECS_ID, card.noteId, text));
       stack?.push({
         label: `Undo: edit "${briefly(before)}"`,
-        undo: () => onEditNote(SPECS_ID, card.noteId, before),
+        undo: () => actions.dispatch(build.editNote(SPECS_ID, card.noteId, before)),
       });
     }
     editing = null;
@@ -144,10 +147,10 @@
   function keepToggle(card: BoardCard): void {
     if (keep === undefined) return;
     const before = card.status ?? null;
-    onMarkNote(SPECS_ID, card.noteId, card.status === keep ? null : keep);
+    actions.dispatch(build.markNote(SPECS_ID, card.noteId, card.status === keep ? null : keep));
     stack?.push({
       label: `Undo: keep on "${briefly(card.text)}"`,
-      undo: () => onMarkNote(SPECS_ID, card.noteId, before),
+      undo: () => actions.dispatch(build.markNote(SPECS_ID, card.noteId, before)),
     });
   }
 
@@ -178,10 +181,10 @@
     reasonText = '';
     if (strike !== undefined) {
       const before = card.status ?? null;
-      onMarkNote(SPECS_ID, card.noteId, strike, reasonOf(raw));
+      actions.dispatch(build.markNote(SPECS_ID, card.noteId, strike, reasonOf(raw)));
       stack?.push({
         label: `Undo: strike on "${briefly(card.text)}"`,
-        undo: () => onMarkNote(SPECS_ID, card.noteId, before),
+        undo: () => actions.dispatch(build.markNote(SPECS_ID, card.noteId, before)),
       });
     }
     void focusNote(after, pileSummary);
@@ -190,10 +193,10 @@
   function restore(card: BoardCard): void {
     focusWanted = card.noteId;
     const before = card.status ?? null;
-    onMarkNote(SPECS_ID, card.noteId, null);
+    actions.dispatch(build.markNote(SPECS_ID, card.noteId, null));
     stack?.push({
       label: `Undo: restore on "${briefly(card.text)}"`,
-      undo: () => onMarkNote(SPECS_ID, card.noteId, before, card.reason),
+      undo: () => actions.dispatch(build.markNote(SPECS_ID, card.noteId, before, card.reason)),
     });
   }
 
@@ -245,9 +248,6 @@
     prompt="Purpose: what must this group achieve?"
     waiting="No purpose set yet."
     saveLabel="Set purpose"
-    onSave={(text) => onSaveNote(PURPOSE_ID, text)}
-    onEdit={(noteId, text) => onEditNote(PURPOSE_ID, noteId, text)}
-    onDelete={(noteId) => onDeleteNote(PURPOSE_ID, noteId)}
   />
 
   {#if declared.has(SPECS_ID)}
@@ -364,7 +364,7 @@
                     data-testid="tear-spec"
                     data-note-icon
                     aria-label="Set aside: {card.text}"
-                    onclick={() => onDeleteNote(SPECS_ID, card.noteId)}
+                    onclick={() => actions.dispatch(build.deleteNote(SPECS_ID, card.noteId))}
                   >
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M6 6l12 12M18 6L6 18" />

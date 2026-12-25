@@ -9,6 +9,7 @@
  * panels; this file only adds the string-level behaviour.
  */
 import { describe, expect, it } from 'vitest';
+import { build as buildCommand } from '@libcon/engine';
 
 import { encodeMark, type FlowTransport, type LsStringPlan } from '@libcon/engine';
 import { parseLsString } from '@libcon/structures';
@@ -77,10 +78,10 @@ function threeStructures() {
 function until(host: FlowSession, done: () => boolean): void {
   for (let guard = 0; guard < 200 && !done(); guard += 1) {
     const view = host.view();
-    if (view.summary) host.nextStructure();
+    if (view.summary) host.command(buildCommand.nextStructure());
     // The last step has nothing left to advance to: `finishStructure` is the next move, and
     // hammering `advance` would only earn refusals (and the engine's rate limit).
-    else if (view.stepIndex + 1 < view.stepCount) host.advance();
+    else if (view.stepIndex + 1 < view.stepCount) host.command(buildCommand.advance());
     else break;
   }
 }
@@ -88,7 +89,7 @@ function until(host: FlowSession, done: () => boolean): void {
 describe('flow view: where a person is in the string', () => {
   it('names the structure, its place, and the step within it', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     const view = host.view();
     expect(view.structureId).toBe('impromptu-networking');
     expect(view.structureIndex).toBe(0);
@@ -104,7 +105,7 @@ describe('flow view: where a person is in the string', () => {
     draft = setInvitation(draft, 0, 'What would make this week easier?');
     const built = build(draft);
     if (!built.ok) throw new Error(JSON.stringify(built.issues));
-    host.startString(planForString(built.string));
+    host.command(buildCommand.startString(planForString(built.string)));
     expect(host.view().question).toBe('What would make this week easier?');
     expect(host.view().prompt).toContain('Write down your own first answers');
     expect(host.view().prompt).not.toContain('What would make this week easier?');
@@ -115,7 +116,7 @@ describe('flow view: where a person is in the string', () => {
     const draft = setStringField(add(newBuilder(), '1-2-4-all'), 'invitation', 'Room question?');
     const built = build(draft);
     if (!built.ok) throw new Error(JSON.stringify(built.issues));
-    host.startString(planForString(built.string));
+    host.command(buildCommand.startString(planForString(built.string)));
     expect(host.view().question).toBe('Room question?');
     expect(host.view().prompt).toContain('Write down your own first answers');
   });
@@ -124,7 +125,7 @@ describe('flow view: where a person is in the string', () => {
 describe('flow view: artifacts of the current step', () => {
   it('shows a person their own note artifact, empty before anything is written', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     const notes = host.view().artifacts.find((artifact) => artifact.artifactId === 'notes');
     expect(notes).toBeDefined();
     expect(notes?.kind).toBe('notes');
@@ -134,7 +135,7 @@ describe('flow view: artifacts of the current step', () => {
 
   it("carries a written note into the participant's view of the step", () => {
     const { host, participant } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     host.saveNote('notes', 'meet people first');
     const notes = participant.view().artifacts.find((artifact) => artifact.artifactId === 'notes');
     expect(notes?.text).toBe('meet people first');
@@ -146,7 +147,7 @@ describe('flow view: artifacts of the current step', () => {
 
   it('splits a list artifact into its entries', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
     if (!list) return; // this step collects no list; the list rule is covered below
     host.command({ type: 'postNote', artifactId: list.artifactId, text: 'first entry' });
@@ -157,11 +158,11 @@ describe('flow view: artifacts of the current step', () => {
 
   it('lists a longer string’s list artifact entries in order', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     // Impromptu Networking's "what we heard" steps collect lists; find the first list step.
     let guard = 0;
     while (guard < 20 && !host.view().artifacts.some((artifact) => artifact.kind === 'list')) {
-      host.advance();
+      host.command(buildCommand.advance());
       guard += 1;
     }
     const list = host.view().artifacts.find((artifact) => artifact.kind === 'list');
@@ -176,7 +177,7 @@ describe('flow view: artifacts of the current step', () => {
 describe('flow view: timer policy', () => {
   it('reports the step timer policy the engine enforces', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     const policy = host.view().timerPolicy;
     for (const key of ['pausable', 'extendable', 'skippable'] as const) {
       expect(typeof policy[key]).toBe('boolean');
@@ -187,14 +188,14 @@ describe('flow view: timer policy', () => {
 describe('flow view: the summary screen between structures', () => {
   it('is null while a structure runs', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     expect(host.view().summary).toBeNull();
   });
 
   it('names the finished structure and the one after it when it appears', () => {
     const { host, participant } = room();
-    host.startString(planForString(threeStructures()));
-    host.finishStructure();
+    host.command(buildCommand.startString(planForString(threeStructures())));
+    host.command(buildCommand.finishStructure());
     const view = participant.view();
     expect(view.summary).not.toBeNull();
     expect(view.summary?.structureTitle).toBe('Impromptu Networking');
@@ -204,26 +205,26 @@ describe('flow view: the summary screen between structures', () => {
 
   it('shows what the finished structure left behind', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
+    host.command(buildCommand.startString(planForString(threeStructures())));
     host.saveNote('notes', 'a partner I should talk to');
-    host.finishStructure();
+    host.command(buildCommand.finishStructure());
     expect(host.view().summary?.artifacts.length).toBeGreaterThan(0);
   });
 
   it('marks the closing summary of the last structure and stops the session', () => {
     const { host } = room();
-    host.startString(planForString(stringOf('1-2-4-all')));
+    host.command(buildCommand.startString(planForString(stringOf('1-2-4-all'))));
     until(host, () => host.view().summary !== null);
-    host.finishStructure();
+    host.command(buildCommand.finishStructure());
     expect(host.view().summary?.last).toBe(true);
     expect(host.view().stopped).toBe(true);
   });
 
   it('moves to the next structure of the string, carrying the invitations', () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
-    host.finishStructure();
-    host.nextStructure();
+    host.command(buildCommand.startString(planForString(threeStructures())));
+    host.command(buildCommand.finishStructure());
+    host.command(buildCommand.nextStructure());
     expect(host.view().structureId).toBe('1-2-4-all');
     expect(host.view().structureIndex).toBe(1);
     expect(host.view().summary).toBeNull();
@@ -329,9 +330,9 @@ describe('flow view: agents excluded from a step', () => {
     const { host, agent } = agentRoom();
     host.start('1-2-4-all');
     host.saveNote('notes', 'kept away');
-    host.advance();
-    host.advance();
-    host.advance();
+    host.command(buildCommand.advance());
+    host.command(buildCommand.advance());
+    host.command(buildCommand.advance());
     expect(agent.view().visibility).toBe('all');
     host.saveNote('notes', 'shared idea');
     agent.saveNote('notes', 'agent idea');
@@ -345,7 +346,7 @@ describe('flow view: agents excluded from a step', () => {
         .sort(),
     ).toEqual(['agent idea', 'kept away', 'shared idea']);
 
-    host.finishStructure();
+    host.command(buildCommand.finishStructure());
     const summary = agent.view().summary;
     expect(summary).not.toBeNull();
     expect(summary?.artifacts.flatMap((artifact) => artifact.items)).toEqual([
@@ -369,7 +370,7 @@ describe('flow view: labels, groups and the connection trail (Phase 7)', () => {
     host.start('1-2-4-all');
     // Solo reflection: one person per group.
     expect(host.view().myGroup?.members).toEqual(['host']);
-    host.advance();
+    host.command(buildCommand.advance());
     expect([...(host.view().myGroup?.members ?? [])].sort()).toEqual(['ada', 'host']);
   });
 
@@ -380,12 +381,12 @@ describe('flow view: labels, groups and the connection trail (Phase 7)', () => {
     host.admitPeer('bee', 'Bee', []);
     host.admitPeer('cam', 'Cam', []);
     host.start('impromptu-networking');
-    host.advance(); // into the rotating rounds step
+    host.command(buildCommand.advance()); // into the rotating rounds step
     expect(host.view().trail).toEqual([]);
     const firstRound = host.view().myGroup?.members.find((peer) => peer !== 'host');
-    host.advance(); // round 2: round 1's pairing is recorded
+    host.command(buildCommand.advance()); // round 2: round 1's pairing is recorded
     expect(host.view().trail.map((entry) => entry.partner)).toEqual([firstRound]);
-    host.advance(); // round 3: two partnerships recorded
+    host.command(buildCommand.advance()); // round 3: two partnerships recorded
     const trail = host.view().trail;
     expect(trail).toHaveLength(2);
     expect(new Set(trail.map((entry) => entry.partner)).size).toBe(2);
@@ -401,7 +402,7 @@ describe('flow view: prior rungs of a structure (Phase 7)', () => {
     const { host } = room();
     host.start('what-so-what-now-what');
     host.saveNote('observations', 'the room went quiet');
-    host.advance();
+    host.command(buildCommand.advance());
     const rung = host.view().priorRungs.find((entry) => entry.stepId === 'what-solo');
     expect(rung?.label).toBe('What I observed');
     expect(rung?.entries).toMatchObject([
@@ -441,18 +442,20 @@ describe('flow view: the dots that name a scenario matrix’s axes (template fam
     }
     host.start('critical-uncertainties');
     host.saveNote('uncertainties', 'funding holds');
-    host.advance(); // into the pairs step
-    host.advance(); // into the axes step, where the uncertainties are dotted
+    host.command(buildCommand.advance()); // into the pairs step
+    host.command(buildCommand.advance()); // into the axes step, where the uncertainties are dotted
     const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'uncertainties');
     const noteId = card?.noteId;
     if (noteId === undefined) throw new Error('the uncertainty is carried into the axes step');
-    host.vote({
-      artifactId: 'axis-dots',
-      forOwner: 'host',
-      forId: 'uncertainties',
-      noteFor: noteId,
-    });
-    host.advance(); // into the scenarios step, whose surface reads only `scenario`
+    host.command(
+      buildCommand.vote({
+        artifactId: 'axis-dots',
+        forOwner: 'host',
+        forId: 'uncertainties',
+        noteFor: noteId,
+      }),
+    );
+    host.command(buildCommand.advance()); // into the scenarios step, whose surface reads only `scenario`
     expect(host.view().stepId).toBe('scenarios');
     const { priorRungs } = host.view();
     const dots = priorRungs.find((rung) => rung.artifactId === 'axis-dots')?.entries[0]?.text;
@@ -470,10 +473,11 @@ describe('flow view: per-entry flags (Phase 7)', () => {
   it("shows the flags an author put on one entry of the step's list", () => {
     const { host } = room();
     host.start('impromptu-networking');
-    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1) host.advance();
+    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1)
+      host.command(buildCommand.advance());
     expect(host.view().stepId).toBe('harvest');
     host.saveNote('harvest', 'what a partner said');
-    host.flagEntry('harvest', 'what a partner said', ['share']);
+    host.command(buildCommand.flagEntry('harvest', 'what a partner said', ['share']));
     expect(host.view().entryTags).toMatchObject([
       { artifactId: 'harvest', entry: 'what a partner said', tags: ['share'] },
     ]);
@@ -481,12 +485,13 @@ describe('flow view: per-entry flags (Phase 7)', () => {
 
   it("keeps an earlier structure's flags out of the one now running", () => {
     const { host } = room();
-    host.startString(planForString(threeStructures()));
-    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1) host.advance();
+    host.command(buildCommand.startString(planForString(threeStructures())));
+    for (let guard = 0; guard < 20 && host.view().stepId !== 'harvest'; guard += 1)
+      host.command(buildCommand.advance());
     host.saveNote('harvest', 'what a partner said');
-    host.flagEntry('harvest', 'what a partner said', ['share']);
-    host.finishStructure();
-    host.nextStructure();
+    host.command(buildCommand.flagEntry('harvest', 'what a partner said', ['share']));
+    host.command(buildCommand.finishStructure());
+    host.command(buildCommand.nextStructure());
     // The next structure is running: Impromptu's flags are not part of its surfaces.
     expect(host.view().entryTags).toEqual([]);
   });
@@ -495,14 +500,14 @@ describe('flow view: per-entry flags (Phase 7)', () => {
     const { host } = room();
     host.start('what-so-what-now-what');
     // Two people: the small-group step is skipped, so this is the whole-room step where the list is.
-    host.advance();
+    host.command(buildCommand.advance());
     const stepWhere = host.view().stepId;
     host.saveNote('what-list', 'one observation');
     const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'what-list');
     const noteId = card?.noteId;
     if (noteId === undefined) throw new Error('the what step collects a what-list card');
-    host.flagEntry('what-list', noteId, ['share']);
-    host.advance(); // the next step: the flag was set one step back
+    host.command(buildCommand.flagEntry('what-list', noteId, ['share']));
+    host.command(buildCommand.advance()); // the next step: the flag was set one step back
     expect(host.view().entryTags).toMatchObject([
       { stepId: stepWhere, artifactId: 'what-list', entry: noteId },
     ]);
@@ -561,7 +566,7 @@ function heldPlan(): LsStringPlan {
 describe('flow view: held submissions (Phase 7)', () => {
   it('shows a held value to its author, and to nobody else', () => {
     const { host, participant } = room();
-    host.startString(heldPlan());
+    host.command(buildCommand.startString(heldPlan()));
     host.saveNote('ideas', 'the host idea');
     expect(host.view().artifacts.find((artifact) => artifact.artifactId === 'ideas')).toMatchObject(
       { text: 'the host idea', held: true },
@@ -574,11 +579,11 @@ describe('flow view: held submissions (Phase 7)', () => {
 
   it('shows every held value once the facilitator releases the artifact', () => {
     const { host, participant } = room();
-    host.startString(heldPlan());
+    host.command(buildCommand.startString(heldPlan()));
     host.saveNote('ideas', 'the host idea');
     participant.saveNote('ideas', 'the ada idea');
     expect(participant.view().harvest).toHaveLength(1);
-    host.release('ideas');
+    host.command(buildCommand.release('ideas'));
     expect(
       participant
         .view()
@@ -589,9 +594,9 @@ describe('flow view: held submissions (Phase 7)', () => {
 
   it("keeps a held value's entry flags out of everybody else's view", () => {
     const { host, participant } = room();
-    host.startString(heldPlan());
+    host.command(buildCommand.startString(heldPlan()));
     participant.saveNote('lines', 'my line');
-    participant.flagEntry('lines', 'my line', ['share']);
+    participant.command(buildCommand.flagEntry('lines', 'my line', ['share']));
     expect(participant.view().entryTags).toMatchObject([{ entry: 'my line', tags: ['share'] }]);
     expect(host.view().entryTags).toEqual([]);
   });
@@ -600,7 +605,7 @@ describe('flow view: held submissions (Phase 7)', () => {
 describe('flow view: a step whose values wait for release (Phase 7)', () => {
   it("names the step's held artifacts before anybody has written", () => {
     const { host } = room();
-    host.startString(heldPlan());
+    host.command(buildCommand.startString(heldPlan()));
     expect(host.view().heldArtifacts).toEqual(['ideas', 'lines']);
   });
 
@@ -616,7 +621,7 @@ describe('flow view: the Ecocycle board (SVG board, zones and attached notes)', 
     const { host } = room();
     const plan = planForString(stringOf('ecocycle-planning'));
     expect(plan.structures[0]?.boards?.[0]?.id).toBe('ecocycle');
-    host.startString(plan);
+    host.command(buildCommand.startString(plan));
     const view = host.view();
     expect(view.surface?.board?.id).toBe('ecocycle');
     expect(view.surface?.board?.svg).toContain('data-zone="rigidity-trap"');
@@ -632,17 +637,19 @@ describe('flow view: the Ecocycle board (SVG board, zones and attached notes)', 
       'rigidity-trap',
       'scarcity-trap',
     ]);
-    for (let step = 0; step < 3; step += 1) host.advance();
+    for (let step = 0; step < 3; step += 1) host.command(buildCommand.advance());
     expect(host.view().surface?.highlight).toEqual(['rigidity-trap', 'scarcity-trap']);
   });
 
   it('stores a zone-only move and keeps the card unplaced until a browser draws it', () => {
     const { host } = room();
-    host.startString(planForString(stringOf('ecocycle-planning')));
+    host.command(buildCommand.startString(planForString(stringOf('ecocycle-planning'))));
     host.saveNote('activities', 'Weekly report');
     const card = host.view().artifacts.find((artifact) => artifact.artifactId === 'activities');
     if (card?.noteId === undefined) throw new Error('the activity note is in the view');
-    host.moveNote('activities', card.noteId, undefined, undefined, 'rigidity-trap');
+    host.command(
+      buildCommand.moveNote('activities', card.noteId, undefined, undefined, 'rigidity-trap'),
+    );
     const moved = host.view().artifacts.find((artifact) => artifact.noteId === card.noteId);
     expect(moved).toMatchObject({ zone: 'rigidity-trap' });
     expect(moved?.pos).toBeUndefined();
@@ -650,10 +657,10 @@ describe('flow view: the Ecocycle board (SVG board, zones and attached notes)', 
 
   it('a first step hangs on the card of the activity it addresses, and the view says so', () => {
     const { host, participant } = room();
-    host.startString(planForString(stringOf('ecocycle-planning')));
+    host.command(buildCommand.startString(planForString(stringOf('ecocycle-planning'))));
     host.saveNote('activities', 'run the old plant');
     const activity = host.view().artifacts.find((artifact) => artifact.artifactId === 'activities');
-    for (let step = 0; step < 4; step += 1) host.advance();
+    for (let step = 0; step < 4; step += 1) host.command(buildCommand.advance());
     host.saveNote('actions', 'stop the old line', activity?.noteId);
     const action = participant
       .view()
@@ -666,7 +673,7 @@ describe('flow view: the Ecocycle board (SVG board, zones and attached notes)', 
 describe('flow view: the canvas family', () => {
   it('shows a drawing from an earlier step as a prior rung of the reading step', () => {
     const { host } = room();
-    host.startString(planForString(stringOf('drawing-together')));
+    host.command(buildCommand.startString(planForString(stringOf('drawing-together'))));
     until(host, () => host.view().stepId === 'draft-1');
     const mark = encodeMark({
       kind: 'stroke',
@@ -678,7 +685,7 @@ describe('flow view: the canvas family', () => {
         { x: 50, y: 60 },
       ],
     });
-    host.draw('draft-1', mark);
+    host.command(buildCommand.draw('draft-1', mark));
     until(host, () => host.view().stepId === 'read');
     const view = host.view();
     const rung = view.priorRungs.find((prior) => prior.artifactId === 'draft-1');
@@ -688,7 +695,7 @@ describe('flow view: the canvas family', () => {
 
   it('gives a link card its two ends and its relation, and the link artifact its rules', () => {
     const { host } = room();
-    host.startString(planForString(stringOf('social-network-webbing')));
+    host.command(buildCommand.startString(planForString(stringOf('social-network-webbing'))));
     until(host, () => host.view().stepId === 'connect');
     // People hang on a role card of this step (attachTo roles), so the role comes first.
     host.saveNote('roles', 'Funder');
@@ -699,7 +706,7 @@ describe('flow view: the canvas family', () => {
     const people = host.view().artifacts.filter((artifact) => artifact.artifactId === 'people');
     const [ada, ben] = people.map((artifact) => artifact.noteId);
     if (ada === undefined || ben === undefined) throw new Error('two people cards expected');
-    host.link('links', ada, ben, 'knows');
+    host.command(buildCommand.link('links', ada, ben, 'knows'));
     const view = host.view();
     const link = view.artifacts.find((artifact) => artifact.artifactId === 'links');
     expect(link?.ends).toEqual([ada, ben]);
