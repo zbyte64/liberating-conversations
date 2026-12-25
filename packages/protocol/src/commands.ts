@@ -1,0 +1,875 @@
+/**
+ * Flow-engine commands, as peers send them (the `payload` of a `flow-command` body).
+ *
+ * One Zod object per command type, discriminated on `type`; the engine's `Command` union is
+ * derived from {@link commandSchema}, so the wire boundary and the engine share one shape.
+ * Field validation here is structural (types, required fields, closed enums); the engine
+ * still decides what a command means against the session state and names those refusals
+ * (`invalid`, `missing-capability`, `unknown-artifact`, …).
+ *
+ * A structure plan (`StructurePlan` in the engine) is carried as an opaque object until the
+ * plan schema moves into this package in the next step; the rest of each command — including
+ * the LS string, its entries, tempo and ledger — is validated here.
+ */
+import { z } from 'zod';
+
+/** The outcome an agenda topic asks of the meeting (ADR 0053). */
+const topicOutcomeSchema = z.enum(['report', 'explore', 'decide']).meta({ id: 'TopicOutcome' });
+
+/** The four one-tap answers on a prompt card (ADR 0056). */
+const promptAnswerSchema = z
+  .enum(['agree', 'unsure', 'disagree', 'heart'])
+  .meta({ id: 'PromptAnswer' });
+
+/** A score value: a whole number or a RAG word, checked against the artifact's scale by the engine. */
+const scoreValueSchema = z
+  .union([z.number(), z.enum(['red', 'amber', 'green'])])
+  .meta({ id: 'ScoreValue' });
+
+/** The kinds of process change a room may propose by consent (ADR 0054). */
+const processChangeKindSchema = z
+  .enum(['extend', 'skip', 'repeat', 'next-structure', 'other'])
+  .meta({ id: 'ProcessChangeKind' });
+
+/** A human's answer to a process change: agree, not yet or object. */
+const processChangeOptionSchema = z
+  .enum(['agree', 'not-yet', 'object'])
+  .meta({ id: 'ProcessChangeOption' });
+
+/** The outcome of a side-board note mark (ADR 0035 §5, ADR 0051). */
+const boardNoteStatusSchema = z.enum(['addressed', 'retired']).meta({ id: 'BoardNoteStatus' });
+
+/** The outcome of a commitment mark (ADR 0046). */
+const commitmentStatusSchema = z.enum(['done', 'dropped']).meta({ id: 'CommitmentStatus' });
+
+// ------------------------------------------------------------ shape helpers
+
+const zonePlanSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    prompt: z.string().optional(),
+    capacity: z.number().optional(),
+  })
+  .meta({ id: 'ZonePlan' });
+
+const boardPlanSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    prompt: z.string().optional(),
+    keep: z.boolean().optional(),
+    zones: z.array(zonePlanSchema).optional(),
+  })
+  .meta({ id: 'BoardPlan' });
+
+const cadenceSchema = z
+  .object({
+    every: z.enum(['day', 'week', 'fortnight', 'month']),
+    start: z.enum(['hand', 'auto']),
+    asker: z.literal('rotate').optional(),
+  })
+  .meta({ id: 'Cadence' });
+
+const gateSchema = z
+  .object({
+    deadline: z.string().optional(),
+    afterMs: z.number().optional(),
+    quorum: z.union([z.number(), z.literal('all'), z.object({ allBut: z.number() })]).optional(),
+    whenAllDone: z.boolean().optional(),
+    hand: z.boolean().optional(),
+    silence: z.enum(['abstain', 'not-yet']),
+  })
+  .meta({ id: 'Gate' });
+
+const tempoSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('sync') }),
+    z.object({
+      kind: z.literal('async'),
+      gate: gateSchema,
+      personalTimerMs: z.number().optional(),
+    }),
+    z.object({ kind: z.literal('cohort'), gate: gateSchema }),
+  ])
+  .meta({ id: 'Tempo' });
+
+const carryOverSchema = z
+  .object({
+    fromArtifact: z.string(),
+    toArtifact: z.string(),
+    scope: z.enum(['own', 'group']),
+  })
+  .meta({ id: 'CarryOver' });
+
+const stringEntrySchema = z
+  .object({
+    structureId: z.string(),
+    invitation: z.string().optional(),
+    prompt: z.string().optional(),
+    timeBoxMinutes: z.number().optional(),
+    tempo: z.record(z.string(), tempoSchema).optional(),
+    run: z.enum(['full', 'next-step']),
+    carryOver: z.array(carryOverSchema).readonly(),
+  })
+  .meta({ id: 'StringEntry' });
+
+/**
+ * A structure plan as it rides inside a command: an opaque JSON object for now. The plan
+ * schema arrives here in the next step (it currently lives in `packages/structures`).
+ */
+const structurePlanPlaceholderSchema = z
+  .record(z.string(), z.unknown())
+  .meta({ id: 'StructurePlanPlaceholder' });
+
+const lsStringPlanSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    summary: z.string(),
+    invitation: z.string(),
+    steps: z.array(stringEntrySchema).readonly(),
+    structures: z.array(structurePlanPlaceholderSchema).readonly(),
+    cadence: cadenceSchema.optional(),
+    boards: z.array(boardPlanSchema).readonly().optional(),
+  })
+  .meta({ id: 'LsStringPlan' });
+
+const ledgerPersonSchema = z
+  .object({ name: z.string(), peer: z.string().optional() })
+  .meta({ id: 'LedgerPerson' });
+
+const ledgerEntrySchema = z
+  .object({
+    text: z.string(),
+    by: ledgerPersonSchema,
+    at: z.number(),
+    status: z.enum(['addressed', 'retired']).optional(),
+    statusBy: ledgerPersonSchema.optional(),
+    review: z.string().optional(),
+    reviewBy: ledgerPersonSchema.optional(),
+    zone: z.string().optional(),
+    rule: z.literal('lazy-consent').optional(),
+  })
+  .meta({ id: 'LedgerEntry' });
+
+const ledgerBoardSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    prompt: z.string().optional(),
+    zones: z.array(zonePlanSchema).optional(),
+    entries: z.array(ledgerEntrySchema).readonly(),
+  })
+  .meta({ id: 'LedgerBoard' });
+
+const ledgerCommitmentSchema = z
+  .object({
+    text: z.string(),
+    by: ledgerPersonSchema,
+    due: z.string().optional(),
+    helpers: z.array(z.string()).readonly(),
+    at: z.number(),
+  })
+  .meta({ id: 'LedgerCommitment' });
+
+const ledgerSchema = z
+  .object({
+    format: z.literal('libcon.ledger'),
+    version: z.literal('0.1'),
+    roomId: z.string(),
+    title: z.string().optional(),
+    exportedAt: z.number(),
+    boards: z.array(ledgerBoardSchema).readonly(),
+    commitments: z.array(ledgerCommitmentSchema).readonly(),
+  })
+  .meta({ id: 'Ledger' });
+
+const stepRefSchema = z
+  .object({
+    stringIndex: z.number(),
+    structureId: z.string(),
+    stepIndex: z.number(),
+    round: z.number(),
+  })
+  .meta({ id: 'StepRef' });
+
+const sessionSettingsSchema = z
+  .object({
+    structureId: z.string().optional(),
+    disableLocalSaving: z.boolean().optional(),
+  })
+  .meta({ id: 'SessionSettings' });
+
+const noteOriginSchema = z
+  .object({
+    noteId: z.string(),
+    owner: z.string(),
+    artifactId: z.string(),
+    stepId: z.string(),
+  })
+  .meta({ id: 'NoteOrigin' });
+
+const clusterSchema = z
+  .object({
+    label: z.string(),
+    members: z.array(z.object({ owner: z.string(), artifactId: z.string() })).readonly(),
+  })
+  .meta({ id: 'Cluster' });
+
+const readBackSchema = z
+  .object({ stepId: z.string(), artifactId: z.string() })
+  .meta({ id: 'GuestReadBack' });
+
+const retiresSchema = z
+  .array(z.object({ boardId: z.string().optional(), noteId: z.string() }))
+  .max(20)
+  .readonly()
+  .meta({ id: 'RetiresList' });
+
+/**
+ * Command field schemas shared by the command objects below and by the MCP bridge tools
+ * that map onto them. Keep the names the commands use so a tool can reuse a field verbatim.
+ */
+export const commandFields = {
+  artifactId: z.string(),
+  boardId: z.string(),
+  noteId: z.string(),
+  stepId: z.string(),
+  nodeId: z.string(),
+  proposalId: z.string(),
+  changeId: z.string(),
+  peer: z.string(),
+  owner: z.string(),
+  forOwner: z.string(),
+  forId: z.string(),
+  noteFor: z.string(),
+  target: z.string(),
+  axis: z.string(),
+  row: z.string(),
+  column: z.string(),
+  relation: z.string(),
+  from: z.string(),
+  to: z.string(),
+  mark: z.string(),
+  name: z.string(),
+  seat: z.string(),
+  text: z.string(),
+  /** The text of an entry (`flagEntry`) or a list replaced one (`postNote.entry`). */
+  entry: z.string(),
+  zone: z.string(),
+  slot: z.string(),
+  attachedTo: z.string(),
+  replyTo: z.string(),
+  due: z.string(),
+  review: z.string(),
+  driver: z.string(),
+  rule: z.enum(['lazy-consent']),
+  option: z.string(),
+  structureId: z.string(),
+  relayFor: z.string(),
+  proposals: z.string(),
+  list: z.array(z.string()).readonly(),
+  tags: z.array(z.string()).readonly(),
+  consultants: z.array(z.string()).readonly(),
+  capabilities: z.array(z.string()),
+  retires: retiresSchema,
+  ink: z.number().int().min(0).max(5),
+  minutes: z.number(),
+  seconds: z.number(),
+  byMs: z.number(),
+  version: z.number().int().positive(),
+  allocation: z.number(),
+  rateScore: z.number().int().min(1).max(5),
+  round: z.number(),
+  x: z.number(),
+  y: z.number(),
+  scoreValue: scoreValueSchema,
+  cellValue: z.union([z.boolean(), z.number(), z.string(), z.null()]),
+  placementValues: z.record(z.string(), z.number()),
+  done: z.boolean(),
+  noPass: z.boolean(),
+  join: z.boolean(),
+  keep: z.boolean(),
+  remove: z.boolean(),
+  reachKind: z.enum(['nudge', 'digest']),
+  side: z.enum(['yes', 'no']),
+  boardNoteStatus: boardNoteStatusSchema,
+  commitmentStatus: commitmentStatusSchema,
+  topicOutcome: topicOutcomeSchema,
+  promptAnswer: promptAnswerSchema,
+  processChangeKind: processChangeKindSchema,
+  processChangeOption: processChangeOptionSchema,
+  expansionOption: z.enum(['agree', 'not-yet', 'object']),
+  sessionSettings: sessionSettingsSchema,
+  stepRef: stepRefSchema,
+  readBack: readBackSchema,
+  noteOrigin: noteOriginSchema,
+  cluster: clusterSchema,
+} as const;
+
+const f = commandFields;
+
+// ------------------------------------------------------------ admission & settings
+
+const inviteMemberCommandSchema = z.object({
+  type: z.literal('inviteMember'),
+  name: f.name,
+  seat: f.seat,
+});
+
+const inviteGuestCommandSchema = z.object({
+  type: z.literal('inviteGuest'),
+  name: f.name,
+  seat: f.seat,
+  stepId: f.stepId,
+  artifactId: f.artifactId,
+  readBack: f.readBack.optional(),
+});
+
+const giveConsentCommandSchema = z.object({
+  type: z.literal('giveConsent'),
+  relayFor: f.relayFor.optional(),
+});
+
+const admitCommandSchema = z.object({
+  type: z.literal('admit'),
+  peer: f.peer,
+  capabilities: f.capabilities.readonly().optional(),
+});
+
+const denyCommandSchema = z.object({ type: z.literal('deny'), peer: f.peer });
+
+const grantCommandSchema = z.object({
+  type: z.literal('grant'),
+  peer: f.peer,
+  capabilities: f.capabilities.readonly(),
+});
+
+const revokeCommandSchema = z.object({
+  type: z.literal('revoke'),
+  peer: f.peer,
+  capabilities: f.capabilities.readonly(),
+});
+
+const kickCommandSchema = z.object({ type: z.literal('kick'), peer: f.peer });
+
+const settingsCommandSchema = z.object({
+  type: z.literal('settings'),
+  settings: f.sessionSettings,
+});
+
+// ------------------------------------------------------------ session flow
+
+const startCommandSchema = z.object({
+  type: z.literal('start'),
+  structureId: f.structureId.optional(),
+  string: lsStringPlanSchema.optional(),
+  ledger: ledgerSchema.optional(),
+});
+
+const advanceStepCommandSchema = z.object({
+  type: z.literal('advanceStep'),
+  from: f.stepRef.optional(),
+});
+
+const markDoneCommandSchema = z.object({
+  type: z.literal('markDone'),
+  done: f.done,
+  stepId: f.stepId.optional(),
+  relayFor: f.relayFor.optional(),
+});
+
+const closeGateCommandSchema = z.object({
+  type: z.literal('closeGate'),
+  stepId: f.stepId.optional(),
+  nodeId: f.nodeId.optional(),
+});
+
+const recordReachCommandSchema = z.object({
+  type: z.literal('recordReach'),
+  peer: f.peer,
+  kind: f.reachKind,
+});
+
+const finishStructureCommandSchema = z.object({ type: z.literal('finishStructure') });
+
+const startNextRunCommandSchema = z.object({ type: z.literal('startNextRun') });
+
+const setAskerCommandSchema = z.object({ type: z.literal('setAsker'), peer: f.peer });
+
+const startTurnRoundCommandSchema = z.object({
+  type: z.literal('startTurnRound'),
+  seconds: f.seconds.nullable().optional(),
+  noPass: f.noPass.optional(),
+});
+
+const endTurnCommandSchema = z.object({ type: z.literal('endTurn') });
+const passTurnCommandSchema = z.object({ type: z.literal('passTurn') });
+const stopTurnRoundCommandSchema = z.object({ type: z.literal('stopTurnRound') });
+
+const setTurnSecondsCommandSchema = z.object({
+  type: z.literal('setTurnSeconds'),
+  seconds: f.seconds.nullable(),
+});
+
+const nextStructureCommandSchema = z.object({ type: z.literal('nextStructure') });
+
+const changeNextCommandSchema = z.object({
+  type: z.literal('changeNext'),
+  entry: stringEntrySchema,
+  structure: structurePlanPlaceholderSchema.optional(),
+  following: z.array(carryOverSchema).readonly().optional(),
+});
+
+// ------------------------------------------------------------ timers
+
+const startTimerCommandSchema = z.object({ type: z.literal('startTimer') });
+const pauseTimerCommandSchema = z.object({ type: z.literal('pauseTimer') });
+const resumeTimerCommandSchema = z.object({ type: z.literal('resumeTimer') });
+
+const extendTimerCommandSchema = z.object({
+  type: z.literal('extendTimer'),
+  byMs: f.byMs,
+});
+
+const skipTimerCommandSchema = z.object({ type: z.literal('skipTimer') });
+
+// ------------------------------------------------------------ contributions
+
+const rateCommandSchema = z.object({
+  type: z.literal('rate'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  score: f.rateScore,
+});
+
+const scoreCommandSchema = z.object({
+  type: z.literal('score'),
+  artifactId: f.artifactId,
+  noteId: f.noteId.optional(),
+  criterion: f.text.optional(),
+  question: f.text.optional(),
+  value: f.scoreValue,
+  relayFor: f.relayFor.optional(),
+});
+
+const voteCommandSchema = z.object({
+  type: z.literal('vote'),
+  artifactId: f.artifactId,
+  forOwner: f.forOwner,
+  forId: f.forId,
+  noteFor: f.noteFor.optional(),
+  side: f.side,
+  allocation: f.allocation.optional(),
+  remove: f.remove.optional(),
+  relayFor: f.relayFor.optional(),
+});
+
+const chooseCommandSchema = z.object({
+  type: z.literal('choose'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  option: f.option.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+const setCellCommandSchema = z.object({
+  type: z.literal('setCell'),
+  artifactId: f.artifactId,
+  row: f.row,
+  column: f.column,
+  value: f.cellValue,
+  relayFor: f.relayFor.optional(),
+});
+
+const placeCardCommandSchema = z.object({
+  type: z.literal('placeCard'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  values: f.placementValues.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+// ------------------------------------------------------------ notes
+
+const postNoteCommandSchema = z.object({
+  type: z.literal('postNote'),
+  artifactId: f.artifactId,
+  text: f.text.optional(),
+  attachedTo: f.attachedTo.optional(),
+  replyTo: f.replyTo.optional(),
+  ink: f.ink.optional(),
+  due: f.due.optional(),
+  review: f.review.optional(),
+  driver: f.driver.optional(),
+  rule: f.rule.optional(),
+  retires: f.retires.optional(),
+  slot: f.slot.optional(),
+  zone: f.zone.optional(),
+  artifact: f.artifactId.optional(),
+  list: f.list.optional(),
+  entry: f.entry.optional(),
+  forOwner: f.forOwner.optional(),
+  relayFor: f.relayFor.optional(),
+  broughtFrom: f.noteOrigin.optional(),
+});
+
+const editNoteCommandSchema = z.object({
+  type: z.literal('editNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  text: f.text,
+  attachedTo: f.attachedTo.optional(),
+  review: f.review.nullable().optional(),
+  driver: f.driver.nullable().optional(),
+  rule: f.rule.nullable().optional(),
+  retires: f.retires.optional(),
+});
+
+const colorNoteCommandSchema = z.object({
+  type: z.literal('colorNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  ink: f.ink.nullable(),
+});
+
+const setTopicOutcomeCommandSchema = z.object({
+  type: z.literal('setTopicOutcome'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  outcome: f.topicOutcome.nullable(),
+});
+
+const setTopicTimeBoxCommandSchema = z.object({
+  type: z.literal('setTopicTimeBox'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  minutes: f.minutes.nullable(),
+});
+
+const answerExpansionCommandSchema = z.object({
+  type: z.literal('answerExpansion'),
+  proposalId: f.proposalId,
+  option: f.expansionOption.nullable(),
+});
+
+const answerPromptCommandSchema = z.object({
+  type: z.literal('answerPrompt'),
+  target: f.target,
+  answer: f.promptAnswer.nullable(),
+});
+
+// ------------------------------------------------------------ process changes
+
+const proposeProcessChangeCommandSchema = z.object({
+  type: z.literal('proposeProcessChange'),
+  kind: f.processChangeKind,
+  minutes: f.minutes.optional(),
+  text: f.text.optional(),
+  entry: stringEntrySchema.optional(),
+  structure: structurePlanPlaceholderSchema.optional(),
+  following: z.array(carryOverSchema).readonly().optional(),
+});
+
+const answerProcessChangeCommandSchema = z.object({
+  type: z.literal('answerProcessChange'),
+  changeId: f.changeId,
+  option: f.processChangeOption.nullable(),
+});
+
+const withdrawProcessChangeCommandSchema = z.object({
+  type: z.literal('withdrawProcessChange'),
+  changeId: f.changeId,
+});
+
+// ------------------------------------------------------------ seating
+
+const joinCommitmentCommandSchema = z.object({
+  type: z.literal('joinCommitment'),
+  artifactId: f.artifactId,
+  owner: f.owner,
+  join: f.join,
+  stepId: f.stepId.optional(),
+  relayFor: f.relayFor.optional(),
+});
+
+const takeSeatCommandSchema = z.object({ type: z.literal('takeSeat') });
+
+const leaveSeatCommandSchema = z.object({
+  type: z.literal('leaveSeat'),
+  peer: f.peer.optional(),
+});
+
+// ------------------------------------------------------------ side boards
+
+const postBoardNoteCommandSchema = z.object({
+  type: z.literal('postBoardNote'),
+  boardId: f.boardId,
+  text: f.text,
+  review: f.review.optional(),
+  rule: f.rule.optional(),
+});
+
+const editBoardNoteCommandSchema = z.object({
+  type: z.literal('editBoardNote'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  text: f.text,
+});
+
+const deleteBoardNoteCommandSchema = z.object({
+  type: z.literal('deleteBoardNote'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+});
+
+const markBoardNoteCommandSchema = z.object({
+  type: z.literal('markBoardNote'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  status: f.boardNoteStatus.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+const setBoardReviewCommandSchema = z.object({
+  type: z.literal('setBoardReview'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  review: f.review.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+const moveBoardNoteCommandSchema = z.object({
+  type: z.literal('moveBoardNote'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  zone: f.zone.nullable(),
+});
+
+const confirmProposalCommandSchema = z.object({
+  type: z.literal('confirmProposal'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  version: f.version.optional(),
+  relayFor: f.relayFor.optional(),
+});
+
+const recordDecisionsCommandSchema = z.object({
+  type: z.literal('recordDecisions'),
+  proposals: f.proposals,
+  boardId: f.boardId.optional(),
+});
+
+const keepBoardNoteCommandSchema = z.object({
+  type: z.literal('keepBoardNote'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  keep: f.keep,
+});
+
+const markCommitmentCommandSchema = z.object({
+  type: z.literal('markCommitment'),
+  stepId: f.stepId,
+  artifactId: f.artifactId,
+  status: f.commitmentStatus.nullable(),
+});
+
+// ------------------------------------------------------------ canvas & notes
+
+const linkCommandSchema = z.object({
+  type: z.literal('link'),
+  artifactId: f.artifactId,
+  from: f.from,
+  to: f.to,
+  relation: f.relation,
+});
+
+const drawCommandSchema = z.object({
+  type: z.literal('draw'),
+  artifactId: f.artifactId,
+  mark: f.mark,
+});
+
+const undoMarkCommandSchema = z.object({
+  type: z.literal('undoMark'),
+  artifactId: f.artifactId,
+});
+
+const moveNoteCommandSchema = z.object({
+  type: z.literal('moveNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  x: f.x.optional(),
+  y: f.y.optional(),
+  zone: f.zone.optional(),
+});
+
+const setPositionCommandSchema = z.object({
+  type: z.literal('setPosition'),
+  artifactId: f.artifactId,
+  axis: f.axis,
+  value: z.number(),
+});
+
+const deleteNoteCommandSchema = z.object({
+  type: z.literal('deleteNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+});
+
+const makeListenerCommandSchema = z.object({
+  type: z.literal('makeListener'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+});
+
+const markNoteCommandSchema = z.object({
+  type: z.literal('markNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  status: f.option.nullable(),
+  reason: f.text.optional(),
+});
+
+const spotlightCommandSchema = z.object({
+  type: z.literal('spotlight'),
+  round: f.round,
+  client: f.peer.nullable().optional(),
+  consultants: f.consultants.optional(),
+});
+
+// ------------------------------------------------------------ organizing & design
+
+const clusterCommandSchema = z.object({
+  type: z.literal('cluster'),
+  artifactId: f.artifactId,
+  stepId: f.stepId.optional(),
+  clusters: z.array(f.cluster).readonly(),
+});
+
+const tagCommandSchema = z.object({
+  type: z.literal('tag'),
+  artifactId: f.artifactId,
+  owner: f.owner,
+  stepId: f.stepId.optional(),
+  tags: f.tags,
+});
+
+const releaseCommandSchema = z.object({
+  type: z.literal('release'),
+  artifactId: f.artifactId,
+  stepId: f.stepId.optional(),
+});
+
+const flagEntryCommandSchema = z.object({
+  type: z.literal('flagEntry'),
+  artifactId: f.artifactId,
+  entry: f.entry,
+  tags: f.tags,
+});
+
+const proposeStringCommandSchema = z.object({
+  type: z.literal('proposeString'),
+  string: lsStringPlanSchema,
+});
+
+const acceptProposalCommandSchema = z.object({
+  type: z.literal('acceptProposal'),
+  proposalId: f.proposalId,
+});
+
+const rejectProposalCommandSchema = z.object({
+  type: z.literal('rejectProposal'),
+  proposalId: f.proposalId,
+});
+
+/**
+ * Every flow command, discriminated on `type`. This is the single source of truth for a
+ * command's wire shape: `flow-command.payload` is parsed with it, and the engine's
+ * {@link Command} type is `z.infer` of it.
+ */
+export const commandSchema = z
+  .discriminatedUnion('type', [
+    inviteMemberCommandSchema,
+    inviteGuestCommandSchema,
+    giveConsentCommandSchema,
+    admitCommandSchema,
+    denyCommandSchema,
+    grantCommandSchema,
+    revokeCommandSchema,
+    kickCommandSchema,
+    settingsCommandSchema,
+    startCommandSchema,
+    advanceStepCommandSchema,
+    markDoneCommandSchema,
+    closeGateCommandSchema,
+    recordReachCommandSchema,
+    finishStructureCommandSchema,
+    startNextRunCommandSchema,
+    setAskerCommandSchema,
+    startTurnRoundCommandSchema,
+    endTurnCommandSchema,
+    passTurnCommandSchema,
+    stopTurnRoundCommandSchema,
+    setTurnSecondsCommandSchema,
+    nextStructureCommandSchema,
+    changeNextCommandSchema,
+    startTimerCommandSchema,
+    pauseTimerCommandSchema,
+    resumeTimerCommandSchema,
+    extendTimerCommandSchema,
+    skipTimerCommandSchema,
+    rateCommandSchema,
+    scoreCommandSchema,
+    voteCommandSchema,
+    chooseCommandSchema,
+    setCellCommandSchema,
+    placeCardCommandSchema,
+    postNoteCommandSchema,
+    editNoteCommandSchema,
+    colorNoteCommandSchema,
+    setTopicOutcomeCommandSchema,
+    setTopicTimeBoxCommandSchema,
+    answerExpansionCommandSchema,
+    answerPromptCommandSchema,
+    proposeProcessChangeCommandSchema,
+    answerProcessChangeCommandSchema,
+    withdrawProcessChangeCommandSchema,
+    joinCommitmentCommandSchema,
+    takeSeatCommandSchema,
+    leaveSeatCommandSchema,
+    postBoardNoteCommandSchema,
+    editBoardNoteCommandSchema,
+    deleteBoardNoteCommandSchema,
+    markBoardNoteCommandSchema,
+    setBoardReviewCommandSchema,
+    moveBoardNoteCommandSchema,
+    confirmProposalCommandSchema,
+    recordDecisionsCommandSchema,
+    keepBoardNoteCommandSchema,
+    markCommitmentCommandSchema,
+    linkCommandSchema,
+    drawCommandSchema,
+    undoMarkCommandSchema,
+    moveNoteCommandSchema,
+    setPositionCommandSchema,
+    deleteNoteCommandSchema,
+    makeListenerCommandSchema,
+    markNoteCommandSchema,
+    spotlightCommandSchema,
+    clusterCommandSchema,
+    tagCommandSchema,
+    releaseCommandSchema,
+    flagEntryCommandSchema,
+    proposeStringCommandSchema,
+    acceptProposalCommandSchema,
+    rejectProposalCommandSchema,
+  ])
+  .meta({ id: 'Command' });
+
+/** A flow command, inferred from {@link commandSchema}. */
+export type Command = z.infer<typeof commandSchema>;
+
+/** The command type names, for exhaustive tables and switches. */
+export type CommandType = Command['type'];

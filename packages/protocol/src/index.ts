@@ -105,6 +105,7 @@ export {
   type UnsealedMessage,
 } from './messages-codec.js';
 export { schemaEntries, toJsonSchema, toJsonSchemas } from './json-schema.js';
+export { commandFields, commandSchema, type Command, type CommandType } from './commands.js';
 export { appMessageSchema, FLOW_TOPIC, type AppBody } from './app.js';
 export {
   capabilityNameSchema,

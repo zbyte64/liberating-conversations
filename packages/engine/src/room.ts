@@ -21,6 +21,8 @@
  *                   { type: 'flow-refusal', command, reason, artifactId?, noteId? }
  *                                                              (to the sender only)
  */
+import { commandSchema } from '@libcon/protocol';
+
 import {
   COMMAND_CAPABILITY,
   DEFAULT_AGENT_CAPABILITIES,
@@ -50,6 +52,18 @@ import {
 } from './index.js';
 
 import { seatHash } from './seat.js';
+
+/** The command name a malformed `flow-command` payload carried, for its refusal envelope. */
+function malformedCommandName(body: Record<string, unknown>): string {
+  const payload = body['payload'];
+  const declared =
+    typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)['type']
+      : undefined;
+  const named = typeof declared === 'string' && declared !== '' ? declared : body['command'];
+  if (typeof named !== 'string' || named === '') return 'invalid';
+  return named.slice(0, 64);
+}
 
 /** The card ids a refused command named, carried back for a surface's rollback. */
 function refusedCard(command: Command): { readonly artifactId?: string; readonly noteId?: string } {
@@ -856,9 +870,19 @@ export class FlowHost {
         return;
       }
       case 'flow-command': {
-        const payload = body['payload'];
-        if (typeof payload !== 'object' || payload === null) return;
-        const command = payload as Command;
+        const parsed = commandSchema.safeParse(body['payload']);
+        if (!parsed.success) {
+          this.sendTo(from, {
+            type: 'flow-refusal',
+            command: malformedCommandName(body),
+            reason: 'invalid',
+            detail: 'the command payload is malformed',
+          });
+          return;
+        }
+        // The command schema keeps plan fields opaque until the plan schema moves into the
+        // protocol package; the engine validates plans through its checkCommand hook.
+        const command = parsed.data as Command;
         if (this.#commit !== null) {
           // The commit rule: answer the sender (and the room) only after the deputy has it.
           void this.runRemote(from, command).then((outcome) => {

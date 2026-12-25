@@ -23,7 +23,7 @@ import {
 const clock = { offset: 0, age: 0 };
 
 describe('flow engine bodies (Phase 2 wiring)', () => {
-  it('accepts a command and keeps its payload opaque', () => {
+  it('accepts a well-formed command payload', () => {
     const body = {
       type: 'flow-command',
       seq: 1,
@@ -33,6 +33,30 @@ describe('flow engine bodies (Phase 2 wiring)', () => {
     };
     expect(flowCommandMessageSchema.safeParse(body).success).toBe(true);
     expect(parseMessageBody(body)).toMatchObject({ type: 'flow-command', command: 'postNote' });
+  });
+
+  it('rejects a malformed command payload at the envelope', () => {
+    const envelope = { type: 'flow-command', seq: 1, clock, command: 'postNote' };
+    // Missing a required field, an unknown command type, and a payload that is not even an object.
+    for (const payload of [{ type: 'postNote' }, { type: 'not-a-command' }, {}, 'postNote', null]) {
+      expect(
+        flowCommandMessageSchema.safeParse({ ...envelope, payload }).success,
+        JSON.stringify(payload),
+      ).toBe(false);
+    }
+    expect(
+      flowCommandMessageSchema.safeParse({
+        ...envelope,
+        payload: { type: 'postNote', artifactId: 'notes', ink: 9 },
+      }).success,
+    ).toBe(false);
+    expect(
+      flowCommandMessageSchema.safeParse({
+        ...envelope,
+        command: 'vote',
+        payload: { type: 'vote', artifactId: 'dots', forOwner: 'p2', forId: 'n1', side: 'maybe' },
+      }).success,
+    ).toBe(false);
   });
 
   it('rejects a command without its envelope fields', () => {
@@ -190,6 +214,15 @@ describe('flow engine bodies (Phase 2 wiring)', () => {
         seq: 1,
         command: 'x',
         payload: {},
+      }).success,
+    ).toBe(false);
+    expect(
+      flowCommandMessageSchema.safeParse({
+        type: 'flow-command',
+        seq: 1,
+        clock,
+        command: 'x',
+        payload: { type: 'x' },
       }).success,
     ).toBe(false);
   });

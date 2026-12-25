@@ -14,6 +14,8 @@ import { randomBytes } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
+import { commandFields } from '@libcon/protocol';
+
 import {
   ACTIVITY_LIMIT,
   AGENT_TEXT_LIMIT,
@@ -533,23 +535,20 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         RELAY_RULE +
         ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051).',
       inputSchema: {
-        artifactId: z.string(),
-        text: z.string().optional(),
-        list: z.array(z.string()).optional(),
-        forOwner: z.string().optional(),
-        attachedTo: z.string().optional(),
-        slot: z.string().optional(),
-        due: z.string().optional(),
-        review: z.string().optional(),
-        driver: z.string().optional(),
-        rule: z.enum(['lazy-consent']).optional(),
-        retires: z
-          .array(z.object({ boardId: z.string().optional(), noteId: z.string() }))
-          .max(20)
-          .optional(),
-        ink: z.number().int().min(0).max(5).optional(),
-        replyTo: z.string().optional(),
-        onBehalfOf: z.string().optional(),
+        artifactId: commandFields.artifactId,
+        text: commandFields.text.optional(),
+        list: commandFields.list.optional(),
+        forOwner: commandFields.forOwner.optional(),
+        attachedTo: commandFields.attachedTo.optional(),
+        slot: commandFields.slot.optional(),
+        due: commandFields.due.optional(),
+        review: commandFields.review.optional(),
+        driver: commandFields.driver.optional(),
+        rule: commandFields.rule.optional(),
+        retires: commandFields.retires.optional(),
+        ink: commandFields.ink.optional(),
+        replyTo: commandFields.replyTo.optional(),
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({
@@ -597,17 +596,14 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. ' +
         RELAY_RULE,
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        text: z.string(),
-        review: z.string().nullable().optional(),
-        driver: z.string().nullable().optional(),
-        rule: z.enum(['lazy-consent']).nullable().optional(),
-        retires: z
-          .array(z.object({ boardId: z.string().optional(), noteId: z.string() }))
-          .max(20)
-          .optional(),
-        onBehalfOf: z.string().optional(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        text: commandFields.text,
+        review: commandFields.review.nullable().optional(),
+        driver: commandFields.driver.nullable().optional(),
+        rule: commandFields.rule.nullable().optional(),
+        retires: commandFields.retires.optional(),
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, noteId, text, review, driver, rule, retires, onBehalfOf }) => {
@@ -633,10 +629,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Write on one of the string’s side boards (contribute): the parking lot, agreements, decisions or governance backlog. Board notes stay visible through every step; an optional `review` date (YYYY-MM-DD, UTC) marks when a kept entry comes up for review. `rule` is refused here: a group-consented rule is recorded only by a consent decision (ADR 0051, ADR 0049).',
       inputSchema: {
-        boardId: z.string(),
-        text: z.string(),
-        review: z.string().optional(),
-        rule: z.enum(['lazy-consent']).optional(),
+        boardId: commandFields.boardId,
+        text: commandFields.text,
+        review: commandFields.review.optional(),
+        rule: commandFields.rule.optional(),
       },
     },
     async ({ boardId, text, review, rule }) => {
@@ -665,7 +661,11 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Edit a side-board note',
       description: 'Edit one of this agent’s own notes on a side board (contribute).',
-      inputSchema: { boardId: z.string(), noteId: z.string(), text: z.string() },
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        text: commandFields.text,
+      },
     },
     async ({ boardId, noteId, text }) => {
       const result = await run({ type: 'editBoardNote', boardId, noteId, text });
@@ -678,7 +678,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Delete a side-board note',
       description: 'Tear one of this agent’s own notes off a side board (contribute).',
-      inputSchema: { boardId: z.string(), noteId: z.string() },
+      inputSchema: { boardId: commandFields.boardId, noteId: commandFields.noteId },
     },
     async ({ boardId, noteId }) => {
       const result = await run({ type: 'deleteBoardNote', boardId, noteId });
@@ -693,10 +693,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Mark a board note “addressed” or “retired”, or clear the mark with null (contribute; ADR 0035 §5, ADR 0051). Retiring means a policy is no longer active; it stays in the ledger as record. The group closes its own loops and retires only by consent; a consent rule card can be retired only by a consent decision. An agent may retire or restore only by relaying a named person with onBehalfOf (`relay`).',
       inputSchema: {
-        boardId: z.string(),
-        noteId: z.string(),
-        status: z.enum(['addressed', 'retired']).nullable(),
-        onBehalfOf: z.string().optional(),
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        status: commandFields.boardNoteStatus.nullable(),
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ boardId, noteId, status, onBehalfOf }) => {
@@ -718,10 +718,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Set a board note’s next review date (a real calendar date YYYY-MM-DD, compared in UTC) or clear it with null (contribute, ADR 0051). Use it to schedule a review the group agreed to; never invent a date for the group. An agent may set a date only by relaying a named person with onBehalfOf (`relay`).',
       inputSchema: {
-        boardId: z.string(),
-        noteId: z.string(),
-        review: z.string().nullable(),
-        onBehalfOf: z.string().optional(),
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        review: commandFields.review.nullable(),
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ boardId, noteId, review, onBehalfOf }) => {
@@ -742,7 +742,11 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Move a side-board note to a zone',
       description:
         'Place a side-board note in a zone its board declares, or clear its zone with null (contribute, ADR 0051). A zone may cap how many active notes it holds; a full zone is refused with zone-full.',
-      inputSchema: { boardId: z.string(), noteId: z.string(), zone: z.string().nullable() },
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        zone: commandFields.zone.nullable(),
+      },
     },
     async ({ boardId, noteId, zone }) => {
       const result = await run({ type: 'moveBoardNote', boardId, noteId, zone });
@@ -756,7 +760,11 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Keep a side-board note for next time',
       description:
         'Keep or unkeep one of this agent’s own entries on a ledger board (contribute, ADR 0046). Only the entry’s author marks Keep: never mark Keep for somebody else.',
-      inputSchema: { boardId: z.string(), noteId: z.string(), keep: z.boolean() },
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        keep: commandFields.keep,
+      },
     },
     async ({ boardId, noteId, keep }) => {
       const result = await run({ type: 'keepBoardNote', boardId, noteId, keep });
@@ -771,9 +779,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Mark this agent’s own commitment done or dropped, or clear it back to open with null (contribute, ADR 0046). A carried ledger commitment may also be marked by a facilitator; never mark somebody else’s promise.',
       inputSchema: {
-        stepId: z.string(),
-        artifactId: z.string(),
-        status: z.enum(['done', 'dropped']).nullable(),
+        stepId: commandFields.stepId,
+        artifactId: commandFields.artifactId,
+        status: commandFields.commitmentStatus.nullable(),
       },
     },
     async ({ stepId, artifactId, status }) => {
@@ -788,14 +796,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Cluster artifacts',
       description: 'Gather this step’s values into labelled clusters (organize).',
       inputSchema: {
-        artifactId: z.string(),
-        stepId: z.string().optional(),
-        clusters: z.array(
-          z.object({
-            label: z.string(),
-            members: z.array(z.object({ owner: z.string(), artifactId: z.string() })),
-          }),
-        ),
+        artifactId: commandFields.artifactId,
+        stepId: commandFields.stepId.optional(),
+        clusters: z.array(commandFields.cluster),
       },
     },
     async ({ artifactId, stepId, clusters }) => {
@@ -815,10 +818,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Tag an artifact value',
       description: 'Tag one value of this step (organize); an empty list clears its tags.',
       inputSchema: {
-        artifactId: z.string(),
-        owner: z.string(),
-        stepId: z.string().optional(),
-        tags: z.array(z.string()),
+        artifactId: commandFields.artifactId,
+        owner: commandFields.owner,
+        stepId: commandFields.stepId.optional(),
+        tags: commandFields.tags,
       },
     },
     async ({ artifactId, owner, stepId, tags }) => {
@@ -839,7 +842,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Release a held artifact',
       description:
         'Reveal every held value of an artifact to the room (facilitate). Releasing twice is accepted and changes nothing.',
-      inputSchema: { artifactId: z.string(), stepId: z.string().optional() },
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        stepId: commandFields.stepId.optional(),
+      },
     },
     async ({ artifactId, stepId }) => {
       const result = await run({
@@ -859,14 +865,14 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Relay one member’s own dot in the current step’s vote artifact (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy. Agents never vote for themselves, so there is no form without onBehalfOf. ' +
         RELAY_RULE,
       inputSchema: {
-        artifactId: z.string(),
-        forOwner: z.string(),
-        forId: z.string(),
-        noteFor: z.string().optional(),
-        side: z.enum(['yes', 'no']).optional(),
-        allocation: z.number().int().positive().optional(),
-        remove: z.boolean().optional(),
-        onBehalfOf: z.string(),
+        artifactId: commandFields.artifactId,
+        forOwner: commandFields.forOwner,
+        forId: commandFields.forId,
+        noteFor: commandFields.noteFor.optional(),
+        side: commandFields.side.optional(),
+        allocation: commandFields.allocation.int().positive().optional(),
+        remove: commandFields.remove.optional(),
+        onBehalfOf: commandFields.relayFor,
       },
     },
     async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
@@ -892,8 +898,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Give, change or withdraw this agent’s own one-tap answer on the running step’s prompt card (contribute, ADR 0056). `target` is `step` or `zone:<id>`; `answer` is `agree`, `unsure`, `disagree`, `heart`, or `null` to withdraw. One answer per agent per card; the room sees counts, never names. Refused on an agents-excluded step.',
       inputSchema: {
-        target: z.string(),
-        answer: z.enum(['agree', 'unsure', 'disagree', 'heart']).nullable(),
+        target: commandFields.target,
+        answer: commandFields.promptAnswer.nullable(),
       },
     },
     async ({ target, answer }) => {
@@ -911,10 +917,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         RELAY_RULE +
         ' Never consent, object or choose for someone who gave no answer.',
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        option: z.string().nullable(),
-        onBehalfOf: z.string(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        option: commandFields.option.nullable(),
+        onBehalfOf: commandFields.relayFor,
       },
     },
     async ({ artifactId, noteId, option, onBehalfOf }) => {
@@ -938,10 +944,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         RELAY_RULE +
         ' Never confirm amended text the proposer did not confirm in their own words.',
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        version: z.number().int().positive().optional(),
-        onBehalfOf: z.string(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        version: commandFields.version.optional(),
+        onBehalfOf: commandFields.relayFor,
       },
     },
     async ({ artifactId, noteId, version, onBehalfOf }) => {
@@ -963,8 +969,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Record the consent round’s agreed proposals as decisions (facilitate): onto the room’s Decisions board when it has one, else the current step’s decisions list. Idempotent; only proposals that reached consent are recorded. The Consent Round does this automatically when its Record decisions step opens. A proposal card’s own `retires` list (where its notes artifact enables `retires`) supersedes earlier board entries through the consent-decision path; that is the only way to retire a consent rule card (ADR 0051).',
       inputSchema: {
-        proposals: z.string(),
-        boardId: z.string().optional(),
+        proposals: commandFields.proposals,
+        boardId: commandFields.boardId.optional(),
       },
     },
     async ({ proposals, boardId }) => {
@@ -985,12 +991,12 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Score one card on one criterion of a `score` artifact, or answer one survey question on its scale (ADR 0042). One call per object/criterion (or per question); a second call replaces the earlier value. With onBehalfOf (a member peer id) this relays that member’s own score (`relay`). ' +
         RELAY_RULE,
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string().optional(),
-        criterion: z.string().optional(),
-        question: z.string().optional(),
-        value: z.union([z.number(), z.string()]),
-        onBehalfOf: z.string().optional(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId.optional(),
+        criterion: commandFields.text.optional(),
+        question: commandFields.text.optional(),
+        value: z.union([commandFields.scoreValue, z.string()]),
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, noteId, criterion, question, value, onBehalfOf }) => {
@@ -1015,10 +1021,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Relay one member’s own placement of a card on a placement artifact’s axes, or lift it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never place for themselves, so there is no form without onBehalfOf. ' +
         RELAY_RULE,
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        values: z.record(z.string(), z.number()).nullable(),
-        onBehalfOf: z.string(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        values: commandFields.placementValues.nullable(),
+        onBehalfOf: commandFields.relayFor,
       },
     },
     async ({ artifactId, noteId, values, onBehalfOf }) => {
@@ -1041,11 +1047,11 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text, a score, or a human peer id from the roster for a `person` column (never an agent or guest), matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
         RELAY_RULE,
       inputSchema: {
-        artifactId: z.string(),
-        row: z.string(),
-        column: z.string(),
-        value: z.union([z.boolean(), z.number(), z.string(), z.null()]),
-        onBehalfOf: z.string(),
+        artifactId: commandFields.artifactId,
+        row: commandFields.row,
+        column: commandFields.column,
+        value: commandFields.cellValue,
+        onBehalfOf: commandFields.relayFor,
       },
     },
     async ({ artifactId, row, column, value, onBehalfOf }) => {
@@ -1068,9 +1074,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Move one of this peer’s own note cards into a zone its notes artifact declares (contribute; ADR 0040 §7). Sends moveNote with only the zone, so the card’s drawn position stays; the engine refuses a zone the artifact does not declare, an agents-excluded step and cards you do not own. Agents never move another member’s card: use place_card with onBehalfOf to relay a member’s own axis placement.',
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        zone: z.string(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        zone: commandFields.zone,
       },
     },
     async ({ artifactId, noteId, zone }) => {
@@ -1086,7 +1092,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
         RELAY_RULE,
-      inputSchema: { done: z.boolean(), onBehalfOf: z.string().optional() },
+      inputSchema: { done: commandFields.done, onBehalfOf: commandFields.relayFor.optional() },
     },
     async ({ done, onBehalfOf }) => {
       const result = await run({
@@ -1104,7 +1110,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Invite a member',
       description:
         'Mint a personal member and a private member code (host:admit). Returns { peer, name, code, link }: the 64-hex code is the person’s secret (give it privately, never in shared storage or chat); link is the personal invite link, or null in headless mode where no relay serves the room.',
-      inputSchema: { name: z.string() },
+      inputSchema: { name: commandFields.name },
     },
     async ({ name }) => {
       const code = seatSecretFromBytes(new Uint8Array(randomBytes(32)));
@@ -1129,10 +1135,16 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Invite someone outside the room to answer one artifact of the current step (host:admit). Returns { peer, name, code, link }: the 64-hex code is the guest’s secret (give it privately); link is the one-artifact guest link (#k=…&g=…), or null in headless mode. The guest sees only the ask, their own answer and an optional read-back of public values (readBack: an artifact id in the same step, or { stepId, artifactId }). Guests are never part of groups, quorums or counts and their answers are marked external. Deliver the ask through the person’s channel pointer-only.',
       inputSchema: {
-        name: z.string(),
-        artifactId: z.string(),
+        name: commandFields.name,
+        artifactId: commandFields.artifactId,
         readBack: z
-          .union([z.string(), z.object({ stepId: z.string().optional(), artifactId: z.string() })])
+          .union([
+            z.string(),
+            z.object({
+              stepId: commandFields.stepId.optional(),
+              artifactId: commandFields.artifactId,
+            }),
+          ])
           .optional(),
       },
     },
@@ -1179,7 +1191,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Record a guest respondent’s consent to the consent sentence (relay; pass onBehalfOf with the guest’s peer id). Record consent only from the guest’s own recorded answer — never assume it from silence or a message you drafted. ' +
         RELAY_RULE,
-      inputSchema: { onBehalfOf: z.string() },
+      inputSchema: { onBehalfOf: commandFields.relayFor },
     },
     async ({ onBehalfOf }) => {
       const result = await run({ type: 'giveConsent', relayFor: onBehalfOf });
@@ -1224,8 +1236,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Close the current async step’s gate by hand (facilitate), or one open cohort node inside a cohort span with nodeId; the step stays until advanced.',
       inputSchema: {
-        nodeId: z.string().optional(),
-        stepId: z.string().optional(),
+        nodeId: commandFields.nodeId.optional(),
+        stepId: commandFields.stepId.optional(),
       },
     },
     async ({ nodeId, stepId }) => {
@@ -1246,7 +1258,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Record reach pressure',
       description:
         'Record a nudge or a daily digest to a human member (facilitate). Call this before sending the nudge or digest through a channel; if it is refused, do not send. One nudge per member per open async step run; one digest per member per 24 hours. The room activity names who was pressed and on which step, with no content.',
-      inputSchema: { peer: z.string(), kind: z.enum(['nudge', 'digest']) },
+      inputSchema: { peer: commandFields.peer, kind: commandFields.reachKind },
     },
     async ({ peer: target, kind }) => {
       const result = await run({ type: 'recordReach', peer: target, kind });
@@ -1261,9 +1273,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Flag one entry of this peer’s own list (contribute): "control" for within my control, "share" for willing to share. An empty list clears the flags.',
       inputSchema: {
-        artifactId: z.string(),
-        entry: z.string(),
-        tags: z.array(z.string()),
+        artifactId: commandFields.artifactId,
+        entry: commandFields.entry,
+        tags: commandFields.tags,
       },
     },
     async ({ artifactId, entry, tags }) => {
@@ -1279,9 +1291,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Set or clear the outcome tag (report, explore or decide) on this peer’s own agenda topic card (contribute). Only the card’s author may set it; a facilitator has no special right over someone else’s card.',
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        outcome: z.enum(['report', 'explore', 'decide']).nullable(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        outcome: commandFields.topicOutcome.nullable(),
       },
     },
     async ({ artifactId, noteId, outcome }) => {
@@ -1297,9 +1309,9 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Set or clear the time box in whole minutes (1–120) on this peer’s own agenda topic card (contribute). Only the card’s author may set it.',
       inputSchema: {
-        artifactId: z.string(),
-        noteId: z.string(),
-        minutes: z.number().int().min(1).max(120).nullable(),
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        minutes: commandFields.minutes.int().min(1).max(120).nullable(),
       },
     },
     async ({ artifactId, noteId, minutes }) => {
@@ -1315,10 +1327,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Post a summary as this peer’s note in the step’s notes artifact (contribute). Optional `ink` (0–5) and `replyTo` (a live card on the same notes artifact) are passed through (ADR 0041).',
       inputSchema: {
-        text: z.string(),
-        artifactId: z.string().optional(),
-        ink: z.number().int().min(0).max(5).optional(),
-        replyTo: z.string().optional(),
+        text: commandFields.text,
+        artifactId: commandFields.artifactId.optional(),
+        ink: commandFields.ink.optional(),
+        replyTo: commandFields.replyTo.optional(),
       },
     },
     async ({ text, artifactId, ink, replyTo }) => {
@@ -1383,7 +1395,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Change the next structure',
       description:
         'On the summary screen between two structures, run a different structure next (facilitate). The finished structure’s output carries into it when the library maps one.',
-      inputSchema: { structureId: z.string() },
+      inputSchema: { structureId: commandFields.structureId },
     },
     async ({ structureId }) => {
       const command = changeNextCommand(peer.state, structureId);
@@ -1415,10 +1427,10 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Ask the room to change the process by consent (ADR 0054, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), or `other` free text that applies nothing automatically. Any admitted member or agent may propose; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before a structured change applies. Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
       inputSchema: {
-        kind: z.enum(['extend', 'skip', 'repeat', 'next-structure', 'other']),
-        minutes: z.number().int().min(1).max(60).optional(),
-        text: z.string().min(1).max(600).optional(),
-        structureId: z.string().optional(),
+        kind: commandFields.processChangeKind,
+        minutes: commandFields.minutes.int().min(1).max(60).optional(),
+        text: commandFields.text.min(1).max(600).optional(),
+        structureId: commandFields.structureId.optional(),
       },
     },
     async ({ kind, minutes, text, structureId }) => {
@@ -1489,7 +1501,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Read process change status',
       description:
         'Read open process-change questions and their answers (names, never hidden), or the full trail of one change with changeId (ADR 0054). Agents may propose and read; only eligible humans answer agree / not yet / object, and the engine applies a structured change only after every eligible person agrees.',
-      inputSchema: { changeId: z.string().optional() },
+      inputSchema: { changeId: commandFields.changeId.optional() },
     },
     async ({ changeId }) => {
       const state = servedState();
@@ -1538,7 +1550,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Withdraw a process change',
       description:
         'Withdraw one of this peer’s own open process-change questions (contribute; proposer only). The plan is unchanged either way; withdrawing stops the question.',
-      inputSchema: { changeId: z.string() },
+      inputSchema: { changeId: commandFields.changeId },
     },
     async ({ changeId }) => {
       const result = await run({ type: 'withdrawProcessChange', changeId });
@@ -1554,8 +1566,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
         'Start, pause, resume, extend or skip the step timer (facilitate). Extend takes byMs, which may be negative to shorten the timer (at most one hour either way; default +60000).',
       inputSchema: {
         action: z.enum(['start', 'pause', 'resume', 'extend', 'skip']),
-        byMs: z
-          .number()
+        byMs: commandFields.byMs
           .int()
           .min(-3_600_000)
           .max(3_600_000)
@@ -1586,8 +1597,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description:
         'Start a spoken round beside the call (facilitate, ADR 0052). The order of human members present follows the published rule — the round after the previous starter, alternating direction — so you never choose or reorder speakers. `seconds` (5–3600) sets the per-speaker timer; omit it to take the step’s declared value, or pass null for no timer. `noPass` forbids passing. Read the result with libcon://turn; if the step declares speakingOrder the round is pre-armed and can also be started from the room.',
       inputSchema: {
-        seconds: z.number().int().min(5).max(3600).nullable().optional(),
-        noPass: z.boolean().optional(),
+        seconds: commandFields.seconds.int().min(5).max(3600).nullable().optional(),
+        noPass: commandFields.noPass.optional(),
       },
     },
     async ({ seconds, noPass }) => {
@@ -1647,7 +1658,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Set the per-speaker time',
       description:
         'Set or clear the active spoken round’s per-speaker timer (facilitate, ADR 0052). Pass seconds 5–3600, or null for no timer; the current speaker’s deadline restarts from now.',
-      inputSchema: { seconds: z.number().int().min(5).max(3600).nullable() },
+      inputSchema: { seconds: commandFields.seconds.int().min(5).max(3600).nullable() },
     },
     async ({ seconds }) => {
       const result = await run({ type: 'setTurnSeconds', seconds });
@@ -1805,7 +1816,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Accept a proposal',
       description: 'Accept a proposed string; it becomes the room’s carried string (design).',
-      inputSchema: { proposalId: z.string() },
+      inputSchema: { proposalId: commandFields.proposalId },
     },
     async ({ proposalId }) => {
       const result = await run({ type: 'acceptProposal', proposalId });
@@ -1818,7 +1829,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Reject a proposal',
       description: 'Reject a proposed string (design).',
-      inputSchema: { proposalId: z.string() },
+      inputSchema: { proposalId: commandFields.proposalId },
     },
     async ({ proposalId }) => {
       const result = await run({ type: 'rejectProposal', proposalId });
@@ -1845,8 +1856,8 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Admit a peer',
       description: 'Admit somebody waiting in the lobby (host:admit).',
       inputSchema: {
-        peer: z.string(),
-        capabilities: z.array(z.string()).optional(),
+        peer: commandFields.peer,
+        capabilities: commandFields.capabilities.optional(),
       },
     },
     async ({ peer: waiting, capabilities }) => {
@@ -1864,7 +1875,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Deny a peer',
       description: 'Refuse somebody waiting in the lobby (host:admit).',
-      inputSchema: { peer: z.string() },
+      inputSchema: { peer: commandFields.peer },
     },
     async ({ peer: waiting }) => {
       const result = await run({ type: 'deny', peer: waiting });
@@ -1878,7 +1889,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Grant scopes',
       description:
         'Give an admitted peer capabilities (host:grant; you cannot grant what you lack).',
-      inputSchema: { peer: z.string(), capabilities: z.array(z.string()).min(1) },
+      inputSchema: { peer: commandFields.peer, capabilities: commandFields.capabilities.min(1) },
     },
     async ({ peer: target, capabilities }) => {
       const result = await run({ type: 'grant', peer: target, capabilities });
@@ -1891,7 +1902,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Revoke scopes',
       description: 'Take capabilities back from a peer (host:grant); it applies immediately.',
-      inputSchema: { peer: z.string(), capabilities: z.array(z.string()).min(1) },
+      inputSchema: { peer: commandFields.peer, capabilities: commandFields.capabilities.min(1) },
     },
     async ({ peer: target, capabilities }) => {
       const result = await run({ type: 'revoke', peer: target, capabilities });
@@ -1904,7 +1915,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
     {
       title: 'Remove a peer',
       description: 'Remove somebody from the session (host:kick); they are banned for the room.',
-      inputSchema: { peer: z.string() },
+      inputSchema: { peer: commandFields.peer },
     },
     async ({ peer: target }) => {
       const result = await run({ type: 'kick', peer: target });
@@ -1919,7 +1930,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       description: 'Start a string (facilitate): one you supply, or a structure by id.',
       inputSchema: {
         string: z.record(z.string(), z.unknown()).optional(),
-        structureId: z.string().optional(),
+        structureId: commandFields.structureId.optional(),
         ledger: z.record(z.string(), z.unknown()).optional(),
       },
     },
@@ -1993,7 +2004,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       title: 'Set this run’s asker',
       description:
         'Name a human member as the asker for this run (facilitate, ADR 0048). The asker is a named role only: it carries no extra capability.',
-      inputSchema: { peer: z.string() },
+      inputSchema: { peer: commandFields.peer },
     },
     async ({ peer: target }) => {
       const result = await run({ type: 'setAsker', peer: target });

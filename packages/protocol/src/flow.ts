@@ -3,16 +3,17 @@
  * events from the state host to every peer, and snapshot requests/answers.
  *
  * The engine's own objects (`packages/engine/src/model.ts`) are plain JSON. This module is the
- * wire contract for them: what a peer may send and what the host may broadcast. It is
- * deliberately permissive about the *payload* (the engine validates commands against the
- * session state; the schema validates the envelope) and strict about the shape, so a peer
- * cannot smuggle a different kind of message through a flow frame.
+ * wire contract for them: what a peer may send and what the host may broadcast. A command
+ * payload is validated against the command schema (`./commands.ts`), so malformed commands
+ * are rejected at every boundary; the engine still validates what a well-formed command means
+ * against the session state.
  *
  * Every body is sealed inside an envelope, like chat: the relay never sees a command, a note,
  * or a snapshot.
  */
 import { z } from 'zod';
 
+import { commandSchema } from './commands.js';
 import { senderClockSchema, peerIdSchema } from './frames.js';
 /** A seat secret or its hash: 64 lowercase hex digits (see the engine's `seat.ts`). */
 const SEAT_VALUE = /^[0-9a-f]{64}$/;
@@ -34,8 +35,9 @@ export const capabilityNameSchema = z
 const capabilitiesSchema = z.array(capabilityNameSchema).max(10);
 
 /**
- * A command, as a peer sends it. `payload` is the engine command object; the engine validates
- * it against the session state, so this schema only insists on the envelope.
+ * A command, as a peer sends it. `payload` is the command object, validated against the
+ * command schema; the engine validates what a well-formed command means against the session
+ * state.
  */
 export const flowCommandMessageSchema = z
   .object({
@@ -44,7 +46,7 @@ export const flowCommandMessageSchema = z
     clock: senderClockSchema,
     /** The command kind, mirrored so a transport can route without parsing the payload. */
     command: z.string().min(1).max(64),
-    payload: z.record(z.string(), z.unknown()),
+    payload: commandSchema,
   })
   .meta({ id: 'FlowCommandBody' });
 

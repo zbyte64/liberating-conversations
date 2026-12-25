@@ -109,7 +109,7 @@ carries the state host, its deputy and the rest of the room through a host loss.
 
 | `type`                  | Fields                                  | Sent by                     | Meaning                                                                                                         |
 | ----------------------- | --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command.                                                                                                |
+| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command. `payload` is a `Command` object (see below), validated at the boundary.                       |
 | `flow-event`            | `events: [SequencedEvent]`              | state host → room           | Committed events, in seq order.                                                                                 |
 | `flow-snapshot-request` | `afterSeq`                              | peer → state host           | "Send me the state; I am behind."                                                                               |
 | `flow-snapshot`         | `snapshot: { seq, at, state }`          | state host → peer / room    | The whole state.                                                                                                |
@@ -130,6 +130,15 @@ answered after that acknowledgement; a command the state host ran in its own bro
 broadcast at once (its UI cannot block a click on a round trip) but stays uncommitted until
 the acknowledgement arrives. A host that dies therefore never leaves the room with a change
 the deputy does not also hold.
+
+**Command payloads.** `flow-command.payload` is validated against the published `Command`
+schema in [`schemas/message-body.schema.json`](schemas/message-body.schema.json): one object
+per command type, discriminated on `type`. A malformed payload is refused with
+`flow-refusal { reason: 'invalid' }` instead of reaching the engine; a well-formed command is
+still validated against the session state (capabilities, step, artifact and so on) and may be
+refused for any of the reasons in `spec/agent-interface/README.md`. Structure plans carried in
+`start`, `proposeString`, `changeNext` and `proposeProcessChange` are validated by the host
+until the plan schema moves into the protocol package.
 
 **Agent vocabulary (0.2).** Agent peers arrive with five more commands and five more events;
 they ride the same bodies, so a peer that ignores them still interoperates. The commands are
