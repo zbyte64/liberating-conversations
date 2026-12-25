@@ -272,6 +272,7 @@
           class="textarea"
           data-testid="way-input"
           data-note-composer={WAYS_ID}
+          data-participate
           rows="1"
           maxlength="2000"
           placeholder={column ? 'Write a way to fail…' : 'Write a way to fail… Enter to add'}
@@ -420,6 +421,7 @@
                             class="btn btn-sm reckoning-action"
                             data-testid="we-do-toggle"
                             data-note={card.noteId}
+                            data-participate
                             aria-label="We do this: {card.text}"
                             aria-pressed={card.status === WE_DO}
                             onclick={() => mark(card, WE_DO, 'we-do-toggle')}
@@ -436,6 +438,7 @@
                             class="btn btn-sm reckoning-action"
                             data-testid="stop-toggle"
                             data-note={card.noteId}
+                            data-participate
                             aria-label="Stop doing: {card.text}"
                             aria-pressed={card.status === STOP}
                             onclick={() => mark(card, STOP, 'stop-toggle')}

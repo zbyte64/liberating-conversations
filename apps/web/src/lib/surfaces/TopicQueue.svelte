@@ -288,6 +288,7 @@
         class="textarea w-full text-base"
         data-testid="topic-input"
         data-note-composer={topicArtifactId}
+        data-participate
         rows="2"
         maxlength="2000"
         placeholder={column

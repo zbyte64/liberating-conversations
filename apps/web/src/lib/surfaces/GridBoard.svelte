@@ -172,6 +172,7 @@
                 aria-label={`${row.label}: ${column.label}${mine === true ? ', ticked' : ''}`}
                 data-tip={mine === true ? 'Ticked' : 'Tick'}
                 data-testid="grid-tick"
+                data-participate
                 data-row={row.id}
                 data-column={column.id}
                 {@attach longPressTip}
@@ -240,6 +241,7 @@
                 placeholder={column.prompt ?? 'Write a short line'}
                 aria-label={`${row.label}: ${column.label}`}
                 data-testid="grid-text-input"
+                data-participate
                 data-row={row.id}
                 data-column={column.id}
                 onchange={(event) => {
@@ -281,6 +283,7 @@
                 class="select select-sm grid-select"
                 aria-label={`${row.label}: ${column.label}`}
                 data-testid="grid-person"
+                data-participate
                 data-row={row.id}
                 data-column={column.id}
                 value={typeof mine === 'string' ? mine : ''}

@@ -170,6 +170,7 @@
               class="chain-why-btn"
               data-testid="chain-why"
               data-note={card.noteId}
+              data-participate
               aria-label={`Why? Add a card under “${briefly(card.text)}”`}
               onclick={() => startWhy(card)}
             >

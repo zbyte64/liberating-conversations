@@ -201,6 +201,7 @@
               ? 'A few sentences on how it lands…'
               : 'What do you need to know?'}
             data-testid="attached-input"
+            data-participate
             data-note={card.noteId}
             data-note-composer={attachedId}
             bind:value={attachDraft}></textarea>

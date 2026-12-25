@@ -132,6 +132,7 @@
                 aria-valuenow={Math.round((values[axes.x] ?? 0.5) * 100)}
                 aria-valuetext={placementPointText(values, axes, board)}
                 data-testid="placement-dot-mine"
+                data-participate
                 data-artifact={placement.artifactId}
                 data-note={card.noteId}
                 style:left="{point.x * 100}%"

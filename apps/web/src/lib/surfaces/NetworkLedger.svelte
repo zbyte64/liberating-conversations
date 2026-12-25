@@ -342,6 +342,7 @@
           class="input input-sm"
           data-testid="role-input"
           data-note-composer={ROLES}
+          data-participate
           bind:value={roleDraft}
           placeholder="A role in your network"
           aria-label="A role in your network"
@@ -356,6 +357,7 @@
           class="input input-sm"
           data-testid="person-input"
           data-note-composer={PEOPLE}
+          data-participate
           bind:value={personDraft}
           placeholder="A person"
           aria-label="A person"

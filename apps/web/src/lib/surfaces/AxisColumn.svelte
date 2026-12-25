@@ -71,6 +71,7 @@
             step="1"
             value={Math.round(value * 100)}
             data-testid="axis-dot-mine"
+            data-participate
             data-axis={axis.id}
             aria-label={titleOf(axis)}
             aria-valuetext={axisPercent(value)}

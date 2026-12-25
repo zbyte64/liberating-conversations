@@ -515,6 +515,7 @@
                       role="slider"
                       tabindex="0"
                       data-testid="axis-dot-mine"
+                      data-participate
                       data-axis={axis.id}
                       aria-label={titleOf(axis)}
                       aria-valuemin="0"

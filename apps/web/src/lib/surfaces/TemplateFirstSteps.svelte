@@ -112,6 +112,7 @@
       class="input input-sm mt-1 w-full"
       data-testid="first-step-input"
       data-note-composer={attach.notesId}
+      data-participate
       placeholder="{attach.label}… Enter adds it"
       maxlength="2000"
       bind:value={stepDraft}

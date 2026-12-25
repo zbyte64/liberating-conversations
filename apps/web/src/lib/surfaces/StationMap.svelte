@@ -212,6 +212,7 @@
             class="textarea"
             data-testid="inspired-input"
             data-note-composer={INSPIRED}
+            data-participate
             rows="2"
             maxlength="500"
             placeholder="An idea that inspired you"
@@ -280,6 +281,7 @@
           class="textarea"
           data-testid="station-input"
           data-note-composer={STATIONS}
+          data-participate
           rows="2"
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"

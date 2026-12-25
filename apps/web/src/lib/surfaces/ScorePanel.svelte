@@ -179,7 +179,7 @@
                       : undefined}
                     level={4}
                   />
-                  <div class="score-levels">
+                  <div class="score-levels" data-participate>
                     {#each levels as level (String(level))}
                       <button
                         type="button"
@@ -224,7 +224,7 @@
                 prompt={item.text}
                 level={4}
               />
-              <div class="score-levels">
+              <div class="score-levels" data-participate>
                 {#each levels as level (String(level))}
                   <button
                     type="button"

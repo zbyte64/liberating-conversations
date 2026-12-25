@@ -197,6 +197,7 @@
         class="textarea"
         data-testid="feedback-input"
         data-note-composer={FEEDBACK}
+        data-participate
         rows="2"
         maxlength="500"
         placeholder="Feedback for the presenter"
@@ -215,6 +216,7 @@
       type="button"
       class="btn btn-ghost btn-sm station-add"
       data-testid="feedback-add"
+      data-participate
       aria-expanded="false"
       onclick={() => (feedbackOpen = true)}
     >

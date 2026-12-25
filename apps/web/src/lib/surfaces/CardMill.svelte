@@ -194,7 +194,12 @@
           <footer class="note-foot" aria-hidden="true"></footer>
         </article>
       {/key}
-      <div class="mill-scale" role="group" aria-label="Score this idea from 1 to 5">
+      <div
+        class="mill-scale"
+        role="group"
+        aria-label="Score this idea from 1 to 5"
+        data-participate
+      >
         {#each [1, 2, 3, 4, 5] as score (score)}
           <button
             type="button"
