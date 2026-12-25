@@ -60,7 +60,7 @@ export {
   expansionConsentOf,
   type ExpansionConsentState,
 } from './expansion.js';
-export { plannedStringOf } from './state.js';
+export { plannedStringOf } from './state/index.js';
 export {
   PROCESS_CHANGE_OPTIONS,
   activeProcessChangesOf,
@@ -172,7 +172,7 @@ export {
   type RotationOptions,
   type VoteDot,
   type VotePoint,
-} from './commands.js';
+} from './commands/index.js';
 export {
   build,
   type CommandBuilder,
@@ -352,7 +352,7 @@ export {
   releasedAt,
   seatsOf,
   unique,
-} from './state.js';
+} from './state/index.js';
 export {
   guestViewOf,
   type GuestAsk,

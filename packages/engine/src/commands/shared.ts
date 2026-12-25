@@ -1,0 +1,78 @@
+/**
+ * Shared command vocabulary: the context a command carries, refusals, relay policy, and the running entry/step lookups every command module asks.
+ */
+import type {
+  Command,
+  CommandResult,
+  RejectionReason,
+  SessionState,
+  StepPlan,
+  StringEntry,
+  StructurePlan,
+} from '../model.js';
+
+export function reject(reason: RejectionReason, detail: string): CommandResult {
+  return { ok: false, reason, detail };
+}
+
+/** Commands a relayed write may name (`relayFor`), each validated as if its author sent it. */
+export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
+  postNote: true,
+  vote: true,
+  choose: true,
+  placeCard: true,
+  setCell: true,
+  score: true,
+  markDone: true,
+  joinCommitment: true,
+  giveConsent: true,
+  editNote: true,
+  confirmProposal: true,
+  markBoardNote: true,
+  setBoardReview: true,
+};
+
+/** The write commands a guest respondent may send to their one invited artifact. */
+export const GUEST_WRITE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>> = {
+  postNote: true,
+  editNote: true,
+  deleteNote: true,
+  score: true,
+  choose: true,
+};
+
+/** Per-command context: the host clock. */
+export interface CommandContext {
+  readonly now: number;
+}
+
+export function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {
+  return state.string.structures.find((structure) => structure.id === id);
+}
+
+/**
+ * Structures a `start` may name with a bare `structureId`. The engine holds no library (that is
+ * what keeps it structure-agnostic): a caller that wants to run a structure it has not started
+ * yet sends the `string` form, and `structureId` names one the session already carries.
+ */
+export function carriedStructure(state: SessionState, id: string): StructurePlan | undefined {
+  return structureOfPlan(state, id);
+}
+
+/** The string entry currently running. */
+export function currentEntry(state: SessionState): StringEntry | undefined {
+  if (state.stringIndex === null) return undefined;
+  return state.string.steps[state.stringIndex];
+}
+
+/** The structure currently running. */
+export function currentStructure(state: SessionState): StructurePlan | undefined {
+  if (!state.current) return undefined;
+  return structureOfPlan(state, state.current.structureId);
+}
+
+/** The step the session is on. */
+export function currentStep(state: SessionState): StepPlan | undefined {
+  if (!state.current) return undefined;
+  return currentStructure(state)?.steps[state.current.stepIndex];
+}

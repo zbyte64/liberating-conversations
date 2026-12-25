@@ -16,7 +16,7 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { groupOf } from '../src/state.js';
+import { groupOf } from '../src/state/index.js';
 import { GROUP_STATUS_FIXTURE, ONE_TWO_FOUR_ALL, STATUS_FIXTURE, startOf } from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [

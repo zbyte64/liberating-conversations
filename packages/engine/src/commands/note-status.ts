@@ -1,0 +1,223 @@
+/**
+ * Marking and deleting notes, and the chain shape (depth, height, descendants) a chain card hangs in.
+ */
+import { writerRefusal, writeStep } from './artifacts.js';
+import { ownCard } from './notes.js';
+import { type CommandContext, currentStructure, reject } from './shared.js';
+import type {
+  Artifact,
+  ArtifactPlan,
+  Command,
+  CommandResult,
+  SessionMember,
+  SessionState,
+  StepPlan,
+} from '../model.js';
+import { groupOf, memberOf } from '../state/index.js';
+
+/**
+ * Whether `from` may mark a card owned by `owner` under the step's marker rule: the author
+ * (`author`, the default), or a member of the card's group (`group`). Under `all` everyone may.
+ */
+function mayMark(
+  state: SessionState,
+  step: StepPlan,
+  declared: ArtifactPlan,
+  from: string,
+  owner: string,
+): boolean {
+  if (declared.marker !== 'group') return owner === from;
+  if (owner === from || step.grouping.kind === 'all') return true;
+  return groupOf(state, from)?.members.includes(owner) === true;
+}
+
+/**
+ * Set or clear one card's status in this step (`notes` with `statuses`). The status is one the
+ * step declares; `null` clears it along with its reason. A reason comes only with a status,
+ * trimmed, 1 to 140 characters. The event carries the whole card, so every board reads the
+ * same status and `statusBy` names the peer who set it.
+ */
+export function markNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'markNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'notes' || declared.statuses === undefined) {
+    return reject('unknown-artifact', `this step marks no statuses on ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  if (command.status !== null && !declared.statuses.includes(command.status)) {
+    return reject('invalid', `${command.status} is not a status of ${command.artifactId}`);
+  }
+  if (command.status === null && command.reason !== undefined) {
+    return reject('invalid', 'a reason needs a status');
+  }
+  const reason = command.reason?.trim();
+  if (reason !== undefined && (reason.length < 1 || reason.length > 140)) {
+    return reject('invalid', 'a reason is 1 to 140 characters');
+  }
+  let card = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === command.artifactId &&
+      value.noteId === command.noteId &&
+      value.deleted !== true,
+  );
+  if (card === undefined && command.status !== null) {
+    // A kept card from an earlier step of this structure can be brought into the running
+    // step: copy it here with the new status, keeping its noteId so it stays one card.
+    const structure = currentStructure(state);
+    const order = new Map(structure?.steps.map((candidate, index) => [candidate.id, index]) ?? []);
+    let source: Artifact | undefined;
+    let sourceAt = -1;
+    for (const value of state.outputs) {
+      if (
+        value.artifactId !== command.artifactId ||
+        value.noteId !== command.noteId ||
+        value.owner !== from ||
+        value.deleted === true ||
+        value.held === true ||
+        (state.stringIndex !== null &&
+          value.entry !== undefined &&
+          value.entry !== state.stringIndex)
+      ) {
+        continue;
+      }
+      const at = order.get(value.stepId);
+      if (at === undefined) continue;
+      if (
+        source === undefined ||
+        at > sourceAt ||
+        (at === sourceAt && value.updatedAt >= source.updatedAt)
+      ) {
+        source = value;
+        sourceAt = at;
+      }
+    }
+    if (source !== undefined) card = { ...source, stepId: step.id };
+  }
+  if (!card) {
+    return reject('unknown-note', `${command.noteId} is not a live card on ${command.artifactId}`);
+  }
+  if (!mayMark(state, step, declared, from, card.owner)) {
+    return reject(
+      'missing-capability',
+      `this step's marker rule does not let you mark ${command.noteId}`,
+    );
+  }
+  const { status: _status, statusBy: _statusBy, reason: _reason, entry: _entry, ...plain } = card;
+  const artifact: Artifact =
+    command.status === null
+      ? { ...plain, updatedAt: context.now }
+      : {
+          ...plain,
+          status: command.status,
+          statusBy: from,
+          ...(reason !== undefined ? { reason } : {}),
+          updatedAt: context.now,
+        };
+  return { ok: true, events: [{ type: 'noteMarked', artifact }] };
+}
+
+/**
+ * Tear one of the sender's own cards off the board. The event names the copy that sits in
+ * the current step (the board's live copy), so the reducer removes what the person sees;
+ * the record marks every copy of the card torn. Undo re-posts the carried card.
+ */
+export function deleteNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'deleteNote' }>,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes', 'links']);
+  if (!found.ok) return found;
+  const step = found.step;
+  const live = step
+    ? state.artifacts.find(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === command.artifactId &&
+          value.noteId === command.noteId,
+      )
+    : undefined;
+  return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
+}
+
+/** The root card a chain grows from (the card itself when it hangs on nothing). */
+export function chainRootOf(cards: readonly Artifact[], noteId: string): Artifact | undefined {
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let current = byId.get(noteId);
+  while (current !== undefined) {
+    const id = current.noteId as string;
+    if (seen.has(id)) break;
+    seen.add(id);
+    const parent = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+    if (parent === undefined) break;
+    current = parent;
+  }
+  return current;
+}
+
+/** The length of the chain from its root to `noteId`, the root counting as 1 (ADR 0035 §4). */
+export function chainDepth(cards: readonly Artifact[], noteId: string): number {
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let depth = 1;
+  let current = byId.get(noteId);
+  while (current !== undefined) {
+    seen.add(current.noteId as string);
+    const parent = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+    if (parent === undefined || seen.has(parent.noteId as string)) break;
+    depth += 1;
+    current = parent;
+  }
+  return depth;
+}
+
+/** How many cards deep the subtree rooted at `noteId` is, counting `noteId` itself as 1. */
+export function subtreeHeight(cards: readonly Artifact[], noteId: string): number {
+  const children = new Map<string, string[]>();
+  for (const card of cards) {
+    if (card.noteId === undefined || card.attachedTo === undefined) continue;
+    const list = children.get(card.attachedTo) ?? [];
+    list.push(card.noteId);
+    children.set(card.attachedTo, list);
+  }
+  const walk = (id: string, seen: Set<string>): number => {
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    let deepest = 0;
+    for (const child of children.get(id) ?? []) deepest = Math.max(deepest, walk(child, seen));
+    return deepest + 1;
+  };
+  return walk(noteId, new Set());
+}
+
+/** Whether `candidateId` hangs anywhere below `ancestorId` in the same live chain. */
+export function isDescendant(
+  cards: readonly Artifact[],
+  ancestorId: string,
+  candidateId: string,
+): boolean {
+  if (candidateId === ancestorId) return true;
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const seen = new Set<string>();
+  let current = byId.get(candidateId);
+  while (current !== undefined && current.noteId !== undefined) {
+    if (seen.has(current.noteId)) break;
+    seen.add(current.noteId);
+    if (current.attachedTo === ancestorId) return true;
+    current = current.attachedTo !== undefined ? byId.get(current.attachedTo) : undefined;
+  }
+  return false;
+}

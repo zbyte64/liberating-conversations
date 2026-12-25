@@ -26,7 +26,7 @@
 import { cellsOf } from './grid.js';
 import type { Artifact, GridPlan, SessionState, Spotlight, StepPlan } from './model.js';
 import { sha256 } from './seat.js';
-import { seatsOf } from './state.js';
+import { seatsOf } from './state/index.js';
 
 /** A person's part in a roles step: a client, a consultant, an observer, or waiting for the rotation. */
 export type StepRole = 'client' | 'consultant' | 'waiting' | 'observer';

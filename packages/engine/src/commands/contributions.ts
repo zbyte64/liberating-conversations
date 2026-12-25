@@ -1,0 +1,663 @@
+/**
+ * Artifact writes: positions, choices, scores, placements, cells, votes and ratings.
+ */
+import {
+  gateClosedRefusal,
+  ownerOf,
+  placementsOf,
+  type VoteDot,
+  votesOf,
+  writerRefusal,
+  writeStep,
+} from './artifacts.js';
+import { positionOf } from './groups.js';
+import { liveCard } from './links.js';
+import { externalFlag, heldFlag } from './organize.js';
+import { routedFor } from './seating.js';
+import { type CommandContext, reject } from './shared.js';
+import { encodeChoiceValue, proposalVersionOf, recordChoice } from '../consent.js';
+import { cellsOf, type GridCellValue } from '../grid.js';
+import type { Artifact, Command, CommandResult, SessionMember, SessionState } from '../model.js';
+import { isScoreValue, parseScoreText, type ScoreValue } from '../score.js';
+import { isGuestMember, memberOf, releasedAt } from '../state/index.js';
+
+/**
+ * Place the sender on one axis of a `position` artifact. The value is rounded to three decimals
+ * and written with the owner's other axes, in declaration order; one value per person.
+ */
+export function setPosition(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setPosition' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'position') {
+    return reject('unknown-artifact', `this step collects no position under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const axes = declared.axes ?? [];
+  if (!axes.includes(command.axis)) {
+    return reject('invalid', `${command.axis} is not an axis of ${declared.id}`);
+  }
+  if (!Number.isFinite(command.value) || command.value < 0 || command.value > 1) {
+    return reject('invalid', 'a position is a fraction of the axis, 0 to 1');
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id && artifact.artifactId === declared.id && artifact.owner === from,
+  );
+  const held = current ? positionOf(current) : {};
+  const values: Record<string, number> = {};
+  for (const axis of axes) {
+    const value = axis === command.axis ? command.value : held[axis];
+    if (value !== undefined) values[axis] = Math.round(value * 1000) / 1000;
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner: from,
+    scope: 'participant',
+    text: JSON.stringify(values),
+    ...heldFlag(state, step.id, declared, from),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/**
+ * Choose one option for one card of a `choice` artifact (ADR 0035 §12), or clear it with
+ * `null`. The card must be a live card of the artifact's `of` in this step, the option one the
+ * artifact declares, and the choice belongs to the sender (a consent round is per person).
+ */
+export function choose(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'choose' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'choice') {
+    return reject('unknown-artifact', `this step collects no choice under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const of = declared.of ?? '';
+  if (!liveCard(state, step.id, of, command.noteId)) {
+    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+  }
+  if (
+    command.option !== null &&
+    !(declared.options ?? []).some((option) => option.id === command.option)
+  ) {
+    return reject('invalid', `${command.option} is not an option of ${declared.id}`);
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  let current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  if (current === undefined) {
+    // A loop re-entry starts the step's live artifacts empty; the earlier cast is still in
+    // the record, so the new cast extends its history instead of wiping it (ADR 0049).
+    const entryIndex = state.stringIndex ?? 0;
+    current = state.outputs
+      .filter(
+        (artifact) =>
+          artifact.stepId === step.id &&
+          artifact.artifactId === declared.id &&
+          artifact.owner === owner &&
+          (artifact.entry === undefined || artifact.entry === entryIndex),
+      )
+      .sort((first, second) => second.updatedAt - first.updatedAt)[0];
+  }
+  // A consent verdict is stamped with the proposal card's current version (ADR 0049): a
+  // choice cast on an older version stays in the trail but no longer counts.
+  const targetCard =
+    declared.consent === true
+      ? state.artifacts.find(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === of &&
+            value.noteId === command.noteId &&
+            value.deleted !== true,
+        )
+      : undefined;
+  const version = targetCard === undefined ? 1 : proposalVersionOf(targetCard);
+  const next = recordChoice(current, command.noteId, command.option, version, context.now);
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: encodeChoiceValue(next.current, next.history),
+    ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'chose', artifact }] };
+}
+
+/**
+ * Score one card on one criterion, or answer one survey question (ADR 0042). Each owner has
+ * one record per artifact in the step: a re-score replaces the earlier value in place, and
+ * the record keeps the held flag while the artifact is sealed.
+ */
+export function score(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'score' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'score') {
+    return reject('unknown-artifact', `this step collects no scores under ${command.artifactId}`);
+  }
+  // An anonymous survey stops taking answers once it is open (released), and a later step
+  // that redeclares it unheld is read-only: a late answer would arrive already attributed.
+  if (
+    declared.anonymous === true &&
+    (declared.held !== true || releasedAt(state, step.id, declared.id))
+  ) {
+    return reject('anonymous-closed', 'an anonymous survey stops taking answers once it is open');
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const scale = declared.scale;
+  if (scale === undefined) return reject('invalid', `${declared.id} declares no scale`);
+  const survey = declared.questions !== undefined;
+  let text: string;
+  if (survey) {
+    if (
+      typeof command.question !== 'string' ||
+      command.noteId !== undefined ||
+      command.criterion !== undefined
+    ) {
+      return reject('invalid', 'a survey answer names one question and no card or criterion');
+    }
+    if (!(declared.questions ?? []).some((question) => question.id === command.question)) {
+      return reject('invalid', `${command.question} is not a question of ${declared.id}`);
+    }
+    if (!isScoreValue(scale, command.value)) {
+      return reject('invalid', `${String(command.value)} is not a value on ${declared.id}'s scale`);
+    }
+  } else {
+    if (
+      typeof command.noteId !== 'string' ||
+      typeof command.criterion !== 'string' ||
+      command.question !== undefined
+    ) {
+      return reject('invalid', 'a card score names one card and one criterion');
+    }
+    if (!liveCard(state, step.id, declared.of ?? '', command.noteId)) {
+      return reject('unknown-note', `no live card ${command.noteId} on ${declared.of ?? ''}`);
+    }
+    if (!(declared.criteria ?? []).some((criterion) => criterion.id === command.criterion)) {
+      return reject('invalid', `${command.criterion} is not a criterion of ${declared.id}`);
+    }
+    if (!isScoreValue(scale, command.value)) {
+      return reject('invalid', `${String(command.value)} is not a value on ${declared.id}'s scale`);
+    }
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const parsed = current === undefined ? null : parseScoreText(current.text);
+  if (survey) {
+    const answers: Record<string, ScoreValue> = { ...(parsed?.answers ?? {}) };
+    answers[command.question as string] = command.value;
+    text = JSON.stringify({ answers });
+  } else {
+    const scores: Record<string, Record<string, ScoreValue>> = {};
+    for (const [noteId, byCriterion] of Object.entries(parsed?.scores ?? {})) {
+      scores[noteId] = { ...byCriterion };
+    }
+    const noteId = command.noteId as string;
+    scores[noteId] = { ...(scores[noteId] ?? {}), [command.criterion as string]: command.value };
+    text = JSON.stringify({ scores });
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text,
+    ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'scored', artifact }] };
+}
+
+/**
+ * Place one card of a `placement` artifact on its axes (ADR 0035 §2). The given axes merge
+ * with the card's other axes at three decimals; `null` takes the card off the sender's map.
+ * A group-scoped placement writes the group's value, so any member may move any card.
+ */
+export function placeCard(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'placeCard' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'placement') {
+    return reject(
+      'unknown-artifact',
+      `this step collects no placement under ${command.artifactId}`,
+    );
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const of = declared.of ?? '';
+  if (!liveCard(state, step.id, of, command.noteId)) {
+    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+  }
+  const axes = declared.axes ?? [];
+  let rounded: Record<string, number> | null = null;
+  if (command.values !== null) {
+    const entries = Object.entries(command.values);
+    if (entries.length === 0) {
+      return reject('invalid', 'a placement needs at least one axis value');
+    }
+    rounded = {};
+    for (const [axis, value] of entries) {
+      if (!axes.includes(axis)) {
+        return reject('invalid', `${axis} is not an axis of ${declared.id}`);
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        return reject('invalid', 'a placement is a fraction of the axis, 0 to 1');
+      }
+      rounded[axis] = Math.round(value * 1000) / 1000;
+    }
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const placements: Record<string, Record<string, number>> = {};
+  if (current) {
+    for (const [noteId, values] of Object.entries(placementsOf(current))) {
+      placements[noteId] = { ...values };
+    }
+  }
+  if (rounded === null) delete placements[command.noteId];
+  else placements[command.noteId] = { ...(placements[command.noteId] ?? {}), ...rounded };
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(placements),
+    ...heldFlag(state, step.id, declared, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'placed', artifact }] };
+}
+
+/** The longest text a grid cell holds, in characters (ADR 0043). */
+const GRID_TEXT_LIMIT = 140;
+
+/**
+ * Set or clear one cell of a `grid` artifact (ADR 0043). Each author's cells live in one value
+ * they own (`{ [row]: { [column]: value } }`), so several people may write in one cell and a
+ * clear removes only the sender's entry. The row must resolve for the grid's row source and
+ * the write rule; the value must match the column's cell type.
+ */
+export function setCell(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setCell' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'grid' || declared.grid === undefined) {
+    return reject('unknown-artifact', `this step collects no grid under ${command.artifactId}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const grid = declared.grid;
+  const column = grid.columns.find((candidate) => candidate.id === command.column);
+  if (!column) {
+    return reject('invalid', `${command.column} is not a column of ${declared.id}`);
+  }
+  const rows = grid.rows;
+  if (rows.kind === 'people') {
+    if (!memberOf(state, command.row)) {
+      return reject('unknown-peer', `${command.row} is not in the room`);
+    }
+    if (grid.write === 'own-row' && command.row !== from) {
+      return reject('invalid', 'you may write only your own row');
+    }
+    if (grid.write === 'others-rows' && command.row === from) {
+      return reject('invalid', 'write in everyone’s row except your own');
+    }
+  } else if (rows.kind === 'labels') {
+    if (!rows.labels.some((label) => label.id === command.row)) {
+      return reject('invalid', `${command.row} is not a row of ${declared.id}`);
+    }
+  } else if (!liveCard(state, step.id, rows.of, command.row)) {
+    return reject('unknown-note', `no live card ${command.row} on ${rows.of}`);
+  }
+  let value: GridCellValue | null;
+  if (command.value === null) {
+    value = null;
+  } else if (column.cell === 'tick') {
+    if (typeof command.value !== 'boolean') {
+      return reject('invalid', `${column.id} holds a tick, true or false`);
+    }
+    value = command.value ? true : null;
+  } else if (column.cell === 'text') {
+    if (typeof command.value !== 'string') {
+      return reject('invalid', `${column.id} holds a short text`);
+    }
+    const text = command.value.trim();
+    if (text === '') return reject('empty-note', 'a cell text needs some text');
+    if (text.length > GRID_TEXT_LIMIT) {
+      return reject('invalid', `a cell text is at most ${GRID_TEXT_LIMIT} characters`);
+    }
+    value = text;
+  } else if (column.cell === 'person') {
+    if (sender.agent) return reject('agents-excluded', 'agents never nominate a person');
+    if (typeof command.value !== 'string') {
+      return reject('invalid', `${column.id} holds a person from the roster`);
+    }
+    const picked = memberOf(state, command.value);
+    if (!picked) return reject('unknown-peer', `${command.value} is not in the room`);
+    if (picked.agent) return reject('invalid', 'a person cell picks a human, not an agent');
+    if (isGuestMember(picked)) return reject('invalid', 'a person cell picks a human, not a guest');
+    value = command.value;
+  } else {
+    if (typeof command.value !== 'number' || !Number.isInteger(command.value)) {
+      return reject('invalid', `${column.id} holds a whole-number score`);
+    }
+    const scale = grid.scale ?? { min: 1, max: 5 };
+    if (command.value < scale.min || command.value > scale.max) {
+      return reject('invalid', `a score on ${declared.id} runs from ${scale.min} to ${scale.max}`);
+    }
+    value = command.value;
+  }
+  const owner = ownerOf(state, from, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${from} is not in a group this step writes to`);
+  }
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const cells: Record<string, Record<string, GridCellValue>> = {};
+  for (const [row, columns] of Object.entries(cellsOf(current))) {
+    cells[row] = { ...columns };
+  }
+  if (value === null) {
+    const rowCells = cells[command.row];
+    if (rowCells !== undefined) {
+      delete rowCells[command.column];
+      if (Object.keys(rowCells).length === 0) delete cells[command.row];
+    }
+  } else {
+    cells[command.row] = { ...(cells[command.row] ?? {}), [command.column]: value };
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(cells),
+    ...heldFlag(state, step.id, declared, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'cellSet', artifact }] };
+}
+
+/**
+ * Dot voting. A voter's dots live in one `votes` artifact they own (step-scoped, so it is
+ * never carried): the artifact's text is a JSON array with one entry per dot.
+ *
+ * - A dot on an entry the voter already voted for, on the same side, takes the dot back — the
+ *   same command, so a click and its undo are one rule.
+ * - The step's `allocation` is an amount of points; each dot is worth the declaration's
+ *   `step`, so the dots a voter may have out at once are `allocation / step` (ADR 0035 §12).
+ * - `maxPerEntry` caps the points on one target in the same units. When the artifact declares
+ *   `perSlot`, the allocation applies to each slot of a slotted notes target separately.
+ * - A vote names what it is for by artifact id and owner, and the target must exist in the
+ *   current step: nobody votes for a note that is not there.
+ */
+export function vote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'vote' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const closed = gateClosedRefusal(state, step.id, from);
+  if (closed) return closed;
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (!declared || declared.kind !== 'votes') {
+    return reject('unknown-artifact', `this step collects no votes under ${command.artifactId}`);
+  }
+  const target = state.artifacts.find(
+    (artifact) =>
+      artifact.artifactId === command.forId &&
+      artifact.owner === command.forOwner &&
+      artifact.stepId === step.id &&
+      (command.noteFor === undefined || artifact.noteId === command.noteFor),
+  );
+  if (!target) return reject('unknown-artifact', `${command.forId} is not written yet`);
+  if (command.forId === command.artifactId) {
+    return reject('invalid', 'a vote cannot be cast for a vote');
+  }
+  if (command.side !== 'yes' && command.side !== 'no') return reject('invalid', 'unknown side');
+  const voter = memberOf(state, from) as SessionMember;
+  if (voter.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const owner = ownerOf(state, voter.peer, declared.scope === 'group') ?? voter.peer;
+  const current = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === step.id &&
+      artifact.artifactId === declared.id &&
+      artifact.owner === owner,
+  );
+  const dots = current ? votesOf(current) : [];
+  const existing = dots.findIndex(
+    (dot) =>
+      dot.for === command.forOwner &&
+      dot.entry === command.forId &&
+      dot.note === command.noteFor &&
+      dot.side === command.side,
+  );
+  const pointsPerDot = declared.step ?? 1;
+  const budget = pointsPerDot > 1;
+  const allocationPoints = command.allocation ?? declared.jar ?? 3;
+  const maxDots = Math.floor(allocationPoints / pointsPerDot);
+  let next: VoteDot[];
+  if (budget && command.remove === true) {
+    const index = dots.findLastIndex(
+      (dot) =>
+        dot.for === command.forOwner &&
+        dot.entry === command.forId &&
+        dot.note === command.noteFor &&
+        dot.side === 'yes',
+    );
+    if (index < 0) return reject('invalid', 'no chip is placed on that card to take back');
+    next = dots.filter((_, at) => at !== index);
+  } else if (!budget && existing >= 0) {
+    next = dots.filter((_, index) => index !== existing);
+  } else {
+    if (declared.perSlot !== true && dots.length >= maxDots) {
+      return reject('invalid', `all ${maxDots} dots are already placed`);
+    }
+    if (declared.maxPerEntry !== undefined) {
+      const maxOnEntry = Math.floor(declared.maxPerEntry / pointsPerDot);
+      const onEntry = dots.filter(
+        (dot) =>
+          dot.for === command.forOwner &&
+          dot.entry === command.forId &&
+          dot.note === command.noteFor,
+      ).length;
+      if (onEntry >= maxOnEntry) {
+        return reject(
+          'invalid',
+          `at most ${maxOnEntry} ${maxOnEntry === 1 ? 'dot' : 'dots'} on one entry`,
+        );
+      }
+    }
+    if (declared.perSlot === true) {
+      if (command.noteFor === undefined || target.slot === undefined) {
+        return reject('invalid', `a vote on ${declared.id} must target a card in a slot`);
+      }
+      const slot = target.slot;
+      const used = dots.filter((dot) => {
+        if (dot.note === undefined) return false;
+        const card = state.artifacts.find(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === dot.entry &&
+            value.owner === dot.for &&
+            value.noteId === dot.note &&
+            value.deleted !== true,
+        );
+        return card?.slot === slot;
+      }).length;
+      if (used >= maxDots) {
+        return reject('invalid', `all ${maxDots} dots for slot ${slot} are already placed`);
+      }
+    }
+    next = [
+      ...dots,
+      {
+        for: command.forOwner,
+        entry: command.forId,
+        ...(command.noteFor !== undefined ? { note: command.noteFor } : {}),
+        side: command.side,
+      },
+    ];
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: JSON.stringify(next),
+    ...heldFlag(state, step.id, declared, owner),
+    updatedAt: context.now,
+  };
+  // Taking the last dot back leaves an empty jar: that is a posted artifact, not a vote.
+  if (next.length === 0) {
+    return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'voted',
+        artifact,
+        voter: owner,
+        forId: command.forId,
+        forOwner: command.forOwner,
+        side: command.side,
+      },
+    ],
+  };
+}
+
+/**
+ * A card-mill score. The rater may score only the card the step's routing hands them this
+ * round: never their own (unless they are the only author), and a repeat only once every other
+ * card has been seen. The score is from 1 to 5. The rating is one value they own in this step,
+ * so a second `rate` replaces the first.
+ */
+export function rate(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'rate' }>,
+  context: CommandContext,
+): CommandResult {
+  const step = writeStep(state, from, command.artifactId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const closed = gateClosedRefusal(state, step.id, from);
+  if (closed) return closed;
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  const routing = step.routing;
+  if (!declared || declared.kind !== 'rating' || routing === undefined) {
+    return reject('unknown-artifact', `this step collects no ratings under ${command.artifactId}`);
+  }
+  if (routing.action === 'build') {
+    return reject('invalid', 'this step routes cards to build, not to rate');
+  }
+  if (!Number.isInteger(command.score) || command.score < 1 || command.score > 5) {
+    return reject('invalid', 'a rating is a whole number from 1 to 5');
+  }
+  const rater = memberOf(state, from) as SessionMember;
+  if (rater.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const assigned = routedFor(state, step, rater.peer);
+  if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+  if (assigned.noteId !== command.noteId) {
+    return reject('invalid', 'that card is not routed to you in this round');
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner: rater.peer,
+    scope: declared.scope,
+    text: JSON.stringify({ noteId: command.noteId, score: command.score }),
+    updatedAt: context.now,
+    ...heldFlag(state, step.id, declared, rater.peer),
+  };
+  return { ok: true, events: [{ type: 'rated', artifact }] };
+}

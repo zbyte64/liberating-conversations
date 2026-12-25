@@ -9,7 +9,7 @@ import type {
   SessionMember,
   SessionState,
 } from './model.js';
-import { isGuestMember } from './state.js';
+import { isGuestMember } from './state/index.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;

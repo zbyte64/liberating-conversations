@@ -1,0 +1,351 @@
+/**
+ * Designing and revising the string before it runs: proposals, acceptance, prompts and expansion answers.
+ */
+import { gateClosedRefusal, writeStep } from './artifacts.js';
+import { groupsForStep } from './groups.js';
+import { type CommandContext, reject, structureOfPlan } from './shared.js';
+import { boardNotes, DEFAULT_SUMMARY, fillSummary, runningRound } from './string-flow.js';
+import { entryStepDurationMs, runningTimer } from './timers.js';
+import { openNodeOf } from '../cohort.js';
+import { consentEligiblePeers } from '../consent.js';
+import { deriveExpansionProposal, expansionConsentOf, expansionTopicsOf } from '../expansion.js';
+import type {
+  Command,
+  CommandResult,
+  Event,
+  PromptAnswer,
+  SessionMember,
+  SessionState,
+  StringProposal,
+} from '../model.js';
+import { memberOf } from '../state/index.js';
+
+/** Design happens before the session runs: a proposal after `start` would rewrite the room. */
+function notStarted(state: SessionState): CommandResult | null {
+  if (state.current !== null || state.summary !== null || state.stringIndex !== null) {
+    return reject('invalid', 'the session has already started');
+  }
+  return null;
+}
+
+/** Propose a string (`design`): the human in the room accepts or rejects it. */
+export function proposeString(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'proposeString' }>,
+  context: CommandContext,
+): CommandResult {
+  const started = notStarted(state);
+  if (started) return started;
+  if (command.string.steps.length === 0) return reject('invalid', 'a string needs one structure');
+  const missing = command.string.steps.find(
+    (entry) => !command.string.structures.some((structure) => structure.id === entry.structureId),
+  );
+  if (missing) return reject('unknown-structure', `no structure ${missing.structureId}`);
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'stringProposed',
+        proposal: {
+          id: `prop-${state.seq + 1}`,
+          by: from,
+          at: context.now,
+          string: command.string,
+        },
+      },
+    ],
+  };
+}
+
+export function acceptProposal(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'acceptProposal' }>,
+  context: CommandContext,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind === 'agenda-expansion') {
+    const sender = memberOf(state, from);
+    if (sender?.agent === true) {
+      return reject('invalid', 'agents do not consent to an expansion proposal');
+    }
+    if (state.current !== null || state.summary === null || state.stringIndex === null) {
+      return reject('invalid', 'an expansion proposal is accepted on its summary screen');
+    }
+    if (state.summary.stringIndex !== proposal.entryIndex || state.summary.last) {
+      return reject('invalid', 'this expansion proposal belongs to another summary');
+    }
+    if (
+      proposal.base !== undefined &&
+      JSON.stringify(state.string) !== JSON.stringify(proposal.base)
+    ) {
+      return reject('invalid', 'the string changed after the expansion was proposed');
+    }
+    const consent = expansionConsentOf(state, proposal, context.now);
+    if (consent.status !== 'agreed') {
+      const blocked =
+        consent.objects.length > 0
+          ? 'objected'
+          : consent.notYet.length > 0
+            ? 'a not yet'
+            : consent.noAnswer.length > 0
+              ? 'not every eligible person has answered'
+              : `not agreed (${consent.status})`;
+      return reject('invalid', `the room has not consented to the expansion: ${blocked}`);
+    }
+    const fresh = deriveExpansionProposal(
+      state,
+      proposal.entryIndex ?? 0,
+      context.now,
+      proposal.id,
+    );
+    if (fresh === null) return reject('invalid', 'no agreed topics remain');
+    const nextEntry = fresh.string.steps[(proposal.entryIndex ?? 0) + 1];
+    const nextStructure =
+      nextEntry === undefined
+        ? undefined
+        : fresh.string.structures.find((plan) => plan.id === nextEntry.structureId);
+    const finished = structureOfPlan(state, state.summary.structureId);
+    const written = finished?.summaryScreen ?? DEFAULT_SUMMARY;
+    const prompt = fillSummary(
+      written.prompt,
+      finished?.title ?? state.summary.structureId,
+      nextStructure?.title ?? 'the end of the string',
+    );
+    return {
+      ok: true,
+      events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: fresh.string, prompt }],
+    };
+  }
+  const started = notStarted(state);
+  if (started) return started;
+  return {
+    ok: true,
+    events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: proposal.string }],
+  };
+}
+
+/** Return the room to the first step of the source entry that produced the expansion. */
+function reopenExpansionSourceEvents(
+  state: SessionState,
+  proposal: StringProposal,
+  context: CommandContext,
+): Event[] {
+  const entryIndex = proposal.entryIndex ?? 0;
+  const entry = state.string.steps[entryIndex];
+  if (entry === undefined) return [];
+  const structure = structureOfPlan(state, entry.structureId);
+  const step = structure?.steps[0];
+  if (structure === undefined || step === undefined) return [];
+  const groups = groupsForStep(step, state.roster, [], 0);
+  const topicsId = structure.expands?.topics;
+  const artifacts =
+    topicsId === undefined
+      ? boardNotes(state)
+      : [
+          ...expansionTopicsOf(state, entryIndex, topicsId).map((card) => ({
+            ...card,
+            stepId: step.id,
+            ...(card.bornStepId === undefined ? { bornStepId: card.stepId } : {}),
+          })),
+          ...boardNotes(state),
+        ];
+  return [
+    {
+      type: 'stepStarted',
+      structureId: structure.id,
+      stepIndex: 0,
+      stringIndex: entryIndex,
+      from: 'next',
+      skipped: [],
+      groups,
+      artifacts,
+      timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
+      rotation: null,
+      roleRound: null,
+      stationWalk: null,
+    },
+  ];
+}
+
+export function rejectProposal(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'rejectProposal' }>,
+  context: CommandContext,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind === 'agenda-expansion') {
+    const sender = memberOf(state, from);
+    if (sender?.agent === true) {
+      return reject('invalid', 'agents do not object to an expansion proposal');
+    }
+    if (
+      state.current !== null ||
+      state.summary === null ||
+      state.summary.stringIndex !== proposal.entryIndex ||
+      state.summary.last
+    ) {
+      return reject('invalid', 'this expansion proposal is not open on a summary');
+    }
+    return {
+      ok: true,
+      events: [
+        { type: 'proposalRejected', proposalId: proposal.id },
+        ...reopenExpansionSourceEvents(state, proposal, context),
+      ],
+    };
+  }
+  return { ok: true, events: [{ type: 'proposalRejected', proposalId: proposal.id }] };
+}
+
+/** One prompt card's valid answers, in the order a prompt card shows them. */
+const PROMPT_ANSWERS: readonly PromptAnswer[] = ['agree', 'unsure', 'disagree', 'heart'];
+
+function isPromptAnswer(value: unknown): value is PromptAnswer {
+  return typeof value === 'string' && PROMPT_ANSWERS.includes(value as PromptAnswer);
+}
+
+/** A prompt card target: the step's own card (`step`) or a zone's card (`zone:<id>`). */
+function isPromptTarget(target: unknown): target is string {
+  if (typeof target !== 'string' || target.length === 0 || target.length > 80) return false;
+  return target === 'step' || /^zone:\S+$/.test(target);
+}
+
+function promptCountsOf(
+  answers: Readonly<Record<string, PromptAnswer>>,
+): Record<PromptAnswer, number> {
+  const counts: Record<PromptAnswer, number> = { agree: 0, unsure: 0, disagree: 0, heart: 0 };
+  for (const answer of Object.values(answers)) counts[answer] += 1;
+  return counts;
+}
+
+function promptAnswersKey(target: {
+  readonly entry: number;
+  readonly stepId: string;
+  readonly round: number;
+  readonly nodeId?: string;
+  readonly target: string;
+}): string {
+  return [target.entry, target.stepId, target.round, target.nodeId ?? '', target.target].join(
+    '\u0000',
+  );
+}
+
+/**
+ * Give, change or withdraw one's own one-tap answer on a prompt card (ADR 0056). The answer
+ * belongs to the running step instance: the string entry, step id, round and (inside a cohort
+ * span) the sender's open node. One answer per peer per target; a new answer replaces the old
+ * one and `null` withdraws it. The room sees counts; the stored bucket names the answers so
+ * the person can change them, and redacted views keep only counts and the viewer's own answer.
+ */
+export function answerPrompt(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'answerPrompt' }>,
+  context: CommandContext,
+): CommandResult {
+  if (state.summary !== null || state.stopped) return reject('invalid', 'no step is running');
+  if (state.current === null) return reject('no-session', 'the session has not started');
+  const step = writeStep(state, from);
+  if (!step) return reject('no-session', 'no step is running');
+  if (!isPromptTarget(command.target)) {
+    return reject('invalid', 'a prompt target is step or zone:<id>, up to 80 characters');
+  }
+  if (command.answer !== null && !isPromptAnswer(command.answer)) {
+    return reject('invalid', 'a prompt answer is agree, unsure, disagree, heart or null');
+  }
+  const closed = gateClosedRefusal(state, step.id, from);
+  if (closed) return closed;
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const entry = state.stringIndex ?? 0;
+  const round = runningRound(state);
+  const nodeId = state.cohorts !== null ? openNodeOf(state.cohorts, from)?.id : undefined;
+  const key = promptAnswersKey({
+    entry,
+    stepId: step.id,
+    round,
+    ...(nodeId !== undefined ? { nodeId } : {}),
+    target: command.target,
+  });
+  const existing = (state.promptAnswers ?? []).find((card) => promptAnswersKey(card) === key);
+  // A repeated answer or a withdrawal when none was given changes nothing.
+  if (command.answer === null && existing?.answers[from] === undefined) {
+    return { ok: true, events: [] };
+  }
+  if (command.answer !== null && existing?.answers[from] === command.answer) {
+    return { ok: true, events: [] };
+  }
+  const answers: Record<string, PromptAnswer> = { ...(existing?.answers ?? {}) };
+  if (command.answer === null) delete answers[from];
+  else answers[from] = command.answer;
+  const counts = promptCountsOf(answers);
+  const event: Extract<Event, { type: 'promptAnswered' }> = {
+    type: 'promptAnswered',
+    entry,
+    stepId: step.id,
+    round,
+    ...(nodeId !== undefined ? { nodeId } : {}),
+    target: command.target,
+    peer: from,
+    answer: command.answer,
+    counts,
+    at: context.now,
+  };
+  return { ok: true, events: [event] };
+}
+
+/** Answer agree, not yet or object to an open expansion proposal (ADR 0053). */
+export function answerExpansion(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'answerExpansion' }>,
+  context: CommandContext,
+): CommandResult {
+  const proposal = state.proposals.find((candidate) => candidate.id === command.proposalId);
+  if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
+  if (proposal.kind !== 'agenda-expansion') {
+    return reject('invalid', 'only an expansion proposal takes expansion answers');
+  }
+  const sender = memberOf(state, from);
+  if (sender === undefined || sender.agent === true) {
+    return reject('invalid', 'agents do not answer an expansion proposal');
+  }
+  if (!consentEligiblePeers(state).includes(from)) {
+    return reject('invalid', 'only an eligible human member can answer the expansion proposal');
+  }
+  if (
+    command.option !== null &&
+    command.option !== 'agree' &&
+    command.option !== 'not-yet' &&
+    command.option !== 'object'
+  ) {
+    return reject('invalid', 'an expansion answer is agree, not-yet or object');
+  }
+  if (
+    state.current !== null ||
+    state.summary === null ||
+    state.summary.stringIndex !== proposal.entryIndex ||
+    state.summary.last
+  ) {
+    return reject('invalid', 'this expansion proposal is not open on a summary');
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'expansionAnswered',
+        proposalId: proposal.id,
+        peer: from,
+        option: command.option,
+        at: context.now,
+      },
+    ],
+  };
+}

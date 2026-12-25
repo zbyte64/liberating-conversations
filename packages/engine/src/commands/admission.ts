@@ -1,0 +1,368 @@
+/**
+ * Who is in the room: invitations, consent, admission, capability grants, kicks and room settings.
+ */
+import { extendedRotation } from './rotation.js';
+import { type CommandContext, currentStep, GUEST_WRITE_COMMANDS, reject } from './shared.js';
+import {
+  DEFAULT_AGENT_CAPABILITIES,
+  DEFAULT_MEMBER_CAPABILITIES,
+  holds,
+  isCapability,
+} from '../capabilities.js';
+import type {
+  ArtifactPlan,
+  Command,
+  CommandResult,
+  Event,
+  GuestInvite,
+  SessionMember,
+  SessionState,
+  StepPlan,
+} from '../model.js';
+import { invitedPeerId, isSeatValue } from '../seat.js';
+import { isGuestMember, memberOf, unique } from '../state/index.js';
+
+// ------------------------------------------------------------------ admission
+
+/** Invite a person by a personal link: a seat hash known before they arrive. */
+export function inviteMember(
+  state: SessionState,
+  command: Extract<Command, { type: 'inviteMember' }>,
+): CommandResult {
+  const name = command.name.trim();
+  if (name === '' || name.length > 60) {
+    return reject('invalid', 'a member name is 1 to 60 characters');
+  }
+  if (!isSeatValue(command.seat)) {
+    return reject('invalid', 'a member seat is 64 lowercase hex digits');
+  }
+  const peer = invitedPeerId(command.seat);
+  if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
+    return reject('invalid', 'that seat is already on the roster');
+  }
+  if (state.banned.includes(peer)) {
+    return reject('invalid', `${peer} is banned`);
+  }
+  return {
+    ok: true,
+    events: [{ type: 'memberInvited', peer, name, seat: command.seat }],
+  };
+}
+
+/** Find one artifact declaration by step and artifact id anywhere in the carried string. */
+function findDeclaration(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+):
+  | { readonly structureId: string; readonly step: StepPlan; readonly artifact: ArtifactPlan }
+  | undefined {
+  for (const structure of state.string.structures) {
+    for (const step of structure.steps) {
+      if (step.id !== stepId) continue;
+      const artifact = step.artifacts.find((candidate) => candidate.id === artifactId);
+      if (artifact !== undefined) return { structureId: structure.id, step, artifact };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Invite a guest respondent (ADR 0047): one artifact of one step, optional readback. The
+ * target must be a participant-scoped score, choice or notes artifact; anything else is refused.
+ */
+export function inviteGuest(
+  state: SessionState,
+  command: Extract<Command, { type: 'inviteGuest' }>,
+): CommandResult {
+  const name = command.name.trim();
+  if (name === '' || name.length > 60) {
+    return reject('invalid', 'a guest name is 1 to 60 characters');
+  }
+  if (!isSeatValue(command.seat)) {
+    return reject('invalid', 'a guest seat is 64 lowercase hex digits');
+  }
+  const peer = invitedPeerId(command.seat);
+  if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
+    return reject('invalid', 'that seat is already on the roster');
+  }
+  if (state.banned.includes(peer)) return reject('invalid', `${peer} is banned`);
+  const target = findDeclaration(state, command.stepId, command.artifactId);
+  if (target === undefined) {
+    return reject(
+      'unknown-artifact',
+      `this string declares no ${command.artifactId} in ${command.stepId}`,
+    );
+  }
+  const kind = target.artifact.kind;
+  if (kind !== 'score' && kind !== 'choice' && kind !== 'notes') {
+    return reject(
+      'invalid',
+      `a guest answers a score, choice or notes artifact, not ${String(kind)}`,
+    );
+  }
+  if (target.artifact.scope !== 'participant') {
+    return reject('invalid', 'a guest artifact must be participant-scoped');
+  }
+  if (command.readBack !== undefined) {
+    const back = findDeclaration(state, command.readBack.stepId, command.readBack.artifactId);
+    if (back === undefined) {
+      return reject(
+        'unknown-artifact',
+        `this string declares no readback artifact ${command.readBack.artifactId}`,
+      );
+    }
+    if (
+      command.readBack.stepId === command.stepId &&
+      command.readBack.artifactId === command.artifactId &&
+      target.artifact.kind === 'score' &&
+      target.artifact.anonymous === true
+    ) {
+      return reject(
+        'invalid',
+        'an anonymous survey cannot be its own readback: guests would see its totals',
+      );
+    }
+  }
+  const guest: GuestInvite = {
+    stepId: command.stepId,
+    artifactId: command.artifactId,
+    ...(command.readBack !== undefined
+      ? { readBack: { stepId: command.readBack.stepId, artifactId: command.readBack.artifactId } }
+      : {}),
+  };
+  return {
+    ok: true,
+    events: [{ type: 'guestInvited', peer, name, seat: command.seat, guest }],
+  };
+}
+
+/** A guest records consent to the consent sentence; relayed by an agent when `relayedBy` is set. */
+export function giveConsent(
+  member: SessionMember,
+  context: CommandContext,
+  relayedBy: string | undefined,
+): CommandResult {
+  if (!isGuestMember(member) || member.guest === undefined) {
+    return reject('invalid', 'only a guest gives guest consent');
+  }
+  if (member.guest.consentedAt !== undefined) return { ok: true, events: [] };
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'guestConsented',
+        peer: member.peer,
+        at: context.now,
+        ...(relayedBy !== undefined ? { relayedBy } : {}),
+      },
+    ],
+  };
+}
+
+/** The refusal for a guest command outside their one artifact, before consent, or off-step. */
+export function guestScopeRefusal(
+  state: SessionState,
+  member: SessionMember,
+  command: Command,
+): CommandResult | null {
+  const guest = member.guest;
+  if (guest === undefined) return reject('guest-scope', 'this member has no guest scope');
+  if (command.type === 'giveConsent') return null;
+  if (GUEST_WRITE_COMMANDS[command.type] !== true) {
+    return reject('guest-scope', 'a guest may only answer the artifact they were invited to');
+  }
+  const artifactId =
+    command.type === 'postNote'
+      ? (command.artifact ?? command.artifactId)
+      : 'artifactId' in command && typeof command.artifactId === 'string'
+        ? command.artifactId
+        : undefined;
+  if (artifactId !== guest.artifactId) {
+    return reject('guest-scope', `a guest may only write to ${guest.artifactId}`);
+  }
+  const target = findDeclaration(state, guest.stepId, guest.artifactId);
+  if (target === undefined) return reject('guest-scope', 'the guest artifact is gone');
+  const kind = target.artifact.kind;
+  const kindOk =
+    (command.type === 'score' && kind === 'score') ||
+    (command.type === 'choose' && kind === 'choice') ||
+    ((command.type === 'postNote' ||
+      command.type === 'editNote' ||
+      command.type === 'deleteNote') &&
+      kind === 'notes');
+  if (!kindOk) {
+    return reject('guest-scope', `a guest cannot write ${command.type} to ${guest.artifactId}`);
+  }
+  if (guest.consentedAt === undefined) {
+    return reject('guest-consent', 'a guest agrees before answering');
+  }
+  if (!state.current) return reject('no-session', 'the session has not started');
+  if (state.current.structureId !== target.structureId || currentStep(state)?.id !== guest.stepId) {
+    // The guest's step is not the running step: before it, or already closed.
+    const structure = state.string.structures.find(
+      (candidate) => candidate.id === target.structureId,
+    );
+    const currentStructure = state.string.structures.find(
+      (candidate) => candidate.id === state.current?.structureId,
+    );
+    const guestEntry = state.string.steps.findIndex(
+      (entry) => entry.structureId === target.structureId,
+    );
+    const currentEntry = state.stringIndex ?? 0;
+    const guestStepIndex = structure?.steps.findIndex((step) => step.id === guest.stepId) ?? -1;
+    const currentStepIndex =
+      currentStructure?.steps.findIndex((step) => step.id === currentStep(state)?.id) ?? -1;
+    const ahead =
+      guestEntry > currentEntry ||
+      (guestEntry === currentEntry && guestStepIndex > currentStepIndex);
+    return ahead
+      ? reject('not-yet-open', 'this step is not open for answers yet')
+      : reject('gate-closed', 'this step is closed for submissions');
+  }
+  if (state.cohorts !== null) {
+    return reject('not-yet-open', 'this step is not open for answers yet');
+  }
+  return null;
+}
+
+export function admit(
+  state: SessionState,
+  sender: SessionMember,
+  command: Extract<Command, { type: 'admit' }>,
+): CommandResult {
+  const knock = state.lobby.find((entry) => entry.peer === command.peer);
+  if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
+  // An explicit list (even an empty one) is used verbatim: the host decided. Without one the
+  // knock decides: an agent gets the agent defaults, a person the member scopes.
+  const requested = command.capabilities ?? [
+    ...(knock.agent ? DEFAULT_AGENT_CAPABILITIES : DEFAULT_MEMBER_CAPABILITIES),
+  ];
+  const invalid = requested.filter((capability) => !isCapability(capability));
+  if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
+  const overreach = requested.filter((capability) => !sender.capabilities.includes(capability));
+  if (overreach.length > 0) {
+    return reject('cannot-grant-unheld', `${sender.peer} cannot grant ${overreach.join(', ')}`);
+  }
+  const member: SessionMember = {
+    peer: knock.peer,
+    name: knock.name,
+    capabilities: unique(requested),
+    agent: knock.agent,
+    joinedAt: state.roster.reduce((next, entry) => Math.max(next, entry.joinedAt + 1), 0),
+    ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
+    ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+  };
+  // A late joiner is appended to a running rotation's seats (see `extendedRotation`).
+  const rotation = extendedRotation(state.rotation, [...state.roster, member]);
+  const event: Event =
+    rotation === state.rotation
+      ? { type: 'memberJoined', member }
+      : { type: 'memberJoined', member, rotation };
+  return { ok: true, events: [event] };
+}
+
+export function deny(
+  state: SessionState,
+  command: Extract<Command, { type: 'deny' }>,
+): CommandResult {
+  const knock = state.lobby.find((entry) => entry.peer === command.peer);
+  if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
+  return { ok: true, events: [{ type: 'lobbyDenied', peer: command.peer, name: knock.name }] };
+}
+
+function isHost(member: SessionMember): boolean {
+  return holds(member, 'host:settings');
+}
+
+export function grant(
+  state: SessionState,
+  sender: SessionMember,
+  command: Extract<Command, { type: 'grant' }>,
+): CommandResult {
+  const target = memberOf(state, command.peer);
+  if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
+  if (target.peer === sender.peer) return reject('cannot-change-own-scope', 'grant your own scope');
+  // No acting against the host: host protection follows the person the room belongs to, so a
+  // delegate (anybody but that person) cannot change the host's scope at all.
+  if (sender.peer !== state.roomHost && isHost(target)) {
+    return reject('cannot-target-host', "the host's scope cannot be changed by a delegate");
+  }
+  const invalid = command.capabilities.filter((capability) => !isCapability(capability));
+  if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
+  // The delegation rule: you can only hand out what you hold.
+  const overreach = command.capabilities.filter(
+    (capability) => !sender.capabilities.includes(capability),
+  );
+  if (overreach.length > 0) {
+    return reject('cannot-grant-unheld', `${sender.peer} does not hold ${overreach.join(', ')}`);
+  }
+  if (command.capabilities.length === 0) return reject('invalid', 'no capabilities to grant');
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'capabilitiesGranted',
+        peer: target.peer,
+        capabilities: unique(command.capabilities),
+      },
+    ],
+  };
+}
+
+export function revoke(
+  state: SessionState,
+  sender: SessionMember,
+  command: Extract<Command, { type: 'revoke' }>,
+): CommandResult {
+  const target = memberOf(state, command.peer);
+  if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
+  if (target.peer === sender.peer)
+    return reject('cannot-change-own-scope', 'revoke your own scope');
+  if (sender.peer !== state.roomHost && isHost(target)) {
+    return reject('cannot-target-host', "the host's scope cannot be revoked by a delegate");
+  }
+  const overreach = command.capabilities.filter(
+    (capability) => !sender.capabilities.includes(capability),
+  );
+  if (overreach.length > 0) {
+    return reject('cannot-grant-unheld', `${sender.peer} does not hold ${overreach.join(', ')}`);
+  }
+  if (command.capabilities.length === 0) return reject('invalid', 'no capabilities to revoke');
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'capabilitiesRevoked',
+        peer: target.peer,
+        capabilities: unique(command.capabilities),
+      },
+    ],
+  };
+}
+
+export function kick(
+  state: SessionState,
+  sender: SessionMember,
+  command: Extract<Command, { type: 'kick' }>,
+): CommandResult {
+  const target = memberOf(state, command.peer);
+  if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
+  // Acting against the host is out, even for somebody the host delegated to. The host
+  // themself may hand over the room by leaving, but no delegate can remove them.
+  if (target.peer === sender.peer) return reject('cannot-target-host', 'kick yourself');
+  if (isHost(target)) return reject('cannot-target-host', 'the host cannot be kicked');
+  // A kicked participant leaves the running rotation's seats like anyone departing.
+  const rotation = extendedRotation(
+    state.rotation,
+    state.roster.filter((member) => member.peer !== target.peer),
+  );
+  return { ok: true, events: [{ type: 'kicked', peer: target.peer, rotation, name: target.name }] };
+}
+
+export function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {
+  return {
+    ok: true,
+    events: [{ type: 'settingsChanged', settings: { ...command.settings } }],
+  };
+}

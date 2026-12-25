@@ -1,0 +1,624 @@
+/**
+ * Session flow reducers: starting, stepping, gates and cohort nodes, summaries, next-structure changes, timers, grouping, process changes and proposals.
+ */
+import {
+  cloneCohortSpan,
+  cloneGroups,
+  cloneRoleRound,
+  cloneRotation,
+  cloneStationWalk,
+  cloneString,
+} from './clone.js';
+import { markReached, recorded, stepIdAt, upsertArtifact } from './session.js';
+import { type Draft, type EventReducers, unique } from './shared.js';
+import { closeTurn } from './turns.js';
+import { carryIntoNode } from '../cohort.js';
+import { BOARD_STEP_ID, type CohortNode, type Event, type StepPosition } from '../model.js';
+
+/** Mark open process changes expired; the trail keeps how each one ended. */
+function expireProcessChanges(next: Draft, at: number, where?: 'step' | 'summary'): void {
+  if (next.processChanges === undefined) return;
+  next.processChanges = next.processChanges.map((change) =>
+    change.status === 'open' && (where === undefined || change.where === where)
+      ? { ...change, status: 'expired' as const, expiredAt: at }
+      : change,
+  );
+}
+
+/** Reduce `sessionStarted`. */
+function reduceSessionStarted(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'sessionStarted' }>,
+  at: number,
+): void {
+  const run = event.run ?? 1;
+  if (run > 1) {
+    // A new run resets the working state of the one before: steps, outputs, gates,
+    // cohorts and the per-run slots leave live state; the ledger seed in `artifacts`
+    // carries what people kept and promised. Reach per member resets differently:
+    // `nudgedSteps` belong to a step run, `lastDigestAt` is per person per day.
+    next.outputs = [];
+    next.joins = [];
+    next.openSeats = [];
+    next.releases = [];
+    next.clusters = [];
+    next.tags = [];
+    next.entryTags = [];
+    next.spotlights = [];
+    next.proposals = [];
+    next.turnRounds = [];
+    next.lazyConsents = [];
+    next.stepVisits = [];
+    next.roster = next.roster.map((member) => {
+      if (member.nudgedSteps === undefined) return member;
+      const { nudgedSteps: _nudged, ...rest } = member;
+      return rest;
+    });
+  }
+  next.string = event.string;
+  next.plannedString = cloneString(event.string);
+  next.entryStartedAt = at;
+  next.expansionAnswers = [];
+  delete next.promptAnswers;
+  delete next.processChanges;
+  next.stringIndex = event.stringIndex;
+  delete next.dueReviews;
+  next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
+  next.reached = [{ stringIndex: event.stringIndex, stepIndex: event.stepIndex }];
+  next.stepVisits = [
+    {
+      stringIndex: event.stringIndex,
+      structureId: event.structureId,
+      stepId: stepIdAt(event.string, event.structureId, event.stepIndex),
+      count: 1,
+    },
+  ];
+  next.skipped = [...event.skipped];
+  next.groups = cloneGroups(event.groups);
+  next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+  // Board notes seeded from a ledger are part of the session record from its first moment.
+  for (const artifact of event.artifacts) {
+    if (artifact.stepId !== BOARD_STEP_ID) continue;
+    next.outputs = upsertArtifact(next.outputs, { ...artifact });
+  }
+  next.timer = event.timer ? { ...event.timer } : null;
+  next.summary = null;
+  next.gate = null;
+  next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
+  next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+  next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
+  next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
+  next.stopped = false;
+  next.turn = null;
+  next.run = run;
+  next.runs = [...(next.runs ?? []).filter((record) => record.run !== run), { run, startedAt: at }];
+  if (event.asker !== undefined) next.asker = event.asker;
+  else delete next.asker;
+  return;
+}
+
+/** Reduce `stepStarted`. */
+function reduceStepStarted(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'stepStarted' }>,
+  at: number,
+): void {
+  const position: StepPosition = {
+    structureId: event.structureId,
+    stepIndex: event.stepIndex,
+  };
+  if (event.from === 'next' || event.from === 'start') next.entryStartedAt = at;
+  next.stringIndex = event.stringIndex;
+  next.current = position;
+  // The round outlives its timer: skipping the clock clears `timer`, never the round.
+  const roundBefore =
+    next.stepRound ??
+    (next.rotation?.round !== undefined ? next.rotation.round + 1 : (next.timer?.round ?? 1));
+  next.stepRound = event.from === 'round' ? roundBefore + 1 : 1;
+  markReached(next, event.stringIndex, event.stepIndex);
+  if (event.from !== 'round' && event.from !== 'repeat') {
+    const stepId = stepIdAt(next.string, event.structureId, event.stepIndex);
+    if (event.from === 'start' || event.from === 'next') {
+      next.stepVisits = [
+        { stringIndex: event.stringIndex, structureId: event.structureId, stepId, count: 1 },
+      ];
+    } else {
+      const visits = next.stepVisits ?? [];
+      const existing = visits.find(
+        (visit) =>
+          visit.stringIndex === event.stringIndex &&
+          visit.structureId === event.structureId &&
+          visit.stepId === stepId,
+      );
+      next.stepVisits =
+        existing === undefined
+          ? [
+              ...visits,
+              {
+                stringIndex: event.stringIndex,
+                structureId: event.structureId,
+                stepId,
+                count: 1,
+              },
+            ]
+          : visits.map((visit) =>
+              visit === existing ? { ...visit, count: visit.count + 1 } : visit,
+            );
+    }
+  }
+  // A new round of the same step keeps what the structure skipped so far.
+  if (event.from === 'repeat') {
+    next.skipped = [...next.skipped];
+  } else if (event.from !== 'round') {
+    next.skipped = event.from === 'step' ? [...next.skipped, ...event.skipped] : [...event.skipped];
+  }
+  expireProcessChanges(next, at);
+  next.timer = event.timer ? { ...event.timer } : null;
+  next.groups = cloneGroups(event.groups);
+  next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
+  // A structure entry starts with cards carried in from the one before: record those
+  // copies in this entry's outputs so its summary, export and history see them too.
+  if (event.from === 'next') {
+    for (const artifact of event.artifacts) {
+      if (artifact.stepId === BOARD_STEP_ID || artifact.noteId === undefined) continue;
+      next.outputs = upsertArtifact(next.outputs, recorded(artifact, event.stringIndex));
+    }
+  }
+  next.summary = null;
+  next.gate = null;
+  delete next.promptAnswers;
+  next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
+  // A rotation's seats and rounds travel with the event, so every replica computes the
+  // same next round without keeping any history of other steps.
+  next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+  next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
+  next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
+  // A round belongs to the step it runs in; moving on ends it as stopped.
+  closeTurn(next, at, 'stopped');
+  return;
+}
+
+/** Reduce `gateOpened`. */
+function reduceGateOpened(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'gateOpened' }>,
+  at: number,
+): void {
+  next.gate = {
+    stepId: event.stepId,
+    entry: event.entry,
+    openedAt: at,
+    deadlineAt: event.deadlineAt,
+    closed: null,
+    done: [],
+    abstained: [],
+  };
+  return;
+}
+
+/** Reduce `doneMarked`. */
+function reduceDoneMarked(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'doneMarked' }>,
+  _at: number,
+): void {
+  if (next.cohorts) {
+    const node = next.cohorts.nodes.find(
+      (candidate) =>
+        candidate.members.includes(event.peer) &&
+        candidate.gate.closed === null &&
+        candidate.gate.opened !== null &&
+        next.string.structures.find((structure) => structure.id === next.cohorts?.structureId)
+          ?.steps[candidate.stepIndex]?.id === event.stepId,
+    );
+    if (!node) return;
+    const done = event.done
+      ? unique([...node.gate.done, event.peer])
+      : node.gate.done.filter((peer) => peer !== event.peer);
+    next.cohorts = {
+      ...next.cohorts,
+      nodes: next.cohorts.nodes.map((candidate) =>
+        candidate.id === node.id ? { ...candidate, gate: { ...candidate.gate, done } } : candidate,
+      ),
+    };
+    return;
+  }
+  if (!next.gate || next.gate.stepId !== event.stepId || next.gate.closed !== null) return;
+  const done = event.done
+    ? unique([...next.gate.done, event.peer])
+    : next.gate.done.filter((peer) => peer !== event.peer);
+  next.gate = { ...next.gate, done };
+  return;
+}
+
+/** Reduce `gateClosed`. */
+function reduceGateClosed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'gateClosed' }>,
+  at: number,
+): void {
+  if (!next.gate || next.gate.stepId !== event.stepId || next.gate.closed !== null) return;
+  next.gate = {
+    ...next.gate,
+    closed: { at, reason: event.reason },
+    abstained: [...event.abstained],
+  };
+  return;
+}
+
+/** Reduce `nodeOpened`. */
+function reduceNodeOpened(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'nodeOpened' }>,
+  _at: number,
+): void {
+  const span = next.cohorts;
+  if (!span) return;
+  const node = span.nodes.find((candidate) => candidate.id === event.nodeId);
+  if (!node || node.gate.opened !== null || node.gate.closed !== null) return;
+  const openedNode: CohortNode = {
+    ...node,
+    gate: { ...node.gate, opened: event.at },
+  };
+  next.cohorts = {
+    ...span,
+    nodes: span.nodes.map((candidate) => (candidate.id === node.id ? openedNode : candidate)),
+  };
+  const carried = carryIntoNode(next, next.cohorts, openedNode);
+  if (carried.length > 0) next.artifacts = [...next.artifacts, ...carried];
+  return;
+}
+
+/** Reduce `nodeClosed`. */
+function reduceNodeClosed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'nodeClosed' }>,
+  at: number,
+): void {
+  const span = next.cohorts;
+  if (!span) return;
+  const node = span.nodes.find((candidate) => candidate.id === event.nodeId);
+  if (!node || node.gate.closed !== null) return;
+  next.cohorts = {
+    ...span,
+    nodes: span.nodes.map((candidate) =>
+      candidate.id === node.id
+        ? {
+            ...candidate,
+            gate: {
+              ...candidate.gate,
+              closed: { at, reason: event.reason },
+              abstained: [...event.abstained],
+            },
+          }
+        : candidate,
+    ),
+  };
+  return;
+}
+
+/** Reduce `summarized`. */
+function reduceSummarized(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'summarized' }>,
+  at: number,
+): void {
+  next.summary = {
+    ...event.summary,
+    artifacts: event.summary.artifacts.map((artifact) => ({ ...artifact })),
+  };
+  // The structure is over: no step is running while the summary is up.
+  next.current = null;
+  expireProcessChanges(next, at, 'step');
+  next.groups = [];
+  next.timer = null;
+  next.gate = null;
+  next.cohorts = null;
+  if (event.summary.last) {
+    next.stopped = true;
+    const run = next.run ?? 1;
+    next.runs = (next.runs ?? []).map((record) =>
+      record.run === run && record.endedAt === undefined ? { ...record, endedAt: at } : record,
+    );
+  }
+  next.roleRound = null;
+  next.stationWalk = null;
+  closeTurn(next, at, 'stopped');
+  return;
+}
+
+/** Reduce `nextChanged`. */
+function reduceNextChanged(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'nextChanged' }>,
+  at: number,
+): void {
+  next.string = cloneString(event.string);
+  if (next.summary) next.summary = { ...next.summary, prompt: event.prompt };
+  expireProcessChanges(next, at, 'summary');
+  return;
+}
+
+/** Reduce `timerChanged`. */
+function reduceTimerChanged(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'timerChanged' }>,
+  _at: number,
+): void {
+  next.timer = event.timer ? { ...event.timer } : null;
+  return;
+}
+
+/** Reduce `groupingChanged`. */
+function reduceGroupingChanged(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'groupingChanged' }>,
+  _at: number,
+): void {
+  next.groups = cloneGroups(event.groups);
+  return;
+}
+
+/** Reduce `processProposed`. */
+function reduceProcessProposed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'processProposed' }>,
+  _at: number,
+): void {
+  const change = {
+    ...event.change,
+    answers: event.change.answers.map((answer) => ({ ...answer })),
+    ...(event.change.agreedBy !== undefined ? { agreedBy: [...event.change.agreedBy] } : {}),
+    ...(event.change.entry !== undefined ? { entry: { ...event.change.entry } } : {}),
+    ...(event.change.following !== undefined
+      ? { following: event.change.following.map((carry) => ({ ...carry })) }
+      : {}),
+  };
+  next.processChanges = [
+    ...(next.processChanges ?? []).filter((existing) => existing.id !== change.id),
+    change,
+  ].slice(-32);
+  return;
+}
+
+/** Reduce `processAnswered`. */
+function reduceProcessAnswered(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'processAnswered' }>,
+  _at: number,
+): void {
+  next.processChanges = (next.processChanges ?? []).map((change) => {
+    if (change.id !== event.changeId) return change;
+    const { blocked: _blocked, ...rest } = change;
+    const others = change.answers.filter((answer) => answer.peer !== event.peer);
+    const answers =
+      event.option === null
+        ? others
+        : [...others, { peer: event.peer, option: event.option, at: event.at }];
+    return { ...rest, answers };
+  });
+  return;
+}
+
+/** Reduce `processBlocked`. */
+function reduceProcessBlocked(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'processBlocked' }>,
+  _at: number,
+): void {
+  next.processChanges = (next.processChanges ?? []).map((change) =>
+    change.id === event.changeId && change.status === 'open'
+      ? {
+          ...change,
+          blocked: {
+            reason: event.reason,
+            detail: event.detail,
+            at: event.at,
+          },
+        }
+      : change,
+  );
+  return;
+}
+
+/** Reduce `processWithdrawn`. */
+function reduceProcessWithdrawn(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'processWithdrawn' }>,
+  _at: number,
+): void {
+  next.processChanges = (next.processChanges ?? []).map((change) => {
+    if (change.id !== event.changeId || change.status !== 'open') return change;
+    const { blocked: _blocked, ...rest } = change;
+    return { ...rest, status: 'withdrawn' as const, withdrawnAt: event.at };
+  });
+  return;
+}
+
+/** Reduce `processApplied`. */
+function reduceProcessApplied(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'processApplied' }>,
+  _at: number,
+): void {
+  next.processChanges = (next.processChanges ?? []).map((change) => {
+    if (change.id !== event.changeId) return change;
+    const { blocked: _blocked, ...rest } = change;
+    return {
+      ...rest,
+      status: 'applied' as const,
+      appliedAt: event.at,
+      appliedBy: 'room-agreement' as const,
+      agreedBy: [...event.agreedBy],
+    };
+  });
+  return;
+}
+
+/** Reduce `stringProposed`. */
+function reduceStringProposed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'stringProposed' }>,
+  _at: number,
+): void {
+  const others = next.proposals.filter((proposal) => proposal.id !== event.proposal.id);
+  // Bounded: a room that has been open for a long time keeps the newest handful, so the
+  // state cannot grow without limit before the session even starts.
+  next.proposals = [
+    ...others,
+    { ...event.proposal, string: cloneString(event.proposal.string) },
+  ].slice(-8);
+  return;
+}
+
+/** Reduce `promptAnswered`. */
+function reducePromptAnswered(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'promptAnswered' }>,
+  _at: number,
+): void {
+  const same = (card: {
+    readonly entry: number;
+    readonly stepId: string;
+    readonly round: number;
+    readonly nodeId?: string;
+    readonly target: string;
+  }): boolean =>
+    card.entry === event.entry &&
+    card.stepId === event.stepId &&
+    card.round === event.round &&
+    card.nodeId === event.nodeId &&
+    card.target === event.target;
+  const existing = (next.promptAnswers ?? []).find(same);
+  const answers = { ...(existing?.answers ?? {}) };
+  if (event.peer !== '') {
+    if (event.answer === null) delete answers[event.peer];
+    else answers[event.peer] = event.answer;
+  }
+  const counts = { ...event.counts };
+  const total = counts.agree + counts.unsure + counts.disagree + counts.heart;
+  const card = {
+    entry: event.entry,
+    stepId: event.stepId,
+    round: event.round,
+    ...(event.nodeId !== undefined ? { nodeId: event.nodeId } : {}),
+    target: event.target,
+    counts,
+    answers,
+  };
+  const others = (next.promptAnswers ?? []).filter((candidate) => !same(candidate));
+  if (total === 0) {
+    if (others.length === 0) delete next.promptAnswers;
+    else next.promptAnswers = others;
+  } else if (existing !== undefined) {
+    next.promptAnswers = (next.promptAnswers ?? []).map((candidate) =>
+      same(candidate) ? card : candidate,
+    );
+  } else {
+    next.promptAnswers = [...others, card];
+  }
+  return;
+}
+
+/** Reduce `expansionAnswered`. */
+function reduceExpansionAnswered(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'expansionAnswered' }>,
+  _at: number,
+): void {
+  const others = (next.expansionAnswers ?? []).filter(
+    (answer) => !(answer.proposalId === event.proposalId && answer.peer === event.peer),
+  );
+  next.expansionAnswers =
+    event.option === null
+      ? others
+      : [
+          ...others,
+          {
+            proposalId: event.proposalId,
+            peer: event.peer,
+            option: event.option,
+            at: event.at,
+          },
+        ];
+  return;
+}
+
+/** Reduce `proposalAccepted`. */
+function reduceProposalAccepted(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'proposalAccepted' }>,
+  at: number,
+): void {
+  expireProcessChanges(next, at, 'summary');
+  next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+  next.expansionAnswers = (next.expansionAnswers ?? []).filter(
+    (answer) => answer.proposalId !== event.proposalId,
+  );
+  next.string = cloneString(event.string);
+  if (next.summary && event.prompt !== undefined) {
+    next.summary = { ...next.summary, prompt: event.prompt };
+  }
+  return;
+}
+
+/** Reduce `proposalRejected`. */
+function reduceProposalRejected(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'proposalRejected' }>,
+  at: number,
+): void {
+  expireProcessChanges(next, at, 'summary');
+  next.proposals = next.proposals.filter((proposal) => proposal.id !== event.proposalId);
+  next.expansionAnswers = (next.expansionAnswers ?? []).filter(
+    (answer) => answer.proposalId !== event.proposalId,
+  );
+  return;
+}
+
+export const flowReducers = {
+  sessionStarted: reduceSessionStarted,
+  stepStarted: reduceStepStarted,
+  gateOpened: reduceGateOpened,
+  doneMarked: reduceDoneMarked,
+  gateClosed: reduceGateClosed,
+  nodeOpened: reduceNodeOpened,
+  nodeClosed: reduceNodeClosed,
+  summarized: reduceSummarized,
+  nextChanged: reduceNextChanged,
+  timerChanged: reduceTimerChanged,
+  groupingChanged: reduceGroupingChanged,
+  processProposed: reduceProcessProposed,
+  processAnswered: reduceProcessAnswered,
+  processBlocked: reduceProcessBlocked,
+  processWithdrawn: reduceProcessWithdrawn,
+  processApplied: reduceProcessApplied,
+  stringProposed: reduceStringProposed,
+  promptAnswered: reducePromptAnswered,
+  expansionAnswered: reduceExpansionAnswered,
+  proposalAccepted: reduceProposalAccepted,
+  proposalRejected: reduceProposalRejected,
+} satisfies Pick<
+  EventReducers,
+  | 'sessionStarted'
+  | 'stepStarted'
+  | 'gateOpened'
+  | 'doneMarked'
+  | 'gateClosed'
+  | 'nodeOpened'
+  | 'nodeClosed'
+  | 'summarized'
+  | 'nextChanged'
+  | 'timerChanged'
+  | 'groupingChanged'
+  | 'processProposed'
+  | 'processAnswered'
+  | 'processBlocked'
+  | 'processWithdrawn'
+  | 'processApplied'
+  | 'stringProposed'
+  | 'promptAnswered'
+  | 'expansionAnswered'
+  | 'proposalAccepted'
+  | 'proposalRejected'
+>;

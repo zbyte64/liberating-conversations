@@ -1,0 +1,690 @@
+/**
+ * Posting and editing note cards: the card lifecycle, colour and moves.
+ */
+import { listOf, liveNotes, ownerOf, writerRefusal, writeStep } from './artifacts.js';
+import { liveCard } from './links.js';
+import { chainDepth, chainRootOf, isDescendant, subtreeHeight } from './note-status.js';
+import { externalFlag, heldFlag } from './organize.js';
+import { routedFor } from './seating.js';
+import { type CommandContext, reject } from './shared.js';
+import { holds } from '../capabilities.js';
+import { openNodeOf } from '../cohort.js';
+import { proposalVersionOf } from '../consent.js';
+import { isCalendarDate } from '../ledger.js';
+import type {
+  Artifact,
+  ArtifactPlan,
+  Command,
+  CommandResult,
+  RejectionReason,
+  SessionMember,
+  SessionState,
+  StepPlan,
+} from '../model.js';
+import { groupOf, memberOf } from '../state/index.js';
+
+/**
+ * Write into the step's artifact. One rule per kind:
+ *
+ * - `notes` **appends a card**: every write is a new note with its own identity, never an
+ *   overwrite of the last one (the board is many notes, catalog §2.1);
+ * - `commitment` replaces the owner's value (the current promise);
+ * - `list` adds an entry, or replaces `entry` when the caller names the entry it is changing;
+ * - `votes` is never written by a note: the count changes only through `vote`.
+ */
+/** Validate a proposal card's declared retires list (`{ boardId?, noteId }[]`, ADR 0049/0051). */
+function readRetires(raw: readonly { readonly boardId?: string; readonly noteId: string }[]):
+  | {
+      readonly ok: true;
+      readonly value?: readonly { readonly boardId?: string; readonly noteId: string }[];
+    }
+  | { readonly ok: false; readonly detail: string } {
+  if (!Array.isArray(raw)) {
+    return { ok: false, detail: 'retires must be a list of earlier board entries' };
+  }
+  if (raw.length > 20) {
+    return { ok: false, detail: 'a proposal retires at most 20 entries' };
+  }
+  const targets: Array<{ readonly boardId?: string; readonly noteId: string }> = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      return { ok: false, detail: 'each retired entry needs a noteId' };
+    }
+    const record = item as Record<string, unknown>;
+    const rawNoteId = record['noteId'];
+    if (typeof rawNoteId !== 'string' || rawNoteId.trim() === '' || rawNoteId.length > 64) {
+      return { ok: false, detail: 'each retired entry needs a noteId of 1 to 64 characters' };
+    }
+    const rawBoardId = record['boardId'];
+    if (
+      rawBoardId !== undefined &&
+      (typeof rawBoardId !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(rawBoardId))
+    ) {
+      return { ok: false, detail: 'a retired entry boardId is lower-case kebab-case' };
+    }
+    const noteId = rawNoteId.trim();
+    const boardId = rawBoardId as string | undefined;
+    const key = `${boardId ?? ''}\u0000${noteId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ ...(boardId !== undefined ? { boardId } : {}), noteId });
+  }
+  return { ok: true, ...(targets.length > 0 ? { value: targets } : {}) };
+}
+
+export function postNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'postNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const receivingId = command.artifact ?? command.artifactId;
+  const step = writeStep(state, from, receivingId);
+  if (!step) return reject('no-session', 'the session has not started');
+  const declared = step.artifacts.find((artifact) => artifact.id === receivingId);
+  if (!declared || declared.kind === 'none') {
+    return reject('unknown-artifact', `this step collects no artifact ${receivingId}`);
+  }
+  if (declared.kind === 'votes') {
+    return reject('invalid', 'votes are cast with the vote command');
+  }
+  if (declared.kind === 'choice') {
+    return reject('invalid', `${declared.id} is written with choose`);
+  }
+  if (declared.kind === 'placement') {
+    return reject('invalid', `${declared.id} is written with placeCard`);
+  }
+  if (declared.kind === 'score') {
+    return reject('invalid', `${declared.id} is written with score`);
+  }
+  if (declared.kind === 'grid') {
+    return reject('invalid', `${declared.id} is written with setCell`);
+  }
+  if (declared.kind === 'links' || declared.kind === 'drawing') {
+    return reject(
+      'invalid',
+      `${declared.id} is written with ${declared.kind === 'links' ? 'link' : 'draw'}`,
+    );
+  }
+  if (command.ink !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes an ink, not ${declared.id}`);
+    }
+    if (!Number.isInteger(command.ink) || command.ink < 0 || command.ink > 5) {
+      return reject('invalid', 'an ink is a whole number from 0 to 5');
+    }
+  }
+  if (command.replyTo !== undefined && declared.kind !== 'notes') {
+    return reject('invalid', `only a note card can answer another, not ${declared.id}`);
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  // `agents-excluded` is the room's own boundary: an agent admitted to the room does not see
+  // (and does not write into) a step that keeps its content away from agents.
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const forOwner = command.forOwner ?? from;
+  if (forOwner !== from && !holds(sender, 'facilitate')) {
+    return reject('missing-capability', 'only a facilitator may write for somebody else');
+  }
+  const owner = ownerOf(state, forOwner, declared.scope === 'group');
+  if (owner === undefined) {
+    return reject('no-core-group', `${forOwner} is not in a group this step writes to`);
+  }
+  if (command.due !== undefined) {
+    if (declared.kind !== 'commitment') {
+      return reject('invalid', `only a commitment takes a due date, not ${declared.id}`);
+    }
+    if (declared.due !== true) {
+      return reject('invalid', `the commitment ${declared.id} does not ask for a due date`);
+    }
+    if (!isCalendarDate(command.due)) {
+      return reject('invalid', 'a due date is a calendar date in YYYY-MM-DD');
+    }
+  }
+  if (command.review !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a review date, not ${declared.id}`);
+    }
+    if (declared.review !== true) {
+      return reject('invalid', `${declared.id} does not take a review date`);
+    }
+    if (!isCalendarDate(command.review)) {
+      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+    }
+  }
+  const driver = command.driver?.trim();
+  if (command.driver !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a driver line, not ${declared.id}`);
+    }
+    if (declared.driver !== true) {
+      return reject('invalid', `${declared.id} does not take a driver line`);
+    }
+    if (driver === undefined || driver.length < 1 || driver.length > 280) {
+      return reject('invalid', 'a driver line is 1 to 280 characters');
+    }
+  }
+  if (command.rule !== undefined) {
+    if (declared.kind !== 'notes' || !(declared.rules ?? []).includes(command.rule)) {
+      return reject('invalid', `${declared.id} does not take the ${command.rule} rule`);
+    }
+  }
+  let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
+  if (command.retires !== undefined) {
+    if (declared.kind !== 'notes' || declared.retires !== true) {
+      return reject('invalid', `${declared.id} does not take a retires list`);
+    }
+    const read = readRetires(command.retires);
+    if (!read.ok) return reject('invalid', read.detail);
+    retires = read.value;
+  }
+  const entries = command.list?.map((entry) => entry.trim()).filter((entry) => entry !== '');
+  const text = command.text?.trim();
+  let value: string;
+  if (entries !== undefined) {
+    if (declared.kind !== 'list') {
+      return reject('invalid', `the artifact ${declared.id} is not a list`);
+    }
+    if (entries.length === 0) return reject('empty-note', 'a list needs at least one entry');
+    value = JSON.stringify(entries);
+  } else {
+    if (text === undefined || text === '') return reject('empty-note', 'a note needs some text');
+    if (declared.kind === 'list') {
+      const current = state.artifacts.find(
+        (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
+      );
+      const held = current ? listOf(current) : [];
+      const replacing = command.entry === undefined ? -1 : held.indexOf(command.entry);
+      value = JSON.stringify(
+        replacing >= 0 ? held.with(replacing, text) : held.includes(text) ? held : [...held, text],
+      );
+    } else {
+      value = text;
+    }
+  }
+  if (declared.slots !== undefined) {
+    if (command.slot === undefined) {
+      return reject('invalid', `a card on ${declared.id} must name its slot`);
+    }
+    if (!declared.slots.some((slot) => slot.id === command.slot)) {
+      return reject('invalid', `${command.slot} is not a slot of ${declared.id}`);
+    }
+  } else if (command.slot !== undefined) {
+    return reject('invalid', `the artifact ${declared.id} declares no slots`);
+  }
+  if (command.zone !== undefined) {
+    if (declared.kind !== 'notes') {
+      return reject('invalid', `only a note card takes a zone, not ${declared.id}`);
+    }
+    const zone = declared.zones?.find((candidate) => candidate.id === command.zone);
+    if (zone === undefined) {
+      return reject('invalid', `${command.zone} is not a zone of ${declared.id}`);
+    }
+    if (zone.capacity !== undefined) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === declared.id &&
+          value.zone === zone.id &&
+          value.deleted !== true &&
+          shownOnMoverBoard(state, step, from, value),
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards on your board)`,
+        );
+      }
+    }
+  }
+  if (declared.attachTo === undefined && command.attachedTo !== undefined) {
+    return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
+  }
+  if (command.broughtFrom !== undefined && declared.kind !== 'notes') {
+    return reject('invalid', `only a note card can be brought up into ${declared.id}`);
+  }
+  const selfAttach = declared.kind === 'notes' && declared.attachTo === declared.id;
+  if (declared.attachTo !== undefined) {
+    if (command.attachedTo === undefined) {
+      // A self-attaching board takes roots too (ADR 0035 §4); another artifact's cards all hang.
+      if (!selfAttach) {
+        return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
+      }
+    } else {
+      // Only a live card of this step can be hung on: a torn-off card is not a place to attach.
+      const target = state.artifacts.some(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === declared.attachTo &&
+          value.noteId === command.attachedTo &&
+          value.deleted !== true,
+      );
+      if (!target)
+        return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+      // A participant-scoped chain is private to the person whose root it grows from: nobody
+      // may attach into somebody else's chain (ADR 0035 D4/D6). Structure-agnostic: driven by
+      // the declaration (`attachTo` itself, participant scope), never by a structure's id.
+      if (selfAttach && declared.scope === 'participant') {
+        const root = chainRootOf(liveNotes(state, step.id, declared.id), command.attachedTo);
+        if (root !== undefined && root.owner !== from) {
+          return reject('invalid', 'a card must hang on your own chain');
+        }
+      }
+      if (selfAttach && declared.depth !== undefined) {
+        const parentDepth = chainDepth(liveNotes(state, step.id, declared.id), command.attachedTo);
+        if (parentDepth + 1 > declared.depth) {
+          return reject('invalid', `this chain is already at its depth (${declared.depth})`);
+        }
+      }
+    }
+  }
+  if (
+    step.routing?.action === 'build' &&
+    declared.kind === 'notes' &&
+    declared.attachTo === step.routing.of
+  ) {
+    const assigned = routedFor(state, step, from);
+    if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+    if (command.attachedTo !== assigned.noteId) {
+      return reject('invalid', 'a note built in this round must hang on the card routed to you');
+    }
+  }
+  let replyRoot: string | undefined;
+  if (command.replyTo !== undefined) {
+    const parent = liveNotes(state, step.id, declared.id).find(
+      (value) => value.noteId === command.replyTo,
+    );
+    if (!parent || (parent.held === true && parent.owner !== from)) {
+      return reject('unknown-note', `no live card ${command.replyTo} on ${declared.id}`);
+    }
+    // Stacks are one level deep: a reply to a reply stacks under the root card.
+    replyRoot = parent.replyTo ?? parent.noteId;
+  }
+  const artifact: Artifact = {
+    stepId: step.id,
+    artifactId: declared.id,
+    owner,
+    scope: declared.scope,
+    text: value,
+    ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+    ...(replyRoot !== undefined ? { replyTo: replyRoot } : {}),
+    ...(command.ink !== undefined ? { ink: command.ink } : {}),
+    ...(command.due !== undefined ? { due: command.due } : {}),
+    ...(command.review !== undefined ? { review: command.review } : {}),
+    ...(driver !== undefined ? { driver } : {}),
+    ...(command.rule !== undefined ? { rule: command.rule } : {}),
+    ...(retires !== undefined ? { retires } : {}),
+    ...(declared.kind === 'notes' && declared.versioned === true ? { version: 1 } : {}),
+    ...(command.slot !== undefined ? { slot: command.slot } : {}),
+    ...(command.zone !== undefined ? { zone: command.zone } : {}),
+    ...(command.broughtFrom !== undefined ? { broughtFrom: { ...command.broughtFrom } } : {}),
+    // A note card is born with its identity; the id is deterministic (the host's next seq),
+    // so every replica agrees on it without another round trip.
+    ...(declared.kind === 'notes' ? { noteId: `n${state.seq + 1}` } : {}),
+    // A card copied up from an earlier rung keeps the step it was born in.
+    ...(command.broughtFrom !== undefined ? { bornStepId: command.broughtFrom.stepId } : {}),
+    // A held artifact's value is written at once but stays private to its author until a
+    // facilitator releases the artifact (see `release`). Omitted otherwise, so a value of an
+    // ordinary artifact is exactly what it was before holding existed.
+    ...heldFlag(state, step.id, declared, owner),
+    ...externalFlag(state, owner),
+    updatedAt: context.now,
+  };
+  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+}
+
+/**
+ * The sender's own card under (current step, artifact, noteId), or a refusal. Editing, moving
+ * and tearing off are the author's gestures: there is no `forOwner`, so nobody can rewrite or
+ * rearrange somebody else's card by naming it. `facilitator` widens the ownership check to a
+ * sender who holds `facilitate`, for the one gesture a facilitator may apply to any card
+ * (`colorNote`).
+ */
+export function ownCard(
+  state: SessionState,
+  from: string,
+  artifactId: string,
+  noteId: string,
+  kinds: readonly ArtifactPlan['kind'][],
+  facilitator = false,
+):
+  | { readonly ok: true; readonly artifact: Artifact; readonly step: StepPlan }
+  | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string } {
+  const step = writeStep(state, from, artifactId);
+  if (!step) return { ok: false, reason: 'no-session', detail: 'the session has not started' };
+  const declared = step.artifacts.find((artifact) => artifact.id === artifactId);
+  if (!declared || !kinds.includes(declared.kind)) {
+    return {
+      ok: false,
+      reason: 'unknown-artifact',
+      detail: `this step collects no ${kinds.join(' or ')} under ${artifactId}`,
+    };
+  }
+  const sender = memberOf(state, from) as SessionMember;
+  if (sender.agent && step.visibility === 'agents-excluded') {
+    return {
+      ok: false,
+      reason: 'agents-excluded',
+      detail: 'this step keeps its content away from agents',
+    };
+  }
+  const refused = writerRefusal(state, step, declared, sender, from);
+  if (refused) return refused;
+  const artifact = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === artifactId &&
+      value.noteId === noteId &&
+      // A facilitator may edit or clear a statement they own as a role (`purpose`, `worst`),
+      // even when the card reached this step carried from somebody else's earlier output; and
+      // may recolour any note card (ADR 0041, amended).
+      (value.owner === from ||
+        declared.writer === 'facilitator' ||
+        (facilitator && holds(sender, 'facilitate'))),
+  );
+  if (!artifact) {
+    return {
+      ok: false,
+      reason: 'unknown-note',
+      detail: `${noteId} is not your card on ${artifactId}`,
+    };
+  }
+  return { ok: true, artifact, step };
+}
+
+/** Edit one of the sender's own cards in place; identity, place and provenance stay. */
+export function editNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'editNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
+  if (!found.ok) return found;
+  const text = command.text.trim();
+  if (text === '') return reject('empty-note', 'a note needs some text');
+  if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
+  const step = found.step;
+  const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
+  if (command.review !== undefined) {
+    if (declared?.review !== true) {
+      return reject('invalid', `${command.artifactId} does not take a review date`);
+    }
+    if (command.review !== null && !isCalendarDate(command.review)) {
+      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+    }
+  }
+  if (command.driver !== undefined && command.driver !== null) {
+    if (declared?.driver !== true) {
+      return reject('invalid', `${command.artifactId} does not take a driver line`);
+    }
+    const driver = command.driver.trim();
+    if (driver.length < 1 || driver.length > 280) {
+      return reject('invalid', 'a driver line is 1 to 280 characters');
+    }
+  }
+  if (command.rule !== undefined) {
+    if (
+      declared?.kind !== 'notes' ||
+      (command.rule !== null && !(declared.rules ?? []).includes(command.rule))
+    ) {
+      return reject('invalid', `${command.artifactId} does not take the ${command.rule} rule`);
+    }
+  }
+  let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
+  if (command.retires !== undefined) {
+    if (declared?.retires !== true) {
+      return reject('invalid', `${command.artifactId} does not take a retires list`);
+    }
+    const read = readRetires(command.retires);
+    if (!read.ok) return reject('invalid', read.detail);
+    retires = read.value;
+  }
+  if (command.attachedTo !== undefined) {
+    if (declared?.attachTo === undefined) {
+      return reject(
+        'invalid',
+        `the artifact ${command.artifactId} does not hang on another artifact`,
+      );
+    }
+    if (!liveCard(state, step.id, declared.attachTo, command.attachedTo)) {
+      return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+    }
+    if (declared.attachTo === declared.id) {
+      if (command.attachedTo === command.noteId) {
+        return reject('invalid', 'a card cannot hang on itself');
+      }
+      const cards = liveNotes(state, step.id, declared.id);
+      if (declared.scope === 'participant') {
+        const root = chainRootOf(cards, command.attachedTo);
+        if (root !== undefined && root.owner !== from) {
+          return reject('invalid', 'a card must hang on your own chain');
+        }
+      }
+      if (isDescendant(cards, command.noteId, command.attachedTo)) {
+        return reject('invalid', 'a card cannot hang on one of its own descendants');
+      }
+      if (declared.depth !== undefined) {
+        const newDepth = chainDepth(cards, command.attachedTo) + 1;
+        const height = subtreeHeight(cards, command.noteId);
+        if (newDepth + height - 1 > declared.depth) {
+          return reject('invalid', `this chain is already at its depth (${declared.depth})`);
+        }
+      }
+    }
+    if (
+      step.routing?.action === 'build' &&
+      declared.kind === 'notes' &&
+      declared.attachTo === step.routing.of
+    ) {
+      const assigned = routedFor(state, step, from);
+      if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
+      if (command.attachedTo !== assigned.noteId) {
+        return reject('invalid', 'a note built in this round must hang on the card routed to you');
+      }
+    }
+  }
+  const {
+    review: previousReview,
+    driver: previousDriver,
+    rule: previousRule,
+    retires: previousRetires,
+    ...base
+  } = found.artifact;
+  const review =
+    command.review === undefined
+      ? previousReview
+      : command.review === null
+        ? undefined
+        : command.review;
+  const driverRaw =
+    command.driver === undefined
+      ? previousDriver
+      : command.driver === null
+        ? undefined
+        : command.driver.trim();
+  const nextRule =
+    command.rule === undefined ? previousRule : command.rule === null ? undefined : command.rule;
+  const nextRetires = command.retires === undefined ? previousRetires : retires;
+  const retiresChanged =
+    JSON.stringify(previousRetires ?? null) !== JSON.stringify(nextRetires ?? null);
+  const ruleChanged = nextRule !== previousRule;
+  // An edit that changes the text, rule or retires list of a versioned proposal creates a new
+  // version (ADR 0049); its confirmation and every verdict on the old version stop counting.
+  const version =
+    declared?.versioned === true
+      ? proposalVersionOf(found.artifact) +
+        (text === found.artifact.text && !retiresChanged && !ruleChanged ? 0 : 1)
+      : found.artifact.version;
+  // A topic card's author edits their own topic: the edit is its own confirmation, so
+  // only the room's votes on the new version are needed (ADR 0053).
+  const topicConfirmed =
+    declared?.topic === true && version !== undefined && version !== found.artifact.version
+      ? { confirmedVersion: version }
+      : {};
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'noteEdited',
+        artifact: {
+          ...base,
+          text,
+          ...(review !== undefined ? { review } : {}),
+          ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
+          ...(nextRule !== undefined ? { rule: nextRule } : {}),
+          ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
+          ...(version !== undefined ? { version } : {}),
+          ...topicConfirmed,
+          ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+          updatedAt: context.now,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * Recolour a note card (`notes`, ADR 0041). Its author or any facilitator may recolour it. `ink`
+ * is a palette index 0–5, or `null` to return the card to its author's own ink. Identity, text,
+ * place and provenance stay; the event carries the whole card, so undo is another `colorNote`
+ * with the previous ink.
+ */
+export function colorNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'colorNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes'], true);
+  if (!found.ok) return found;
+  if (
+    command.ink !== null &&
+    (!Number.isInteger(command.ink) || command.ink < 0 || command.ink > 5)
+  ) {
+    return reject('invalid', 'an ink is a whole number from 0 to 5');
+  }
+  if (command.ink === null) {
+    const { ink: _ink, ...rest } = found.artifact;
+    return {
+      ok: true,
+      events: [{ type: 'noteColored', artifact: { ...rest, updatedAt: context.now } }],
+    };
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'noteColored',
+        artifact: { ...found.artifact, ink: command.ink, updatedAt: context.now },
+      },
+    ],
+  };
+}
+
+/**
+ * Whether `value` sits on `from`'s board for zone capacity (ADR 0044): a held card is visible
+ * only to its author, and a step that is not shared with the whole room (`visibility` other
+ * than `all`) shows the mover only their own and their group's cards. Inside a cohort span
+ * the mover's group is their open node; otherwise it is the step's seated group.
+ */
+function shownOnMoverBoard(
+  state: SessionState,
+  step: StepPlan,
+  from: string,
+  value: Artifact,
+): boolean {
+  if (value.held === true && value.owner !== from) return false;
+  if (step.visibility === 'all') return true;
+  const sender = memberOf(state, from);
+  if (sender?.agent === true) return value.owner === from;
+  if (value.owner === from) return true;
+  const group =
+    (state.cohorts !== null ? openNodeOf(state.cohorts, from) : undefined) ?? groupOf(state, from);
+  if (group === undefined) return false;
+  return value.owner === group.id || group.members.includes(value.owner);
+}
+
+/**
+ * Move one of the sender's own cards (ADR 0040 §7): a position (fractions of the board, 0–1),
+ * a zone its artifact declares, or both. A position-only move keeps the stored zone; a
+ * zone-only move leaves `pos` unchanged; a zone the artifact does not declare is refused.
+ * Zone capacity counts the cards on the mover's board (ADR 0044).
+ */
+export function moveNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'moveNote' }>,
+  context: CommandContext,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
+  if (!found.ok) return found;
+  const hasX = command.x !== undefined;
+  const hasY = command.y !== undefined;
+  if (hasX !== hasY) {
+    return reject('invalid', 'a card position needs both x and y');
+  }
+  const hasPosition = hasX && hasY;
+  const hasZone = command.zone !== undefined;
+  if (!hasPosition && !hasZone) {
+    return reject('invalid', 'a move needs a position or a zone');
+  }
+  if (hasPosition) {
+    const { x, y } = command;
+    if (
+      x === undefined ||
+      y === undefined ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < 0 ||
+      x > 1 ||
+      y < 0 ||
+      y > 1
+    ) {
+      return reject('invalid', 'a card position is a fraction of the board, 0 to 1');
+    }
+  }
+  if (hasZone) {
+    const declared = found.step.artifacts.find((artifact) => artifact.id === command.artifactId);
+    const zone = declared?.zones?.find((candidate) => candidate.id === command.zone);
+    if (!zone) {
+      return reject('invalid', `${command.zone} is not a zone of ${command.artifactId}`);
+    }
+    if (zone.capacity !== undefined && found.artifact.zone !== zone.id) {
+      const occupants = state.artifacts.filter(
+        (value) =>
+          value.stepId === found.step.id &&
+          value.artifactId === command.artifactId &&
+          value.zone === zone.id &&
+          value.noteId !== found.artifact.noteId &&
+          shownOnMoverBoard(state, found.step, from, value),
+      ).length;
+      if (occupants >= zone.capacity) {
+        return reject(
+          'zone-full',
+          `the ${zone.label ?? zone.id} zone is full (${occupants} of ${zone.capacity} cards on your board)`,
+        );
+      }
+    }
+  }
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'noteMoved',
+        artifact: {
+          ...found.artifact,
+          ...(hasPosition && command.x !== undefined && command.y !== undefined
+            ? { pos: { x: command.x, y: command.y } }
+            : {}),
+          ...(command.zone !== undefined ? { zone: command.zone } : {}),
+          updatedAt: context.now,
+        },
+      },
+    ],
+  };
+}

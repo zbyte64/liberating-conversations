@@ -1,7 +1,7 @@
 // The station map's pure helpers (Shift & Share, catalog §Shift & Share). No DOM and no Svelte,
 // so the node-environment vitest can load them. The step ids and the group id prefix are the
 // definition's (`packages/structures/src/shift-and-share.ts`) and the engine's
-// (`packages/engine/src/commands.ts` `groupsForStep`, kind `stations`).
+// (`packages/engine/src/commands/groups.ts` `groupsForStep`, kind `stations`).
 
 import type { GroupView } from '@libcon/agent-peer';
 

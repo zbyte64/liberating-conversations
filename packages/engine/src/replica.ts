@@ -14,7 +14,7 @@
  * `snapshotOf`/`restore` are the two halves of that recovery and the exact property the
  * Phase 2 exit criteria ask for: a snapshot plus every event after it equals the live state.
  */
-import { applyEvent, cloneState } from './state.js';
+import { applyEvent, cloneState } from './state/index.js';
 import type { SessionState, SequencedEvent } from './model.js';
 
 /** What a replica did with an event. */

@@ -15,10 +15,10 @@ import type {
   SessionState,
   StepPlan,
 } from './model.js';
-import { listOf, votesOf } from './commands.js';
+import { listOf, votesOf } from './commands/index.js';
 import { parseChoiceValue, proposalVersionOf } from './consent.js';
 import { isVisibleTo } from './privacy.js';
-import { isGuestMember, releasedAt } from './state.js';
+import { isGuestMember, releasedAt } from './state/index.js';
 import {
   ANONYMOUS_SURVEY_MIN_RESPONSES,
   anonymousSurveyHiddenLine,
