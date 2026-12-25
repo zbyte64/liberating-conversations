@@ -11,6 +11,7 @@
   import { cadenceEveryPhrase } from '#lib/cadence';
   import LsBuilder from '#lib/LsBuilder.svelte';
   import StructureCard from '#lib/StructureCard.svelte';
+  import { useRoomControls } from '#lib/room-controls';
   import Door from '#lib/room/Door.svelte';
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
   import Proposals from '#lib/room/Proposals.svelte';
@@ -19,7 +20,6 @@
   import { draftStringOf } from './draft.js';
   import type { KnockEntry, RoomEnvironment, RoomState } from './environment.js';
   import InviteSection from './InviteSection.svelte';
-  import type { AdoptedDraft, PersonalLink } from './types.js';
 
   /**
    * The room before its first structure starts: the setup panel (start, ledger import, invite
@@ -39,11 +39,7 @@
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
     readonly doorShut?: boolean;
-    readonly lobbyNotice?: string;
     readonly started?: boolean;
-    readonly builderReady?: boolean;
-    readonly adoptedDraft?: AdoptedDraft | null;
-    readonly personalLinks?: readonly PersonalLink[];
     readonly inviteUrl?: string;
     readonly runSheetString?: LsString | null;
     readonly runSheetStructures?: readonly {
@@ -54,14 +50,6 @@
     readonly ledgerImportSummary?: string;
     readonly ledgerImportError?: string;
     readonly onChooseLedger?: (event: Event) => void;
-    readonly onStart?: (seed?: Ledger) => void;
-    readonly onAdmit?: (peerId: string, capabilities?: readonly string[]) => void;
-    readonly onDeny?: (peerId: string) => void;
-    readonly onInviteMember?: (name: string, secret: string) => void;
-    readonly onDecideProposal?: (
-      decision: 'acceptProposal' | 'rejectProposal',
-      proposalId: string,
-    ) => void;
     readonly onOpenAgent?: () => void;
     readonly onPrintRunSheet?: () => void;
   }
@@ -77,11 +65,7 @@
     doorKnocks = [],
     engineKnock = () => undefined,
     doorShut = false,
-    lobbyNotice = '',
     started = false,
-    builderReady = true,
-    adoptedDraft = null,
-    personalLinks = [],
     inviteUrl = environment.inviteUrl,
     runSheetString = null,
     runSheetStructures = [],
@@ -89,14 +73,11 @@
     ledgerImportSummary = '',
     ledgerImportError = '',
     onChooseLedger,
-    onStart,
-    onAdmit,
-    onDeny,
-    onInviteMember,
-    onDecideProposal,
     onOpenAgent,
     onPrintRunSheet,
   }: Props = $props();
+
+  const controls = useRoomControls();
 
   const currentDraft = $derived(draftStringOf(environment.localStorage, environment.roomId));
 
@@ -119,7 +100,7 @@
         type="button"
         class="btn btn-primary btn-lg w-full"
         data-testid="start-session"
-        onclick={() => onStart?.(ledgerSeed ?? undefined)}
+        onclick={() => controls.startSession(ledgerSeed ?? undefined)}
       >
         Start the session
         <ChevronRight size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -157,8 +138,8 @@
 
     {#if canAdmit && environment.roomKey !== null && environment.roomKey !== ''}
       <PersonalLinks
-        links={personalLinks}
-        onInvite={(name, secret) => onInviteMember?.(name, secret)}
+        links={controls.personalLinks}
+        onInvite={(name, secret) => controls.inviteMember(name, secret)}
       />
     {/if}
 
@@ -181,10 +162,8 @@
       <Door
         knocks={doorKnocks}
         {engineKnock}
-        onAdmit={(peerId, capabilities) => onAdmit?.(peerId, capabilities)}
-        onDeny={(peerId) => onDeny?.(peerId)}
         paused={doorShut ? LOBBY_PAUSED : null}
-        notice={lobbyNotice || null}
+        notice={controls.lobbyNotice || null}
         {started}
       />
       <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} />
@@ -222,14 +201,14 @@
         proposals={view.proposals}
         current={currentDraft}
         canDecide={view.capabilities.includes('design')}
-        onDecide={(decision, proposalId) => onDecideProposal?.(decision, proposalId)}
+        onDecide={(decision, proposalId) => controls.decideProposal(decision, proposalId)}
       />
     {/if}
-    {#if room.isHost && builderReady}
+    {#if room.isHost && controls.builderReady}
       <LsBuilder
         storage={environment.localStorage}
         roomId={environment.roomId}
-        adopt={adoptedDraft}
+        adopt={controls.adoptedDraft}
       />
     {:else if !room.isHost}
       <div class="flex flex-1 flex-col justify-end gap-3 px-1 pb-4 md:px-3 md:pb-8">

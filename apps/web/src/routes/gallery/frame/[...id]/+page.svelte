@@ -84,6 +84,7 @@
     view={snapshot.view}
     room={snapshot.room}
     actions={runtime.actions}
+    controls={runtime.controls}
     clock={runtime.clock}
     environment={snapshot.environment}
     sessionState={snapshot.state}

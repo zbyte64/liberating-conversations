@@ -40,6 +40,7 @@
       view={controller.flowView}
       room={controller.room}
       actions={controller.actions}
+      controls={controller}
       clock={controller.clock}
       {environment}
       sessionState={controller.sessionState}
@@ -50,43 +51,11 @@
       displaced={controller.displaced}
       removed={controller.removed}
       rejoinClaimed={controller.rejoinClaimed}
-      restoreOn={controller.restoreOn}
-      restored={controller.restored}
-      exportStatus={controller.exportStatus}
-      lobbyNotice={controller.lobbyNotice}
-      builderReady={controller.builderReady}
       isHost={controller.isHost}
       name={controller.name}
       nameMissing={controller.nameMissing}
       inviteArrival={controller.inviteArrival}
-      personalLinks={controller.personalLinks}
-      guestLinks={controller.guestLinks}
-      adoptedDraft={controller.adoptedDraft}
       agentThreads={controller.agentThreads}
-      onNameChange={(value) => controller?.setName(value)}
-      onChooseRole={(role) => controller?.chooseRole(role)}
-      onSubmitStart={(event) => {
-        void controller?.startForm(event);
-      }}
-      onAdmit={(peerId, capabilities) => {
-        void controller?.admit(peerId, capabilities);
-      }}
-      onDeny={(peerId) => {
-        void controller?.deny(peerId);
-      }}
-      onSendChat={(text) => controller?.sendChat(text)}
-      onSendInstruction={(agentName, text) =>
-        controller?.sendInstruction(agentName, text) ?? Promise.resolve(null)}
-      onStartSession={(seed) => controller?.startSession(seed)}
-      onInviteMember={(memberName, secret) => controller?.inviteMember(memberName, secret)}
-      onInviteGuest={(memberName, artifactId, readBack) =>
-        controller?.inviteGuest(memberName, artifactId, readBack)}
-      onDecideProposal={(decision, proposalId) => controller?.decideProposal(decision, proposalId)}
-      onKeepCopy={(on) => controller?.setKeepCopy(on)}
-      onSaveHistory={() => {
-        void controller?.saveHistory();
-      }}
-      onSavingAllowed={(allowed) => controller?.setSavingAllowed(allowed)}
     />
   {/if}
 {/if}

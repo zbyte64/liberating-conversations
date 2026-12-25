@@ -26,6 +26,7 @@ import type {
   RoomProposeProcessChangeOptions,
   RoomSaveNoteOptions,
 } from '#lib/room-actions';
+import type { RoomControls } from '#lib/room-controls';
 import { initialState, type RoomState } from '#lib/room-session';
 import { roleView, type RoleView } from '#lib/room-runtime';
 import { memoryRoomEnvironment } from '#lib/room-screen/memory-environment';
@@ -63,8 +64,37 @@ export interface GalleryRuntime {
   readonly persona: ExamplePersona;
   readonly clock: Clock;
   readonly actions: RoomActions;
+  readonly controls: RoomControls;
   readonly events: () => readonly SequencedEvent[];
   snapshot(): GallerySnapshot;
+}
+
+/** The frame's room controls: nothing leaves the preview, so every operation is a no-op. */
+function galleryControls(): RoomControls {
+  return {
+    personalLinks: [],
+    guestLinks: [],
+    adoptedDraft: null,
+    lobbyNotice: '',
+    builderReady: true,
+    restoreOn: false,
+    restored: null,
+    exportStatus: '',
+    setName(): void {},
+    chooseRole(): void {},
+    startForm(): void {},
+    admit(): void {},
+    deny(): void {},
+    sendChat(): void {},
+    sendInstruction: () => Promise.resolve(null),
+    startSession(): void {},
+    inviteMember(): void {},
+    inviteGuest(): void {},
+    decideProposal(): void {},
+    setKeepCopy(): void {},
+    saveHistory(): void {},
+    setSavingAllowed(): void {},
+  };
 }
 
 function refusedCommandOf(command: Command | RefusedCommand): RefusedCommand {
@@ -280,6 +310,7 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
     persona,
     clock,
     actions,
+    controls: galleryControls(),
     events: () => events,
     snapshot,
   };

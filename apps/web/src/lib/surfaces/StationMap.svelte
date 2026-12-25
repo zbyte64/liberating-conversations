@@ -6,7 +6,7 @@
   // The plenary folds each station's feedback under it and gathers the ideas that inspired.
   //
   // The page wraps the surface in `.surface-root`, so the marker's `data-layout-id` glides
-  // through the page's `transition()` on the step change; reduced motion swaps it for a highlight.
+  // through the page's layout motion on the step change; reduced motion swaps it for a highlight.
 
   import { fly, scale } from 'svelte/transition';
   import { X } from '@lucide/svelte';

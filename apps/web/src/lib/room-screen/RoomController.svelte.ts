@@ -1,7 +1,6 @@
 import {
   AGENT_TOPIC,
   DEFAULT_STRUCTURE,
-  FLOW_TOPIC,
   exposeDiagnostics,
   isAgentPeer,
   parseAgentBody,
@@ -16,7 +15,6 @@ import {
 import {
   build as buildCommand,
   currentStep,
-  invitedPeerId,
   seatHash,
   type Clock,
   type SequencedEvent,
@@ -27,43 +25,35 @@ import type { Ledger } from '@libcon/structures';
 import { draftFromPlan, saveLocally } from '#lib/builder';
 import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
 import { EMPTY_TALLY } from '#lib/prompt-answers';
+import type {
+  AdoptedDraft,
+  GuestLink,
+  GuestReadBack,
+  PersonalLink,
+  RoomControls,
+} from '#lib/room-controls';
 import type { RoomActions } from '#lib/room-actions';
-import {
-  clearRejoinToken,
-  loadRejoinToken,
-  newSeatSecret,
-  restoreEnabled,
-  saveRejoinToken,
-  setRestoreEnabled,
-  type RestoredSession,
-} from '#lib/rejoin.js';
+import { newSeatSecret, type RestoredSession } from '#lib/rejoin.js';
 import type { RoomSetup } from '#lib/room-client';
 import {
   attachFlow,
   bannerFor,
-  hostFromElection,
-  returningHostAction,
   roleView,
   resumeSeatOf,
   type AttachOptions,
   type RejoinContext,
   type RoleView,
 } from '#lib/room-runtime.js';
-import {
-  initialState,
-  type KnockEntry,
-  type RoomPhase,
-  type RoomSession,
-  type RoomState,
-} from '#lib/room-session';
+import { initialState, type RoomPhase, type RoomSession, type RoomState } from '#lib/room-session';
 import { claimSeat } from '#lib/seat-claim.js';
-import { exportSessionJson, type SessionFile } from '#lib/session-export.js';
 import { buildGuestInviteUrl, buildPersonalInviteUrl, insecureContextMessage } from '#lib/urls';
 import type { AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
 
+import { RoomAdmissions } from './controller/admissions.svelte.js';
+import { HostElection } from './controller/election.svelte.js';
+import { SessionHistory } from './controller/history.svelte.js';
 import { draftStringOf } from './draft.js';
 import type { RoomEnvironment } from './environment.js';
-import type { AdoptedDraft, GuestLink, PersonalLink } from './types.js';
 
 /** What the controller asks a session factory for (the page passes `roomSessionFor`). */
 export interface RoomSessionFactoryOptions {
@@ -87,14 +77,17 @@ export interface RoomControllerOptions {
 
 /**
  * The room's connection lifecycle, apart from its rendering: opening the room session, claiming
- * the seat, attaching the resilient flow, the election and rejoin steps, the door and admission
- * sync, the restore cache and history save. Every field the screen shows is a rune here; the
- * screen renders it and sends gestures back through these methods or `actions`.
+ * the seat, attaching the resilient flow, and the gestures the screen sends back through these
+ * methods, `actions` and `controls`. The host election and rejoin, the door and admissions, and
+ * the history and restore saving live in their own pieces under `controller/`, composed here.
  */
-export class RoomController {
+export class RoomController implements RoomControls {
   readonly environment: RoomEnvironment;
   readonly clock: Clock;
   readonly #sessionFactory: RoomSessionFactory;
+  readonly #election: HostElection;
+  readonly #admissions: RoomAdmissions;
+  readonly #history: SessionHistory;
 
   room = $state<RoomState>(initialState());
   phase = $state<RoomPhase>('name');
@@ -105,11 +98,6 @@ export class RoomController {
   roles = $state<RoleView | null>(null);
   displaced = $state(false);
   removed = $state(false);
-  rejoinClaimed = $state(false);
-  restoreOn = $state(false);
-  restored = $state<RestoredSession | null>(null);
-  exportStatus = $state('');
-  lobbyNotice = $state('');
   builderReady = $state(false);
   isHost = $state(false);
   name = $state('');
@@ -129,19 +117,45 @@ export class RoomController {
   #releaseSeat: (() => void) | null = null;
   #watchdog: ReturnType<typeof setInterval> | null = null;
   #knockRetry: ReturnType<typeof setInterval> | null = null;
-  #context: RejoinContext = { previousPeerId: '', restoreOn: false, restored: null };
-  #electedHost = '';
-  #personalArrival = false;
   #invitedName = '';
-  #admitting: Record<string, true> = {};
-  #admissionScopes: Record<string, readonly string[]> = {};
   #personalLinkSeq = 0;
   #guestLinkSeq = 0;
+
+  get rejoinClaimed(): boolean {
+    return this.#election.rejoinClaimed;
+  }
+
+  get lobbyNotice(): string {
+    return this.#admissions.lobbyNotice;
+  }
+
+  get restoreOn(): boolean {
+    return this.#history.restoreOn;
+  }
+
+  get restored(): RestoredSession | null {
+    return this.#history.restored;
+  }
+
+  get exportStatus(): string {
+    return this.#history.exportStatus;
+  }
 
   constructor(options: RoomControllerOptions) {
     this.environment = options.environment;
     this.clock = options.clock;
     this.#sessionFactory = options.sessionFactory;
+    this.#election = new HostElection(this.environment);
+    this.#admissions = new RoomAdmissions({
+      session: () => this.#session,
+      flow: () => this.#flow,
+      room: () => this.room,
+    });
+    this.#history = new SessionHistory({
+      environment: this.environment,
+      clock: this.clock,
+      flow: () => this.#flow,
+    });
     const flowOf = () => this.#flow;
     const viewOf = () => this.flowView;
     this.actions = {
@@ -259,78 +273,40 @@ export class RoomController {
       return;
     }
     this.inviteUrl = env.inviteUrl;
-    const memberSecret = env.memberSecret;
-    this.#personalArrival = memberSecret !== null;
-    if (memberSecret !== null) {
-      // A personal link's secret is this member's seat secret: keep it like a rejoin token so
-      // a reload still belongs to the same invited member, and claim it as that member below.
-      saveRejoinToken(
-        env.roomId,
-        {
-          peerId: invitedPeerId(seatHash(memberSecret)),
-          name: loadDisplayName(env.localStorage),
-          secret: memberSecret,
-        },
-        env.localStorage,
-      );
-    }
-    // Both fragment secrets are kept for this browser now; drop them from the address bar.
-    env.stripSecrets();
-    const rejoinToken = loadRejoinToken(env.roomId, env.localStorage);
-    this.#context = {
-      previousPeerId: rejoinToken?.peerId ?? '',
-      ...(rejoinToken?.secret !== undefined ? { previousSecret: rejoinToken.secret } : {}),
-      restoreOn: restoreEnabled(env.roomId, env.localStorage),
-      restored: null,
-    };
-    this.restoreOn = this.#context.restoreOn;
-    if (this.restoreOn) {
-      void env.sessionStore.load(env.roomId).then((saved) => {
-        this.#context = { ...this.#context, restored: saved };
-        this.restored = saved;
-      });
-    }
-    const rejoining =
-      this.#context.previousPeerId !== '' && loadDisplayName(env.localStorage) !== '';
-    const createdHere = env.createdHere;
-    if (createdHere) this.isHost = true;
-    const returningHost = env.hostedHere;
-    this.inviteArrival = !createdHere && !returningHost;
-    const hostAction = returningHostAction({ hostedHere: returningHost, token: rejoinToken });
-    trace('page', {
-      returningHost,
-      rejoining,
-      hostAction,
-      personalArrival: this.#personalArrival,
-    });
-    if (this.#personalArrival) {
+    this.#history.begin();
+    const plan = this.#election.prepare();
+    this.isHost = plan.isHost;
+    this.inviteArrival = plan.inviteArrival;
+    if (plan.name !== null) this.name = plan.name;
+    if (plan.decision === 'personal-link') {
       // The link names the member: open the room and knock with the invited seat, without
       // asking who is here or waiting in the lobby (the host admits the seat automatically).
       this.isHost = false;
       this.inviteArrival = true;
-      this.name = loadDisplayName(env.localStorage) || 'Invited member';
       await this.#autoJoin();
       return;
     }
-    if (hostAction === 'rejoin') {
+    if (plan.decision === 'rejoin-host') {
       // A host that refreshes still holds its seat: reopen the room's Hub and rejoin as itself.
       this.isHost = true;
-      this.name = loadDisplayName(env.localStorage);
       await this.#autoJoin(true);
       return;
     }
-    if (returningHost) {
-      clearRejoinToken(env.roomId, env.localStorage);
-      this.#context = { ...this.#context, previousPeerId: '' };
-      this.isHost = true;
-    } else if (rejoining) {
+    if (plan.decision === 'rejoin-guest') {
       // A refresh is not a new arrival: open the room and knock as the person it was.
       this.isHost = false;
-      this.name = loadDisplayName(env.localStorage);
       await this.#autoJoin();
       return;
     }
-    await this.#openFirstVisit(createdHere);
+    await this.#openFirstVisit(plan.createdHere);
+  }
+
+  /** The rejoin context the flow session attaches with. */
+  #rejoinContext(): RejoinContext {
+    return this.#election.context({
+      restoreOn: this.#history.restoreOn,
+      restored: this.#history.restored,
+    });
   }
 
   async #openFirstVisit(createdHere: boolean): Promise<void> {
@@ -378,9 +354,9 @@ export class RoomController {
         this.#flow.knock([]);
       }, 300);
     }
-    if (next.admitted && this.#flow && next.door) this.#completeAdmissions();
-    if (this.#flow?.isHost && next.door) this.#mirrorKnocks(next.knocks);
-    this.#followEngineAtDoor();
+    if (next.admitted && this.#flow && next.door) this.#admissions.completeAdmissions();
+    if (this.#flow?.isHost && next.door) this.#admissions.mirrorKnocks(next.knocks);
+    this.#admissions.followEngineAtDoor();
   }
 
   async #autoJoin(hostAgain = false): Promise<void> {
@@ -402,7 +378,7 @@ export class RoomController {
     });
     this.#installTeardown(created, [stop, stopApp, stopAgentApp]);
     // `start(false)` opens the transport and knocks; the admission then reaches `attach`.
-    await created.start(hostAgain, resumeSeatOf(this.#context));
+    await created.start(hostAgain, resumeSeatOf(this.#rejoinContext()));
   }
 
   /** Stop every listener, timer and socket; safe to call more than once. */
@@ -440,13 +416,10 @@ export class RoomController {
       },
       // The room's creator re-opens the Hub so admissions keep working, but the session follows
       // whoever already leads it: a beat heard from a promoted deputy makes this a follower.
-      choice:
-        this.isHost && (this.#electedHost === '' || this.#electedHost === ownPeerId)
-          ? 'host'
-          : 'guest',
+      choice: this.#election.hostChoice(ownPeerId, this.isHost),
       roomHostPeer: null,
       ownName: this.#session.state.name,
-      context: this.#context,
+      context: this.#rejoinContext(),
       owner: this.isHost,
       stores: { localStorage: env.localStorage },
       ...(env.roomKey !== null ? { roomKey: env.roomKey } : {}),
@@ -458,9 +431,9 @@ export class RoomController {
     trace('attach', {
       role: attached.isHostRole ? 'host' : 'guest',
       peer: ownPeerId,
-      host: this.#electedHost,
+      host: this.#election.electedHost,
     });
-    if (attached.isHostRole) this.#electedHost = ownPeerId;
+    if (attached.isHostRole) this.#election.recordHost(ownPeerId);
     this.#releaseSeat?.();
     this.#releaseSeat = claimSeat({
       roomId: env.roomId,
@@ -476,7 +449,7 @@ export class RoomController {
       this.removed = created.state.banned.includes(created.ownPeerId);
       // A personal link's invited name is the room's to say: once the roster names this
       // socket's member, show that name (and keep it for a later reload).
-      if (this.#personalArrival) {
+      if (this.#election.personalArrival) {
         const known = next.roster.find((member) => member.peer === created.ownPeerId)?.name;
         if (known && known !== this.#invitedName) {
           this.#invitedName = known;
@@ -485,28 +458,22 @@ export class RoomController {
           saveDisplayName(known, env.localStorage);
         }
       }
-      if (created.isHost) this.#electedHost = created.ownSocket;
-      this.#syncDoor();
-      if (created.isHost) this.#completeAdmissions();
-      this.#followEngineAtDoor();
+      if (created.isHost) this.#election.recordHost(created.ownSocket);
+      this.#admissions.syncDoor();
+      if (created.isHost) this.#admissions.completeAdmissions();
+      this.#admissions.followEngineAtDoor();
       this.#deriveRoles();
-      this.#cacheSession();
+      this.#history.cache();
       // The string just ended: save it once, when this device opted in and the host allows it.
-      if (next.stopped && !wasStopped && this.restoreOn && !next.localSavingDisabled) {
-        void this.saveHistory();
-      }
+      this.#history.onViewChange(created, wasStopped);
     });
-    if (!this.isHost) {
-      // The rejoin claimed the identity this tab had before the refresh; a first personal
-      // link arrival is not a return, so it does not say "welcome back".
-      this.rejoinClaimed =
-        !this.#personalArrival &&
-        this.#context.previousPeerId !== '' &&
-        this.#context.previousPeerId !== ownPeerId &&
-        ownPeerId !== '';
-    } else {
-      this.rejoinClaimed = false;
-    }
+    // The rejoin claimed the identity this tab had before the refresh; a first personal link
+    // arrival is not a return, so it does not say "welcome back".
+    this.#election.noteAttached({
+      roomHost: this.isHost,
+      ownPeerId,
+      isHostRole: attached.isHostRole,
+    });
     this.#deriveRoles();
     // The degradation watchdog: the session's answer to "can we reach the host?" drives the
     // banner, refreshed on a timer rather than every frame.
@@ -515,32 +482,13 @@ export class RoomController {
       const flow = this.#flow;
       if (!flow) return;
       flow.checkHostLoss();
-      this.#syncDoor();
-      this.#completeAdmissions();
-      if (flow.isHost && this.room.door) this.#mirrorKnocks(this.room.knocks);
+      this.#admissions.syncDoor();
+      this.#admissions.completeAdmissions();
+      if (flow.isHost && this.room.door) this.#admissions.mirrorKnocks(this.room.knocks);
       this.degradation = bannerFor(flow);
       this.ownerAway = flow.ownerAway();
       this.#deriveRoles();
     }, 250);
-  }
-
-  /** Persist the opt-in cache: the last state this browser saw, for the restore offer. */
-  #cacheSession(): void {
-    const env = this.environment;
-    const flow = this.#flow;
-    if (!this.restoreOn || flow === null) return;
-    const current = flow.view();
-    if (current.localSavingDisabled) return;
-    void env.sessionStore.save({
-      roomId: env.roomId,
-      savedAt: this.clock.now(),
-      // Display only: the host's snapshot replaces every field of it on rejoin.
-      state: {
-        stepTitle: current.stepTitle,
-        structureTitle: current.structureTitle,
-        ownName: current.roster.find((member) => member.peer === flow.ownPeerId)?.name ?? '',
-      },
-    });
   }
 
   /** Who holds what, derived once per change by `lib/room-runtime.ts`. */
@@ -549,115 +497,20 @@ export class RoomController {
       this.roles = null;
       return;
     }
+    const hostPeer = this.#election.electedHost;
     this.roles = roleView({
       ownPeerId: this.#session?.state.ownPeerId ?? '',
-      hostPeer: this.#electedHost,
-      hostName: this.room.roster.find((member) => member.peerId === this.#electedHost)?.name ?? '',
+      hostPeer,
+      hostName: this.room.roster.find((member) => member.peerId === hostPeer)?.name ?? '',
       flow: this.flowView,
-      roomHostPeer: this.isHost ? null : this.#electedHost,
+      roomHostPeer: this.isHost ? null : hostPeer,
       ownName: this.#session?.state.name ?? '',
     });
   }
 
-  /**
-   * The door follows the state host (ADR 0033). The creator's hub is the door from the start;
-   * a browser promoted to state host without one opens a door on its own socket, with the
-   * people the session holds as members, and keeps adding the ones admitted since.
-   */
-  #syncDoor(): void {
-    const flow = this.#flow;
-    const session = this.#session;
-    if (!flow || session === null || this.room.phase !== 'admitted') return;
-    if (!flow.isHost) {
-      session.closeDoor();
-      return;
-    }
-    const own = flow.ownSocket;
-    session.openDoor(
-      flow.state.roster
-        .filter((member) => member.peer !== own)
-        .map((member) => ({
-          peerId: member.peer,
-          name: member.name,
-          ...(member.kind === 'guest' && member.guest !== undefined ? { guest: true } : {}),
-        })),
-    );
-  }
-
-  /**
-   * The engine may admit or refuse a peer this browser's door has not: the transport follows,
-   * so the peer's socket joins the roster instead of becoming a member nobody can reach.
-   */
-  #followEngineAtDoor(): void {
-    const flow = this.#flow;
-    if (!flow || !this.room.door) return;
-    for (const knock of this.room.knocks) {
-      if (flow.state.roster.some((member) => member.peer === knock.peerId)) {
-        this.#admitTransport(knock.peerId);
-      } else if (flow.state.banned.includes(knock.peerId)) {
-        void this.#session?.deny(knock.peerId);
-      }
-    }
-  }
-
-  /**
-   * Complete the engine admission of a peer this room already let in: the flow lobby has its
-   * knock (with the agent flag and requested scopes), so admitting from here uses its claims.
-   */
-  #completeAdmissions(): void {
-    const flow = this.#flow;
-    if (!flow || !flow.isHost) return;
-    for (const knock of flow.state.lobby) {
-      if (knock.kind === 'mirror') continue;
-      if (this.room.roster.some((entry) => entry.peerId === knock.peer)) {
-        const capabilities = this.#admissionScopes[knock.peer];
-        trace('admit-engine', { peer: knock.peer, name: knock.name, agent: knock.agent });
-        flow.admitPeer(knock.peer, knock.name, capabilities);
-        if (capabilities !== undefined) delete this.#admissionScopes[knock.peer];
-      }
-    }
-  }
-
-  /**
-   * Copy the room's pending knocks into the flow lobby, once each, so a delegate holding
-   * `host:admit` can admit a person before this browser admits the socket.
-   */
-  #mirrorKnocks(knocks: readonly KnockEntry[]): void {
-    const flow = this.#flow;
-    if (!flow) return;
-    for (const knock of knocks) {
-      if (flow.state.roster.some((member) => member.peer === knock.peerId)) continue;
-      if (knock.resume !== undefined && flow.state.roster.some((m) => m.seat === knock.resume)) {
-        trace('knock-resume', { peer: knock.peerId });
-        this.#admitTransport(knock.peerId);
-        continue;
-      }
-      if (flow.state.lobby.some((entry) => entry.peer === knock.peerId)) continue;
-      trace('knock-mirror', { peer: knock.peerId, name: knock.name, kind: knock.kind });
-      flow.receive(knock.peerId, {
-        type: 'flow-knock',
-        requested: [],
-        agent: knock.kind === 'bridge',
-        kind: 'mirror',
-        name: knock.name,
-      });
-    }
-  }
-
   /** One flow body from another peer; the socket it arrives from is evidence of the host. */
   #onFlowBody(from: string, topic: string, payload: Readonly<Record<string, unknown>>): void {
-    trace('flow', `${from}:${String(payload['type'])}:${String(payload['term'] ?? '')}`);
-    const flow = this.#flow;
-    if (topic !== FLOW_TOPIC || !flow) return;
-    const stale = payload['type'] === 'flow-election' && Number(payload['term'] ?? 0) < flow.term;
-    if (!stale) {
-      const named = hostFromElection(from, payload, {
-        host: this.#electedHost,
-        follow: (peer) => this.#flow?.follow(peer),
-      });
-      if (named !== null) this.#electedHost = named;
-    }
-    flow.receive(from, payload);
+    this.#election.receiveFlowBody(from, topic, payload, this.#flow);
   }
 
   /** One agent-channel body: replies and read receipts only from an admitted agent. */
@@ -694,22 +547,6 @@ export class RoomController {
     if (changed) this.agentThreads = { ...this.agentThreads, [agentName]: next };
   }
 
-  #admitTransport(peer: string, onRefused?: (message: string) => void): void {
-    const session = this.#session;
-    if (session === null || this.#admitting[peer] === true) return;
-    this.#admitting[peer] = true;
-    void session
-      .admit(peer)
-      .catch((error: unknown) => {
-        if (onRefused) {
-          onRefused(error instanceof Error ? error.message : 'Could not admit that person.');
-        }
-      })
-      .finally(() => {
-        delete this.#admitting[peer];
-      });
-  }
-
   /** The name field changed (free text, per session; the session hears it on submit). */
   setName(value: string): void {
     this.name = value;
@@ -733,29 +570,12 @@ export class RoomController {
 
   /** Host: admit a knocking peer (or send the engine command when another device runs the door). */
   async admit(peerId: string, capabilities?: readonly string[]): Promise<void> {
-    if (!this.room.door) {
-      this.#flow?.command({ type: 'admit', peer: peerId });
-      return;
-    }
-    this.lobbyNotice = '';
-    if (capabilities !== undefined) this.#admissionScopes[peerId] = [...capabilities];
-    if (this.#flow?.state.banned.includes(peerId)) {
-      await this.#session?.deny(peerId);
-      return;
-    }
-    this.#admitTransport(peerId, (message) => {
-      this.lobbyNotice = message;
-    });
+    await this.#admissions.admit(peerId, capabilities);
   }
 
   /** Host: refuse a knock, at the door and in the engine lobby. */
   async deny(peerId: string): Promise<void> {
-    if (!this.room.door) {
-      this.#flow?.command({ type: 'deny', peer: peerId });
-      return;
-    }
-    await this.#session?.deny(peerId);
-    if (this.#flow?.isHost) this.#flow.dropKnock(peerId);
+    await this.#admissions.deny(peerId);
   }
 
   /** Send one chat line to the room. */
@@ -794,11 +614,7 @@ export class RoomController {
   }
 
   /** Mint one guest link for the running step's artifact (ADR 0047). */
-  inviteGuest(
-    name: string,
-    artifactId: string,
-    readBack?: { readonly stepId: string; readonly artifactId: string },
-  ): void {
+  inviteGuest(name: string, artifactId: string, readBack?: GuestReadBack): void {
     const trimmed = name.trim();
     const flow = this.#flow;
     const state = flow?.state;
@@ -844,16 +660,7 @@ export class RoomController {
 
   /** The opt-in session restore, remembered per room in localStorage. */
   setKeepCopy(next: boolean): void {
-    this.restoreOn = next;
-    const env = this.environment;
-    setRestoreEnabled(env.roomId, next, env.localStorage);
-    if (!next) {
-      this.restored = null;
-      void env.sessionStore.clear(env.roomId);
-      return;
-    }
-    // Turning it on now offers today's session on the next visit, not just future ones.
-    this.#cacheSession();
+    this.#history.setKeepCopy(next);
   }
 
   /**
@@ -862,44 +669,12 @@ export class RoomController {
    * writes.
    */
   async saveHistory(): Promise<void> {
-    const env = this.environment;
-    const flow = this.#flow;
-    if (!flow || !this.restoreOn) return;
-    if (flow.view().localSavingDisabled) return;
-    try {
-      const now = this.clock.now();
-      const file = JSON.parse(
-        exportSessionJson({
-          roomId: env.roomId,
-          state: flow.state,
-          events: flow.log,
-          exportedAt: now,
-          viewer: flow.ownPeerId,
-        }),
-      ) as SessionFile;
-      await env.historyStore.save({
-        roomId: env.roomId,
-        run: flow.state.run ?? 1,
-        title: flow.state.string.title,
-        savedAt: now,
-        participantCount: flow.state.roster.length,
-        viewer: flow.ownPeerId,
-        file,
-      });
-      this.exportStatus = 'Saved to history on this device.';
-    } catch (error) {
-      this.exportStatus = error instanceof Error ? error.message : 'Could not save this session.';
-    }
+    await this.#history.saveHistory();
   }
 
   /** The host's local-saving choice: one `settings` command every peer applies. */
   setSavingAllowed(allowed: boolean): void {
-    const flow = this.#flow;
-    if (!flow) return;
-    flow.command({
-      type: 'settings',
-      settings: { ...flow.state.settings, disableLocalSaving: !allowed },
-    });
+    this.#history.setSavingAllowed(allowed);
   }
 
   /** Send one instruction to the agent's current socket (thread keyed by display name). */

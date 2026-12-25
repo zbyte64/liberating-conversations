@@ -9,7 +9,7 @@
   //
   // The ladder climbs visibly: a rung keeps one layout identity across steps, and a note keeps
   // its own, so on a step advance the cards glide from the board into their filled rung and the
-  // filled rungs slide down (Motion, through the page's `transition()`).
+  // filled rungs slide down (Motion, through the page's layout motion).
 
   import { ArrowUp, GripVertical } from '@lucide/svelte';
 
