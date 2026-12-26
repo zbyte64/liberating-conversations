@@ -1,9 +1,11 @@
 <script lang="ts">
-  // The share step's own next step: my one commitment card, editable in place.
+  // The share step's own next step: my one commitment card; its text is the edit button.
   import { tick } from 'svelte';
   import type { FlowView } from '@libcon/agent-peer';
 
-  import { symbolsOf } from '#lib/notes/symbol';
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import { inkOfCard, tiltOf } from './board';
   import { NEXT_ID } from './fifteen';
   import { submitOnEnter } from './interaction/keyboard';
@@ -23,35 +25,23 @@
   const actions = useRoomActions();
 
   let nextDraft = $state('');
-  let editingNext = $state(false);
-  const writingNext = $derived(nextText === '' || editingNext);
-  /** True after saving my next step, until its card renders and Edit can take focus. */
+  const writingNext = $derived(nextText === '');
+  /** True after the first save, until its card renders and its face can take focus. */
   let focusSaved = $state(false);
-  let editButton = $state<HTMLButtonElement | null>(null);
+  let face = $state<{ focus: () => void } | undefined>(undefined);
 
   $effect(() => {
     if (!focusSaved || writingNext) return;
     focusSaved = false;
-    void tick().then(() => editButton?.focus());
+    void tick().then(() => face?.focus());
   });
-
-  function startEditing(): void {
-    nextDraft = nextText;
-    editingNext = true;
-  }
 
   function saveNext(): void {
     const text = nextDraft.trim();
     if (text === '') return;
     actions.saveNote(NEXT_ID, text);
     nextDraft = '';
-    editingNext = false;
     focusSaved = true;
-  }
-
-  function nextKey(event: KeyboardEvent): void {
-    if (submitOnEnter(event)) return;
-    if (event.key === 'Escape' && nextText !== '') editingNext = false;
   }
 </script>
 
@@ -68,14 +58,14 @@
       <textarea
         class="textarea"
         data-testid="next-step-input"
+        data-participate
         bind:value={nextDraft}
         {placeholder}
         maxlength="240"
         rows="2"
-        onkeydown={nextKey}></textarea>
+        onkeydown={submitOnEnter}></textarea>
     </form>
   {:else}
-    {@const nextSymbols = symbolsOf(nextText)}
     <article
       class="sticky-note fifteen-next-card"
       data-testid="fifteen-next-step"
@@ -84,31 +74,24 @@
       style:background={inkOfCard(myNext ?? { owner: ownPeerId }, view.roster)}
       style:--tilt="{tiltOf(myNext?.noteId ?? 'next-step')}deg"
     >
-      {#if nextSymbols !== null}
-        <p class="note-text symbol-text">
-          <span class="symbol-glyphs" aria-hidden="true">
-            {#each nextSymbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
-          </span>
-          <span class="sr-only">{nextText}</span>
-        </p>
-      {:else}
-        <p class="note-text">{nextText}</p>
-      {/if}
+      <FaceText
+        bind:this={face}
+        text={nextText}
+        editable
+        participate
+        label="my next step"
+        editTestId="next-step-edit"
+        inputTestId="next-step-input"
+        maxlength={240}
+        onSave={(text) => actions.saveNote(NEXT_ID, text)}
+      />
       <footer class="note-foot">
         <span class="note-author">{ownName}</span>
+        {#if myNext?.noteId !== undefined}
+          <NoteReactions target={noteTarget(myNext.noteId)} about={`${ownName}'s next step`} />
+        {/if}
       </footer>
     </article>
-    <div class="note-strip">
-      <button
-        bind:this={editButton}
-        type="button"
-        class="btn btn-sm"
-        data-testid="next-step-edit"
-        onclick={startEditing}
-      >
-        Edit
-      </button>
-    </div>
   {/if}
 </div>
 
@@ -123,13 +106,5 @@
   }
   .fifteen-next-card {
     max-width: 24rem;
-  }
-  :global(.fifteen-card[data-column]) .btn {
-    min-height: 2.75rem;
-  }
-  @media (pointer: coarse) {
-    .btn {
-      min-height: 2.75rem;
-    }
   }
 </style>

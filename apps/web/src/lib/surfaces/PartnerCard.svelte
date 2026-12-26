@@ -12,6 +12,8 @@
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import NoteText from '#lib/artifact-panels/NoteText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from '#lib/surfaces/audience';
@@ -127,6 +129,9 @@
         <span class="note-author" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
           {name}
         </span>
+        {#if answer.noteId !== undefined}
+          <NoteReactions target={noteTarget(answer.noteId)} about={`${name}'s note`} />
+        {/if}
       </footer>
     {:else}
       <p class="note-text pair-name" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
@@ -292,6 +297,11 @@
   @media (max-width: 47.99rem) {
     .partner-card:not([data-column]) .pair-link {
       width: 1rem;
+    }
+    /* On a phone the board and its composer come first and the pair follows, so the writing
+       field stays above the fold however tall the stacked seats are. */
+    .prompt-stack > .pair-stage {
+      order: 1;
     }
   }
 </style>

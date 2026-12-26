@@ -16,6 +16,20 @@
   }
 }
 
+/* On a phone the tools wrap to several rows: they sit under the page (and its ink meter), so
+   the page itself stays above the fold; a first drawing kept for reference follows them. */
+@media (width < 40rem) {
+  .drawing-surface > .drawing-tools {
+    order: 1;
+  }
+  /* The themes board and its composer come before the gallery of drawings. */
+  .drawing-surface.gallery > .prompt-stack {
+    order: -1;
+  }
+  .drawing-surface > .drawing-row {
+    order: 2;
+  }
+}
 .drawing-tools {
   display: flex;
   flex-wrap: wrap;
@@ -126,8 +140,10 @@
   width: min(100%, 14rem);
   margin: 0;
 }
+/* The drawing being read stays whole above the fold: its width follows the screen's height
+   left under the top line and the step's head (4:3 page plus its caption). */
 .partner-draft {
-  width: min(100%, 40rem);
+  width: min(100%, 40rem, max(14rem, calc((100dvh - 24rem) * 4 / 3)));
   margin: 0;
 }
 

@@ -763,9 +763,11 @@
   min-width: 0;
 }
 
-/* The foot always keeps the row its controls (reply, colour, dot: 1.75rem at most) need, so a
- * card is the same height whether this step gives it controls or not (a board on a touch
- * screen against the summary). The column view raises it to 44px (above). */
+/* The foot always keeps the row its controls (reply, colour, dot, reactions, ×: 1.75rem at
+ * most) need, so a card is the same height whether this step gives it controls or not (a
+ * board on a touch screen against the summary). The column view raises it to 44px (above).
+ * On a coarse pointer the controls stay 1.75rem and reach 44px through an invisible hit area
+ * (`NoteTear`), so no control ever changes the foot's height. */
 :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *) .note-foot {
   min-height: 1.75rem;
 }
@@ -1244,12 +1246,17 @@
 /* A scene (a seat ring, an open circle, a consulting table) and the pads a person writes on.
  * On a wide board the pads stand beside the scene, so the composer sits above the fold however
  * tall the scene is; the side never narrows below one note (the face keeps its size).
- * Narrower, and in the column view, the wrappers add no box: scene then pads read top to
- * bottom in the surface's own flow, as before. */
+ * Narrower, and in the column view, the wrappers add no box and the pads come first in the
+ * surface's own flow, then the scene: the composer stays above the fold however tall the scene
+ * is. (Wide, the side's items are ordered among themselves only, so nothing moves.) A surface
+ * keeps any heading that must stay above both at a lower order. */
 .scene-split,
 .scene-main,
 .scene-side {
   display: contents;
+}
+.scene-side > * {
+  order: -1;
 }
 @container board (min-width: 52rem) {
   .stage:not([data-column]) .scene-split:has(> .scene-side > *) {
@@ -1358,13 +1365,6 @@
 
 .purpose-banner {
   margin: 0;
-}
-
-.purpose-label {
-  margin-right: 0.4rem;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .purpose-form {

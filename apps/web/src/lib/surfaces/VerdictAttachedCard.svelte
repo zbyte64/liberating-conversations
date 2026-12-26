@@ -7,6 +7,7 @@
 
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
   import { attachedNotesOf } from './verdict-view';
@@ -33,6 +34,8 @@
         )
       : undefined,
   );
+  /** In the column view (a phone) this person's field comes before the notes already hung. */
+  const column = $derived(viewPrefs.column);
   const canPost = $derived(
     !(attachedHeld && !notes.some((entry) => entry.note.owner === ownPeerId)) || isReactions,
   );
@@ -99,6 +102,10 @@
           <span class="note-meta" data-testid="proposal-rule-line">lazy-consent rule</span>
         {/if}
       </p>
+    {/if}
+
+    {#if canPost && column}
+      {@render attachForm()}
     {/if}
 
     {#if notes.length > 0}
@@ -182,42 +189,44 @@
       </ul>
     {/if}
 
-    {#if canPost}
-      <form
-        class="flex items-end gap-2"
-        data-testid="attached-form"
-        data-note={card.noteId}
-        onsubmit={addAttached}
-      >
-        <label class="min-w-0 flex-1">
-          <span class="sr-only">
-            {isReactions ? 'Reaction' : 'Question'} for {card.text}
-          </span>
-          <textarea
-            class="textarea textarea-sm w-full"
-            rows="2"
-            maxlength="2000"
-            placeholder={isReactions
-              ? 'A few sentences on how it lands…'
-              : 'What do you need to know?'}
-            data-testid="attached-input"
-            data-participate
-            data-note={card.noteId}
-            data-note-composer={attachedId}
-            bind:value={attachDraft}></textarea>
-        </label>
-        <button
-          type="submit"
-          class="btn btn-primary btn-sm"
-          data-testid="attached-save"
-          disabled={attachDraft.trim() === ''}
-        >
-          {isReactions ? 'Add reaction' : 'Add question'}
-        </button>
-      </form>
+    {#if canPost && !column}
+      {@render attachForm()}
     {/if}
   </div>
 </li>
+
+{#snippet attachForm()}
+  <form
+    class="flex items-end gap-2"
+    data-testid="attached-form"
+    data-note={card.noteId}
+    onsubmit={addAttached}
+  >
+    <label class="min-w-0 flex-1">
+      <span class="sr-only">
+        {isReactions ? 'Reaction' : 'Question'} for {card.text}
+      </span>
+      <textarea
+        class="textarea textarea-sm w-full"
+        rows="2"
+        maxlength="2000"
+        placeholder={isReactions ? 'A few sentences on how it lands…' : 'What do you need to know?'}
+        data-testid="attached-input"
+        data-participate
+        data-note={card.noteId}
+        data-note-composer={attachedId}
+        bind:value={attachDraft}></textarea>
+    </label>
+    <button
+      type="submit"
+      class="btn btn-primary btn-sm"
+      data-testid="attached-save"
+      disabled={attachDraft.trim() === ''}
+    >
+      {isReactions ? 'Add reaction' : 'Add question'}
+    </button>
+  </form>
+{/snippet}
 
 <style>
   .verdict-card {

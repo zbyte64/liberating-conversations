@@ -28,7 +28,7 @@
   } from './axis';
   import { rungMark } from './ladder';
   import { reducedMotion, settle as settleMotion } from './motion';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import FaceText from '#lib/notes/FaceText.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { getUndoContext } from '../ui/undo.svelte';
@@ -201,30 +201,25 @@
       .filter((card): card is BoardCard => card !== null),
   );
   const ownStatement = $derived(statements.find((card) => card.owner === ownPeerId));
-  let editing = $state(false);
   let draft = $state('');
 
   // A new statement is a new draft: never carry the previous step's editor text into it.
   const statementKey = $derived(`${view.stepId}\u0000${statementId ?? ''}`);
   $effect(() => {
     void statementKey;
-    editing = false;
     draft = '';
   });
 
-  function startEdit(): void {
-    draft = ownStatement?.text ?? '';
-    editing = true;
-  }
-
+  /** The first statement; once it is on the board, its own text is where it is edited. */
   function saveStatement(): void {
     const text = draft.trim();
     if (text === '' || statementId === undefined) return;
-    if (ownStatement !== undefined)
-      actions.dispatch(build.editNote(statementId, ownStatement.noteId, text));
-    else actions.saveNote(statementId, text);
+    actions.saveNote(statementId, text);
     draft = '';
-    editing = false;
+  }
+
+  function editStatement(noteId: string, text: string): void {
+    if (statementId !== undefined) actions.dispatch(build.editNote(statementId, noteId, text));
   }
 
   /** The note artifacts this step declares beside the dots (the STAR boards), by label. */
@@ -348,7 +343,7 @@
   {#if board && positionId !== undefined && axes.length > 0}
     {#if statementId !== undefined}
       <div class="axis-statement" data-testid="axis-statement">
-        {#if view.canFacilitate && (editing || ownStatement === undefined)}
+        {#if view.canFacilitate && ownStatement === undefined}
           <form
             class="axis-statement-form"
             onsubmit={(event) => {
@@ -361,8 +356,7 @@
               id="axis-statement-input"
               class="textarea w-full"
               data-testid="axis-statement-input"
-              data-note-composer={ownStatement === undefined ? statementId : undefined}
-              data-note-edit={ownStatement !== undefined ? '' : undefined}
+              data-note-composer={statementId}
               rows="2"
               maxlength="2000"
               placeholder="Write the statement the line is drawn on…"
@@ -375,32 +369,25 @@
               >
                 Save statement
               </button>
-              {#if ownStatement !== undefined}
-                <button type="button" class="btn btn-sm" onclick={() => (editing = false)}>
-                  Cancel
-                </button>
-              {/if}
             </div>
           </form>
         {:else if statements.length > 0}
           {#each statements as card (card.noteId)}
-            {@const symbols = symbolsOf(card.text)}
             <blockquote
               class="axis-statement-text"
               data-note={card.noteId}
               data-note-id={card.noteId}
             >
-              {#if symbols}
-                <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                <span class="sr-only">{card.text}</span>
-              {:else}
-                {card.text}
-              {/if}
+              <FaceText
+                text={card.text}
+                editable={view.canFacilitate && card.owner === ownPeerId}
+                label="the statement"
+                editTestId="axis-statement-edit"
+                inputTestId="axis-statement-input"
+                onSave={(text) => editStatement(card.noteId, text)}
+              />
             </blockquote>
           {/each}
-          {#if view.canFacilitate}
-            <button type="button" class="btn btn-sm" onclick={startEdit}>Edit statement</button>
-          {/if}
         {:else}
           <p class="text-base-content/70">Waiting for the statement.</p>
         {/if}
@@ -647,5 +634,10 @@
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.25;
+  }
+  /* The statement keeps the display face whether it is read or edited in place. */
+  .axis-statement-text :global(.note-text) {
+    padding-right: 0;
+    font: inherit;
   }
 </style>

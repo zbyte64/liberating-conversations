@@ -1,6 +1,7 @@
 <script lang="ts">
   // The help notes hanging under one brought card, with the composer that offers another.
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import type { BoardCard } from './board';
   import { HELP_ID } from './fifteen';
@@ -78,17 +79,12 @@
             {note.ownerName}
             <RelayedBy name={note.relayedBy} />
             {#if note.owner === ownPeerId}
-              <button
-                type="button"
-                class="btn btn-xs"
-                data-testid="fifteen-help-delete"
-                onclick={(event) => {
-                  event.stopPropagation();
-                  actions.dispatch(build.deleteNote(HELP_ID, note.noteId));
-                }}
-              >
-                Remove
-              </button>
+              <NoteTear
+                note={note.noteId}
+                testId="fifteen-help-delete"
+                label="Take back this help"
+                onTear={() => actions.dispatch(build.deleteNote(HELP_ID, note.noteId))}
+              />
             {/if}
           </span>
         </li>

@@ -7,7 +7,9 @@
   import type { Snippet } from 'svelte';
 
   import type { Zone } from '@libcon/protocol';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { inkOfCard, tiltOf } from './board';
   import { axisName, axisPairOf, summarizeSpread, type AxisWords } from './placement';
   import { placementPointText, placementSpreadText } from './placement-layout';
@@ -30,6 +32,8 @@
     readonly onMoveAxis: (axisId: string, value: number) => void;
     /** The card's dot vote (the board renders the control with its own ballot state). */
     readonly vote?: Snippet<[PlacementView, PlacementCardView]>;
+    /** Per-note reactions on the face; off while a dot vote is still sealed (they would bias it). */
+    readonly reactions?: boolean;
   }
 
   let {
@@ -47,6 +51,7 @@
     onMoveToZone,
     onMoveAxis,
     vote,
+    reactions = true,
   }: Props = $props();
 
   const axes = $derived(axisPairOf(placement.axes));
@@ -90,6 +95,9 @@
       </p>
       <footer class="note-foot">
         <span class="note-author">{card.ownerName}</span>
+        {#if reactions}
+          <NoteReactions target={noteTarget(card.noteId)} about={`${card.ownerName}'s card`} />
+        {/if}
       </footer>
     </article>
   {/if}

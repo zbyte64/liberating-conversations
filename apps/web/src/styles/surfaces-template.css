@@ -604,11 +604,6 @@
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
-/* Only the statement form and cards span the column; the Edit statement button keeps its
-   own width instead of stretching into a bar. */
-.axis-statement > .btn {
-  justify-self: start;
-}
 .axis-statement-form,
 .axis-statement-actions {
   display: flex;

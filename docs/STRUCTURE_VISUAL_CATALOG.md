@@ -164,7 +164,9 @@ never one overwritable text field. Each note has:
 - **Add** — the composer sits at the board's edge, always ready. Enter posts a card that
   pops in beside it, immediately draggable. No modal, no Save button, no ceremony.
 - **Edit** — tap/click a card to edit it in place (the card itself becomes the input);
-  Enter or blur commits, Esc cancels. Editing one note never touches another.
+  Enter or blur commits, Esc cancels. Editing one note never touches another. This holds for
+  every card a person may edit on every surface, the facilitator's pinned challenge, purpose
+  and statement included: no Edit or Clear button sits beside a card, and clearing one is its ×.
 - **Move** — drag a card anywhere on its board. Position is shared state: the group sees
   the same arrangement. Free placement, overlap allowed, last-touched on top; double-tap
   brings a card forward. Authors move their own notes; surfaces may let group members

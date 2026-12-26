@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
+
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import StructureGlyph from '#lib/StructureGlyph.svelte';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
 
   /** What the facilitator is told beyond the step's words: the line to say, advice, and what's next. */
   interface FacilitatorGuide {
@@ -26,6 +29,10 @@
    * hairline, carrying the line to say, the step's advice and what comes next. Participants
    * never render it. The line to say and the advice are clamped so the card is never taller
    * than the step's own words; "Show all" beside the tag opens them.
+   *
+   * Where the card stacks under the step's words (a tablet, a phone, the column view) it folds to
+   * one line: the tag, the line to say cut to fit, and "Show all", which opens the advice and
+   * what comes next.
    */
   interface Props {
     readonly guide: FacilitatorGuide;
@@ -35,6 +42,12 @@
 
   let expanded = $state(false);
   let clamped = $state(false);
+  /** The breakpoint where PromptStrip stacks the card under the prompt card. */
+  const narrow = new MediaQuery('(max-width: 63.99rem)');
+  const compact = $derived(narrow.current || viewPrefs.column);
+  const hasMore = $derived(
+    guide.say !== undefined || guide.note !== undefined || guide.comingUp !== undefined,
+  );
   let nowEl = $state<HTMLElement | null>(null);
 
   $effect(() => {
@@ -58,11 +71,13 @@
 <aside
   class="facilitator-card"
   data-testid="facilitator-guide"
+  data-compact={compact ? 'true' : undefined}
+  data-expanded={expanded ? 'true' : undefined}
   aria-label="Only you: facilitator notes"
 >
   <div class="facilitator-head">
     <AudienceTag audience="you" testId="facilitator-only-tag" />
-    {#if clamped || expanded}
+    {#if clamped || expanded || (compact && hasMore)}
       <button
         type="button"
         class="guide-more link"
@@ -177,6 +192,34 @@
     flex-direction: column;
     gap: 0.25rem;
     min-width: 0;
+  }
+  /* Folded to one line where it stacks: the tag, the first line of the card's words, "Show all".
+     The head's two items join the card's own row so the words sit between them. */
+  .facilitator-card[data-compact]:not([data-expanded]) {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .facilitator-card[data-compact]:not([data-expanded]) .facilitator-head {
+    display: contents;
+  }
+  .facilitator-card[data-compact]:not([data-expanded]) .guide-now {
+    flex: 1 1 0;
+    order: 1;
+  }
+  .facilitator-card[data-compact]:not([data-expanded]) .guide-now > * {
+    display: block;
+    overflow: hidden;
+    max-width: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .facilitator-card[data-compact]:not([data-expanded]) .guide-now > * + *,
+  .facilitator-card[data-compact]:not([data-expanded]) .guide-next {
+    display: none;
+  }
+  .facilitator-card[data-compact]:not([data-expanded]) .guide-more {
+    order: 2;
   }
   .guide-label {
     margin: 0;

@@ -15,7 +15,9 @@
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from '#lib/surfaces/board';
   import {
@@ -234,6 +236,12 @@
             <footer class="note-foot">
               <span class="note-author">{value.ownerName}</span>
               <RelayedBy name={value.relayedBy} />
+              {#if value.noteId !== undefined}
+                <NoteReactions
+                  target={noteTarget(value.noteId)}
+                  about={`${value.ownerName}'s next step`}
+                />
+              {/if}
             </footer>
           </li>
         {/each}

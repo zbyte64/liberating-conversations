@@ -5,7 +5,9 @@
   // pad is the consultants' alone until the turn-back; each person's takeaways are private. The
   // phase logic lives in `troika.ts`; the pads are `NoteBoard`s.
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from './audience';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -134,6 +136,12 @@
         {/if}
         <footer class="note-foot">
           <span class="note-author">{challenge.ownerName}</span>
+          {#if challenge.noteId !== undefined}
+            <NoteReactions
+              target={noteTarget(challenge.noteId)}
+              about={`${challenge.ownerName}'s challenge`}
+            />
+          {/if}
         </footer>
       </div>
     {/if}
@@ -302,6 +310,12 @@
               {/if}
               <footer class="note-foot">
                 <span class="note-author">{ownChallenge.ownerName}</span>
+                {#if ownChallenge.noteId !== undefined}
+                  <NoteReactions
+                    target={noteTarget(ownChallenge.noteId)}
+                    about={`${ownChallenge.ownerName}'s challenge`}
+                  />
+                {/if}
               </footer>
             </article>
           </div>
@@ -366,7 +380,9 @@
     min-width: 0;
     color: var(--color-base-content);
   }
+  /* Above the pads, which come before the table on a narrow board (surfaces-core.css). */
   .troika-phases {
+    order: -2;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -409,6 +425,7 @@
     width: 9rem;
   }
   .troika-groups {
+    order: -2;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;

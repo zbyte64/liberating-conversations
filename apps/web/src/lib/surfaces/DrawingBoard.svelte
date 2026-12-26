@@ -378,7 +378,8 @@
       </p>
       <div class="drawing-row">
         {#if partnerDraft !== undefined && partner !== undefined}
-          <figure class="partner-draft" data-testid="partner-draft">
+          <!-- Reading the partner's drawing aloud is this step's part to play. -->
+          <figure class="partner-draft" data-testid="partner-draft" data-participate>
             <DrawingArt
               marks={decodeMarks(partnerDraft.text) ?? []}
               label="{partnerDraft.ownerName}'s drawing"

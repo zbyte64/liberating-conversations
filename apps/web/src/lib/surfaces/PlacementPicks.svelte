@@ -3,7 +3,9 @@
   // the ballot opens. Ranked cards are not draggable; they are a result, not a place.
   import type { FlowView, PlacementCardView, PlacementView } from '@libcon/agent-peer';
 
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { inkOfCard, tiltOf } from './board';
   import type { RankedPick } from './placement-votes';
 
@@ -54,6 +56,10 @@
               {pick.votes}
               {pick.votes === 1 ? 'dot' : 'dots'}
             </span>
+            <NoteReactions
+              target={noteTarget(pick.card.noteId)}
+              about={`${pick.card.ownerName}'s card`}
+            />
           </footer>
         </li>
       {/each}

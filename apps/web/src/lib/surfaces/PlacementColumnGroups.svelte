@@ -24,6 +24,8 @@
     readonly onMoveToZone: (card: PlacementCardView, zoneId: string) => void;
     readonly onMoveAxis: (card: PlacementCardView, axisId: string, value: number) => void;
     readonly vote: Snippet<[PlacementView, PlacementCardView]>;
+    /** Per-note reactions on the cards (off while a dot vote is sealed). */
+    readonly reactions: boolean;
   }
 
   let {
@@ -39,6 +41,7 @@
     onMoveToZone,
     onMoveAxis,
     vote,
+    reactions,
   }: Props = $props();
 
   function markerOf(card: PlacementCardView): number {
@@ -77,6 +80,7 @@
               onMoveToZone={(zoneId) => onMoveToZone(card, zoneId)}
               onMoveAxis={(axisId, value) => onMoveAxis(card, axisId, value)}
               {vote}
+              {reactions}
             />
           {/each}
         </ol>
@@ -112,6 +116,7 @@
             onMoveToZone={(zoneId) => onMoveToZone(card, zoneId)}
             onMoveAxis={(axisId, value) => onMoveAxis(card, axisId, value)}
             {vote}
+            {reactions}
           />
         {/each}
       </ol>

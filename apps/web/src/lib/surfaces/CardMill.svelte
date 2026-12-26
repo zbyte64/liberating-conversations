@@ -14,6 +14,10 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import PurposeBanner from './PurposeBanner.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
@@ -272,6 +276,7 @@
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               {#if card.mine}<span class="note-tag" data-testid="mill-yours">yours</span>{/if}
+              <NoteReactions target={noteTarget(card.noteId)} about={`${card.ownerName}'s idea`} />
               <span class="mill-tally">
                 <strong class="mill-total tabular" data-testid="mill-total">{card.total}</strong>
                 <span class="mill-count">
@@ -286,27 +291,30 @@
       <p class="mill-line" data-testid="mill-waiting">Waiting for the countdown.</p>
     {/if}
   {:else if view.surface?.artifacts?.includes(IDEAS)}
-    <!-- The writing and what it posted sit together, right under the challenge. -->
+    <!-- One idea per person (the ideas artifact takes one card): the composer writes it, then
+         the card itself is where it is edited (click its text) or set aside (its ×). -->
     <div class="mill-compose">
-      <form class="mill-idea" onsubmit={addIdea}>
-        <textarea
-          class="textarea textarea-lg"
-          data-testid="mill-idea-input"
-          data-note-composer={IDEAS}
-          data-participate
-          aria-label="Your idea"
-          rows="3"
-          placeholder="One idea, one card"
-          bind:value={draft}></textarea>
-        <button
-          type="submit"
-          class="btn btn-primary"
-          data-testid="mill-idea-add"
-          disabled={draft.trim() === ''}
-        >
-          Add idea
-        </button>
-      </form>
+      {#if view.myNotesBoard.length === 0}
+        <form class="mill-idea" onsubmit={addIdea}>
+          <textarea
+            class="textarea textarea-lg"
+            data-testid="mill-idea-input"
+            data-note-composer={IDEAS}
+            data-participate
+            aria-label="Your idea"
+            rows="3"
+            placeholder="One idea, one card"
+            bind:value={draft}></textarea>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="mill-idea-add"
+            disabled={draft.trim() === ''}
+          >
+            Add idea
+          </button>
+        </form>
+      {/if}
       <div class="mill-ideas">
         {#each view.myNotesBoard as card (card.noteId)}
           <article
@@ -318,18 +326,23 @@
             style:--tilt="{tiltOf(card.noteId)}deg"
             {@attach paper(false)}
           >
-            <p class="note-text">
-              {#if symbolsOf(card.text)}
-                <span class="note-symbol" aria-hidden="true">
-                  {symbolsOf(card.text)?.join(' ')}
-                </span>
-                <span class="sr-only">{card.text}</span>
-              {:else}
-                {card.text}
-              {/if}
-            </p>
+            <FaceText
+              text={card.text}
+              editable
+              participate
+              label="your idea"
+              editTestId="mill-idea-edit"
+              inputTestId="mill-idea-edit-input"
+              onSave={(text) => actions.dispatch(build.editNote(IDEAS, card.noteId, text))}
+              onDelete={() => actions.dispatch(build.deleteNote(IDEAS, card.noteId))}
+            />
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
+              <NoteTear
+                note={card.noteId}
+                testId="mill-idea-tear"
+                onTear={() => actions.dispatch(build.deleteNote(IDEAS, card.noteId))}
+              />
             </footer>
           </article>
         {/each}

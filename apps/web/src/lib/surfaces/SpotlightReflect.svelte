@@ -4,7 +4,9 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import { Check } from '@lucide/svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import { noteTarget } from '#lib/prompt-answers';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -131,6 +133,10 @@
           {/if}
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
+            <NoteReactions
+              target={noteTarget(card.noteId)}
+              about={`${card.ownerName}'s challenge`}
+            />
           </footer>
         </article>
       {/each}

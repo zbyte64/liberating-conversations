@@ -531,6 +531,10 @@
                           {/if}
                           <footer class="note-foot">
                             <span class="note-author" title={step.ownerName}>{step.ownerName}</span>
+                            <NoteReactions
+                              target={noteTarget(step.noteId)}
+                              about={`${step.ownerName}'s first step`}
+                            />
                           </footer>
                         </li>
                       {/each}
