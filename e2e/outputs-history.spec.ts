@@ -6,7 +6,19 @@ import {
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import { closeSheet, consoleClick, finishStructure, openSheet } from './helpers';
+import {
+  admit,
+  closeSheet,
+  consoleClick,
+  finishStructure,
+  hostRoom,
+  knocker,
+  openHostRoom,
+  openSheet,
+  postNote,
+  type Host,
+  type Joiner,
+} from './helpers';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,12 +45,6 @@ import { captureTraces, traceOnFailure, watch } from './support/trace';
 // A failing run attaches each page's own trace (`apps/web/src/lib/diagnostics.ts`).
 traceOnFailure();
 
-interface Logged {
-  readonly page: Page;
-  readonly context: BrowserContext;
-  readonly logs: string[];
-}
-
 /** Every request and every WebSocket frame a page sends, for the post-session assertion. */
 interface NetTrace {
   readonly requests: string[];
@@ -56,54 +62,21 @@ function recordNet(page: Page, trace: NetTrace): void {
   });
 }
 
-/** Open the invite link in a fresh context and knock. */
-async function knocker(browser: Browser, invite: string, name: string): Promise<Logged> {
-  const context = await browser.newContext();
-  const page = watch(await context.newPage());
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('start-button').click();
-  return { page, context, logs };
+/** The room's host, its page's trace kept for a failure and its traffic recorded if asked. */
+function openAsHost(browser: Browser, options: { readonly trace?: NetTrace } = {}): Promise<Host> {
+  return hostRoom(browser, {
+    onPage: (page) => {
+      watch(page);
+      if (options.trace) recordNet(page, options.trace);
+    },
+  });
 }
 
-/** Create the room as its host, open it, and return the invite link. */
-async function openAsHost(
-  browser: Browser,
-  options: { readonly trace?: NetTrace } = {},
-): Promise<Logged & { invite: string }> {
-  const context = await browser.newContext();
-  const page = watch(await context.newPage());
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  if (options.trace) recordNet(page, options.trace);
-  await page.goto('/');
-  await page.getByTestId('home-name').fill('Hosty');
-  await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  await expect(page.getByTestId('own-name')).toHaveText('Hosty');
-  return { page, context, logs, invite };
-}
-
-/** The host admits the named guest by name (they may all be waiting at once). */
-async function admit(hostPage: Page, name: string): Promise<void> {
-  await hostPage
-    .getByTestId('lobby-list')
-    .getByRole('listitem')
-    .filter({ hasText: name })
-    .getByTestId('admit')
-    .click();
-}
-
-/** Post a note card in the current step and see it on the poster's own board. */
-async function postNote(page: Page, text: string): Promise<void> {
-  await page.getByTestId('note-input').first().fill(text);
-  await page.getByTestId('note-input').first().press('Enter');
-  await expect(page.locator('[data-testid="note-card"]').filter({ hasText: text })).toHaveCount(1);
+/** A guest who knocked at `invite`, with their page's trace kept for a failure. */
+async function knock(browser: Browser, invite: string, name: string): Promise<Joiner> {
+  const guest = await knocker(browser, invite, name);
+  watch(guest.page);
+  return guest;
 }
 
 /** Open the export panel's text detail and return its Markdown. */
@@ -145,10 +118,10 @@ test.describe('outputs and local history in the browser', () => {
     test.setTimeout(240_000);
     const trace: NetTrace = { requests: [], frames: [] };
     const host = await openAsHost(browser, { trace });
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       await host.context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      const guest = await knocker(browser, host.invite, 'Ada');
+      const guest = await knock(browser, host.invite, 'Ada');
       guests.push(guest);
       await guest.context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await expect(host.page.getByTestId('knock')).toHaveCount(1);
@@ -249,10 +222,7 @@ test.describe('outputs and local history in the browser', () => {
       context = await chromium.launchPersistentContext(dir, { baseURL });
       let page = context.pages()[0] ?? (await context.newPage());
       watch(page);
-      await page.goto('/');
-      await page.getByTestId('home-name').fill('Hosty');
-      await page.getByTestId('create-room').click();
-      await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+      await openHostRoom(page);
       await expect(page.getByTestId('own-name')).toHaveText('Hosty');
 
       await openSheet(page, 'history');
@@ -320,9 +290,9 @@ test.describe('outputs and local history in the browser', () => {
   test('the host’s local-saving choice is respected by every client', async ({ browser }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
-      const guest = await knocker(browser, host.invite, 'Ada');
+      const guest = await knock(browser, host.invite, 'Ada');
       guests.push(guest);
       await expect(host.page.getByTestId('knock')).toHaveCount(1);
       await admit(host.page, 'Ada');

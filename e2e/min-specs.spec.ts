@@ -83,7 +83,9 @@ async function strikeWithReason(page: Page, text: string, reason: string): Promi
 }
 
 test.describe('Min Specs', () => {
-  test('the facilitator’s purpose is pinned on every later step', async ({ browser }) => {
+  test('the purpose stays pinned and solo specs stay private until combined', async ({
+    browser,
+  }) => {
     const room = await startWithPurpose(browser);
     try {
       for (const guest of room.guests) {
@@ -91,35 +93,25 @@ test.describe('Min Specs', () => {
         await expect(guest.page.getByTestId('purpose-banner')).toContainText(PURPOSE);
       }
       await advanceTo(room, MAX);
-      for (const guest of room.guests) {
-        await expect(guest.page.getByTestId('purpose-banner')).toContainText(PURPOSE);
-      }
-      await advanceTo(room, COMBINE);
-      for (const guest of room.guests) {
-        await expect(guest.page.getByTestId('purpose-banner')).toContainText(PURPOSE);
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('solo specs stay private until the group combines them', async ({ browser }) => {
-    const room = await startWithPurpose(browser);
-    try {
-      await advanceTo(room, MAX);
       const [ada, grace] = room.guests.map((guest) => guest.page);
+      for (const guest of room.guests) {
+        await expect(guest.page.getByTestId('purpose-banner')).toContainText(PURPOSE);
+      }
       await writeSpec(ada!, FREEZE);
       await expect(specCard(ada!, FREEZE)).toHaveCount(1);
       await expect(specCard(grace!, FREEZE)).toHaveCount(0);
 
       await advanceTo(room, COMBINE);
+      for (const guest of room.guests) {
+        await expect(guest.page.getByTestId('purpose-banner')).toContainText(PURPOSE);
+      }
       await expect(specCard(grace!, FREEZE)).toHaveCount(1);
     } finally {
       await room.close();
     }
   });
 
-  test('Grace strikes Ada’s spec with a reason, the pile shows who, and restore brings it back', async ({
+  test('the sieve strikes by keyboard and by pointer with a reason, restores, strikes instantly, and carries only kept specs to the room', async ({
     browser,
   }) => {
     const room = await sieveRoom(browser);
@@ -127,6 +119,21 @@ test.describe('Min Specs', () => {
       const [ada, grace] = room.guests.map((guest) => guest.page);
       await expect(room.page.getByTestId('spec-counter')).toHaveText('5 max specs → 5 min specs');
 
+      // A spec is struck and restored from the keyboard alone.
+      const strike = specCard(grace!, FREEZE).getByTestId('strike-toggle');
+      await strike.focus();
+      await grace!.keyboard.press('Enter');
+      await expect(grace!.getByTestId('reason-input')).toBeFocused();
+      await grace!.keyboard.press('Escape');
+      await expect(struckCard(grace!, FREEZE)).toBeVisible();
+      await expect(struckCard(grace!, FREEZE).getByTestId('struck-reason')).toHaveCount(0);
+      const restore = struckCard(grace!, FREEZE).getByTestId('restore-button');
+      await restore.focus();
+      await grace!.keyboard.press('Enter');
+      await expect(specCard(grace!, FREEZE)).toHaveCount(1);
+      await expect(specCard(grace!, FREEZE).getByTestId('strike-toggle')).toBeFocused();
+
+      // Grace strikes Ada's spec with a reason, the pile shows who, and restore brings it back.
       await strikeWithReason(grace!, FREEZE, 'duplicates the checklist');
       await expect(struckCard(grace!, FREEZE)).toContainText('struck by Grace');
       await expect(struckCard(grace!, FREEZE).getByTestId('struck-reason')).toHaveText(
@@ -140,40 +147,15 @@ test.describe('Min Specs', () => {
       await expect(specCard(grace!, FREEZE)).toHaveCount(1);
       await expect(struckCard(ada!, FREEZE)).toHaveCount(0);
       await expect(ada!.getByTestId('spec-counter')).toHaveText('5 max specs → 5 min specs');
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('a spec is struck and restored from the keyboard alone', async ({ browser }) => {
-    const room = await sieveRoom(browser);
-    try {
-      const grace = room.guests[1]!.page;
-      const strike = specCard(grace, FREEZE).getByTestId('strike-toggle');
-      await strike.focus();
-      await grace.keyboard.press('Enter');
-      await expect(grace.getByTestId('reason-input')).toBeFocused();
-      await grace.keyboard.press('Escape');
-      await expect(struckCard(grace, FREEZE)).toBeVisible();
-      await expect(struckCard(grace, FREEZE).getByTestId('struck-reason')).toHaveCount(0);
-
-      const restore = struckCard(grace, FREEZE).getByTestId('restore-button');
-      await restore.focus();
-      await grace.keyboard.press('Enter');
-      await expect(specCard(grace, FREEZE)).toHaveCount(1);
-      await expect(specCard(grace, FREEZE).getByTestId('strike-toggle')).toBeFocused();
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('a struck spec is gone from the second pass and consolidation; kept and unmarked ones reach the room', async ({
-    browser,
-  }) => {
-    const room = await sieveRoom(browser);
-    try {
-      const [ada, grace] = room.guests.map((guest) => guest.page);
+      // Under reduced motion (the suite's default) a strike is instant, with no animation running.
       await strikeWithReason(grace!, FREEZE, '');
+      await expect(struckCard(ada!, FREEZE)).toBeVisible();
+      expect(await ada!.evaluate(() => document.getAnimations().length)).toBe(0);
+      expect(await grace!.evaluate(() => document.getAnimations().length)).toBe(0);
+
+      // A struck spec is gone from the second pass and consolidation; kept and unmarked ones
+      // reach the room.
       for (const text of [CHECKLIST, NOTIFY, FRIDAY]) {
         await specCard(grace!, text).getByTestId('keep-toggle').click();
       }
@@ -209,21 +191,6 @@ test.describe('Min Specs', () => {
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         ).toBe(true);
       }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('under reduced motion a strike is instant, with no animation running', async ({
-    browser,
-  }) => {
-    const room = await sieveRoom(browser, { reducedMotion: 'reduce' });
-    try {
-      const [ada, grace] = room.guests.map((guest) => guest.page);
-      await strikeWithReason(grace!, FREEZE, '');
-      await expect(struckCard(ada!, FREEZE)).toBeVisible();
-      expect(await ada!.evaluate(() => document.getAnimations().length)).toBe(0);
-      expect(await grace!.evaluate(() => document.getAnimations().length)).toBe(0);
     } finally {
       await room.close();
     }

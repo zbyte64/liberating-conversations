@@ -13,7 +13,8 @@ import { expect, test } from '@playwright/test';
 import { boardSrcdoc } from '../apps/web/src/lib/surfaces/board-frame';
 import { resolveBoardText } from '../packages/structures/src/board-text';
 import { STRUCTURES } from '../packages/structures/src/library';
-import { stepBoard, type Board, type Zone } from '../packages/structures/src/schema';
+import type { Board, Zone } from '../packages/protocol/src/index';
+import { stepBoard } from '../packages/structures/src/schema';
 
 const ORIGIN = 'http://builtin-boards.test';
 

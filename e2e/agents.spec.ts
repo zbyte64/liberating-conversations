@@ -9,35 +9,22 @@
  * scripts in `packages/mcp-bridge/README.md`; these prove the same paths locally.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { consoleClick, openSheet } from './helpers';
+import { admit, consoleClick, hostRoom, openSheet, type Host } from './helpers';
 
 import { joinAgent, hostAgent, type ScriptedAgent } from './support/agent.js';
 import { traceOnFailure, watch } from './support/trace.js';
 
 traceOnFailure();
 
-/** Create a room from the home page and return the host page and its invite link. */
-async function newRoom(
-  browser: Browser,
-  hostName = 'Hosty',
-): Promise<{ page: Page; context: BrowserContext; invite: string }> {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  watch(page);
-  page.on('pageerror', (error) => process.stderr.write(`pageerror: ${error.message}\n`));
-  page.on('console', (message) => {
-    if (message.type() === 'error') process.stderr.write(`console: ${message.text()}\n`);
-  });
-  await page.goto('/');
-  await page.getByTestId('home-name').fill(hostName);
-  await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  await expect(page.getByTestId('own-name')).toHaveText(hostName);
-  return { page, context, invite };
+/** A room created as Hosty, with the host page's trace kept for a failure. */
+function newRoom(browser: Browser): Promise<Host> {
+  return hostRoom(browser, { onPage: watch });
 }
 
-/** A guest browser that has knocked at `invite` and is waiting in the lobby. */
+/**
+ * A guest browser that has knocked at `invite`. Unlike `knocker` in `helpers.ts`, it does not
+ * insist on the door screen: an agent-hosted room admits so fast the lobby never renders.
+ */
 async function knocker(
   browser: Browser,
   invite: string,
@@ -68,20 +55,6 @@ async function knocker(
   return { page, context };
 }
 
-/** Admit `name` from the room page's lobby list (a sheet once the session has started). */
-async function admitFromLobby(
-  page: Page,
-  name: string,
-  scopes: readonly string[] = [],
-): Promise<void> {
-  if (await page.getByTestId('rail-lobby').count()) await openSheet(page, 'lobby');
-  const row = page.getByTestId('lobby-list').getByRole('listitem').filter({ hasText: name });
-  for (const scope of scopes) {
-    await row.locator(`[data-testid="knock-scope-toggle"][data-cap="${scope}"]`).check();
-  }
-  await row.getByTestId('admit').click();
-}
-
 /** A stand-in string for the design-mode test: two shipped structures. */
 function proposedString(title: string) {
   return {
@@ -109,7 +82,7 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
       // The flow knock (and so the agent badge in the lobby row) arrives only after the
       // transport admits the peer; the roster badge below is the authoritative mark.
-      await admitFromLobby(room.page, 'Claude');
+      await admit(room.page, 'Claude');
       // The room's roster badges the agent (the flow roster's own list appears once the session
       // starts; this is the mark a host sees while people are still joining).
       await expect(room.page.getByTestId('roster-agent-badge')).toBeVisible({ timeout: 30_000 });
@@ -219,7 +192,7 @@ test.describe('Phase 6 agents', () => {
         scope: ['observe', 'contribute', 'organize'],
       });
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
-      await admitFromLobby(room.page, 'Claude', ['organize']);
+      await admit(room.page, 'Claude', ['organize']);
       await expect
         .poll(
           () =>
@@ -231,7 +204,7 @@ test.describe('Phase 6 agents', () => {
       for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, room.invite, name));
       for (const name of ['Ada', 'Bo']) {
         await expect(room.page.getByTestId('knock').filter({ hasText: name })).toBeVisible();
-        await admitFromLobby(room.page, name);
+        await admit(room.page, name);
       }
       for (const [index, guest] of guests.entries()) {
         await expect(guest.page.getByTestId('own-name')).toHaveText(['Ada', 'Bo'][index] ?? '');
@@ -353,7 +326,7 @@ test.describe('Phase 6 agents', () => {
     try {
       agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'design'] });
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
-      await admitFromLobby(room.page, 'Claude');
+      await admit(room.page, 'Claude');
       await expect
         .poll(
           () =>
@@ -604,7 +577,7 @@ test.describe('Phase 6 agents', () => {
     try {
       agent = await joinAgent(room.invite, { name: 'Claude', scope: ['observe', 'contribute'] });
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
-      await admitFromLobby(room.page, 'Claude');
+      await admit(room.page, 'Claude');
       await room.page.getByTestId('start-session').click();
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 

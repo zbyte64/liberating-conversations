@@ -1,5 +1,13 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick, endTimer, finishStructure, openHostRoom } from './helpers';
+import { expect, test } from '@playwright/test';
+import {
+  admit,
+  consoleClick,
+  endTimer,
+  finishStructure,
+  knocker,
+  openHostRoom,
+  type Joiner,
+} from './helpers';
 
 /**
  * A string of all four structures, end to end, in several browsers (Phase 3 exit criterion:
@@ -18,27 +26,6 @@ import { consoleClick, endTimer, finishStructure, openHostRoom } from './helpers
  * artifacts) is `packages/engine/test/full-string.test.ts`; this test proves the same string
  * over the wired UI and transport, with the summary screen between structures.
  */
-
-/** A guest page that has opened the room and knocked. */
-interface Joiner {
-  readonly page: Page;
-  readonly close: () => Promise<void>;
-  readonly logs: readonly string[];
-}
-
-/** Open the invite link in a fresh context and knock. */
-async function knocker(browser: Browser, invite: string, name: string): Promise<Joiner> {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('start-button').click();
-  await expect(page.getByTestId('lobby-wait')).toBeVisible();
-  return { page, close: () => context.close(), logs };
-}
 
 /**
  * What the session should show, in order: `structure|step` for a step (with `|round r of n`
@@ -87,9 +74,8 @@ function walkScript(): string[] {
 }
 
 test.describe('a string of all four structures in several browsers', () => {
-  test('runs every step and every summary screen', async ({ browser, page: hostPage, baseURL }) => {
+  test('runs every step and every summary screen', async ({ browser, page: hostPage }) => {
     test.setTimeout(300_000);
-    const origin = baseURL ?? 'http://localhost:4173';
 
     // --- 1. The host creates the room and builds the string on its board: the kickoff template
     // plus a where-we-are structure, at 10% of the written durations so the room can walk it
@@ -132,7 +118,6 @@ test.describe('a string of all four structures in several browsers', () => {
     // --- 2. The room's invite link, from the board the host built the string on.
     const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
     expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
-    expect(new URL(origin).pathname).toBeTruthy();
     await expect(hostPage.getByTestId('own-name')).toHaveText('Hosty');
 
     // --- 3. Three guests knock; the host admits each.
@@ -141,17 +126,14 @@ test.describe('a string of all four structures in several browsers', () => {
     for (const name of names) guests.push(await knocker(browser, invite, name));
     await expect(hostPage.getByTestId('knock')).toHaveCount(3);
     for (const [index, name] of names.entries()) {
-      await hostPage
-        .getByTestId('lobby-list')
-        .getByRole('listitem')
-        .filter({ hasText: name })
-        .getByTestId('admit')
-        .click();
+      await admit(hostPage, name);
       await expect(hostPage.getByTestId('knock')).toHaveCount(3 - (index + 1));
     }
     for (const [index, guest] of guests.entries()) {
       await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
     }
+    const ada = guests[0];
+    if (!ada) throw new Error('the walk needs a guest');
 
     try {
       // --- 4. Start on the built string (four structures, not the default one).
@@ -202,7 +184,7 @@ test.describe('a string of all four structures in several browsers', () => {
           .toBe(expected);
         if (await hostPage.getByTestId('summary-screen').isVisible()) {
           // Every guest sees the same summary screen.
-          await expect(guests[0]?.page.getByTestId('summary-screen')).toBeVisible();
+          await expect(ada.page.getByTestId('summary-screen')).toBeVisible();
           seenSpine.push(expected);
           const next = hostPage.getByTestId('next-structure');
           // The closing summary is the last screen of the string: it has no way on, and the
@@ -219,14 +201,13 @@ test.describe('a string of all four structures in several browsers', () => {
         if (await hostPage.getByTestId('string-over').isVisible()) break;
 
         const title = (await hostPage.getByTestId('step-title').textContent()) ?? '';
-        await expect(guests[0]?.page.getByTestId('step-title')).toHaveText(
-          new RegExp(escape(title)),
-          { timeout: 20_000 },
-        );
+        await expect(ada.page.getByTestId('step-title')).toHaveText(new RegExp(escape(title)), {
+          timeout: 20_000,
+        });
         if (position === 0) {
           // Ada writes a note that must survive into later structures via the carry-over.
-          await guests[0]?.page.getByTestId('note-input').first().fill('a note for the string');
-          await guests[0]?.page.getByTestId('note-input').first().press('Enter');
+          await ada.page.getByTestId('note-input').first().fill('a note for the string');
+          await ada.page.getByTestId('note-input').first().press('Enter');
         }
         // One script entry is consumed per advance: a round entry for each round, then the
         // step's next entry.
@@ -260,9 +241,9 @@ test.describe('a string of all four structures in several browsers', () => {
       await expect(hostPage.getByTestId('summary-last')).toBeVisible();
       await expect(hostPage.getByTestId('summary-structure')).toHaveText('15% Solutions');
       // A guest sees the same closing screen.
-      await expect(guests[0]?.page.getByTestId('summary-screen')).toBeVisible();
+      await expect(ada.page.getByTestId('summary-screen')).toBeVisible();
     } finally {
-      for (const guest of guests) await guest.close();
+      for (const guest of guests) await guest.context.close();
     }
   });
 });

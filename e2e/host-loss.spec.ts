@@ -1,5 +1,16 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { consoleClick, expandConsole, finishStructure, openSheet } from './helpers';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import {
+  admit,
+  consoleClick,
+  expandConsole,
+  finishStructure,
+  hostRoom,
+  knocker,
+  openSheet,
+  postNote,
+  type Host,
+  type Joiner,
+} from './helpers';
 
 import { captureTraces, traceOnFailure, watch } from './support/trace';
 
@@ -50,51 +61,16 @@ const ACTING_BUDGET_MS = 20_000;
 // the election, which socket the page followed, whether the claim reached the host.
 traceOnFailure();
 
-/** Everything a page logged, for a failure message that says what the app did. */
-interface Logged {
-  readonly page: Page;
-  readonly context: BrowserContext;
-  readonly logs: string[];
+/** The room's host, with its page's trace kept for a failure. */
+function openAsHost(browser: Browser): Promise<Host> {
+  return hostRoom(browser, { onPage: watch });
 }
 
-/** Open the invite link in a fresh context and knock. */
-async function knocker(browser: Browser, invite: string, name: string): Promise<Logged> {
-  const context = await browser.newContext();
-  const page = watch(await context.newPage());
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('start-button').click();
-  return { page, context, logs };
-}
-
-/** Create the room as its host, open it, and return the invite link. */
-async function openAsHost(browser: Browser): Promise<Logged & { invite: string }> {
-  const context = await browser.newContext();
-  const page = watch(await context.newPage());
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto('/');
-  await page.getByTestId('home-name').fill('Hosty');
-  await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
-  await expect(page.getByTestId('own-name')).toHaveText('Hosty');
-  return { page, context, logs, invite };
-}
-
-/** The host admits the named guest by name (they may all be waiting at once). */
-async function admit(hostPage: Page, name: string): Promise<void> {
-  if (await hostPage.getByTestId('rail-lobby').count()) await openSheet(hostPage, 'lobby');
-  await hostPage
-    .getByTestId('lobby-list')
-    .getByRole('listitem')
-    .filter({ hasText: name })
-    .getByTestId('admit')
-    .click();
+/** A guest who knocked at `invite`, with their page's trace kept for a failure. */
+async function knock(browser: Browser, invite: string, name: string): Promise<Joiner> {
+  const guest = await knocker(browser, invite, name);
+  watch(guest.page);
+  return guest;
 }
 
 /** Say a line in the open chat sheet. */
@@ -128,21 +104,14 @@ async function expectInYouSheet(
   }
 }
 
-/** Post a note card in the current step and see it on the poster's own board. */
-async function postNote(page: Page, text: string): Promise<void> {
-  await page.getByTestId('note-input').first().fill(text);
-  await page.getByTestId('note-input').first().press('Enter');
-  await expect(page.locator('[data-testid="note-card"]').filter({ hasText: text })).toHaveCount(1);
-}
-
 test.describe('host loss in the browser', () => {
   test('the deputy takes over and the room carries on within five seconds', async ({ browser }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       const names = ['Ada', 'Bo', 'Cy'];
-      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      for (const name of names) guests.push(await knock(browser, host.invite, name));
       await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       for (const [index, guest] of guests.entries()) {
@@ -163,8 +132,8 @@ test.describe('host loss in the browser', () => {
       // (the device running the session is only named in "How this room runs"), and the
       // first-admitted guest is a participant until the room has to appoint an acting host.
       await expectInYouSheet(host.page, 'own-role', 'host');
-      const deputy = guests[0] as Logged;
-      const survivor = guests[1] as Logged;
+      const deputy = guests[0] as Joiner;
+      const survivor = guests[1] as Joiner;
       await expectInYouSheet(deputy.page, 'own-role', 'participant');
       await expectInYouSheet(survivor.page, 'own-role', 'participant');
 
@@ -242,10 +211,10 @@ test.describe('refresh rejoin', () => {
   }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       const names = ['Ada', 'Bo', 'Cy'];
-      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      for (const name of names) guests.push(await knock(browser, host.invite, name));
       await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       for (const [index, guest] of guests.entries()) {
@@ -254,8 +223,8 @@ test.describe('refresh rejoin', () => {
       await host.page.getByTestId('start-session').click();
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
-      const ada = guests[0] as Logged;
-      const bo = guests[1] as Logged;
+      const ada = guests[0] as Joiner;
+      const bo = guests[1] as Joiner;
       await postNote(ada.page, 'Ada’s solo note');
       // The group the pair step puts Ada in, as the room sees it before the refresh.
       await consoleClick(host.page, 'advance-step');
@@ -308,10 +277,10 @@ test.describe('host reload', () => {
   }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       const names = ['Ada', 'Bo', 'Cy'];
-      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      for (const name of names) guests.push(await knock(browser, host.invite, name));
       await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       await host.page.getByTestId('start-session').click();
@@ -361,14 +330,14 @@ test.describe('the owner reloads with nobody else to run the room', () => {
   }) => {
     test.setTimeout(120_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       await host.page.reload();
       await expect(host.page.getByTestId('own-name')).toHaveText('Hosty');
       // The returning owner takes the room back once nobody answers (ADR 0033 amendment).
       await expect(host.page.getByTestId('start-session')).toBeVisible({ timeout: 20_000 });
       await expect(host.page.getByTestId('degraded-banner')).toHaveCount(0);
-      const ada = await knocker(browser, host.invite, 'Ada');
+      const ada = await knock(browser, host.invite, 'Ada');
       guests.push(ada);
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada', { timeout: 20_000 });
@@ -420,9 +389,9 @@ test.describe('the owner reloads with nobody else to run the room', () => {
   }) => {
     test.setTimeout(180_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
-      const ada = await knocker(browser, host.invite, 'Ada');
+      const ada = await knock(browser, host.invite, 'Ada');
       guests.push(ada);
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
@@ -470,9 +439,9 @@ test.describe('the host opens its own invite in a second tab', () => {
   }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
-      const ada = await knocker(browser, host.invite, 'Ada');
+      const ada = await knock(browser, host.invite, 'Ada');
       guests.push(ada);
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
@@ -521,12 +490,12 @@ test.describe('three kills in one string', () => {
   test('each survivor promotes in turn and the string still finishes', async ({ browser }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
       // Ada is admitted first, so she is the host's deputy; then Bo, then Cy (ADR 0026 ranks
       // deputies by admission order among stable browsers).
       const names = ['Ada', 'Bo', 'Cy'];
-      for (const name of names) guests.push(await knocker(browser, host.invite, name));
+      for (const name of names) guests.push(await knock(browser, host.invite, name));
       await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       for (const [index, guest] of guests.entries()) {
@@ -540,7 +509,7 @@ test.describe('three kills in one string', () => {
           `guest console: ${guest.logs.join(' | ')}`,
         ).toHaveText('1 — Think alone');
       }
-      const [ada, bo, cy] = guests as [Logged, Logged, Logged];
+      const [ada, bo, cy] = guests as [Joiner, Joiner, Joiner];
       // Ada's solo note is the payload that must survive every promotion: the string carries
       // it from step to step, so it is still there when the last survivor closes the structure.
       await postNote(ada.page, 'Ada’s note, carried through every kill');
@@ -626,13 +595,13 @@ test.describe('owner away', () => {
   }) => {
     test.setTimeout(240_000);
     const host = await openAsHost(browser);
-    const guests: Logged[] = [];
+    const guests: Joiner[] = [];
     try {
-      for (const name of ['Ada', 'Bo']) guests.push(await knocker(browser, host.invite, name));
+      for (const name of ['Ada', 'Bo']) guests.push(await knock(browser, host.invite, name));
       await expect(host.page.getByTestId('knock')).toHaveCount(2);
       for (const name of ['Ada', 'Bo']) await admit(host.page, name);
-      const ada = guests[0] as Logged;
-      const bo = guests[1] as Logged;
+      const ada = guests[0] as Joiner;
+      const bo = guests[1] as Joiner;
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
       await expect(bo.page.getByTestId('own-name')).toHaveText('Bo');
 
@@ -691,7 +660,7 @@ test.describe('owner away', () => {
       await expect(lineOf(bo.page, 'Ada hears you')).toHaveCount(1, { timeout: 12_000 });
 
       // --- Someone new knocks, and the acting host lets them in from the lobby.
-      const cy = await knocker(browser, host.invite, 'Cy');
+      const cy = await knock(browser, host.invite, 'Cy');
       guests.push(cy);
       await expect(ada.page.getByTestId('rail-lobby')).toBeVisible({ timeout: 15_000 });
       await openSheet(ada.page, 'lobby');
@@ -704,10 +673,9 @@ test.describe('owner away', () => {
       await openSheet(cy.page, 'chat');
       await say(cy.page, 'Cy made it in');
       await expect(lineOf(bo.page, 'Cy made it in')).toHaveCount(1, { timeout: 12_000 });
-      await ada.page.screenshot({ path: '/tmp/HostContinuity/owner-away-door.png' });
 
       // --- Eve is turned away at the door; nobody holding `host:admit` sees her knocking later.
-      const eve = await knocker(browser, host.invite, 'Eve');
+      const eve = await knock(browser, host.invite, 'Eve');
       guests.push(eve);
       await expect(ada.page.getByTestId('knock')).toHaveText('Eve', { timeout: 15_000 });
       await ada.page
@@ -734,7 +702,7 @@ test.describe('owner away', () => {
 
       // --- The door stays on Ada's device, but letting people in is the owner's again: Dee's
       // knock reaches the owner's lobby, and the owner's admission is followed by the door.
-      const dee = await knocker(browser, host.invite, 'Dee');
+      const dee = await knock(browser, host.invite, 'Dee');
       guests.push(dee);
       await expect(back.getByTestId('rail-lobby')).toBeVisible({ timeout: 15_000 });
       await openSheet(back, 'lobby');
