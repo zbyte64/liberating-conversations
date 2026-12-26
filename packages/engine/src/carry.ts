@@ -147,7 +147,9 @@ export function carryArtifacts(
       // 1 — a notes board (or a links map) is every card of the running structure written under the id, in
       // the order the session produced them. The current step's values shadow older copies
       // of the same card (an edit made after the last carry), so a round never loses what
-      // was just written. Another structure's cards stay in that structure's record.
+      // was just written. Another structure's cards stay in that structure's record. A card is
+      // its note id: a group card's owner changes when the groups re-form, so an older copy
+      // under the previous group's owner is the same card, not a second one.
       const cards = new Map<string, Artifact>();
       for (const value of [...ownOutputs, ...own]) {
         if (value.artifactId !== declared.id || value.noteId === undefined) continue;
@@ -155,7 +157,7 @@ export function carryArtifacts(
         // String-level board notes are never carried into a step or structure.
         if (value.stepId === BOARD_STEP_ID) continue;
         if (structureStepIds && !structureStepIds.has(value.stepId)) continue;
-        cards.set(`${value.owner}\u0000${value.noteId}`, value);
+        cards.set(value.noteId, value);
       }
       for (const card of cards.values()) {
         // A card torn off anywhere in the structure stays off every board.

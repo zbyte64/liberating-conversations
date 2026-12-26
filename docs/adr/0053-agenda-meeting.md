@@ -107,7 +107,7 @@ what comes next** are disabled while the proposal is open.
   expansion from the latest cards, replaces the string and recomputes the summary prompt for the
   new next structure. Other proposals still only accept before the session starts.
 - `rejectProposal` on an `agenda-expansion` removes the proposal and returns the room to the
-  first step of the agenda entry that produced it (`reopenAgendaEvents`) so the room can revise
+  first step of the agenda entry that produced it (`reopenExpansionSourceEvents`) so the room can revise
   topics and consent again; the string itself is unchanged. Other proposals still reject in
   place.
 
