@@ -117,7 +117,9 @@ test('a board frame runs no scripts, loads nothing external, and stays readable'
     const end = axis.getPointAtLength(axisLength);
 
     // An inline onclick handler would run on this dispatch if scripts were allowed.
-    rect.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+    // The frame's own constructor, so the event belongs to the frame's realm.
+    const frameGlobals = win as Window & typeof globalThis;
+    rect.dispatchEvent(new frameGlobals.MouseEvent('click', { bubbles: true }));
 
     const parent = window as unknown as Record<string, unknown>;
     const frameWindow = win as unknown as Record<string, unknown>;

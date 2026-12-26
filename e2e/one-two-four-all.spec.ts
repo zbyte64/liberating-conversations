@@ -1,5 +1,13 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { consoleClick, expandConsole, newRoom } from './helpers';
+import { expect, test } from '@playwright/test';
+import {
+  admit,
+  consoleClick,
+  expandConsole,
+  hostRoom,
+  knocker,
+  newRoom,
+  type Joiner,
+} from './helpers';
 
 /**
  * 1-2-4-All end to end (Phase 2 exit criterion 2.1, the browser half).
@@ -15,53 +23,15 @@ import { consoleClick, expandConsole, newRoom } from './helpers';
  * wired UI and transport.
  */
 
-/** A browser page that has opened the room and finished its lobby handshake. */
-interface Joiner {
-  readonly page: Page;
-  readonly close: () => Promise<void>;
-  /** Everything the page logged, for a failure message that says what the app did. */
-  readonly logs: readonly string[];
-}
-
-/** Open the invite link in a fresh context and knock. */
-async function knocker(
-  browser: Browser,
-  invite: string,
-  name: string,
-  viewport?: { width: number; height: number },
-): Promise<Joiner> {
-  const context = await browser.newContext(viewport ? { viewport } : {});
-  const page = await context.newPage();
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('start-button').click();
-  await expect(page.getByTestId('lobby-wait')).toBeVisible();
-  // `logs` is read by the test when something is off (see the failure message below).
-  return { page, close: () => context.close(), logs };
-}
-
 test.describe('1-2-4-All in the browser', () => {
   test('four people run solo and pairs, skip the foursome, and a solo note reaches the All view', async ({
     browser,
-    baseURL,
   }) => {
     test.setTimeout(180_000);
-    const origin = baseURL ?? 'http://localhost:4173';
-    const hostContext = await browser.newContext();
-    const hostPage = await hostContext.newPage();
-
     // --- The host creates the room and opens it.
-    await hostPage.goto('/');
-    await hostPage.getByTestId('home-name').fill('Hosty');
-    await hostPage.getByTestId('create-room').click();
-    await expect(hostPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-    const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
+    const host = await hostRoom(browser);
+    const { page: hostPage, invite } = host;
     expect(invite).toMatch(/^https?:\/\/.+\/r\/r[A-Za-z0-9_-]{22}#k=[A-Za-z0-9_-]{43}$/);
-    expect(new URL(origin).pathname).toBeTruthy();
-    await expect(hostPage.getByTestId('own-name')).toHaveText('Hosty');
 
     // --- Three participants knock and the host admits each by name (they may all be waiting at
     // once, so the host picks the one it means rather than assuming a single knock).
@@ -69,18 +39,15 @@ test.describe('1-2-4-All in the browser', () => {
     const guests: Joiner[] = [];
     for (const name of names) guests.push(await knocker(browser, invite, name));
     await expect(hostPage.getByTestId('knock')).toHaveCount(3);
-    for (const name of names) {
-      await hostPage
-        .getByTestId('lobby-list')
-        .getByRole('listitem')
-        .filter({ hasText: name })
-        .getByTestId('admit')
-        .click();
-      await expect(hostPage.getByTestId('knock')).toHaveCount(3 - (names.indexOf(name) + 1));
+    for (const [index, name] of names.entries()) {
+      await admit(hostPage, name);
+      await expect(hostPage.getByTestId('knock')).toHaveCount(3 - (index + 1));
     }
     for (const [index, guest] of guests.entries()) {
       await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
     }
+    const [ada, bo] = guests;
+    if (!ada || !bo) throw new Error('two participants are needed');
     // Everybody is in the room's roster.
     await expect(hostPage.getByTestId('roster-name')).toHaveCount(3);
 
@@ -98,10 +65,10 @@ test.describe('1-2-4-All in the browser', () => {
         await expect(guest.page.getByTestId('advance-step')).toHaveCount(0);
       }
       // Ada writes the note that must survive to the harvest: a card on her own board.
-      await guests[0]?.page.getByTestId('note-input').fill('a note carried to the All view');
-      await guests[0]?.page.getByTestId('save-note').click();
+      await ada.page.getByTestId('note-input').fill('a note carried to the All view');
+      await ada.page.getByTestId('save-note').click();
       await expect(
-        guests[0]?.page.locator('[data-testid="ladder-board"] [data-testid="note-card"]'),
+        ada.page.locator('[data-testid="ladder-board"] [data-testid="note-card"]'),
       ).toHaveCount(1);
 
       // Step 2 — pairs. The facilitator console shows the grouping.
@@ -118,10 +85,6 @@ test.describe('1-2-4-All in the browser', () => {
       await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');
       await expect(hostPage.getByTestId('chatterfall')).toBeVisible();
       await expect(hostPage.getByTestId('chatterfall-wall')).toBeVisible();
-      const ada = guests[0];
-      const bo = guests[1];
-      if (!ada || !bo) throw new Error('two participants are needed for the wall');
-
       // The solo card travelled the ladder into the earlier-notes strip; the wall's own board
       // holds only cards sealed for the wall.
       await expect(
@@ -161,9 +124,7 @@ test.describe('1-2-4-All in the browser', () => {
       // It counts down between events: the page ticks the host's end timestamp once a second.
       await expect(hostPage.getByTestId('time-left')).not.toHaveText(/^5:00$/, { timeout: 10_000 });
       // A participant sees the same countdown without being able to touch it.
-      const watcher = guests[0];
-      if (!watcher) throw new Error('no participant to read the timer');
-      await expect(watcher.page.getByTestId('my-time-left')).not.toHaveText('5:00', {
+      await expect(ada.page.getByTestId('my-time-left')).not.toHaveText('5:00', {
         timeout: 10_000,
       });
       await hostPage.getByTestId('pause-timer').click();
@@ -179,8 +140,8 @@ test.describe('1-2-4-All in the browser', () => {
       await hostPage.keyboard.press('Escape');
       await expect(hostPage.getByTestId('pause-timer')).toHaveCount(0);
     } finally {
-      for (const guest of guests) await guest.close();
-      await hostContext.close();
+      for (const guest of guests) await guest.context.close();
+      await host.context.close();
     }
   });
 
@@ -223,34 +184,24 @@ test.describe('1-2-4-All in the browser', () => {
 });
 
 test.describe('1-2-4-All harvest on a phone', () => {
+  // The narrowest and the widest common phone; the structure sweep's phone guest is a Pixel 7.
   for (const phone of [
     { width: 360, height: 800 },
-    { width: 390, height: 844 },
     { width: 412, height: 915 },
   ]) {
     test(`every released idea scrolls into view, is readable, and is not covered at ${phone.width}px`, async ({
       browser,
     }) => {
       test.setTimeout(180_000);
-      const hostContext = await browser.newContext();
-      const hostPage = await hostContext.newPage();
-      await hostPage.goto('/');
-      await hostPage.getByTestId('home-name').fill('Hosty');
-      await hostPage.getByTestId('create-room').click();
-      await expect(hostPage.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
-      const invite = (await hostPage.getByTestId('invite-url').textContent()) ?? '';
+      const host = await hostRoom(browser);
+      const hostPage = host.page;
 
       const names = ['Ada', 'Bo', 'Cy'];
       const guests: Joiner[] = [];
-      for (const name of names) guests.push(await knocker(browser, invite, name, phone));
       for (const name of names) {
-        await hostPage
-          .getByTestId('lobby-list')
-          .getByRole('listitem')
-          .filter({ hasText: name })
-          .getByTestId('admit')
-          .click();
+        guests.push(await knocker(browser, host.invite, name, { viewport: phone }));
       }
+      for (const name of names) await admit(hostPage, name);
       try {
         await hostPage.getByTestId('start-session').click();
         await consoleClick(hostPage, 'advance-step');
@@ -286,8 +237,8 @@ test.describe('1-2-4-All harvest on a phone', () => {
           expect(hitsCard, `released card ${index + 1} is covered`).toBe(true);
         }
       } finally {
-        for (const guest of guests) await guest.close();
-        await hostContext.close();
+        for (const guest of guests) await guest.context.close();
+        await host.context.close();
       }
     });
   }

@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, newRoom, scrollWidth, type Room } from './helpers';
 
 /**
  * Wise Crowds, end to end (Phase 8; contract §4): volunteers' challenges reach the select step,
@@ -110,15 +110,14 @@ async function writeIn(page: Page, padTestId: string, text: string): Promise<voi
   await pad.getByTestId('note-input').press('Enter');
 }
 
-function scrollWidth(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth);
-}
-
 test.describe('Wise Crowds in the browser (Phase 8)', () => {
-  test('only volunteers’ challenges reach the select step', async ({ browser }) => {
-    test.setTimeout(240_000);
+  test('volunteers become ordered clients, pick consultants, listen while advice and observations stay where they belong, and hand over in round two', async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
     const room = await startWise(browser);
     try {
+      // Only volunteers' challenges reach the select step.
       await advanceAll(room, SELECT);
       for (const seat of seated(room)) {
         await expect(seat.page.getByTestId('spotlight-card')).toHaveCount(VOLUNTEERS.length);
@@ -129,65 +128,52 @@ test.describe('Wise Crowds in the browser (Phase 8)', () => {
           challengeOf('Ben'),
         );
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the facilitator orders two clients and the queue shows them', async ({ browser }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
+      // The facilitator orders two clients, Ada from the keyboard alone and Grace by tapping,
+      // and the queue shows them to everyone.
+      await card(room.page, 'Ada').press('Enter');
+      await slot(room.page, 1).press('Enter');
+      await card(room.page, 'Grace').click();
+      await slot(room.page, 2).click();
       for (const seat of seated(room)) {
         await expect(slot(seat.page, 1)).toContainText('Ada');
         await expect(slot(seat.page, 2)).toContainText('Grace');
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the client picks three consultants and the chairs fill; a non-client cannot pick', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
+      // The client picks three consultants from the keyboard and the chairs fill; a non-client
+      // cannot pick.
       await advanceAll(room, PICK);
       const grace = pageOf(room, 'Grace');
       await expect(grace.getByTestId('spotlight-pick-status')).toHaveText(
         'Ada is choosing consultants.',
       );
       await expect(grace.getByTestId('spotlight-invite')).toHaveCount(0);
-
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
+      const ada = pageOf(room, 'Ada');
+      for (const name of ['Ben', 'Cy', 'Dot']) {
+        await invite(ada, name).press('Enter');
+        await expect(invite(ada, name)).toHaveAttribute('aria-pressed', 'true');
+      }
+      await expect(
+        ada.locator('[data-testid="spotlight-invite"][aria-pressed="true"]'),
+      ).toHaveCount(3);
       for (const seat of seated(room)) {
         await expect(seat.page.getByTestId('spotlight-chair')).toHaveCount(4);
         await expect(seat.page.getByTestId('spotlight-empty-chair')).toHaveCount(0);
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('in consult the client listens and never sees advice; observers’ notes stay private', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
-      await advanceAll(room, PICK);
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
+      // In consult the client's chair has already turned (reduced motion is the suite's
+      // default: no tween to wait out); the client listens and never sees advice, and the
+      // observers' notes stay private.
       await advanceAll(room, SHARE);
       await advanceAll(room, CONSULT);
-
-      const ada = pageOf(room, 'Ada');
+      const flip = ada.locator(
+        '[data-testid="spotlight-chair"][data-client="true"] [data-testid="spotlight-chair-flip"]',
+      );
+      await expect
+        .poll(() => flip.evaluate((node) => (node as HTMLElement).style.transform), {
+          timeout: 300,
+        })
+        .toMatch(/rotateY\(180deg\)/);
       await expect(ada.getByTestId('spotlight-listening')).toBeVisible();
       await expect(ada.getByTestId('spotlight-advice')).toHaveCount(0);
 
@@ -209,55 +195,20 @@ test.describe('Wise Crowds in the browser (Phase 8)', () => {
       await expect(pageOf(room, 'Ben').getByTestId('spotlight-stage')).not.toContainText(
         'They pause before answering',
       );
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the small groups hold only observers, and their observations are shared within the group', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
-      await advanceAll(room, PICK);
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
-      await advanceAll(room, SHARE);
-      await advanceAll(room, CONSULT);
+      // The small groups hold only observers, and their observations are shared within the group.
       await advanceAll(room, SATELLITES);
-
-      await writeIn(pageOf(room, 'Grace'), 'spotlight-satellite', 'They listen well');
+      await writeIn(grace, 'spotlight-satellite', 'They listen well');
       await expect(room.page.getByTestId('spotlight-satellite')).toContainText('They listen well');
-      await expect(pageOf(room, 'Ada').getByTestId('spotlight-satellite')).toHaveCount(0);
-      await expect(pageOf(room, 'Ada').getByTestId('spotlight-satellites-line')).toBeVisible();
+      await expect(ada.getByTestId('spotlight-satellite')).toHaveCount(0);
+      await expect(ada.getByTestId('spotlight-satellites-line')).toBeVisible();
       await expect(pageOf(room, 'Ben').getByTestId('spotlight-stage')).not.toContainText(
         'They listen well',
       );
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('at the takeaways the client sees the advice, and their takeaways stay theirs', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
-      await advanceAll(room, PICK);
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
-      await advanceAll(room, SHARE);
-      await advanceAll(room, CONSULT);
-      await writeIn(pageOf(room, 'Ben'), 'spotlight-advice', 'Name the two bottlenecks');
-      await advanceAll(room, SATELLITES);
+      // At the takeaways the client sees the advice, and their takeaways stay theirs.
       await advanceAll(room, INSIGHTS);
       await advanceAll(room, TAKEAWAYS);
-
-      const ada = pageOf(room, 'Ada');
       await expect(ada.getByTestId('spotlight-advice-board')).toContainText(
         'Name the two bottlenecks',
       );
@@ -269,63 +220,18 @@ test.describe('Wise Crowds in the browser (Phase 8)', () => {
       await expect(ben.getByTestId('spotlight-stage')).not.toContainText(
         'Keep the first step small',
       );
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('round two runs with the second client', async ({ browser }) => {
-    test.setTimeout(300_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
-      await advanceAll(room, PICK);
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
-      await advanceAll(room, SHARE);
-      await advanceAll(room, CONSULT);
-      await advanceAll(room, SATELLITES);
-      await advanceAll(room, INSIGHTS);
-      await advanceAll(room, TAKEAWAYS);
+      // Round two runs with the second client, who picks by pointer.
       await advanceAll(room, PICK_2);
-
-      const grace = pageOf(room, 'Grace');
       await expect(grace.getByTestId('spotlight-invite')).not.toHaveCount(0);
-      await expect(pageOf(room, 'Ada').getByTestId('spotlight-pick-status')).toHaveText(
+      await expect(ada.getByTestId('spotlight-pick-status')).toHaveText(
         'Grace is choosing consultants.',
       );
       await pickConsultants(grace, ['Ada', 'Cy', HOST]);
-      const ben = pageOf(room, 'Ben');
       await expect(ben.getByTestId('spotlight-chair')).toHaveCount(4);
       await expect(
         ben.locator('[data-testid="spotlight-chair"][data-client="true"]'),
       ).toContainText('Grace');
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('the keyboard alone assigns a client slot and picks consultants', async ({ browser }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser);
-    try {
-      await advanceAll(room, SELECT);
-      await card(room.page, 'Ada').press('Enter');
-      await slot(room.page, 1).press('Enter');
-      for (const seat of seated(room)) {
-        await expect(slot(seat.page, 1)).toContainText('Ada');
-      }
-
-      await advanceAll(room, PICK);
-      const ada = pageOf(room, 'Ada');
-      for (const name of ['Ben', 'Cy', 'Dot']) {
-        await invite(ada, name).press('Enter');
-        await expect(invite(ada, name)).toHaveAttribute('aria-pressed', 'true');
-      }
-      await expect(
-        ada.locator('[data-testid="spotlight-invite"][aria-pressed="true"]'),
-      ).toHaveCount(3);
-      await expect(pageOf(room, 'Grace').getByTestId('spotlight-chair')).toHaveCount(4);
     } finally {
       await room.close();
     }
@@ -360,33 +266,6 @@ test.describe('Wise Crowds in the browser (Phase 8)', () => {
       await fits();
       await advanceAll(room, CONSULT);
       await fits();
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('reduced motion: the client’s chair turns at once, with the highlight', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startWise(browser, { reducedMotion: 'reduce' });
-    try {
-      await advanceAll(room, SELECT);
-      await orderClients(room, ['Ada', 'Grace']);
-      await advanceAll(room, PICK);
-      await pickConsultants(pageOf(room, 'Ada'), ['Ben', 'Cy', 'Dot']);
-      await advanceAll(room, SHARE);
-      await advanceAll(room, CONSULT);
-
-      const flip = pageOf(room, 'Ada').locator(
-        '[data-testid="spotlight-chair"][data-client="true"] [data-testid="spotlight-chair-flip"]',
-      );
-      // Instant: the chair is already turned when the step shows, with no tween to wait out.
-      await expect
-        .poll(() => flip.evaluate((node) => (node as HTMLElement).style.transform), {
-          timeout: 300,
-        })
-        .toMatch(/rotateY\(180deg\)/);
     } finally {
       await room.close();
     }

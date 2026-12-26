@@ -5,7 +5,15 @@ import {
   type BrowserContextOptions,
   type Page,
 } from '@playwright/test';
-import { advanceTo, consoleClick, finishStructure, newRoom, writeNote, type Room } from './helpers';
+import {
+  advanceTo,
+  consoleClick,
+  finishStructure,
+  newRoom,
+  scrollWidth,
+  writeNote,
+  type Room,
+} from './helpers';
 
 /**
  * Troika Consulting, end to end (Phase 8; contract §4): a client's challenge sits on their seat,
@@ -79,110 +87,102 @@ async function clientIndex(room: Room, names: readonly string[]): Promise<number
   return [HOST, ...names].findIndex((name) => label.startsWith(name));
 }
 
-function scrollWidth(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth);
-}
-
 test.describe('Troika Consulting in the browser (Phase 8)', () => {
-  test('the client’s challenge sits on their seat for the consultants to see', async ({
+  test('the client presents, listens without seeing the ideas, keeps their takeaways out of every export, and hands over to the next client', async ({
     browser,
   }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     const room = await startGroup(browser, NAMES);
     try {
+      // The client's challenge sits on their seat for the consultants to see.
       await advanceAll(room, NAMES, PRESENT_1);
-      const seats = seated(room, NAMES);
-      const client = await clientIndex(room, NAMES);
-      const consultant = seats[(client + 1) % seats.length]!.page;
-      await expect(consultant.getByTestId('troika-challenge').locator('.note-text')).toHaveText(
-        challengeOf(seats[client]!.name),
-      );
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('in consult the client listens and never sees the consultants’ ideas', async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const room = await startGroup(browser, NAMES);
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
       const seats = seated(room, NAMES);
       const client = await clientIndex(room, NAMES);
       const clientPage = seats[client]!.page;
-      const [first, second] = seats.filter((_, index) => index !== client);
+      const consultants = seats.filter((_, index) => index !== client);
+      await expect(
+        consultants[0]!.page.getByTestId('troika-challenge').locator('.note-text'),
+      ).toHaveText(challengeOf(seats[client]!.name));
+
+      // In consult the client listens and never sees the consultants' ideas.
+      await advanceAll(room, NAMES, QUESTIONS_1);
+      await advanceAll(room, NAMES, CONSULT_1);
+      // Under reduced motion (the suite's default) the client's chair is already turned. The
+      // facilitator's page also draws the grid; the own table comes last in the surface.
+      const chair = clientPage
+        .locator('[data-testid="troika-chair"][data-client="true"]')
+        .last()
+        .getByTestId('troika-chair-flip');
+      await expect
+        .poll(() => chair.evaluate((node) => (node as HTMLElement).style.transform), {
+          timeout: 300,
+        })
+        .toMatch(/rotateY\(180deg\)/);
       await expect(clientPage.getByTestId('troika-listening')).toBeVisible();
       await expect(clientPage.getByTestId('troika-ideas')).toHaveCount(0);
-
-      await writeNote(first!.page, 'Name the two bottlenecks');
-      await expect(second!.page.getByTestId('troika-ideas')).toContainText(
+      await writeNote(consultants[0]!.page, 'Name the two bottlenecks');
+      await expect(consultants[1]!.page.getByTestId('troika-ideas')).toContainText(
         'Name the two bottlenecks',
+      );
+      // A consultant adds an idea with the keyboard alone.
+      const composer = consultants[1]!.page.getByTestId('troika-ideas').getByTestId('note-input');
+      await composer.focus();
+      await expect(composer).toBeFocused();
+      await consultants[1]!.page.keyboard.type('Pair the reviews');
+      await consultants[1]!.page.keyboard.press('Enter');
+      await expect(consultants[0]!.page.getByTestId('troika-ideas')).toContainText(
+        'Pair the reviews',
       );
       // The session surface, not the page: a facilitating host keeps the session export.
       await expect(
         clientPage.getByTestId('troika-seats').getByText('Name the two bottlenecks'),
       ).toHaveCount(0);
-    } finally {
-      await room.close();
-    }
-  });
+      // Takeaways are author-only: the console offers no release button for them.
+      await expect(
+        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
+      ).toHaveCount(0);
 
-  test('at the turn-back the client sees the ideas, and their takeaways stay theirs', async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const room = await startGroup(browser, NAMES);
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
-      const seats = seated(room, NAMES);
-      const client = await clientIndex(room, NAMES);
-      const clientPage = seats[client]!.page;
-      const consultants = seats.filter((_, index) => index !== client);
-      await writeNote(consultants[0]!.page, 'Pilot the review on one team');
-
+      // At the turn-back the client sees the ideas, and their takeaways stay theirs.
       await advanceAll(room, NAMES, TAKEAWAYS_1);
+      await expect(
+        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
+      ).toHaveCount(0);
       await expect(clientPage.getByTestId('troika-ideas')).toContainText(
-        'Pilot the review on one team',
+        'Name the two bottlenecks',
       );
       await clientPage
         .getByTestId('troika-takeaways')
         .getByTestId('note-input')
-        .fill('Keep the pilot small');
+        .fill('PRIVATE TAKEAWAY E2E');
       await clientPage.getByTestId('troika-takeaways').getByTestId('note-input').press('Enter');
       await expect(clientPage.getByTestId('troika-takeaways')).toContainText(
-        'Keep the pilot small',
+        'PRIVATE TAKEAWAY E2E',
       );
       for (const consultant of consultants) {
         await expect(consultant.page.getByTestId('troika-ideas')).toContainText(
-          'Pilot the review on one team',
+          'Name the two bottlenecks',
         );
-        await expect(consultant.page.getByText('Keep the pilot small')).toHaveCount(0);
+        await expect(consultant.page.getByText('PRIVATE TAKEAWAY E2E')).toHaveCount(0);
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('round 2 rotates the client to the next member of the group', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const room = await startGroup(browser, NAMES);
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      const first = await clientIndex(room, NAMES);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
-      await advanceAll(room, NAMES, TAKEAWAYS_1);
+      // Round 2 rotates the client to the next member of the group.
       await advanceAll(room, NAMES, PRESENT_2);
       const second = await clientIndex(room, NAMES);
-      expect(second).not.toBe(first);
-      const seats = seated(room, NAMES);
+      expect(second).not.toBe(client);
       await expect(seats[second]!.page.getByTestId('troika-challenge')).toHaveCount(1);
+
+      // Run to the end so everybody has an export: the client's takeaway stays theirs.
+      for (let guard = 0; guard < 40; guard += 1) {
+        if ((await room.page.getByTestId('finish-structure').count()) > 0) break;
+        await consoleClick(room.page, 'advance-step');
+      }
+      await expect(room.page.getByTestId('finish-structure')).toBeVisible();
+      await finishStructure(room.page);
+      const panel = consultants[0]!.page.getByTestId('session-export');
+      await expect(panel).toBeVisible({ timeout: 15_000 });
+      await panel.locator('details').locator('summary').click();
+      const text = (await panel.getByTestId('export-text').textContent()) ?? '';
+      expect(text).not.toContain('PRIVATE TAKEAWAY E2E');
     } finally {
       await room.close();
     }
@@ -204,76 +204,6 @@ test.describe('Troika Consulting in the browser (Phase 8)', () => {
     }
   });
 
-  test('a consultant adds an idea with the keyboard alone', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const room = await startGroup(browser, NAMES);
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
-      const seats = seated(room, NAMES);
-      const client = await clientIndex(room, NAMES);
-      const consultant = seats.find((_, index) => index !== client)!.page;
-      const composer = consultant.getByTestId('troika-ideas').getByTestId('note-input');
-      await composer.focus();
-      await expect(composer).toBeFocused();
-      await consultant.keyboard.type('Pair the reviews');
-      await consultant.keyboard.press('Enter');
-      await expect(consultant.getByTestId('troika-ideas')).toContainText('Pair the reviews');
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('a takeaway never appears in another person’s export and has no release button', async ({
-    browser,
-  }) => {
-    test.setTimeout(240_000);
-    const room = await startGroup(browser, NAMES);
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
-      // Takeaways are author-only: the console offers no release button for them.
-      await expect(
-        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
-      ).toHaveCount(0);
-      await advanceAll(room, NAMES, TAKEAWAYS_1);
-      await expect(
-        room.page.locator('[data-testid="facilitator-console"] [data-testid^="release-wall-"]'),
-      ).toHaveCount(0);
-      const seats = seated(room, NAMES);
-      const client = await clientIndex(room, NAMES);
-      const clientPage = seats[client]!.page;
-      await clientPage
-        .getByTestId('troika-takeaways')
-        .getByTestId('note-input')
-        .fill('PRIVATE TAKEAWAY E2E');
-      await clientPage.getByTestId('troika-takeaways').getByTestId('note-input').press('Enter');
-      await expect(clientPage.getByTestId('troika-takeaways')).toContainText(
-        'PRIVATE TAKEAWAY E2E',
-      );
-
-      // Run to the end so everybody has an export: the client's takeaway stays theirs.
-      for (let guard = 0; guard < 40; guard += 1) {
-        if ((await room.page.getByTestId('finish-structure').count()) > 0) break;
-        await consoleClick(room.page, 'advance-step');
-      }
-      await expect(room.page.getByTestId('finish-structure')).toBeVisible();
-      await finishStructure(room.page);
-      const other = seats.find((_, index) => index !== client)?.page;
-      if (!other) throw new Error('another person is needed for the export check');
-      const panel = other.getByTestId('session-export');
-      await expect(panel).toBeVisible({ timeout: 15_000 });
-      const details = panel.locator('details');
-      await details.locator('summary').click();
-      const text = (await panel.getByTestId('export-text').textContent()) ?? '';
-      expect(text).not.toContain('PRIVATE TAKEAWAY E2E');
-    } finally {
-      await room.close();
-    }
-  });
-
   test('a Troika board fits a 360px phone with no horizontal overflow', async ({ browser }) => {
     test.setTimeout(180_000);
     const room = await startGroup(browser, NAMES, { viewport: { width: 360, height: 720 } });
@@ -285,29 +215,6 @@ test.describe('Troika Consulting in the browser (Phase 8)', () => {
       for (const guest of room.guests) {
         expect(await scrollWidth(guest.page)).toBeLessThanOrEqual(360);
       }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('under reduced motion the client’s chair turns at once', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const room = await startGroup(browser, NAMES, { reducedMotion: 'reduce' });
-    try {
-      await advanceAll(room, NAMES, PRESENT_1);
-      await advanceAll(room, NAMES, QUESTIONS_1);
-      await advanceAll(room, NAMES, CONSULT_1);
-      const seats = seated(room, NAMES);
-      const client = await clientIndex(room, NAMES);
-      // The facilitator's page also draws the grid; the own table comes last in the surface.
-      const chair = seats[client]!.page.locator('[data-testid="troika-chair"][data-client="true"]')
-        .last()
-        .getByTestId('troika-chair-flip');
-      await expect
-        .poll(() => chair.evaluate((node) => (node as HTMLElement).style.transform), {
-          timeout: 300,
-        })
-        .toMatch(/rotateY\(180deg\)/);
     } finally {
       await room.close();
     }

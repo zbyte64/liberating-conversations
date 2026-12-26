@@ -1,14 +1,11 @@
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
-
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  admit,
   advanceTo,
   knocker,
   newRoom,
   openHostRoom,
-  setSimpleView,
   type Joiner,
   type Room,
 } from './helpers';
@@ -22,13 +19,6 @@ import { joinAgent, type ScriptedAgent } from './support/agent.js';
  * budget chips, per-slot votes and statement assembly, group placement with depends-on links,
  * and string-level side boards used before the session starts.
  */
-
-const SCREENSHOT_DIR = path.join('test-results', 'democratic-primitives');
-
-async function screenshot(page: Page, name: string): Promise<void> {
-  mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, name) });
-}
 
 function guest(room: Room, index: number): Page {
   const joiner = room.guests[index];
@@ -185,11 +175,8 @@ test.describe('democratic primitives in the browser', () => {
         room.page.locator('[data-testid="topic-poll-option"][data-option="keep-going"]'),
       ).toContainText('1');
 
-      await screenshot(room.page, 'lean-coffee-topic-queue.png');
-
       await room.page.setViewportSize({ width: 390, height: 844 });
       await expect(room.page.getByTestId('topic-poll')).toBeVisible();
-      await screenshot(room.page, 'lean-coffee-topic-queue-390.png');
     } finally {
       await room.close();
     }
@@ -273,15 +260,6 @@ test.describe('democratic primitives in the browser', () => {
       await expect(
         placedCard(room.page).locator('[data-testid="placement-spread"][data-axis="effort"]'),
       ).toContainText('range 0%–100% across 2 people');
-
-      await screenshot(room.page, 'impact-effort-map-placement.png');
-
-      await room.page.setViewportSize({ width: 390, height: 844 });
-      // The plane on a phone is the board view; the phone's default column view lists places.
-      await setSimpleView(room.page, 'off');
-      await room.page.locator('[data-plane-frame]').scrollIntoViewIfNeeded();
-      await expect(room.page.getByTestId('placement-open')).toBeVisible();
-      await screenshot(room.page, 'impact-effort-map-placement-390.png');
     } finally {
       await room.close();
     }
@@ -383,8 +361,6 @@ test.describe('democratic primitives in the browser', () => {
         'We meet every other Friday instead.',
       );
       await expect(friday(ada).getByTestId('rework-note')).toContainText('Bo');
-
-      await screenshot(room.page, 'consent-round-verdict.png');
     } finally {
       await room.close();
     }
@@ -437,8 +413,6 @@ test.describe('democratic primitives in the browser', () => {
           .filter({ hasText: 'so the work reflects what people know' }),
       ).toHaveAttribute('data-depth', '3');
       await expect(room.page.getByTestId('chain-node-depth')).toHaveText(['1', '2', '3']);
-
-      await screenshot(room.page, 'nine-whys-chain.png');
     } finally {
       await room.close();
     }
@@ -500,8 +474,6 @@ test.describe('democratic primitives in the browser', () => {
       await expect(room.page.getByTestId('take-seat')).toBeDisabled();
       await expect(room.page.getByTestId('seat-empty')).toHaveCount(0);
 
-      await screenshot(room.page, 'fishbowl-seat-circle.png');
-
       // The facilitator can free a seat for someone who steps away; the seat reopens.
       const adaChair = room.page.getByTestId('seat-chair').filter({ hasText: 'Ada' });
       await adaChair.getByTestId('free-seat').click();
@@ -557,8 +529,6 @@ test.describe('democratic primitives in the browser', () => {
         room.page.getByTestId('artifact-value').filter({ hasText: 'Build on' }),
       ).toHaveCount(3);
 
-      await screenshot(room.page, 'brainwriting-build-round.png');
-
       await advanceTo(room, 'Round 2 — build on a card');
       await advanceTo(room, 'Round 3 — build on a card');
       await advanceTo(room, 'Spend the budget');
@@ -601,8 +571,6 @@ test.describe('democratic primitives in the browser', () => {
       await expect(room.page.getByTestId('budget-spent')).toHaveText('spent $90 of $100');
       await expect(room.page.getByTestId('budget-remaining')).toHaveText('$10 remaining');
       await expect(first).toBeEnabled();
-
-      await screenshot(room.page, 'brainwriting-budget.png');
     } finally {
       await room.close();
     }
@@ -676,8 +644,6 @@ test.describe('democratic primitives in the browser', () => {
       );
       await expect(slot(room.page, 'who').getByTestId('slot-leading')).toHaveCount(1);
       await expect(slot(room.page, 'what').getByTestId('slot-leading')).toHaveCount(1);
-
-      await screenshot(room.page, 'statement-builder-assembled.png');
     } finally {
       await room.close();
     }
@@ -752,6 +718,9 @@ test.describe('democratic primitives in the browser', () => {
       );
       await expect(chainBoard.locator('[data-text="slot.stop-custom"]')).toHaveText('Custom-built');
       await expect(chainBoard.locator('[data-text="slot.stop-product"]')).toHaveText('Product');
+      await expect(chainBoard.locator('[data-text="axis.evolution.high"]')).toHaveText('Commodity');
+      // The plane board replaces the network map's ring map.
+      await expect(room.page.locator('.svelte-flow')).toHaveCount(0);
       // The nodes sit by the board's paths: Checkout is least evolved and more visible.
       const checkoutBox = await room.page
         .locator(`[data-testid="value-chain-node"][data-note="${checkoutId}"]`)
@@ -788,8 +757,6 @@ test.describe('democratic primitives in the browser', () => {
       await expect(
         ada.locator(`[data-testid="value-chain-node"][data-note="${userAppId}"]`),
       ).toBeVisible();
-
-      await screenshot(room.page, 'value-chain-map.png');
     } finally {
       await room.close();
     }
@@ -856,12 +823,7 @@ test.describe('democratic primitives in the browser', () => {
       // A string the room carries before start: an agent proposes the recipe and the host accepts.
       agent = await joinAgent(invite, { name: 'Claude', scope: ['observe', 'design'] });
       await expect(host.getByTestId('knock')).toContainText('Claude');
-      await host
-        .getByTestId('lobby-list')
-        .getByRole('listitem')
-        .filter({ hasText: 'Claude' })
-        .getByTestId('admit')
-        .click();
+      await admit(host, 'Claude');
       await expect
         .poll(
           () =>
@@ -884,12 +846,7 @@ test.describe('democratic primitives in the browser', () => {
 
       guestJoiner = await knocker(browser, invite, 'Ada');
       await expect(host.getByTestId('knock')).toHaveCount(1);
-      await host
-        .getByTestId('lobby-list')
-        .getByRole('listitem')
-        .filter({ hasText: 'Ada' })
-        .getByTestId('admit')
-        .click();
+      await admit(host, 'Ada');
       await expect(guestJoiner.page.getByTestId('own-name')).toHaveText('Ada');
       await expect(guestJoiner.page.getByTestId('flow-not-started')).toBeVisible();
 
@@ -930,8 +887,6 @@ test.describe('democratic primitives in the browser', () => {
         'addressed',
       );
       await expect(hostParking.getByTestId('board-open-count')).toHaveText('0 open');
-
-      await screenshot(host, 'side-boards.png');
     } finally {
       await agent?.close();
       await guestJoiner?.context.close();

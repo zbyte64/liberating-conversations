@@ -43,7 +43,9 @@ async function startDrawing(room: Room, guest: Room['guests'][number]): Promise<
 }
 
 test.describe('the drawing page (Drawing Together)', () => {
-  test('practice marks stay on the page and clear at the next step', async ({ browser }) => {
+  test('practice clears at the next step; strokes, dragged and keyed symbols land and undo; the second draft shows the first small', async ({
+    browser,
+  }) => {
     test.setTimeout(180_000);
     const room = await newRoom(browser, 'drawing-together', ['Ada']);
     const ada = room.guests[0];
@@ -57,21 +59,9 @@ test.describe('the drawing page (Drawing Together)', () => {
       await advanceTo(room, DRAFT_1);
       await expect(ada.page.getByTestId('practice-label')).toHaveCount(0);
       await expect(ada.page.getByTestId('ink-meter')).toHaveAttribute('aria-valuenow', '0');
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('a palette symbol dragged onto the draft and a stroke both land; Control+Z takes the last back', async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const room = await newRoom(browser, 'drawing-together', ['Ada']);
-    const ada = room.guests[0];
-    if (!ada) throw new Error('the drawing test needs one guest');
-    try {
-      await startDrawing(room, ada);
-      await advanceTo(room, DRAFT_1);
+      // A palette symbol dragged onto the draft and a stroke both land; Control+Z takes the
+      // last back.
       await sketch(ada.page);
       await expect.poll(() => ink(ada.page)).toBeGreaterThan(0);
       const afterStroke = await ink(ada.page);
@@ -89,24 +79,11 @@ test.describe('the drawing page (Drawing Together)', () => {
 
       await ada.page.keyboard.press('Control+z');
       await expect.poll(() => ink(ada.page)).toBe(afterStroke);
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the keyboard moves the cursor, stamps a digit’s symbol, and undoes it', async ({
-    browser,
-  }) => {
-    test.setTimeout(180_000);
-    const room = await newRoom(browser, 'drawing-together', ['Ada']);
-    const ada = room.guests[0];
-    if (!ada) throw new Error('the drawing test needs one guest');
-    try {
-      await startDrawing(room, ada);
-      await advanceTo(room, DRAFT_1);
+      // The keyboard moves the cursor, stamps a digit's symbol, and undoes it.
       await ada.page.getByTestId('drawing-art').focus();
       await ada.page.keyboard.press('3');
-      await expect.poll(() => ink(ada.page)).toBeGreaterThan(0);
+      await expect.poll(() => ink(ada.page)).toBeGreaterThan(afterStroke);
       const afterFirst = await ink(ada.page);
 
       await ada.page.keyboard.press('ArrowRight');
@@ -116,22 +93,8 @@ test.describe('the drawing page (Drawing Together)', () => {
 
       await ada.page.keyboard.press('Control+z');
       await expect.poll(() => ink(ada.page)).toBe(afterFirst);
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the second draft shows the first one small beside it', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const room = await newRoom(browser, 'drawing-together', ['Ada']);
-    const ada = room.guests[0];
-    if (!ada) throw new Error('the drawing test needs one guest');
-    try {
-      await startDrawing(room, ada);
-      await advanceTo(room, DRAFT_1);
-      await sketch(ada.page);
-      await expect.poll(() => ink(ada.page)).toBeGreaterThan(0);
-
+      // The second draft shows the first one small beside it.
       await advanceTo(room, DRAFT_2);
       const prior = ada.page.getByTestId('prior-draft');
       await expect(prior).toBeVisible();

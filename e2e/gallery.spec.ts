@@ -99,17 +99,29 @@ test.describe('design review gallery', () => {
 });
 
 /**
- * The fold check: on a desktop participant screen, the control a participant uses to take part
- * (the first visible `[data-participate]`, `note-input` or `artifact-input`) must be fully
- * inside the viewport and uncovered with the board scrolled to the top. Read-only steps (no such
- * control) are skipped. Every structure step and round is checked at 1440×900 (the gallery's
- * desktop) and 1280×800, and the test fails once at the end with every violation listed.
+ * The fold check: on a participant screen, the control a participant uses to take part (the
+ * first visible `[data-participate]`, `note-input` or `artifact-input`) must be fully inside the
+ * viewport and uncovered with the board scrolled to the top. Read-only steps (no such control)
+ * are skipped. Every structure step and round is checked on desktop at 1440×900 (the gallery's
+ * desktop) and 1280×800, on tablet at 820×1180 and on phone at 390×844, and the test fails once
+ * at the end with every violation listed, with checked/skipped/violation counts per viewport.
+ *
+ * Phone rule: a phone stacks a board into one long column, so controls repeated down a list or
+ * a diagram are reached by scrolling. There the screen passes when either the first control or
+ * the participant's own writing field (the first visible control that is a `textarea`, a text
+ * `input`, `note-input` or `artifact-input`) is above the fold: one way to take part is in reach
+ * and the rest of the column scrolls. With neither in view the first control is reported.
  */
 const PARTICIPATE_SELECTOR =
   '[data-participate], [data-testid="note-input"], [data-testid="artifact-input"]';
+/** The writing fields among the controls: on a phone the first of these is the first action. */
+const WRITING_SELECTOR =
+  'textarea, input:is(:not([type]), [type="text"]), [data-testid="note-input"], [data-testid="artifact-input"]';
 const FOLD_VIEWPORTS = [
-  { width: 1440, height: 900 },
-  { width: 1280, height: 800 },
+  { device: 'desktop', width: 1440, height: 900 },
+  { device: 'desktop', width: 1280, height: 800 },
+  { device: 'tablet', width: 820, height: 1180 },
+  { device: 'phone', width: 390, height: 844 },
 ] as const;
 
 interface FoldViolation {
@@ -138,114 +150,163 @@ const FOLD_ONLY = new Set(
     .filter((id) => id !== ''),
 );
 
+/** `FOLD_DEVICES=phone,tablet` limits the fold check to those devices' viewports. */
+const FOLD_DEVICES = new Set(
+  (process.env['FOLD_DEVICES'] ?? '')
+    .split(',')
+    .map((device) => device.trim())
+    .filter((device) => device !== ''),
+);
+
 test.describe('fold check', () => {
-  test('desktop participants can take part without scrolling', async ({ page }, testInfo) => {
+  test('participants can take part without scrolling', async ({ page }, testInfo) => {
     const structures =
       FOLD_ONLY.size === 0 ? STRUCTURES : STRUCTURES.filter(({ id }) => FOLD_ONLY.has(id));
     const unknown = [...FOLD_ONLY].filter((id) => !STRUCTURES.some((entry) => entry.id === id));
     expect(unknown, `FOLD_ONLY names unknown structures`).toEqual([]);
+    const viewports =
+      FOLD_DEVICES.size === 0
+        ? FOLD_VIEWPORTS
+        : FOLD_VIEWPORTS.filter(({ device }) => FOLD_DEVICES.has(device));
+    expect(viewports.length, `FOLD_DEVICES names no known device`).toBeGreaterThan(0);
     const screens = structures.flatMap((structure) => {
       const example = findStructureExample(structure.id);
       if (example === undefined) return [];
       return runExample(example).map(
-        (frame) => `${structure.id}/${frame.stepIndex}.${frame.round}/participant-desktop-light`,
+        (frame) => `${structure.id}/${frame.stepIndex}.${frame.round}`,
       );
     });
-    test.setTimeout(60_000 + screens.length * FOLD_VIEWPORTS.length * 8_000);
+    test.setTimeout(60_000 + screens.length * viewports.length * 8_000);
 
     const violations: FoldViolation[] = [];
-    let checked = 0;
     const skipped: string[] = [];
-    for (const viewport of FOLD_VIEWPORTS) {
-      await page.setViewportSize(viewport);
-      for (const screenId of screens) {
+    const counts: Record<string, { checked: number; skipped: number; violations: number }> = {};
+    for (const viewport of viewports) {
+      const size = `${viewport.width}×${viewport.height}`;
+      const count = (counts[`${viewport.device} ${size}`] = {
+        checked: 0,
+        skipped: 0,
+        violations: 0,
+      });
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      for (const frameId of screens) {
+        const screenId = `${frameId}/participant-${viewport.device}-light`;
         await page.goto(`/gallery/frame/${screenId}`);
         await expect(page.locator('html')).toHaveAttribute('data-gallery-ready', '', {
           timeout: 30_000,
         });
-        const probe = await page.evaluate(async (selector): Promise<FoldProbe> => {
-          window.scrollTo(0, 0);
-          for (const board of document.querySelectorAll('.stage-board')) board.scrollTop = 0;
-          const painted = Promise.withResolvers<void>();
-          requestAnimationFrame(() => painted.resolve());
-          await painted.promise;
+        const probe = await page.evaluate(
+          async ({ selector, writing, orWriting }): Promise<FoldProbe> => {
+            window.scrollTo(0, 0);
+            for (const board of document.querySelectorAll('.stage-board')) board.scrollTop = 0;
+            const painted = Promise.withResolvers<void>();
+            requestAnimationFrame(() => painted.resolve());
+            await painted.promise;
 
-          const control = [...document.querySelectorAll<HTMLElement>(selector)].find((element) => {
-            const box = element.getBoundingClientRect();
-            return (
-              box.width > 0 &&
-              box.height > 0 &&
-              element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+            const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter(
+              (element) => {
+                const box = element.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  box.height > 0 &&
+                  element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+                );
+              },
             );
-          });
-          if (control === undefined) return { kind: 'none' };
+            const first = controls[0];
+            if (first === undefined) return { kind: 'none' };
 
-          const describe = (element: Element): string => {
-            const testId = element.getAttribute('data-testid');
-            const participate = element.getAttribute('data-participate');
-            const classes = [...element.classList]
-              .filter((name) => !name.startsWith('svelte-'))
-              .slice(0, 2);
-            return [
-              element.tagName.toLowerCase(),
-              testId === null ? '' : `[data-testid="${testId}"]`,
-              participate === null ? '' : `[data-participate="${participate}"]`,
-              classes.length === 0 ? '' : `.${classes.join('.')}`,
-            ].join('');
-          };
+            const describe = (element: Element): string => {
+              const testId = element.getAttribute('data-testid');
+              const participate = element.getAttribute('data-participate');
+              const classes = [...element.classList]
+                .filter((name) => !name.startsWith('svelte-'))
+                .slice(0, 2);
+              return [
+                element.tagName.toLowerCase(),
+                testId === null ? '' : `[data-testid="${testId}"]`,
+                participate === null ? '' : `[data-participate="${participate}"]`,
+                classes.length === 0 ? '' : `.${classes.join('.')}`,
+              ].join('');
+            };
 
-          const box = control.getBoundingClientRect();
-          const tolerance = 0.5;
-          const outside =
-            box.left < -tolerance ||
-            box.top < -tolerance ||
-            box.right > window.innerWidth + tolerance ||
-            box.bottom > window.innerHeight + tolerance;
-          // Sample the centre and four corners (inset past rounded borders) inside the viewport.
-          const inset = Math.min(6, box.width / 4, box.height / 4);
-          const xs = [box.left + inset, box.left + box.width / 2, box.right - inset];
-          const ys = [box.top + inset, box.top + box.height / 2, box.bottom - inset];
-          const points = [
-            [xs[1], ys[1]],
-            [xs[0], ys[0]],
-            [xs[2], ys[0]],
-            [xs[0], ys[2]],
-            [xs[2], ys[2]],
-          ] as const;
-          const covered = new Set<string>();
-          for (const [x, y] of points) {
-            if (x === undefined || y === undefined) continue;
-            if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
-            const hit = document.elementFromPoint(x, y);
-            if (hit !== null && !control.contains(hit)) covered.add(describe(hit));
-          }
-          return {
-            kind: 'control',
-            control: describe(control),
-            rect: {
-              x: Math.round(box.left),
-              y: Math.round(box.top),
-              width: Math.round(box.width),
-              height: Math.round(box.height),
-            },
-            outside,
-            covered: [...covered],
-          };
-        }, PARTICIPATE_SELECTOR);
+            const check = (control: HTMLElement): FoldProbe & { kind: 'control' } => {
+              const box = control.getBoundingClientRect();
+              const tolerance = 0.5;
+              const outside =
+                box.left < -tolerance ||
+                box.top < -tolerance ||
+                box.right > window.innerWidth + tolerance ||
+                box.bottom > window.innerHeight + tolerance;
+              // Sample the centre and four corners (inset past rounded borders) inside the viewport.
+              // Hit testing follows border-radius, so a pill's corners sit inside its curve.
+              const radius = Math.min(
+                parseFloat(getComputedStyle(control).borderTopLeftRadius) || 0,
+                box.width / 2,
+                box.height / 2,
+              );
+              const inset = Math.min(Math.max(6, radius * 0.3 + 1), box.width / 4, box.height / 4);
+              const xs = [box.left + inset, box.left + box.width / 2, box.right - inset];
+              const ys = [box.top + inset, box.top + box.height / 2, box.bottom - inset];
+              const points = [
+                [xs[1], ys[1]],
+                [xs[0], ys[0]],
+                [xs[2], ys[0]],
+                [xs[0], ys[2]],
+                [xs[2], ys[2]],
+              ] as const;
+              const covered = new Set<string>();
+              for (const [x, y] of points) {
+                if (x === undefined || y === undefined) continue;
+                if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+                const hit = document.elementFromPoint(x, y);
+                if (hit !== null && !control.contains(hit)) covered.add(describe(hit));
+              }
+              return {
+                kind: 'control',
+                control: describe(control),
+                rect: {
+                  x: Math.round(box.left),
+                  y: Math.round(box.top),
+                  width: Math.round(box.width),
+                  height: Math.round(box.height),
+                },
+                outside,
+                covered: [...covered],
+              };
+            };
+
+            const firstProbe = check(first);
+            if (!orWriting || (!firstProbe.outside && firstProbe.covered.length === 0)) {
+              return firstProbe;
+            }
+            const field = controls.find((element) => element.matches(writing));
+            if (field === undefined || field === first) return firstProbe;
+            const fieldProbe = check(field);
+            return !fieldProbe.outside && fieldProbe.covered.length === 0 ? fieldProbe : firstProbe;
+          },
+          {
+            selector: PARTICIPATE_SELECTOR,
+            writing: WRITING_SELECTOR,
+            orWriting: viewport.device === 'phone',
+          },
+        );
 
         if (probe.kind === 'none') {
-          skipped.push(`${screenId} @ ${viewport.width}×${viewport.height}`);
+          skipped.push(`${screenId} @ ${size}`);
+          count.skipped += 1;
           continue;
         }
-        checked += 1;
+        count.checked += 1;
         const problems = [
           ...(probe.outside ? ['not fully inside the viewport'] : []),
           ...(probe.covered.length > 0 ? [`covered by ${probe.covered.join(', ')}`] : []),
         ];
         if (problems.length === 0) continue;
+        count.violations += 1;
         violations.push({
           screenId,
-          viewport: `${viewport.width}×${viewport.height}`,
+          viewport: size,
           control: probe.control,
           rect: probe.rect,
           problem: problems.join('; '),
@@ -263,7 +324,8 @@ test.describe('fold check', () => {
       .join('\n');
     // On disk as well as attached, so a rerun's report can be read without the HTML reporter.
     const reportPath = testInfo.outputPath('fold-violations.json');
-    writeFileSync(reportPath, JSON.stringify({ checked, skipped, violations }, null, 2));
+    const checked = Object.values(counts).reduce((sum, count) => sum + count.checked, 0);
+    writeFileSync(reportPath, JSON.stringify({ counts, checked, skipped, violations }, null, 2));
     await testInfo.attach('fold-violations.json', {
       path: reportPath,
       contentType: 'application/json',
@@ -271,7 +333,8 @@ test.describe('fold check', () => {
     expect(
       violations,
       `${violations.length} fold violation(s) across ${checked} checked screens ` +
-        `(${skipped.length} read-only skipped; report at ${reportPath}):\n${report}`,
+        `(${skipped.length} read-only skipped; report at ${reportPath}):\n` +
+        `${JSON.stringify(counts)}\n${report}`,
     ).toEqual([]);
   });
 });

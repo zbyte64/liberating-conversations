@@ -88,27 +88,112 @@ async function leaveFeedback(page: Page, text: string): Promise<void> {
   await MAP(page).getByTestId('feedback-save').click();
 }
 
-/** Run rounds `from` to `last`, each to its feedback step. */
-async function runRounds(room: Room, from: number, last: number): Promise<void> {
-  for (let round = from; round <= last; round += 1) {
-    await advance(room, present(round));
-    await advance(room, feedback(round));
-  }
-}
-
 test.describe('Shift & Share on the station map', () => {
   // Seven seats and eight steps: admitting six guests and advancing a round take far longer
   // than the default 30s under a loaded suite (the sibling multi-seat specs set the same).
   test.describe.configure({ timeout: 120_000 });
 
-  test('presenters write station cards and the others see them appear', async ({ browser }) => {
+  test('stations appear for everyone, audience groups rotate between them with feedback that reaches each presenter, and the plenary folds it in', async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
     const room = await startRoom(browser);
     try {
-      const grace = audience(room)[0] as Page;
+      // Presenters write station cards and the others see them appear.
+      const [grace, cy, ...rest] = audience(room) as [Page, Page, ...Page[]];
       const cards = MAP(grace).getByTestId('station-setup-card');
       await expect(cards).toHaveCount(2);
       await expect(cards.nth(0)).toContainText(PRESENTER_TOPICS[0] as string);
       await expect(cards.nth(1)).toContainText(PRESENTER_TOPICS[1] as string);
+
+      // Round 1 seats each audience group at a different station with the presenter.
+      await advance(room, present(1));
+      const audiencePages = audience(room);
+      const stations = await Promise.all(audiencePages.map((page) => stationOf(page)));
+      expect(new Set(stations).size).toBe(2);
+      for (const [index, page] of audiencePages.entries()) {
+        const station = stations[index] as string;
+        await expect(MAP(page).getByTestId('station-card')).toHaveAttribute('data-note', station);
+        await expect(MAP(page).getByTestId('station-listen')).toContainText("You're listening at");
+      }
+      for (const page of presenters(room)) {
+        await expect(MAP(page).getByTestId('station-presenter-line')).toContainText(
+          "You're presenting to",
+        );
+      }
+
+      // Feedback hangs on the station card and the presenter sees it.
+      await advance(room, feedback(1));
+      const before = await stationOf(grace);
+      await expect(MAP(grace).getByTestId('station-next')).toContainText(
+        'Next round you rotate to',
+      );
+      await leaveFeedback(grace, 'Name the metric first');
+      const presenter = await presenterAt(room, before);
+      await expect(MAP(presenter).getByTestId('feedback-slip')).toHaveCount(1);
+      await expect(MAP(presenter).getByTestId('feedback-slip')).toContainText(
+        'Name the metric first',
+      );
+      await expect(MAP(presenter).getByTestId('station-slips')).toContainText(
+        'Name the metric first',
+      );
+
+      // Keyboard-only feedback reaches the presenter.
+      await MAP(cy).getByTestId('feedback-add').focus();
+      await cy.keyboard.press('Enter');
+      await MAP(cy).getByTestId('feedback-input').focus();
+      await cy.keyboard.type('Keyboard only');
+      await MAP(cy).getByTestId('feedback-save').focus();
+      await cy.keyboard.press('Enter');
+      await expect(
+        MAP(await presenterAt(room, await stationOf(cy)))
+          .getByTestId('feedback-slip')
+          .filter({ hasText: 'Keyboard only' }),
+      ).toHaveCount(1);
+      for (const page of rest) await leaveFeedback(page, 'Thank you for showing this');
+
+      // Round 2 moves each audience group to the other station, at once and with a highlight
+      // (reduced motion is the suite's default), and the presenter keeps round-1 feedback.
+      await grace.evaluate(() => {
+        (window as Window & { __flashed?: boolean }).__flashed = false;
+        new MutationObserver((records) => {
+          for (const record of records) {
+            if (record.target instanceof HTMLElement && record.target.hasAttribute('data-flash')) {
+              (window as Window & { __flashed?: boolean }).__flashed = true;
+            }
+          }
+        }).observe(document.body, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-flash'],
+        });
+      });
+      await advance(room, present(2));
+      expect(await stationOf(grace)).not.toBe(before);
+      await expect
+        .poll(() =>
+          grace.evaluate(() => (window as Window & { __flashed?: boolean }).__flashed === true),
+        )
+        .toBe(true);
+      await expect(
+        MAP(presenter).getByTestId('feedback-slip').filter({ hasText: 'Name the metric first' }),
+      ).toHaveCount(1);
+
+      // The plenary shows both stations with their feedback.
+      await advance(room, feedback(2));
+      await advance(room, PLENARY);
+      const plenary = MAP(room.page).getByTestId('plenary-station');
+      await expect(plenary).toHaveCount(2);
+      for (let index = 0; index < 2; index += 1) {
+        const station = plenary.nth(index);
+        await expect(station.getByTestId('plenary-feedback-count')).toContainText('feedback');
+        await station.getByTestId('plenary-feedback-count').click();
+        await expect(station.getByTestId('feedback-slip').first()).toBeVisible();
+      }
+      const ada = presenters(room)[0] as Page;
+      await MAP(ada).getByTestId('inspired-input').fill('The shared checklist');
+      await MAP(ada).getByTestId('inspired-save').click();
+      await expect(MAP(grace).getByTestId('inspired-entry')).toContainText('The shared checklist');
     } finally {
       await room.close();
     }
@@ -171,132 +256,6 @@ test.describe('Shift & Share on the station map', () => {
     }
   });
 
-  test('round 1 seats each audience group at a different station with the presenter', async ({
-    browser,
-  }) => {
-    const room = await startRoom(browser);
-    try {
-      await advance(room, present(1));
-      const audiencePages = audience(room);
-      const stations = await Promise.all(audiencePages.map((page) => stationOf(page)));
-      expect(new Set(stations).size).toBe(2);
-      for (const [index, page] of audiencePages.entries()) {
-        const station = stations[index] as string;
-        await expect(MAP(page).getByTestId('station-card')).toHaveAttribute('data-note', station);
-        await expect(MAP(page).getByTestId('station-listen')).toContainText("You're listening at");
-      }
-      for (const page of presenters(room)) {
-        await expect(MAP(page).getByTestId('station-presenter-line')).toContainText(
-          "You're presenting to",
-        );
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('feedback hangs on the station card and the presenter sees it', async ({ browser }) => {
-    const room = await startRoom(browser);
-    try {
-      await advance(room, present(1));
-      await advance(room, feedback(1));
-      const grace = audience(room)[0] as Page;
-      const station = await stationOf(grace);
-      await expect(MAP(grace).getByTestId('station-next')).toContainText(
-        'Next round you rotate to',
-      );
-      await leaveFeedback(grace, 'Name the metric first');
-
-      const presenter = await presenterAt(room, station);
-      const slip = MAP(presenter).getByTestId('feedback-slip');
-      await expect(slip).toHaveCount(1);
-      await expect(slip).toContainText('Name the metric first');
-      await expect(MAP(presenter).getByTestId('station-slips')).toContainText(
-        'Name the metric first',
-      );
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('round 2 moves each audience group to the other station, and the presenter keeps round-1 feedback', async ({
-    browser,
-  }) => {
-    const room = await startRoom(browser);
-    try {
-      await advance(room, present(1));
-      await advance(room, feedback(1));
-      const grace = audience(room)[0] as Page;
-      const before = await stationOf(grace);
-      await leaveFeedback(grace, 'Keep the demo short');
-
-      await advance(room, present(2));
-      const after = await stationOf(grace);
-      expect(after).not.toBe(before);
-
-      const presenter = await presenterAt(room, before);
-      await expect(MAP(presenter).getByTestId('feedback-slip')).toContainText(
-        'Keep the demo short',
-      );
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('the plenary shows both stations with their feedback', async ({ browser }) => {
-    test.setTimeout(180_000);
-    const room = await startRoom(browser);
-    try {
-      await advance(room, present(1));
-      await advance(room, feedback(1));
-      for (const page of audience(room)) {
-        await leaveFeedback(page, 'Thank you for showing this');
-      }
-      await runRounds(room, 2, 2);
-      await advance(room, PLENARY);
-
-      const stations = MAP(room.page).getByTestId('plenary-station');
-      await expect(stations).toHaveCount(2);
-      for (let index = 0; index < 2; index += 1) {
-        const station = stations.nth(index);
-        await expect(station.getByTestId('plenary-feedback-count')).toContainText('feedback');
-        await station.getByTestId('plenary-feedback-count').click();
-        await expect(station.getByTestId('feedback-slip').first()).toBeVisible();
-      }
-
-      const ada = presenters(room)[0] as Page;
-      await MAP(ada).getByTestId('inspired-input').fill('The shared checklist');
-      await MAP(ada).getByTestId('inspired-save').click();
-      await expect(MAP(audience(room)[0] as Page).getByTestId('inspired-entry')).toContainText(
-        'The shared checklist',
-      );
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('keyboard-only feedback reaches the presenter', async ({ browser }) => {
-    const room = await startRoom(browser);
-    try {
-      await advance(room, present(1));
-      await advance(room, feedback(1));
-      const grace = audience(room)[0] as Page;
-      const station = await stationOf(grace);
-
-      await MAP(grace).getByTestId('feedback-add').focus();
-      await grace.keyboard.press('Enter');
-      await MAP(grace).getByTestId('feedback-input').focus();
-      await grace.keyboard.type('Keyboard only');
-      await MAP(grace).getByTestId('feedback-save').focus();
-      await grace.keyboard.press('Enter');
-
-      const presenter = await presenterAt(room, station);
-      await expect(MAP(presenter).getByTestId('feedback-slip')).toContainText('Keyboard only');
-    } finally {
-      await room.close();
-    }
-  });
-
   test('a 360px phone has no horizontal overflow (guests)', async ({ browser }) => {
     const room = await startRoom(browser, { viewport: { width: 360, height: 720 } });
     try {
@@ -314,41 +273,6 @@ test.describe('Shift & Share on the station map', () => {
         await expect(MAP(page)).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
       }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('reduced motion moves the marker at once and highlights it', async ({ browser }) => {
-    const room = await startRoom(browser, { reducedMotion: 'reduce' });
-    try {
-      await advance(room, present(1));
-      await advance(room, feedback(1));
-      const grace = audience(room)[0] as Page;
-      const before = await stationOf(grace);
-
-      await grace.evaluate(() => {
-        (window as Window & { __flashed?: boolean }).__flashed = false;
-        new MutationObserver((records) => {
-          for (const record of records) {
-            if (record.target instanceof HTMLElement && record.target.hasAttribute('data-flash')) {
-              (window as Window & { __flashed?: boolean }).__flashed = true;
-            }
-          }
-        }).observe(document.body, {
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['data-flash'],
-        });
-      });
-
-      await advance(room, present(2));
-      expect(await stationOf(grace)).not.toBe(before);
-      await expect
-        .poll(() =>
-          grace.evaluate(() => (window as Window & { __flashed?: boolean }).__flashed === true),
-        )
-        .toBe(true);
     } finally {
       await room.close();
     }

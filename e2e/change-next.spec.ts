@@ -1,7 +1,5 @@
-import { mkdirSync } from 'node:fs';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { consoleClick, knocker, openHostRoom } from './helpers';
+import { admit, consoleClick, knocker, openHostRoom } from './helpers';
 
 /**
  * A facilitator changes the next structure while the summary screen is up. The host builds the
@@ -15,8 +13,6 @@ test.describe('changing the next structure from the summary screen', () => {
     page: hostPage,
   }) => {
     test.setTimeout(180_000);
-    const shots = path.resolve('test-results/change-next');
-    mkdirSync(shots, { recursive: true });
 
     // Build the three-structure Retrospective string on the room's board before Start.
     await openHostRoom(hostPage);
@@ -27,12 +23,7 @@ test.describe('changing the next structure from the summary screen', () => {
     const guest = await knocker(browser, invite, 'Ada');
     try {
       await expect(hostPage.getByTestId('knock')).toHaveCount(1);
-      await hostPage
-        .getByTestId('lobby-list')
-        .getByRole('listitem')
-        .filter({ hasText: 'Ada' })
-        .getByTestId('admit')
-        .click();
+      await admit(hostPage, 'Ada');
       await expect(guest.page.getByTestId('own-name')).toHaveText('Ada');
 
       // Start on the built string and finish What, So What, Now What? from the expanded console.
@@ -59,18 +50,16 @@ test.describe('changing the next structure from the summary screen', () => {
         hostPage.locator('[data-testid="change-next-option"][data-structure-id="lean-coffee"]'),
       ).toHaveCount(0);
       await expect(hostPage.getByTestId('change-next-option').first()).toBeFocused();
-      await hostPage.screenshot({ path: path.join(shots, 'picker-desktop.png') });
 
       // Escape closes the picker and returns focus to its trigger.
       await hostPage.keyboard.press('Escape');
       await expect(hostPage.getByTestId('change-next-picker')).toHaveCount(0);
       await expect(hostPage.getByTestId('change-next')).toBeFocused();
 
-      // Open it at a phone's size, capture the layout, then Cancel closes it and returns focus.
+      // Open it at a phone's size, then Cancel closes it and returns focus.
       await hostPage.setViewportSize({ width: 390, height: 844 });
       await hostPage.getByTestId('change-next').click();
       await expect(hostPage.getByTestId('change-next-picker')).toBeVisible();
-      await hostPage.screenshot({ path: path.join(shots, 'picker-phone.png') });
       await hostPage.getByTestId('change-next-cancel').click();
       await expect(hostPage.getByTestId('change-next-picker')).toHaveCount(0);
       await expect(hostPage.getByTestId('change-next')).toBeFocused();

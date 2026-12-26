@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, newRoom, scrollWidth, type Room } from './helpers';
 
 /**
  * 25/10 Crowdsourcing, end to end (catalog Phase 8): the challenge is pinned, ideas are written
@@ -44,11 +44,6 @@ function seatsOf(room: Room): Seat[] {
   ];
 }
 
-/** The page's horizontal extent, for the 360px assertion. */
-async function scrollWidth(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth);
-}
-
 /** Start the session, pin the challenge, and have every seat write one idea in private. */
 async function ideate(room: Room, seats: readonly Seat[]): Promise<void> {
   await room.page.getByTestId('start-session').click();
@@ -86,116 +81,85 @@ async function rateRound(
   return shown;
 }
 
-/** Run all five rating rounds and return every card each seat was handed, in order. */
-async function rateAllRounds(room: Room, seats: readonly Seat[]): Promise<Map<string, string[]>> {
-  const handed = new Map<string, string[]>(seats.map((seat) => [seat.name, []]));
-  for (let round = 1; round <= 5; round += 1) {
-    const shown = await rateRound(room, seats, round);
-    for (const [name, text] of shown) handed.get(name)?.push(text);
-  }
-  return handed;
-}
-
-/** The facilitator moves to the countdown step; the held ratings are released by the button. */
-async function reachCountdown(room: Room): Promise<void> {
-  await advanceTo(room, 'Countdown');
-}
-
 test.describe('25/10 Crowdsourcing in the browser', () => {
-  test('the challenge is pinned above the cards', async ({ browser }) => {
-    test.setTimeout(240_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      for (const seat of seats) {
-        await expect(seat.page.getByTestId('mill-challenge-banner')).toContainText(CHALLENGE);
-      }
-      await advanceTo(room, 'Round 1 of 5');
-      for (const seat of seats) {
-        await expect(seat.page.getByTestId('mill-challenge-banner')).toContainText(CHALLENGE);
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('each person writes an idea privately', async ({ browser }) => {
-    test.setTimeout(240_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      for (const seat of seats) {
-        await expect(seat.page.getByTestId('mill-idea')).toHaveCount(1);
-        await expect(seat.page.getByTestId('mill-idea').locator('.note-text')).toHaveText(
-          seat.idea,
-        );
-        for (const other of seats) {
-          if (other === seat) continue;
-          await expect(seat.page.getByTestId('mill-card-text')).toHaveCount(0);
-          await expect(seat.page.getByTestId('card-mill')).not.toContainText(other.idea);
-        }
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('in round 1 each sees a stranger card, without an author, and rates it', async ({
+  test('ideas written privately under the pinned challenge go blind to strangers for five rounds, stay hidden, and the countdown ranks them', async ({
     browser,
   }) => {
-    test.setTimeout(240_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      const shown = await rateRound(room, seats, 1);
-      for (const seat of seats) {
-        const card = shown.get(seat.name) ?? '';
-        const strangers = seats.filter((other) => other !== seat).map((other) => other.idea);
-        expect(strangers, `${seat.name} is handed a stranger's idea`).toContain(card);
-        expect(card, `${seat.name} is not handed their own idea`).not.toBe(seat.idea);
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('across rounds one to five nobody is handed the same card twice', async ({ browser }) => {
     test.setTimeout(300_000);
     const room = await newRoom(browser, STRUCTURE, GUESTS);
     try {
       const seats = seatsOf(room);
       await ideate(room, seats);
-      const handed = await rateAllRounds(room, seats);
+
+      // The challenge is pinned above the cards, and each person writes an idea privately.
+      for (const seat of seats) {
+        await expect(seat.page.getByTestId('mill-challenge-banner')).toContainText(CHALLENGE);
+        await expect(seat.page.getByTestId('mill-idea')).toHaveCount(1);
+        await expect(seat.page.getByTestId('mill-idea').locator('.note-text')).toHaveText(
+          seat.idea,
+        );
+        await expect(seat.page.getByTestId('mill-card-text')).toHaveCount(0);
+        for (const other of seats) {
+          if (other === seat) continue;
+          await expect(seat.page.getByTestId('card-mill')).not.toContainText(other.idea);
+        }
+      }
+
+      const handed = new Map<string, string[]>(seats.map((seat) => [seat.name, []]));
+      for (let round = 1; round <= 5; round += 1) {
+        const shown = await rateRound(room, seats, round);
+        for (const [name, text] of shown) handed.get(name)?.push(text);
+        if (round === 1) {
+          // Round 1: the challenge stays pinned, and each sees a stranger's card without an author.
+          for (const seat of seats) {
+            await expect(seat.page.getByTestId('mill-challenge-banner')).toContainText(CHALLENGE);
+            const card = shown.get(seat.name) ?? '';
+            const strangers = seats.filter((other) => other !== seat).map((other) => other.idea);
+            expect(strangers, `${seat.name} is handed a stranger's idea`).toContain(card);
+            expect(card, `${seat.name} is not handed their own idea`).not.toBe(seat.idea);
+          }
+          // Keys 1 to 5 rate the routed card, and a second key changes the rating.
+          const ada = room.guests[0];
+          if (!ada) throw new Error('the keyboard check needs a guest');
+          await ada.page.keyboard.press('4');
+          await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          await expect(ada.page.getByTestId('mill-rated')).toHaveText(
+            'Rated 4. The card moves on when the round ends.',
+          );
+          await ada.page.keyboard.press('2');
+          await expect(ada.page.getByTestId('mill-score-2')).toHaveAttribute(
+            'aria-pressed',
+            'true',
+          );
+          await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute(
+            'aria-pressed',
+            'false',
+          );
+          await expect(ada.page.getByTestId('mill-rated')).toHaveText(
+            'Rated 2. The card moves on when the round ends.',
+          );
+        }
+        if (round === 2) {
+          // Ratings stay hidden until the countdown.
+          for (const seat of seats) {
+            await expect(seat.page.getByTestId('mill-total')).toHaveCount(0);
+            await expect(seat.page.getByTestId('mill-result')).toHaveCount(0);
+          }
+        }
+      }
+      // Across rounds one to five nobody is handed the same card twice, nor their own.
       for (const seat of seats) {
         const cards = handed.get(seat.name) ?? [];
         expect(cards).toHaveLength(5);
         expect(new Set(cards).size, `${seat.name} is handed five different cards`).toBe(5);
         expect(cards, `${seat.name} is never handed their own card`).not.toContain(seat.idea);
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('ratings stay hidden until the countdown', async ({ browser }) => {
-    test.setTimeout(300_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      await rateRound(room, seats, 1);
-      await rateRound(room, seats, 2);
-      for (const seat of seats) {
-        await expect(seat.page.getByTestId('mill-total')).toHaveCount(0);
-        await expect(seat.page.getByTestId('mill-result')).toHaveCount(0);
-      }
-      await rateRound(room, seats, 3);
-      await rateRound(room, seats, 4);
-      await rateRound(room, seats, 5);
-      await reachCountdown(room);
+      // The facilitator moves to the countdown; the guests wait, still without totals.
+      await advanceTo(room, 'Countdown');
       for (const seat of seats) {
         if (seat.page === room.page) continue;
         await expect(seat.page.getByTestId('mill-waiting')).toHaveText(
@@ -203,19 +167,8 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
         );
         await expect(seat.page.getByTestId('mill-total')).toHaveCount(0);
       }
-    } finally {
-      await room.close();
-    }
-  });
 
-  test('the countdown reveals the ranked cards with their totals', async ({ browser }) => {
-    test.setTimeout(300_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      await rateAllRounds(room, seats);
-      await reachCountdown(room);
+      // The countdown reveals the ranked cards with their totals.
       await room.page.getByTestId('mill-count-down').click();
 
       const results = room.page.getByTestId('mill-result');
@@ -232,36 +185,13 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
       await expect(results.filter({ hasText: '5 scores' })).toHaveCount(seats.length);
       await expect(room.page.getByTestId('mill-yours')).toHaveCount(1);
 
-      const guest = room.guests[0];
-      if (!guest) throw new Error('the countdown test needs a guest');
-      await expect(guest.page.getByTestId('mill-result')).toHaveCount(seats.length, {
-        timeout: 20_000,
-      });
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('keys 1 to 5 rate the routed card', async ({ browser }) => {
-    test.setTimeout(240_000);
-    const room = await newRoom(browser, STRUCTURE, GUESTS);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      await advanceTo(room, 'Round 1 of 5');
-      const ada = room.guests[0];
-      if (!ada) throw new Error('the keyboard test needs a guest');
-      await ada.page.keyboard.press('4');
-      await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute('aria-pressed', 'true');
-      await expect(ada.page.getByTestId('mill-rated')).toHaveText(
-        'Rated 4. The card moves on when the round ends.',
-      );
-      await ada.page.keyboard.press('2');
-      await expect(ada.page.getByTestId('mill-score-2')).toHaveAttribute('aria-pressed', 'true');
-      await expect(ada.page.getByTestId('mill-score-4')).toHaveAttribute('aria-pressed', 'false');
-      await expect(ada.page.getByTestId('mill-rated')).toHaveText(
-        'Rated 2. The card moves on when the round ends.',
-      );
+      // Under reduced motion (the suite's default) the countdown jumps straight to the result.
+      for (const guest of room.guests) {
+        await expect(guest.page.getByTestId('mill-result')).toHaveCount(seats.length, {
+          timeout: 5_000,
+        });
+        await expect(guest.page.getByTestId('mill-number')).toHaveCount(0);
+      }
     } finally {
       await room.close();
     }
@@ -302,27 +232,6 @@ test.describe('25/10 Crowdsourcing in the browser', () => {
           expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
           expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
         }
-      }
-    } finally {
-      await room.close();
-    }
-  });
-
-  test('reduced motion: the countdown jumps to the result', async ({ browser }) => {
-    test.setTimeout(300_000);
-    const still: BrowserContextOptions = { reducedMotion: 'reduce' };
-    const room = await newRoom(browser, STRUCTURE, GUESTS, still);
-    try {
-      const seats = seatsOf(room);
-      await ideate(room, seats);
-      await rateAllRounds(room, seats);
-      await reachCountdown(room);
-      await room.page.getByTestId('mill-count-down').click();
-      for (const guest of room.guests) {
-        await expect(guest.page.getByTestId('mill-result')).toHaveCount(seats.length, {
-          timeout: 5_000,
-        });
-        await expect(guest.page.getByTestId('mill-number')).toHaveCount(0);
       }
     } finally {
       await room.close();

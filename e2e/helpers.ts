@@ -116,29 +116,74 @@ export async function openHostRoom(page: Page): Promise<void> {
   await expect(page.getByTestId('builder')).toBeVisible();
 }
 
-/** A guest page that has opened the room and knocked. */
+/** A page in its own browser context, with everything it logged, for failure messages. */
 export interface Joiner {
   readonly page: Page;
   readonly context: BrowserContext;
   readonly logs: readonly string[];
 }
 
+async function loggedPage(browser: Browser, options: BrowserContextOptions): Promise<Joiner> {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const logs: string[] = [];
+  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
+  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
+  return { page, context, logs };
+}
+
+/** The room's host, with the invite link the guests open. */
+export interface Host extends Joiner {
+  readonly invite: string;
+}
+
+/**
+ * A room created from the home page as Hosty, in a fresh context. `onPage` runs before the
+ * first navigation, for listeners that must see the room's first socket (`watch`, net traces).
+ */
+export async function hostRoom(
+  browser: Browser,
+  options: { readonly onPage?: (page: Page) => void } = {},
+): Promise<Host> {
+  const host = await loggedPage(browser, {});
+  options.onPage?.(host.page);
+  await openHostRoom(host.page);
+  const invite = (await host.page.getByTestId('invite-url').textContent()) ?? '';
+  await expect(host.page.getByTestId('own-name')).toHaveText('Hosty');
+  return { ...host, invite };
+}
+
+/** A guest page that has opened the invite link and knocked; it waits at the door. */
 export async function knocker(
   browser: Browser,
   invite: string,
   name: string,
   options: BrowserContextOptions = {},
 ): Promise<Joiner> {
-  const context = await browser.newContext(options);
-  const page = await context.newPage();
-  const logs: string[] = [];
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
-  page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
-  await page.goto(invite);
-  await page.getByTestId('display-name').fill(name);
-  await page.getByTestId('start-button').click();
-  await expect(page.getByTestId('lobby-wait')).toBeVisible();
-  return { page, context, logs };
+  const guest = await loggedPage(browser, options);
+  await guest.page.goto(invite);
+  await guest.page.getByTestId('display-name').fill(name);
+  await guest.page.getByTestId('start-button').click();
+  // A door run by a guest standing in for an away owner can take a while to answer.
+  await expect(guest.page.getByTestId('lobby-wait')).toBeVisible({ timeout: 20_000 });
+  return guest;
+}
+
+/**
+ * Admits the named knock from the lobby list (the Lobby sheet once a session runs), granting
+ * any extra `scopes` first. Several people may be waiting, so the row is picked by name.
+ */
+export async function admit(
+  page: Page,
+  name: string,
+  scopes: readonly string[] = [],
+): Promise<void> {
+  if (await page.getByTestId('rail-lobby').count()) await openSheet(page, 'lobby');
+  const row = page.getByTestId('lobby-list').getByRole('listitem').filter({ hasText: name });
+  for (const scope of scopes) {
+    await row.locator(`[data-testid="knock-scope-toggle"][data-cap="${scope}"]`).check();
+  }
+  await row.getByTestId('admit').click();
 }
 
 /** A room whose host has built a one-structure string and admitted the named guests. */
@@ -154,9 +199,8 @@ export async function newRoom(
   names: readonly string[],
   guestOptions: BrowserContextOptions = {},
 ): Promise<Room> {
-  const hostContext = await browser.newContext();
-  const page = await hostContext.newPage();
-  await openHostRoom(page);
+  const host = await hostRoom(browser);
+  const { page, invite } = host;
 
   // The host builds the string on the room's board, before Start.
   await page.getByTestId('builder-picker-toggle').click();
@@ -165,18 +209,10 @@ export async function newRoom(
     page.locator(`[data-testid="builder-entry"][data-structure="${structureId}"]`),
   ).toHaveCount(1);
 
-  const invite = (await page.getByTestId('invite-url').textContent()) ?? '';
   const guests: Joiner[] = [];
   for (const name of names) guests.push(await knocker(browser, invite, name, guestOptions));
   if (names.length > 0) await expect(page.getByTestId('knock')).toHaveCount(names.length);
-  for (const name of names) {
-    await page
-      .getByTestId('lobby-list')
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .getByTestId('admit')
-      .click();
-  }
+  for (const name of names) await admit(page, name);
   for (const [index, guest] of guests.entries()) {
     await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
   }
@@ -186,7 +222,7 @@ export async function newRoom(
     guests,
     close: async () => {
       for (const guest of guests) await guest.context.close();
-      await hostContext.close();
+      await host.context.close();
     },
   };
 }
@@ -201,6 +237,18 @@ export async function centreOf(locator: Locator): Promise<{ x: number; y: number
 export async function writeNote(page: Page, text: string): Promise<void> {
   await page.getByTestId('note-input').fill(text);
   await page.getByTestId('note-input').press('Enter');
+}
+
+/** Posts a note card through the step's first composer and sees it on the poster's own board. */
+export async function postNote(page: Page, text: string): Promise<void> {
+  await page.getByTestId('note-input').first().fill(text);
+  await page.getByTestId('note-input').first().press('Enter');
+  await expect(page.locator('[data-testid="note-card"]').filter({ hasText: text })).toHaveCount(1);
+}
+
+/** The page's horizontal extent, for "no horizontal overflow at this width". */
+export async function scrollWidth(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth);
 }
 
 export async function advanceTo(room: Room, title: string): Promise<void> {
