@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T20:13:38+00:00",
+  "generatedAt": "2026-12-26T00:00:00+00:00",
   "title": "Design System: Liberating Conversations",
   "seededFrom": "seed:eafc1757a9163307",
   "extensions": {
@@ -533,6 +533,9 @@
       "body": {
         "role": "sheets, chat, summaries, home copy"
       },
+      "small": {
+        "role": "secondary prose on stage: meta rows, counts, hints, audience cues, empty states"
+      },
       "label": {
         "role": "tracked-caps section and rail labels",
         "tracking": "0.14em"
@@ -642,9 +645,17 @@
       "name": "Sticky Note",
       "kind": "card",
       "refersTo": "sticky-note",
-      "description": "The universal artifact: one contribution in its author's ink.",
-      "html": "<article class=\"ds-sticky-note\"><p>Trust the quiet ones.</p><footer>Ada</footer></article>",
-      "css": ".ds-sticky-note { background: var(--color-ink-1); color: var(--color-ink-text); border-radius: 0.9rem; padding: 0.85rem 0.95rem 0.6rem; box-shadow: var(--shadow-paper, 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25)); rotate: var(--tilt, 0deg); }"
+      "description": "The universal artifact: one contribution in its author's ink. Everything the note owns sits on its face: text, author line, provenance and per-note icons.",
+      "html": "<article class=\"ds-sticky-note\"><p>Trust the quiet ones.</p><footer><span class=\"ds-note-author\">Ada</span><span class=\"ds-note-provenance\" title=\"From 1\">From 1</span></footer></article>",
+      "css": ".ds-sticky-note { box-sizing: border-box; width: 16rem; min-height: 8rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem; background: var(--color-ink-1, #7ce0c3); color: var(--color-ink-text, #14161f); font: 400 1.125rem/1.4 Archivo, ui-sans-serif, system-ui, sans-serif; border-radius: 0.9rem; padding: 0.85rem 0.95rem 0.6rem; box-shadow: var(--shadow-paper, 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25)); rotate: var(--tilt, -1deg); } .ds-sticky-note p { margin: 0; } .ds-sticky-note footer { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; font-weight: 600; } .ds-note-author { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-note-provenance { flex: none; padding: 0 0.45rem; border: 1px solid color-mix(in oklab, currentColor 45%, transparent); border-radius: 999px; line-height: 1.4rem; }"
+    },
+    {
+      "name": "Framed Note",
+      "kind": "card",
+      "refersTo": "sticky-note",
+      "description": "A note with step widgets: the strip sits under the face, and one hairline frames face and strip as a unit; a framed face stands straight.",
+      "html": "<div class=\"ds-note-unit\"><article class=\"ds-note-face\"><p>Protected fifteen-minute handover at the start of every day.</p><footer>Maya Chen</footer></article><div class=\"ds-note-strip\" role=\"group\" aria-label=\"Ease\"><button type=\"button\">1</button><button type=\"button\">2</button><button type=\"button\" aria-pressed=\"true\">3</button><button type=\"button\">4</button><button type=\"button\">5</button></div></div>",
+      "css": ".ds-note-unit { box-sizing: border-box; width: 16rem; display: grid; gap: 0.5rem; border-radius: 0.9rem; outline: 1px solid color-mix(in oklab, var(--color-base-content, #12141c) 22%, transparent); outline-offset: 0.3rem; } .ds-note-face { box-sizing: border-box; min-height: 8rem; display: flex; flex-direction: column; justify-content: space-between; background: var(--color-ink-1, #7ce0c3); color: var(--color-ink-text, #14161f); font: 400 1.125rem/1.4 Archivo, ui-sans-serif, system-ui, sans-serif; border-radius: 0.9rem; padding: 0.85rem 0.95rem 0.6rem; box-shadow: var(--shadow-paper, 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25)); rotate: none; } .ds-note-face p { margin: 0; } .ds-note-face footer { font-size: 0.75rem; font-weight: 600; } .ds-note-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.375rem; } .ds-note-strip button { min-height: 2.5rem; border: 1px solid var(--color-base-content, #12141c); border-radius: 0.625rem; background: var(--color-base-100, #eef0f5); color: var(--color-base-content, #12141c); font: 600 0.875rem/1 Archivo, ui-sans-serif, system-ui, sans-serif; cursor: pointer; } .ds-note-strip button:hover { background: color-mix(in oklab, var(--color-base-content, #12141c) 8%, var(--color-base-100, #eef0f5)); } .ds-note-strip button:focus-visible { outline: 2px solid var(--color-base-content, #12141c); outline-offset: 2px; } .ds-note-strip button:active, .ds-note-strip button[aria-pressed=\"true\"] { background: var(--color-base-content, #12141c); color: var(--color-base-100, #eef0f5); }"
     },
     {
       "name": "Time Pill",
@@ -717,6 +728,31 @@
         "name": "The Paper Rule",
         "body": "A card casts a paper shadow and nothing else casts shadow. A region is never boxed in a shadow; it is separated by tone.",
         "section": "elevation"
+      },
+      {
+        "name": "The Note Size Rule",
+        "body": "A post-it is one size everywhere (`--note-w` by `--note-min-h`; `--note-col-w` by `--note-col-min-h` in the column view): on every step, round, wall, tray and summary, the same note keeps the same shape; only a card placed on a diagram scales with it.",
+        "section": "components"
+      },
+      {
+        "name": "The Face Rule",
+        "body": "Everything that belongs to a note is on the note: the face holds its text, author line, provenance (\"From 1\") and the per-note icons. Step widgets (consent, scores, sliders, tags, pickers) sit in a strip under the face, never inside it, and one hairline frames the face and its strip together, so nothing the note owns floats loose beside it.",
+        "section": "components"
+      },
+      {
+        "name": "The Reply Rule",
+        "body": "A person answers other people's notes, never their own: Reply (and any answer a step asks for on a card, such as an offer of help) shows only on someone else's note, and an answer is a sticky in the reply stack under that note, never a bespoke thread.",
+        "section": "components"
+      },
+      {
+        "name": "The Dock Rule",
+        "body": "A composer sits where its note will land. Below 48rem the writing composer floats at the board's lower edge on every step, short board or long; from 48rem up nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).",
+        "section": "components"
+      },
+      {
+        "name": "The Keep Rule",
+        "body": "A person's notes stay in view for the whole structure: a step that does not show them lists them read-only under \"Your notes\".",
+        "section": "components"
       }
     ],
     "dos": [
@@ -734,7 +770,16 @@
       "Do make the step's prompt card the board, with the notes that answer it on the card under the words; a zone's notes stack under its zone card.",
       "Do pair every colour that means something with a glyph: a category with its glyph (and its name once on the page), an ink with its author's name, a count with its noun.",
       "Do say each step three ways: pictograms, a short prompt, and the full instructions one tap away.",
-      "Do keep every step's own affordance available in the column view."
+      "Do keep every step's own affordance available in the column view.",
+      "Do give every text button a visible boundary, and every control at least 24px (44px for a step's main action on a phone).",
+      "Do let regions grow with their content and the stage scroll; never clip a card or print over the text below.",
+      "Do put a composer where its note will land: in flow on the poster from 48rem up, floating at the board's lower edge on every step below it.",
+      "Do keep everything a note owns on the note, and frame a note and its widget strip with one hairline.",
+      "Do answer a card with a reply sticky under it, and offer Reply only on other people's notes.",
+      "Do lay out cards that carry widgets in the same note grid as any other card.",
+      "Do say what an empty region is waiting for, in one sentence.",
+      "Do use only the six ramp sizes and the five radii.",
+      "Do tint text selection with a light ink wash and give native controls the ink accent."
     ],
     "donts": [
       "Don't draw a box around a region: separate regions by the field. The step poster is the one frame, because it is the prompt card itself.",
@@ -749,12 +794,21 @@
       "Don't colour a note with its prompt's category, or show a category hue without its glyph.",
       "Don't write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.",
       "Don't use a primary-colour scheme, cartoon art or exclamation marks to look \"friendly\": the people this serves are adults.",
-      "Don't use emoji as interface icons; emoji are what people write (symbol cards, the Symbols grid)."
+      "Don't use emoji as interface icons; emoji are what people write (symbol cards).",
+      "Don't put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.",
+      "Don't hang a note's data (provenance, tags, counts) outside its card, or let its widget strip float apart from its face.",
+      "Don't offer Reply, help or any answer on a person's own note.",
+      "Don't dock a composer in a band under the board on a wide screen, or leave it mid-board on a phone.",
+      "Don't draw a frame inside a frame, or let a card cover a column's title.",
+      "Don't show a lane the structure never fills.",
+      "Don't let one glyph stand for two things on a page.",
+      "Don't use amber in a diagram except on a zone that is lit or active now.",
+      "Don't show a raw template token, an internal id or \"undefined\" to a person."
     ]
   },
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "260f9f258eaa8b54f86dd928c6421b44f7b5ea7519dde35a3d0253e825063494"
+    "digest": "7261244737c68f43526a81b391e9f2b3185c135abc2576eae7b7806d7573cfa8"
   }
 }
