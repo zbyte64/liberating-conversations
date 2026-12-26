@@ -288,7 +288,10 @@ export async function sync(run: Run, who: number, hostView: View): Promise<void>
   }
 }
 
-/** Any uncaught error on any page fails the run, with the page it happened on. */
+/**
+ * Any uncaught error or console error on any page fails the run, with the page it happened on
+ * (`listen` already drops the documented harness noise).
+ */
 export function uncaught(run: Run): void {
   for (const { seat, who } of run.present) {
     const fresh = seat.logs.slice(seat.checked);
@@ -296,6 +299,10 @@ export function uncaught(run: Run): void {
     const thrown = fresh.filter((line) => line.startsWith('pageerror'));
     if (thrown.length > 0) {
       throw new InvariantError(`${run.name(who)} threw: ${thrown.join(' | ')}`);
+    }
+    const logged = fresh.filter((line) => line.startsWith('error:'));
+    if (logged.length > 0) {
+      throw new InvariantError(`${run.name(who)} logged console errors: ${logged.join(' | ')}`);
     }
   }
 }

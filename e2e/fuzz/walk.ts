@@ -43,7 +43,8 @@
  *   note ids, empty boards, stale composer drafts, contradictory privacy cues, and board
  *   iframes without Archivo); a sweep collects them beside the note failures and a random run
  *   throws the first one;
- * - no page throws an uncaught error, and no page shows the room's error, removal or
+ * - no page throws an uncaught error or logs a console error (except the documented harness
+ *   noise in `room.ts`'s `BENIGN_CONSOLE`), and no page shows the room's error, removal or
  *   degraded-host panels.
  */
 import { mkdirSync } from 'node:fs';

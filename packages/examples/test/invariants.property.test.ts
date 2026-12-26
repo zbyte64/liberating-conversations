@@ -57,6 +57,7 @@ import {
 const RUNS = Math.max(1, Number(process.env['INVARIANT_RUNS'] ?? 25));
 const FIXED_SEED = process.env['INVARIANT_SEED'];
 const NOW = 0;
+const EXPANSION_OPTIONS = ['agree', 'not-yet', 'object', null] as const;
 
 function stateStructure(state: SessionState): StructurePlan | undefined {
   if (state.current === null) return undefined;
@@ -722,6 +723,32 @@ function runSeed(seed: number): SeedResult {
     checkState(seed, after, ignoreText);
   };
 
+  // The first expansion proposal of an agenda entry gets random answers, so objecting (which
+  // reopens the agenda, ADR 0053) is walked too; later ones are agreed so the string can end.
+  const answeredEntries = new Set<number>();
+  const answerExpansion = (): void => {
+    const summary = host.state.summary;
+    if (summary === null) return;
+    const open = host.state.proposals.find(
+      (proposal) =>
+        proposal.kind === 'agenda-expansion' && proposal.entryIndex === summary.stringIndex,
+    );
+    if (open === undefined) return;
+    const first = !answeredEntries.has(summary.stringIndex);
+    answeredEntries.add(summary.stringIndex);
+    for (const peer of actors) {
+      const option = first ? rng.pick(EXPANSION_OPTIONS) : 'agree';
+      const result = host.run(peer, build.answerExpansion(open.id, option));
+      if (!result.accepted) {
+        refused += 1;
+        continue;
+      }
+      accepted += 1;
+      states += 1;
+      checkState(seed, host.state, ignoreText);
+    }
+  };
+
   for (let guard = 0; guard < 2000 && !host.state.stopped; guard += 1) {
     if (host.state.current !== null) {
       const run = runStepCommands(seed, host, rng, facilitator, actors, ignoreText);
@@ -730,6 +757,7 @@ function runSeed(seed: number): SeedResult {
       states += 1;
       if (run.moved) continue;
     }
+    answerExpansion();
     advance();
   }
   if (!host.state.stopped || host.state.summary?.last !== true) {

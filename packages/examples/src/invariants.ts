@@ -275,10 +275,14 @@ interface ViewString {
   readonly text: string;
 }
 
-/** Every rendered string in a view, skipping the plan and its template placeholders. */
+/**
+ * Every rendered string in a view, skipping plan documents and their template placeholders:
+ * the running `stringPlan`, and the proposed and base `LsStringPlan` of each string proposal.
+ */
 function renderedStrings(view: FlowView): ViewString[] {
   const out: ViewString[] = [];
   const skip = new Set(['stringPlan', 'sentence', 'svg']);
+  const proposal = /^proposals\[\d+\]$/;
   const walk = (value: unknown, path: string): void => {
     if (typeof value === 'string') {
       if (value !== '') out.push({ path, text: value });
@@ -291,6 +295,7 @@ function renderedStrings(view: FlowView): ViewString[] {
     if (value === null || typeof value !== 'object') return;
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
       if (skip.has(key)) continue;
+      if ((key === 'string' || key === 'base') && proposal.test(path)) continue;
       walk(child, path === '' ? key : `${path}.${key}`);
     }
   };
@@ -959,8 +964,9 @@ function checkSummaryParity(
 /**
  * The next command the facilitator sends to move the room on, or undefined when the session is
  * over or nothing can move it. At a step it is Next when accepted, else Finish this structure
- * (the console's always-available escape); at a summary it is Next structure, or rejecting an
- * open expansion proposal first so Next structure can run.
+ * (the console's always-available escape); at a summary it is Next structure, else accepting
+ * the open expansion proposal once the room has agreed to it, else rejecting it (which reopens
+ * the agenda entry that produced it, ADR 0053).
  */
 export function nextAdvanceCommand(
   state: SessionState,
@@ -978,6 +984,8 @@ export function nextAdvanceCommand(
         proposal.kind === 'agenda-expansion' && proposal.entryIndex === state.summary?.stringIndex,
     );
     if (open !== undefined) {
+      const accept = build.acceptProposal(open.id);
+      if (accepted(accept)) return accept;
       const reject = build.rejectProposal(open.id);
       if (accepted(reject)) return reject;
     }
@@ -1023,8 +1031,23 @@ export function transitionViolation(
   }
   if (next.current !== null && previous.current === null) {
     if (previous.summary === null) return 'the room reached a step from nowhere';
+    const sourceIndex = previous.summary.stringIndex;
+    const objected = previous.proposals.find(
+      (proposal) =>
+        proposal.kind === 'agenda-expansion' &&
+        proposal.entryIndex === sourceIndex &&
+        !next.proposals.some((kept) => kept.id === proposal.id),
+    );
+    if (objected !== undefined) {
+      // ADR 0053: rejecting an expansion reopens the first step of the entry that produced it.
+      if ((next.stringIndex ?? 0) !== sourceIndex || next.current.stepIndex !== 0) {
+        return 'a rejected expansion did not reopen the first step of its source entry';
+      }
+      if (runningRound(next) !== 1) return 'a reopened structure did not start on round 1';
+      return undefined;
+    }
     if ((next.stringIndex ?? 0) !== previous.summary.stringIndex + 1) {
-      return `the next structure is entry ${(next.stringIndex ?? 0) + 1}, not the one after ${previous.summary.stringIndex}`;
+      return `the next structure is entry ${next.stringIndex ?? 0}, not the one after ${previous.summary.stringIndex}`;
     }
     if (runningRound(next) !== 1) return 'a structure did not start on round 1';
     return undefined;
@@ -1075,7 +1098,7 @@ export function transitionViolation(
       return 'the room changed structure without a summary';
     }
     if ((next.stringIndex ?? 0) !== (previous.stringIndex ?? 0) + 1) {
-      return `the next structure is entry ${(next.stringIndex ?? 0) + 1}, not the one after ${previous.stringIndex ?? 0}`;
+      return `the next structure is entry ${next.stringIndex ?? 0}, not the one after ${previous.stringIndex ?? 0}`;
     }
     if (runningRound(next) !== 1) return 'a structure did not start on round 1';
     return undefined;

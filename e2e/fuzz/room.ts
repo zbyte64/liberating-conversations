@@ -308,11 +308,30 @@ export async function enumerate(page: Page, markers: readonly string[] = []): Pr
   );
 }
 
+/**
+ * Console errors that come from the test harness, not the app, and are never logged. Each
+ * names its source.
+ *
+ * - Playwright's trace recorder (`trace: 'retain-on-failure'` records every run) adds its DOM
+ *   snapshot script to every new document. A board frame is `sandbox="allow-same-origin"`
+ *   without `allow-scripts` (ADR 0040 §4), so Chrome refuses the script and logs this on every
+ *   board load. Without tracing no board logs anything.
+ */
+const BENIGN_CONSOLE: readonly RegExp[] = [
+  /^Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set\.$/,
+];
+
 export function listen(page: Page, logs: string[]): void {
   // Every action waits at most a room sync; a blocked click becomes a reported failure
   // instead of an unbounded wait that eats the whole fuzz run.
   page.setDefaultTimeout(ROOM_MS);
   page.setDefaultNavigationTimeout(ROOM_MS);
-  page.on('console', (message) => logs.push(`${message.type()}: ${message.text()}`));
+  page.on('console', (message) => {
+    const text = message.text();
+    if (message.type() === 'error' && BENIGN_CONSOLE.some((pattern) => pattern.test(text))) {
+      return;
+    }
+    logs.push(`${message.type()}: ${text}`);
+  });
   page.on('pageerror', (error) => logs.push(`pageerror: ${error.message}`));
 }
