@@ -1,7 +1,8 @@
 // Pure geometry and link rules for the network map (contract §6.2, Social Network Webbing).
 // A person's `pos` is the centre of their chip as a fraction of the rings' square, so the same
 // place means the same ring at every width. Chips are measured in pixels: a chip is a name, one
-// line tall, and is never wider than its name needs (up to a cap).
+// line tall, and is never wider than its name needs (up to a cap). A crowded map narrows the cap
+// before it lets two chips touch; the type never shrinks, a chip shows fewer letters instead.
 
 export interface Place {
   readonly x: number;
@@ -35,37 +36,63 @@ export function squareIn(width: number, height: number): Square {
   return { side, left: (width - side) / 2, top: (height - side) / 2 };
 }
 
-/** One line of text, 32px tall: a 44px touch target comes from the chip's pseudo-element. */
-export const CHIP_HEIGHT = 32;
+/** What a chip is measured from: its height, and the width of a letter and of its side padding. */
+export interface ChipType {
+  readonly height: number;
+  readonly charWidth: number;
+  readonly padding: number;
+}
+
+/**
+ * A chip on the map: 0.875rem semibold text, one line, 32px tall (a 44px touch target comes from
+ * the chip's pseudo-element), 12px padding each side.
+ */
+export const MAP_CHIP: ChipType = { height: 32, charWidth: 7.5, padding: 24 };
+/** A chip on a room step's small map: 0.75rem semibold text on a 24px pill, 4px each side. */
+export const MINI_CHIP: ChipType = { height: 24, charWidth: 6.5, padding: 8 };
+
 const CHIP_MIN_WIDTH = 64;
-const CHIP_MAX_WIDTH = 144;
-/** Width per character of 13px semibold text, and the chip's side padding (12px each side). */
-const CHIP_CHAR_WIDTH = 7.5;
-const CHIP_PADDING = 24;
+/**
+ * The widest a chip may be, widest first. A crowded map tries narrower chips (fewer letters, the
+ * whole name in the chip's tip) before it lets two chips touch.
+ */
+const CHIP_CAPS = [144, 112, 88, CHIP_MIN_WIDTH] as const;
 /** The least clear space between two chips. */
 const CHIP_GAP = 6;
 
+/**
+ * The least side a map's square needs for its people: about twice the area of a 112px chip and
+ * its gap per person, so the chips sit clear of each other without narrowing far. A narrower
+ * square (a phone) still places every chip clear, on narrower chips.
+ */
+export function squareFloor(count: number): number {
+  return Math.ceil(Math.sqrt(count * 2 * (CHIP_CAPS[1] + CHIP_GAP) * (MAP_CHIP.height + CHIP_GAP)));
+}
+
 /** A chip sized to its name, within a readable range; a longer name ends in an ellipsis. */
-export function chipBox(name: string): Box {
-  const natural = Math.round(name.length * CHIP_CHAR_WIDTH) + CHIP_PADDING;
-  return {
-    width: Math.min(CHIP_MAX_WIDTH, Math.max(CHIP_MIN_WIDTH, natural)),
-    height: CHIP_HEIGHT,
-  };
+export function chipBox(name: string, type: ChipType = MAP_CHIP, cap: number = CHIP_CAPS[0]): Box {
+  const natural = Math.round(name.length * type.charWidth) + type.padding;
+  return { width: Math.min(cap, Math.max(CHIP_MIN_WIDTH, natural)), height: type.height };
 }
 
 /** Ring radii as fractions of the square: Core inside `core`, Immediate between, Periphery outside. */
 export const RING_RADIUS = { core: 0.18, immediate: 0.36 } as const;
 
+/** Where a chip's tip opens (`.tip`'s `data-tip-side` and `data-tip-align`). */
+export interface TipSide {
+  readonly side: 'bottom' | undefined;
+  readonly align: 'start' | 'end' | undefined;
+}
+
 /** What a node on the map carries: one person's chip. */
 export type MapNodeData = {
   readonly kind: 'person';
   readonly name: string;
+  readonly tip: TipSide;
   readonly colour: string;
   readonly ring: Ring;
   readonly own: boolean;
   readonly movable: boolean;
-  readonly nudge: (dx: number, dy: number) => void;
 };
 
 /** Relations drawn with an arrowhead (catalog §2.1: the direction is the meaning). */
@@ -101,6 +128,17 @@ export function topLeftOf(place: Place, square: Square, box: Box): Place {
       square.top,
       square.top + square.side - box.height,
     ),
+  };
+}
+
+/**
+ * Where a chip's tip (its whole name) opens so it stays on the map: below a chip in the top half,
+ * above one in the lower half, and pinned to the chip's edge near the map's sides.
+ */
+export function tipSide(place: Place): TipSide {
+  return {
+    side: place.y < 0.5 ? 'bottom' : undefined,
+    align: place.x < 0.3 ? 'start' : place.x > 0.7 ? 'end' : undefined,
   };
 }
 
@@ -148,13 +186,13 @@ export function nudged(place: Place, dx: number, dy: number): Place {
   return { x: clampFraction(place.x + dx), y: clampFraction(place.y + dy) };
 }
 
-/** Two rectangles are too close when their gap is under the chip gap. */
-function tooClose(a: Rect, b: Rect): boolean {
+/** Two rectangles are too close when their gap is under `gap` (the chip gap by default). */
+function tooClose(a: Rect, b: Rect, gap: number = CHIP_GAP): boolean {
   return (
-    a.x < b.x + b.width + CHIP_GAP &&
-    b.x < a.x + a.width + CHIP_GAP &&
-    a.y < b.y + b.height + CHIP_GAP &&
-    b.y < a.y + a.height + CHIP_GAP
+    a.x < b.x + b.width + gap &&
+    b.x < a.x + a.width + gap &&
+    a.y < b.y + b.height + gap &&
+    b.y < a.y + a.height + gap
   );
 }
 
@@ -192,6 +230,12 @@ function clearOf(square: Square, at: Place, box: Box, taken: readonly Rect[]): b
   return !taken.some((other) => tooClose(rect, other));
 }
 
+/** Where a chip went, and whether that spot is clear of every chip and label before it. */
+interface Spot {
+  readonly at: Place;
+  readonly clear: boolean;
+}
+
 /** The grid positions from `low` to `low + span`, every grid step. */
 function gridRange(low: number, span: number): number[] {
   const values: number[] = [];
@@ -205,7 +249,7 @@ function gridRange(low: number, span: number): number[] {
  * nothing is free (more chips than the square can hold), the grid spot that crowds the fewest
  * chips, so chips never stack on one spot.
  */
-function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect[]): Place {
+function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect[]): Spot {
   for (const ring of bandsFrom(target)) {
     for (const radius of radiiOf(ring)) {
       for (let k = 0; k < ANGLES; k += 1) {
@@ -216,7 +260,7 @@ function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect
           box,
         );
         if (ringOf(at) !== ring) continue;
-        if (clearOf(square, at, box, taken)) return at;
+        if (clearOf(square, at, box, taken)) return { at, clear: true };
       }
     }
   }
@@ -229,33 +273,49 @@ function firstClear(square: Square, target: Ring, box: Box, taken: readonly Rect
       if (hits < fewest) {
         fewest = hits;
         best = placeOfTopLeft({ x: left, y: top }, square, box);
-        if (hits === 0) return best;
+        if (hits === 0) return { at: best, clear: true };
       }
     }
   }
-  return best;
+  return { at: best, clear: false };
 }
 
 /**
  * The place nearest `at` where the chip is clear of `taken`: `at` itself when it is clear, so a
- * chosen place is kept exactly; else the nearest free grid spot.
+ * chosen place is kept exactly; else the nearest free grid spot on the same ring, so a chip moved
+ * off a label or a neighbour keeps the ring it was put on (a small square's labels can fill a
+ * ring's edge); else the nearest free grid spot anywhere.
  */
-function nearestClear(square: Square, at: Place, box: Box, taken: readonly Rect[]): Place {
+function nearestClear(square: Square, at: Place, box: Box, taken: readonly Rect[]): Spot {
   const start = topLeftOf(at, square, box);
-  if (!taken.some((other) => tooClose(rectAt(start, box), other))) return at;
+  if (!taken.some((other) => tooClose(rectAt(start, box), other))) return { at, clear: true };
+  const ring = ringOf(settle(at, square, box));
   let best: Place | undefined;
   let bestDistance = Infinity;
+  let onRing: Place | undefined;
+  let onRingDistance = Infinity;
   for (const top of gridRange(square.top, square.side - box.height)) {
     for (const left of gridRange(square.left, square.side - box.width)) {
       const distance = (left - start.x) ** 2 + (top - start.y) ** 2;
-      if (distance >= bestDistance) continue;
+      // The nearest spot on the ring is never nearer than the nearest spot anywhere.
+      if (distance >= onRingDistance) continue;
       const rect = rectAt({ x: left, y: top }, box);
       if (taken.some((other) => tooClose(rect, other))) continue;
-      best = placeOfTopLeft({ x: left, y: top }, square, box);
-      bestDistance = distance;
+      const place = placeOfTopLeft({ x: left, y: top }, square, box);
+      if (distance < bestDistance) {
+        best = place;
+        bestDistance = distance;
+      }
+      if (distance < onRingDistance && ringOf(place) === ring) {
+        onRing = place;
+        onRingDistance = distance;
+      }
     }
   }
-  return best ?? settle(at, square, box);
+  const found = onRing ?? best;
+  return found === undefined
+    ? { at: settle(at, square, box), clear: false }
+    : { at: found, clear: true };
 }
 
 /**
@@ -271,20 +331,71 @@ export function placePeople(
   placed: readonly { readonly id: string; readonly box: Box; readonly at: Place }[],
   unplaced: readonly { readonly id: string; readonly box: Box }[],
 ): Map<string, Place> {
+  return layOut(square, target, labels, placed, unplaced).spots;
+}
+
+/** `placePeople`, and whether every chip found a clear spot. */
+function layOut(
+  square: Square,
+  target: Ring,
+  labels: readonly Rect[],
+  placed: readonly { readonly id: string; readonly box: Box; readonly at: Place }[],
+  unplaced: readonly { readonly id: string; readonly box: Box }[],
+): { readonly spots: Map<string, Place>; readonly clear: boolean } {
   const taken = [...labels];
   const spots = new Map<string, Place>();
+  let clear = true;
   for (const { id, box, at } of placed) {
     const spot = nearestClear(square, at, box, taken);
-    spots.set(id, spot);
-    taken.push(rectAt(topLeftOf(spot, square, box), box));
+    spots.set(id, spot.at);
+    clear &&= spot.clear;
+    taken.push(rectAt(topLeftOf(spot.at, square, box), box));
   }
   const widestFirst = [...unplaced].sort((a, b) => b.box.width - a.box.width);
   for (const { id, box } of widestFirst) {
-    const at = firstClear(square, target, box, taken);
-    spots.set(id, at);
-    taken.push(rectAt(topLeftOf(at, square, box), box));
+    const spot = firstClear(square, target, box, taken);
+    spots.set(id, spot.at);
+    clear &&= spot.clear;
+    taken.push(rectAt(topLeftOf(spot.at, square, box), box));
   }
-  return spots;
+  return { spots, clear };
+}
+
+/** A person to lay out: their id, name, and the place they have (if any). */
+interface Seat {
+  readonly id: string;
+  readonly text: string;
+  readonly at: Place | undefined;
+}
+
+/**
+ * Every chip's box and place: at the widest cap where every chip is clear of the others and of
+ * the labels. When even the narrowest chips crowd the square, the narrowest layout, which crowds
+ * the fewest.
+ */
+function fitChips(
+  square: Square,
+  target: Ring,
+  labels: readonly Rect[],
+  seats: readonly Seat[],
+  type: ChipType,
+): { readonly boxes: Map<string, Box>; readonly spots: Map<string, Place> } {
+  let fitted = { boxes: new Map<string, Box>(), spots: new Map<string, Place>() };
+  for (const cap of CHIP_CAPS) {
+    const boxes = new Map<string, Box>();
+    const placed: { id: string; box: Box; at: Place }[] = [];
+    const unplaced: { id: string; box: Box }[] = [];
+    for (const { id, text, at } of seats) {
+      const box = chipBox(text, type, cap);
+      boxes.set(id, box);
+      if (at === undefined) unplaced.push({ id, box });
+      else placed.push({ id, box, at });
+    }
+    const { spots, clear } = layOut(square, target, labels, placed, unplaced);
+    fitted = { boxes, spots };
+    if (clear) break;
+  }
+  return fitted;
 }
 
 /** Pairs are unordered: a key that reads the same whichever way round the ends are given. */
@@ -306,6 +417,48 @@ export function relationsBetween(
 ): ReadonlySet<string> {
   const key = pairKey(a, b);
   return new Set(links.filter((link) => pairKey(link.a, link.b) === key).map((l) => l.relation));
+}
+
+/**
+ * A relation label's box: 0.75rem text with 2px padding (`.svelte-flow__edge-label`), measured
+ * wide so an estimate never undercounts a word.
+ */
+const LABEL_CHAR_WIDTH = 7;
+const LABEL_HEIGHT = 20;
+const LABEL_PADDING = 6;
+/** The least clear space around a relation word. */
+const LABEL_GAP = 2;
+
+/**
+ * The links whose relation word the map prints at the line's middle: only where the word is
+ * clear of every chip, every ring label and every word printed before it. A crowded map prints
+ * fewer words, never one over a name; the ledger names every link.
+ */
+export function clearRelationLabels(
+  links: readonly (Link & { readonly noteId: string })[],
+  chips: ReadonlyMap<string, Rect>,
+  blocked: readonly Rect[],
+  middle: (from: Rect, to: Rect) => Place,
+): Set<string> {
+  const taken = [...chips.values(), ...blocked];
+  const shown = new Set<string>();
+  for (const link of links) {
+    const from = chips.get(link.a);
+    const to = chips.get(link.b);
+    if (from === undefined || to === undefined) continue;
+    const centre = middle(from, to);
+    const width = link.relation.length * LABEL_CHAR_WIDTH + LABEL_PADDING;
+    const label: Rect = {
+      x: centre.x - width / 2,
+      y: centre.y - LABEL_HEIGHT / 2,
+      width,
+      height: LABEL_HEIGHT,
+    };
+    if (taken.some((other) => tooClose(label, other, LABEL_GAP))) continue;
+    shown.add(link.noteId);
+    taken.push(label);
+  }
+  return shown;
 }
 
 /** A reference to one link card, with who wrote it, for the room's side-by-side maps. */
@@ -421,23 +574,25 @@ export function placeChips<C extends NetworkPerson>(
   stepId: string,
   square: Square,
 ): PlacedChip<C>[] {
-  const known: { id: string; box: Box; at: Place }[] = [];
-  const unplaced: { id: string; box: Box }[] = [];
-  for (const person of people) {
-    const box = chipBox(person.text);
-    const at = localPos.get(person.noteId) ?? person.pos;
-    if (at === undefined) unplaced.push({ id: person.noteId, box });
-    else known.push({ id: person.noteId, box, at });
-  }
-  const spots = placePeople(square, bandOfStep(stepId), ringLabelRects(square), known, unplaced);
+  const seats = people.map((person) => ({
+    id: person.noteId,
+    text: person.text,
+    at: localPos.get(person.noteId) ?? person.pos,
+  }));
+  const labels = ringLabelRects(square);
+  const { boxes, spots } = fitChips(square, bandOfStep(stepId), labels, seats, MAP_CHIP);
   return people.map((card) => ({
     card,
-    box: chipBox(card.text),
+    box: boxes.get(card.noteId) ?? chipBox(card.text),
     place: spots.get(card.noteId) ?? { x: 0.5, y: 0.5 },
   }));
 }
 
-/** The nominal square of the room step's small maps, in pixels (scaled to each map box). */
+/**
+ * The nominal square of the room step's small maps, in pixels. Each map box is about this wide
+ * where the board allows (`.nm-mini-grid`), so a small map's chips scale by about one and their
+ * 0.75rem names fit the pill.
+ */
 export const MINI_MAP_SIDE = 320;
 
 /** The map link fields a small map reads. */
@@ -488,19 +643,12 @@ export function miniMaps<
     const nodes = options.people.filter(
       (person) => map.members.includes(person.owner) || endpoints.has(person.noteId),
     );
-    const boxes = new Map(nodes.map((person) => [person.noteId, chipBox(person.text)]));
-    const known = nodes.flatMap((person) => {
-      const at = options.localPos.get(person.noteId) ?? person.pos;
-      const box = boxes.get(person.noteId);
-      return at === undefined || box === undefined ? [] : [{ id: person.noteId, box, at }];
-    });
-    const placedIds = new Set(known.map((entry) => entry.id));
-    const unplaced = nodes.flatMap((person) => {
-      if (placedIds.has(person.noteId)) return [];
-      const box = boxes.get(person.noteId);
-      return box === undefined ? [] : [{ id: person.noteId, box }];
-    });
-    const spots = placePeople(square, bandOfStep(options.stepId), [], known, unplaced);
+    const seats = nodes.map((person) => ({
+      id: person.noteId,
+      text: person.text,
+      at: options.localPos.get(person.noteId) ?? person.pos,
+    }));
+    const { boxes, spots } = fitChips(square, bandOfStep(options.stepId), [], seats, MINI_CHIP);
     const ownerName =
       nodes.find((person) => person.owner === map.owner)?.ownerName ??
       options.roster.find((member) => member.peer === map.owner)?.name ??

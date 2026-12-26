@@ -19,7 +19,9 @@
   import {
     axisPercent,
     axisTitle as titleOf,
+    crowdedLabels,
     directionOf,
+    type LabelBox,
     laneOffset,
     lanesOf,
     meanOf,
@@ -39,6 +41,7 @@
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type BoardPoint } from './svg-board';
   import { inkOf } from './template';
+  import { longPressTip } from '#lib/ui/tip';
   import { createBoardApi } from './interaction/board-api.svelte';
   import { axisPointAtValue, axisValueAtPointer } from './interaction/hit-test';
   import { createPointerDrag } from './interaction/pointer-drag.svelte';
@@ -321,6 +324,64 @@
     )}rem), calc(-50% + ${offset.y.toFixed(3)}rem))`;
   }
 
+  /** The names hidden where they would print over another name or my dot (`owner:axis`). */
+  let crowded = $state<ReadonlySet<string>>(new Set());
+  /** Everything that moves a dot or its name: a change re-measures where the names land. */
+  const nameLayoutKey = $derived(
+    JSON.stringify([
+      others.map((person) => axes.map((axis) => valueOf(person, axis))),
+      axes.map((axis) => myValue(axis)),
+      zoomed,
+      boardApi.epoch,
+    ]),
+  );
+
+  /**
+   * Measures the printed names after layout (and again on resize) and hides the ones that
+   * would pile on each other; each person keeps at least one name, and a hidden name stays on
+   * its dot as a tooltip and in the dot's accessible name.
+   */
+  function layoutNames(frame: HTMLElement): () => void {
+    void nameLayoutKey;
+    let pending = 0;
+    const measure = (): void => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => {
+        const labels = [...frame.querySelectorAll<HTMLElement>('.axis-dot-name')].map(
+          (element) => ({
+            key: element.dataset['key'] ?? '',
+            owner: element.dataset['owner'] ?? '',
+            box: element.getBoundingClientRect(),
+          }),
+        );
+        const blockers: LabelBox[] = [...frame.querySelectorAll<HTMLElement>('.axis-dot.mine')].map(
+          (element) => element.getBoundingClientRect(),
+        );
+        // The drawing's own words (axis ends, titles) sit in its same-origin frame.
+        const drawing = frame.querySelector('iframe');
+        if (drawing !== null) {
+          const at = drawing.getBoundingClientRect();
+          for (const word of drawing.contentDocument?.querySelectorAll('text') ?? []) {
+            const box = word.getBoundingClientRect();
+            blockers.push({
+              left: at.left + box.left,
+              top: at.top + box.top,
+              right: at.left + box.right,
+              bottom: at.top + box.bottom,
+            });
+          }
+        }
+        crowded = crowdedLabels(labels, blockers);
+      });
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(frame);
+    return () => {
+      cancelAnimationFrame(pending);
+      resize.disconnect();
+    };
+  }
+
   /** A dot's name sits just below it (0.8rem from centre) and above the dots in paint order. */
   function labelStyle(axis: BoardAxis, value: number, lane: number): string {
     const point = axisPointOf(axis.id, value) ?? { x: 0.5, y: 0.5 };
@@ -338,7 +399,7 @@
   data-template={board?.id}
   aria-labelledby="axis-board-heading"
 >
-  <h3 id="axis-board-heading" class="sr-only">{board?.title ?? 'The board'}</h3>
+  <h2 id="axis-board-heading" class="sr-only">{board?.title ?? 'The board'}</h2>
 
   {#if board && positionId !== undefined && axes.length > 0}
     {#if statementId !== undefined}
@@ -422,7 +483,12 @@
               {#if zoomed}<span class="zoom-cue">Scroll sideways for more.</span>{/if}
             </div>
             <div class="diagram-scroll">
-              <div class="axis-frame" style:--board-aspect={aspect} data-testid="axis-frame">
+              <div
+                class="axis-frame"
+                style:--board-aspect={aspect}
+                data-testid="axis-frame"
+                {@attach layoutNames}
+              >
                 <SvgBoard {board} onapi={boardApi.onapi} onready={boardApi.onready}>
                   <svg
                     class="axis-overlay"
@@ -460,8 +526,12 @@
                       {@const value = valueOf(person, axis)}
                       {#if value !== undefined}
                         {@const lane = lanes.get(axis.id)?.[index] ?? 0}
+                        {@const hidden =
+                          view.visibility === 'all' && crowded.has(`${person.owner}:${axis.id}`)}
                         <div
                           class="axis-dot other"
+                          class:tip={hidden}
+                          data-tip={hidden ? person.ownerName : undefined}
                           data-testid="axis-dot"
                           data-owner={person.owner}
                           data-axis={axis.id}
@@ -475,10 +545,14 @@
                             : 'var(--color-base-content)'}"
                           style:transition={reduced ? 'none' : undefined}
                           {@attach settleMotion(value)}
+                          {@attach hidden ? longPressTip : undefined}
                         ></div>
                         {#if view.visibility === 'all'}
                           <span
                             class="axis-dot-name"
+                            class:crowded={hidden}
+                            data-key="{person.owner}:{axis.id}"
+                            data-owner={person.owner}
                             style="{labelStyle(axis, value, lane)}; --dot-ink: {inkOf(
                               person.owner,
                               view.roster,
@@ -639,5 +713,14 @@
   .axis-statement-text :global(.note-text) {
     padding-right: 0;
     font: inherit;
+  }
+  /* A name with no room keeps its box for the next measure but prints nothing: its dot shows
+     it as a tooltip. */
+  .axis-dot-name.crowded {
+    visibility: hidden;
+  }
+  /* The tooltip's anchor rule (`.tip`) sets a relative position; the dot stays placed. */
+  .axis-dot.tip {
+    position: absolute;
   }
 </style>

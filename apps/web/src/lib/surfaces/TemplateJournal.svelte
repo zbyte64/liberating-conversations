@@ -57,7 +57,7 @@
             <div class="prompt-stack">
               <ZonePrompt
                 structureId={view.structureId}
-                groupId={zone.id}
+                groupId="{owner}:{zone.id}"
                 label={title}
                 prompt={zone.prompt}
                 count={cards.length}

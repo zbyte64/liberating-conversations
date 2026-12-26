@@ -187,7 +187,7 @@
         {:else}
           <button
             type="button"
-            class="btn btn-xs"
+            class="btn btn-sm"
             data-testid="board-mark"
             onclick={() =>
               actions.dispatch(
@@ -199,7 +199,7 @@
           {#if pendingRetire === key}
             <button
               type="button"
-              class="btn btn-xs"
+              class="btn btn-sm"
               data-testid="board-retire-confirm"
               onclick={() => clickRetire(board.id, note.noteId)}
             >
@@ -207,7 +207,7 @@
             </button>
             <button
               type="button"
-              class="btn btn-xs"
+              class="btn btn-sm"
               data-testid="board-retire-cancel"
               onclick={() => (pendingRetire = null)}
             >
@@ -216,7 +216,7 @@
           {:else}
             <button
               type="button"
-              class="btn btn-xs"
+              class="btn btn-sm"
               data-testid="board-retire"
               onclick={() => clickRetire(board.id, note.noteId)}
             >
@@ -251,7 +251,7 @@
         </label>
         <button
           type="button"
-          class="btn btn-xs"
+          class="btn btn-sm"
           data-testid="board-review-set"
           disabled={reviewDrafts[key] === undefined}
           onclick={() => saveReview(board.id, note.noteId)}
@@ -360,7 +360,7 @@
                   label={column.label}
                   prompt={column.prompt}
                   count={column.notes.length}
-                  level={4}
+                  level={3}
                 >
                   {#if column.capacity !== undefined}
                     <span class="board-zone-cap">

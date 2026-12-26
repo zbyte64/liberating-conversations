@@ -43,8 +43,10 @@
     cardPlaceAt,
     journalPageOwners,
     journalZoneOf,
+    spreadPlacedCards,
     templateDisplayItems,
     templateOccupiedZones,
+    type CardBox,
   } from './template-layout';
   import { createBoardApi } from './interaction/board-api.svelte';
   import { zoneAtPoint, zoneCentre, zonesAtPoint } from './interaction/hit-test';
@@ -357,6 +359,85 @@
     return false;
   }
 
+  /** The card this person last moved: it stays where they put it, and the others make room. */
+  let lastMoved = $state<string | undefined>(undefined);
+  /** Each placed card's measured box on the diagram (TemplateCards), and the gap kept around it. */
+  let cardSizes = $state.raw<ReadonlyMap<string, CardBox>>(new Map());
+  let cardGap = $state.raw<Place>({ x: 0, y: 0 });
+  /** The pile its reader opened, by its top card, or the zone whose chip they opened. */
+  let openPile = $state<string | undefined>(undefined);
+  let openChip = $state<string | undefined>(undefined);
+  /** The board's width on the page, so a diagram that did not fit is tried again when it changes. */
+  let surfaceWidth = $state(0);
+  /**
+   * Set when the diagram could not hold the cards (`spread.fits`): the width it was tried at and
+   * how many cards there were. The cards are listed by zone until the width changes or a card
+   * goes, when the diagram is measured again.
+   */
+  let noRoom = $state<{ readonly width: number; readonly count: number } | null>(null);
+  /** The cards are listed by zone: the column view, or a diagram too small for its cards. */
+  const listed = $derived(column || noRoom !== null);
+
+  /**
+   * The placed cards as drawn: each in its zone, clear of the other cards and of the diagram's
+   * words, a crowded zone's extra cards folded into a pile of that zone (spreadPlacedCards).
+   * Read from the frame once it is loaded; a list draws the cards as they are.
+   */
+  const spread = $derived.by(() => {
+    void boardApi.epoch;
+    const api = boardApi.api;
+    if (api === null || listed) {
+      return {
+        cards: displayItems,
+        piles: new Map<string, readonly string[]>(),
+        chips: [],
+        fits: true,
+      };
+    }
+    const texts = api.textBounds();
+    return spreadPlacedCards(displayItems, {
+      sizeOf: (noteId) => cardSizes.get(noteId),
+      gap: cardGap,
+      pinned: lastMoved,
+      prefer: (card) => card.owner === ownPeerId,
+      open: openPile,
+      openChip,
+      // A chip: its count in a 0.75rem pill, 5.5rem wide and a touch target's height.
+      chip: { width: 5.5 * cardGap.x, height: 2.75 * cardGap.y },
+      obstacles: texts.filter((text) => text.ref.startsWith('zone.')).map((text) => text.bounds),
+      words: texts.filter((text) => !text.ref.startsWith('zone.')).map((text) => text.bounds),
+      zoneOf: (card) =>
+        card.zone ?? (card.pos === undefined ? undefined : zoneAtPlace(cardCentre(card.pos))),
+      zoneAt: zoneAtPlace,
+      zoneBox: (zone) => api.zoneBounds(zone) ?? undefined,
+    });
+  });
+  // A diagram that cannot give each zone with cards a card or a chip of its own inside it would
+  // misstate where people put them: list the cards by zone instead.
+  $effect(() => {
+    if (spread.fits || cardSizes.size === 0) return;
+    noRoom = untrack(() => ({ width: surfaceWidth, count: items.length }));
+  });
+  // A wider (or narrower) board or fewer cards may fit: measure the diagram again.
+  $effect(() => {
+    if (noRoom === null) return;
+    if (surfaceWidth === noRoom.width && items.length >= noRoom.count) return;
+    cardSizes = new Map();
+    noRoom = null;
+  });
+
+  /** Whether each folded card's pile (under a card, or behind its zone's chip) is open. */
+  const foldedOpen = $derived(
+    new Map([
+      ...[...spread.piles].flatMap(([top, pile]) =>
+        pile.map((noteId) => [noteId, top === openPile] as const),
+      ),
+      ...spread.chips.flatMap((chip) =>
+        chip.cards.map((noteId) => [noteId, chip.zone === openChip] as const),
+      ),
+    ]),
+  );
+
   /** Move a card on the board, storing where it sits and which zone it means. */
   function moveCard(card: BoardCard, x: number, y: number): void {
     const from = card.pos;
@@ -371,6 +452,7 @@
       }
     }
     zoneNotice = null;
+    lastMoved = card.noteId;
     if (from) {
       undo?.push({
         label: `Undo: move "${briefly(card.text)}"`,
@@ -443,7 +525,8 @@
 
 <section
   class="template-surface"
-  class:column-view={column}
+  class:column-view={listed}
+  bind:clientWidth={surfaceWidth}
   data-testid="template-board"
   data-template={board?.id}
   aria-labelledby="template-board-heading"
@@ -512,12 +595,39 @@
     {#snippet cardStrip(card: BoardCard)}
       {@const steps = firstSteps.filter((step) => step.attachedTo === card.noteId)}
       {@const status = declaredStatus.get(card.artifactId)}
-      {@render zoneMenu(card)}
+      {@const pile = spread.piles.get(card.noteId)}
+      {@const fannedOut = foldedOpen.get(card.noteId)}
+      {#if fannedOut !== undefined}
+        <!-- Folded under its pile's top card (or its zone's chip) until the pile opens; open, it
+             rises with it. -->
+        <span class={fannedOut ? 'pile-fanned' : 'pile-folded'} hidden></span>
+      {/if}
+      {#if pile !== undefined}
+        <button
+          type="button"
+          class="btn btn-xs pile-toggle"
+          class:btn-active={openPile === card.noteId}
+          data-testid="pile-toggle"
+          aria-expanded={openPile === card.noteId}
+          onkeydown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Escape') openPile = undefined;
+          }}
+          onclick={(event) => {
+            event.stopPropagation();
+            openPile = openPile === card.noteId ? undefined : card.noteId;
+            openChip = undefined;
+          }}
+        >
+          {openPile === card.noteId ? 'Fold back' : `${pile.length} more`}
+        </button>
+      {/if}
       {#if cardArtifacts.length > 1}
         <span class="card-kind" data-artifact={card.artifactId}>
           {cardArtifacts.find((artifact) => artifact.id === card.artifactId)?.label ?? ''}
         </span>
       {/if}
+      {@render zoneMenu(card)}
       {#if status !== undefined && card.owner === ownPeerId}
         <button
           type="button"
@@ -553,6 +663,7 @@
           {card}
           {steps}
           canAttach={canAttach(card)}
+          folded={!listed}
         />
       {/if}
     {/snippet}
@@ -569,6 +680,42 @@
           onapi={boardApi.onapi}
           onready={boardApi.onready}
         />
+        <!-- A zone too small for a card holds its chip: the pile control alone. -->
+        {#each spread.chips as chip (chip.zone)}
+          {@const open = openChip === chip.zone}
+          {@const name = (
+            declaredZones.find((zone) => zone.id === chip.zone)?.label ?? chip.zone
+          ).replace(/\n/g, ' ')}
+          <div
+            class="zone-chip-slot"
+            style:left="{chip.place.x * 100}%"
+            style:top="{chip.place.y * 100}%"
+          >
+            <button
+              type="button"
+              class="btn btn-xs pile-toggle zone-chip"
+              class:btn-active={open}
+              data-testid="zone-chip"
+              data-zone={chip.zone}
+              aria-expanded={open}
+              aria-label={open
+                ? `Fold back the cards in ${name}`
+                : `${chip.cards.length} card${chip.cards.length === 1 ? '' : 's'} in ${name}`}
+              onkeydown={(event) => {
+                if (event.key === 'Escape') openChip = undefined;
+              }}
+              onclick={(event) => {
+                event.stopPropagation();
+                openChip = open ? undefined : chip.zone;
+                openPile = undefined;
+              }}
+            >
+              {open
+                ? 'Fold back'
+                : `${chip.cards.length} card${chip.cards.length === 1 ? '' : 's'}`}
+            </button>
+          </div>
+        {/each}
       </div>
     {/snippet}
 
@@ -616,10 +763,10 @@
         {view}
         {ownPeerId}
         {addTo}
-        {displayItems}
+        displayItems={spread.cards}
         {declaredZones}
         {journal}
-        {column}
+        column={listed}
         aspect={currentAspect ?? 8 / 5}
         zoneOf={columnZoneOf}
         clampPlace={(_card, place) => placedAt(place.x, place.y)}
@@ -629,6 +776,10 @@
         cardExtras={cardMark}
         {cardStrip}
         backdropArt={diagramBackdrop}
+        onMeasure={(sizes, gap) => {
+          cardSizes = sizes;
+          cardGap = gap;
+        }}
       />
     {:else}
       <!-- A journal page with no cards is the page drawn on paper alongside: following it is
@@ -665,26 +816,34 @@
 </section>
 
 <style>
-  /* The Circle toggle sits in the card's strip over the diagram: a solid field ground keeps
-     the board's lines out of the label, and 0.75rem text in a 32px pill (44px on a phone or
-     in the column view) keeps it legible and easy to hit. */
-  .card-status {
+  /* The strip's buttons over the diagram (Circle, a pile's count, a card's hanging notes and
+     their add, from TemplateFirstSteps): a solid field ground keeps the board's lines out of
+     the label, and 0.75rem text in a 32px pill (44px on a phone or in the column view) keeps
+     it legible and easy to hit. Unlayered, so it sets the size over daisyUI's button sizes. */
+  .template-surface :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
     min-height: 2rem;
     padding-inline: 0.7rem;
     font-size: 0.75rem;
     line-height: 1.1;
     background-color: var(--color-base-100);
   }
-  .card-status[aria-pressed='true'] {
+  .template-surface
+    :global(
+      :is(
+        .card-status[aria-pressed='true'],
+        .pile-toggle[aria-expanded='true'],
+        .first-steps-bar .btn[aria-expanded='true']
+      )
+    ) {
     background-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
     border-color: var(--color-base-content);
   }
-  .template-surface.column-view .card-status {
+  .template-surface.column-view :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
     min-height: 2.75rem;
     padding-inline: 0.9rem;
   }
   @media (pointer: coarse) {
-    .card-status {
+    .template-surface :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
       min-height: 2.75rem;
       padding-inline: 0.9rem;
     }

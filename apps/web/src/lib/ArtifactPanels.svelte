@@ -106,6 +106,15 @@
 
   /** Notes artifacts whose cards a choice panel already draws once, with their options. */
   const choiceTargets = $derived(new Set(choices.map((choice) => choice.of)));
+  /** For each choice panel, the cards an earlier choice panel already draws (a note renders once). */
+  const choiceCardsAbove = $derived(
+    choices.map(
+      (_, index) =>
+        new Set(
+          choices.slice(0, index).flatMap((earlier) => earlier.cards.map((card) => card.noteId)),
+        ),
+    ),
+  );
 
   /** Each declaration's stickies under its one head, the person's own answer first. */
   const groups = $derived(
@@ -180,9 +189,10 @@
   </section>
 {/each}
 
-{#each choices as choice (choice.artifactId)}
+{#each choices as choice, index (choice.artifactId)}
   <ChoicePanel
     {choice}
+    shownAbove={choiceCardsAbove[index]}
     {structureId}
     label={artifactLabelOf(artifacts, choice.artifactId)}
     {roleHolders}

@@ -297,6 +297,7 @@
           label={labelOf(choice)}
           count={model.cards.length}
           noun="proposal"
+          level={3}
         />
         {#snippet status()}
           {#if choice.revealed}

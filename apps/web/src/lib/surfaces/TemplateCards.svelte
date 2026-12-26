@@ -1,18 +1,23 @@
 <script lang="ts">
-  // The fixed board's cards: either the column view (one ZonePrompt per declared zone, the
-  // unplaced cards first with their composer) or the diagram view (the NoteBoard over the
-  // board art, with its zoom control). The board decides which zones a card belongs to and
-  // which snippets decorate its cards; this component lays the boards out.
+  // The fixed board's cards: either the list (one ZonePrompt per declared zone, the unplaced
+  // cards first with their composer: the column view, or a diagram too small for its cards) or
+  // the diagram view (the NoteBoard over the board art, with its zoom control). The board
+  // decides which zones a card belongs to and which snippets decorate its cards; this component
+  // lays the boards out. On the diagram it measures each placed card's box and reports it, so
+  // the board can spread them clear of each other.
   import type { FlowView } from '@libcon/agent-peer';
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
   import type { Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import NoteBoard from './NoteBoard.svelte';
   import { audienceCue } from './audience';
   import type { BoardCard } from './board';
   import { composerWriterState } from '#lib/room/composer';
-  import { briefly } from './template';
+  import { briefly, type Place } from './template';
+  import type { CardBox } from './template-layout';
   import { rungMark } from './ladder';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
@@ -38,6 +43,8 @@
     readonly cardExtras: Snippet<[BoardCard]>;
     readonly cardStrip: Snippet<[BoardCard]>;
     readonly backdropArt: Snippet;
+    /** Each placed card's measured box and the gap kept around it, as board fractions. */
+    readonly onMeasure: (sizes: ReadonlyMap<string, CardBox>, gap: Place) => void;
   }
 
   let {
@@ -57,6 +64,7 @@
     cardExtras,
     cardStrip,
     backdropArt,
+    onMeasure,
   }: Props = $props();
 
   const actions = useRoomActions();
@@ -95,11 +103,113 @@
   function deleteCard(card: BoardCard): void {
     actions.dispatch(build.deleteNote(card.artifactId, card.noteId));
   }
+
+  /** Each placed card's box on the diagram as last measured, as board fractions. */
+  let sizes: ReadonlyMap<string, CardBox> = new Map();
+  let gap: Place = { x: 0, y: 0 };
+  /** The board's size the boxes were measured at, in pixels. */
+  let boardWidth = 0;
+  let boardHeight = 0;
+
+  /**
+   * Measures the diagram's placed cards (face and strip) whenever one resizes or the cards
+   * change. A card its reader has opened (its whole text, its hanging notes, an open field)
+   * keeps its closed size, so opening it lifts it over its neighbours instead of moving them.
+   * At one board size a card's box only grows: the layout changes what a strip holds (a pile's
+   * count shows on its top card), and a box that shrank back would move the cards again.
+   */
+  const measurePlaced: Attachment<HTMLElement> = (frame) => {
+    // A diagram drawn again (after the list) reports every card afresh.
+    sizes = new Map();
+    boardWidth = 0;
+    boardHeight = 0;
+    const resize = new ResizeObserver(() => measure());
+    const mutate = new MutationObserver(() => {
+      resize.disconnect();
+      watch();
+      measure();
+    });
+    function watch(): void {
+      const board = frame.querySelector<HTMLElement>('.note-board.diagram');
+      if (board === null) return;
+      resize.observe(board);
+      for (const unit of board.querySelectorAll<HTMLElement>(':scope > .placed')) {
+        resize.observe(unit);
+      }
+    }
+    function measure(): void {
+      const board = frame.querySelector<HTMLElement>('.note-board.diagram');
+      if (board === null || board.clientWidth === 0 || board.clientHeight === 0) return;
+      const width = board.clientWidth;
+      const height = board.clientHeight;
+      const resized = width !== boardWidth || height !== boardHeight;
+      boardWidth = width;
+      boardHeight = height;
+      const boxes: [string, CardBox][] = [];
+      let changed = resized;
+      for (const unit of board.querySelectorAll<HTMLElement>(':scope > .placed')) {
+        const noteId =
+          unit.dataset.stackRoot ??
+          unit.dataset.note ??
+          unit.querySelector<HTMLElement>('.sticky-note[data-note]')?.dataset.note;
+        if (noteId === undefined) continue;
+        const before = resized ? undefined : sizes.get(noteId);
+        const opened = unit.matches(
+          ':has([aria-expanded="true"], .note-edit-tools, [data-testid="first-step-input"])',
+        );
+        const box =
+          opened && before !== undefined
+            ? before
+            : {
+                width: Math.max(before?.width ?? 0, unit.offsetWidth / width),
+                height: Math.max(before?.height ?? 0, unit.offsetHeight / height),
+              };
+        changed ||=
+          before === undefined ||
+          (box.width - before.width) * width > 0.5 ||
+          (box.height - before.height) * height > 0.5;
+        boxes.push([noteId, box]);
+      }
+      // A rem around each box: room for a framed card's hairline and a clear gap between cards.
+      const rem = parseFloat(getComputedStyle(frame).fontSize) || 16;
+      const nextGap = { x: rem / width, y: rem / height };
+      if (Math.abs(nextGap.x - gap.x) > 1e-6 || Math.abs(nextGap.y - gap.y) > 1e-6) {
+        changed = true;
+      }
+      if (!changed && boxes.length === sizes.size) return;
+      sizes = new Map(boxes);
+      gap = nextGap;
+      onMeasure(sizes, gap);
+    }
+    // The first measure reports to the board: untracked, so the board's state is not read here.
+    untrack(() => {
+      watch();
+      measure();
+    });
+    mutate.observe(frame, { childList: true, subtree: true });
+    return () => {
+      resize.disconnect();
+      mutate.disconnect();
+    };
+  };
+
+  /** A card put down on the diagram stays whole inside it: its measured box fits the board. */
+  function clampInside(card: BoardCard, place: Place): Place {
+    const wanted = clampPlace(card, place);
+    const box = sizes.get(card.noteId);
+    if (box === undefined) return wanted;
+    return {
+      x: Math.min(wanted.x, Math.max(0, 1 - box.width)),
+      y: Math.min(wanted.y, Math.max(0, 1 - box.height)),
+    };
+  }
 </script>
 
+<!-- Listed outside the column view (a diagram too small for its cards), a card's place would
+     pin it on the plain board: the list flows its cards instead. -->
 {#snippet columnBoard(cards: BoardCard[], allowAdd: boolean)}
   <NoteBoard
-    {cards}
+    cards={viewPrefs.column ? cards : cards.map((card) => ({ ...card, pos: undefined }))}
     {ownPeerId}
     roster={view.roster}
     stepId={view.stepId}
@@ -152,7 +262,7 @@
     {/each}
   </div>
 {:else}
-  <div class="template-frame" class:zoomed style:--board-aspect={aspect}>
+  <div class="template-frame" class:zoomed style:--board-aspect={aspect} {@attach measurePlaced}>
     <div class="zoom-row">
       <button
         type="button"
@@ -182,7 +292,7 @@
       composerDisabledLabel={writer.label}
       onAdd={writer.hide ? undefined : (text) => actions.saveNote(cardsId, text)}
       onEdit={editCard}
-      {clampPlace}
+      clampPlace={clampInside}
       {canMove}
       {moveRollback}
       {onMove}

@@ -4,13 +4,12 @@
   // plenary's folded station list.
   import type { FlowView } from '@libcon/agent-peer';
 
-  import { X } from '@lucide/svelte';
   import { fly, scale } from 'svelte/transition';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
-  import { longPressTip } from '#lib/ui/tip';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { popIn, tearOut } from './motion';
   import { build } from '@libcon/engine';
@@ -53,22 +52,16 @@
         <span class="note-author">{slip.ownerName}</span>
         <RelayedBy name={slip.relayedBy} />
         <NoteReactions target={noteTarget(slip.noteId)} about={`${slip.ownerName}'s feedback`} />
+        {#if slip.owner === ownPeerId}
+          <NoteTear
+            note={slip.noteId}
+            testId="feedback-tear"
+            label="Set this feedback aside"
+            tip="Set this feedback aside"
+            onTear={() => actions.dispatch(build.deleteNote(FEEDBACK, slip.noteId))}
+          />
+        {/if}
       </footer>
-      {#if slip.owner === ownPeerId}
-        <button
-          type="button"
-          class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
-          data-testid="feedback-tear"
-          data-note-icon
-          aria-label="Set this feedback aside"
-          data-tip="Set this feedback aside"
-          data-tip-side="left"
-          {@attach longPressTip}
-          onclick={() => actions.dispatch(build.deleteNote(FEEDBACK, slip.noteId))}
-        >
-          <X size={14} strokeWidth={1.5} class="icon-negate" />
-        </button>
-      {/if}
     </li>
   {/each}
 </ul>
@@ -84,18 +77,5 @@
   }
   .station-slip {
     max-width: 16rem;
-  }
-  .station-slip .note-text {
-    padding-right: 2rem;
-  }
-  .station-slip-tear {
-    position: absolute;
-    top: 0.3rem;
-    right: 0.3rem;
-    width: 1.75rem;
-    height: 1.75rem;
-    min-width: 1.75rem;
-    min-height: 1.75rem;
-    padding: 0;
   }
 </style>

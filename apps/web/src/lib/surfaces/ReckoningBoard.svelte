@@ -582,6 +582,11 @@
 </section>
 
 <style>
+  /* A first step hangs indented under its stop card and never reaches past the card's edge:
+     the end inset leaves room for the slip's tilt, so the list never scrolls sideways. */
+  .reckoning-slips {
+    padding-inline-end: 0.5rem;
+  }
   .reckoning-empty {
     margin: 0;
     font-size: 0.875rem;

@@ -237,7 +237,7 @@
           <span class="note-tag" data-testid="commitment-status">{artifact.status}</span>
           <button
             type="button"
-            class="btn btn-xs btn-ghost"
+            class="btn btn-sm btn-ghost"
             data-testid="commitment-reopen"
             onclick={() =>
               actions.dispatch(build.markCommitment(artifact.stepId, artifact.artifactId, null))}
@@ -247,7 +247,7 @@
         {:else}
           <button
             type="button"
-            class="btn btn-xs"
+            class="btn btn-sm"
             data-testid="commitment-done"
             onclick={() =>
               actions.dispatch(build.markCommitment(artifact.stepId, artifact.artifactId, 'done'))}
@@ -256,7 +256,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost"
+            class="btn btn-sm btn-ghost"
             data-testid="commitment-drop"
             onclick={() =>
               actions.dispatch(

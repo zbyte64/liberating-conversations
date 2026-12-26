@@ -90,13 +90,17 @@
   );
   /** Replies to the pair's stickies stack under the sticky they answer, not on the board. */
   const repliesOf = $derived.by(() => {
-    const byParent = new Map<string, (typeof view.myNotesBoard)[number][]>();
-    for (const card of view.myNotesBoard) {
-      if (notesId === undefined || card.artifactId !== notesId) continue;
-      if (card.replyTo === undefined || !pairNotes.has(card.replyTo)) continue;
-      byParent.set(card.replyTo, [...(byParent.get(card.replyTo) ?? []), card]);
-    }
-    return byParent;
+    const replies = view.myNotesBoard.filter(
+      (card) =>
+        notesId !== undefined &&
+        card.artifactId === notesId &&
+        card.replyTo !== undefined &&
+        pairNotes.has(card.replyTo),
+    );
+    const parents = [...new Set(replies.map((card) => card.replyTo ?? ''))];
+    return new Map(
+      parents.map((parent) => [parent, replies.filter((card) => card.replyTo === parent)]),
+    );
   });
   const column = $derived(viewPrefs.column);
   /** The step's own label: a card carried in keeps the label of the step it was born in. */
@@ -195,101 +199,101 @@
 )}
   {@const replies = answer?.noteId !== undefined ? (repliesOf.get(answer.noteId) ?? []) : []}
   <div class="pair-seat" class:note-stack={replies.length > 0} data-seat={side} data-peer={peer}>
-  <article
-    class="note-face panel-note pair-note"
-    class:pair-name-card={answer === undefined}
-    data-note-id={answer?.noteId}
-    style:background={inkOfCard({ owner: peer, ink: answer?.ink }, view.roster)}
-    style:--tilt={answer?.noteId !== undefined ? `${tiltOf(answer.noteId)}deg` : '0deg'}
-  >
-    {#if answer !== undefined}
-      <NoteText text={answer.text} expandKey={`pair:${peer}`} {expansion} />
-      <footer class="note-foot">
-        <span class="note-author" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
-          {name}
-        </span>
-        {#if side === 'them' && answer.noteId !== undefined && replyTargets.has(answer.noteId)}
-          {@const noteId = answer.noteId}
-          <button
-            type="button"
-            class="pair-reply tip"
-            data-testid="note-reply"
-            data-note-icon
-            data-tip="Reply"
-            data-tip-align="end"
-            aria-label={`Reply to ${name}'s card`}
-            aria-expanded={replyingTo === noteId}
-            onclick={() => toggleReply(noteId)}
-            {@attach longPressTip}
-          >
-            <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
-          </button>
-        {/if}
-        {#if answer.noteId !== undefined}
-          <NoteReactions target={noteTarget(answer.noteId)} about={`${name}'s note`} />
-        {/if}
-      </footer>
-      {#if side === 'them' && answer.noteId !== undefined && replyingTo === answer.noteId}
-        {@const noteId = answer.noteId}
-        <form
-          class="pair-reply-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            postReply(noteId);
-          }}
-        >
-          <textarea
-            class="textarea textarea-sm pair-reply-input"
-            data-testid="reply-input"
-            data-note-icon
-            data-reply-to={noteId}
-            aria-label={`Reply to ${name}`}
-            placeholder={column ? `Reply to ${name}…` : `Reply to ${name}… Enter to post`}
-            rows="1"
-            maxlength="2000"
-            bind:this={replyEl}
-            bind:value={replyDraft}
-            onkeydown={(event) => replyKey(event, noteId)}></textarea>
-          <EmojiPicker
-            target={() => replyEl}
-            noteIcon
-            onInput={(value) => {
-              replyDraft = value;
-            }}
-          />
-          <button
-            type="submit"
-            class="btn btn-primary btn-circle btn-sm"
-            data-testid="reply-save"
-            data-note-icon
-            aria-label="Post reply"
-          >
-            <Reply size={15} aria-hidden="true" />
-          </button>
-        </form>
-      {/if}
-    {:else}
-      <p class="note-text pair-name" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
-        {name}
-      </p>
-      <footer class="note-foot"></footer>
-    {/if}
-  </article>
-  {#each replies as reply (reply.noteId)}
     <article
       class="note-face panel-note pair-note"
-      data-testid="pair-reply"
-      data-note-id={reply.noteId}
-      style:background={inkOfCard(reply, view.roster)}
-      style:--tilt="0deg"
+      class:pair-name-card={answer === undefined}
+      data-note-id={answer?.noteId}
+      style:background={inkOfCard({ owner: peer, ink: answer?.ink }, view.roster)}
+      style:--tilt={answer?.noteId !== undefined ? `${tiltOf(answer.noteId)}deg` : '0deg'}
     >
-      <NoteText text={reply.text} expandKey={`pair-reply:${reply.noteId}`} {expansion} />
-      <footer class="note-foot">
-        <span class="note-author">{reply.ownerName}</span>
-        <NoteReactions target={noteTarget(reply.noteId)} about={`${reply.ownerName}'s note`} />
-      </footer>
+      {#if answer !== undefined}
+        <NoteText text={answer.text} expandKey={`pair:${peer}`} {expansion} />
+        <footer class="note-foot">
+          <span class="note-author" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
+            {name}
+          </span>
+          {#if side === 'them' && answer.noteId !== undefined && replyTargets.has(answer.noteId)}
+            {@const noteId = answer.noteId}
+            <button
+              type="button"
+              class="pair-reply tip"
+              data-testid="note-reply"
+              data-note-icon
+              data-tip="Reply"
+              data-tip-align="end"
+              aria-label={`Reply to ${name}'s card`}
+              aria-expanded={replyingTo === noteId}
+              onclick={() => toggleReply(noteId)}
+              {@attach longPressTip}
+            >
+              <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
+            </button>
+          {/if}
+          {#if answer.noteId !== undefined}
+            <NoteReactions target={noteTarget(answer.noteId)} about={`${name}'s note`} />
+          {/if}
+        </footer>
+        {#if side === 'them' && answer.noteId !== undefined && replyingTo === answer.noteId}
+          {@const noteId = answer.noteId}
+          <form
+            class="pair-reply-form"
+            onsubmit={(event) => {
+              event.preventDefault();
+              postReply(noteId);
+            }}
+          >
+            <textarea
+              class="textarea textarea-sm pair-reply-input"
+              data-testid="reply-input"
+              data-note-icon
+              data-reply-to={noteId}
+              aria-label={`Reply to ${name}`}
+              placeholder={column ? `Reply to ${name}…` : `Reply to ${name}… Enter to post`}
+              rows="1"
+              maxlength="2000"
+              bind:this={replyEl}
+              bind:value={replyDraft}
+              onkeydown={(event) => replyKey(event, noteId)}></textarea>
+            <EmojiPicker
+              target={() => replyEl}
+              noteIcon
+              onInput={(value) => {
+                replyDraft = value;
+              }}
+            />
+            <button
+              type="submit"
+              class="btn btn-primary btn-circle btn-sm"
+              data-testid="reply-save"
+              data-note-icon
+              aria-label="Post reply"
+            >
+              <Reply size={15} aria-hidden="true" />
+            </button>
+          </form>
+        {/if}
+      {:else}
+        <p class="note-text pair-name" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
+          {name}
+        </p>
+        <footer class="note-foot"></footer>
+      {/if}
     </article>
-  {/each}
+    {#each replies as reply (reply.noteId)}
+      <article
+        class="note-face panel-note pair-note"
+        data-testid="pair-reply"
+        data-note-id={reply.noteId}
+        style:background={inkOfCard(reply, view.roster)}
+        style:--tilt="0deg"
+      >
+        <NoteText text={reply.text} expandKey={`pair-reply:${reply.noteId}`} {expansion} />
+        <footer class="note-foot">
+          <span class="note-author">{reply.ownerName}</span>
+          <NoteReactions target={noteTarget(reply.noteId)} about={`${reply.ownerName}'s note`} />
+        </footer>
+      </article>
+    {/each}
   </div>
 {/snippet}
 
@@ -299,7 +303,7 @@
   data-column={column ? '' : undefined}
   aria-labelledby="partner-heading"
 >
-  <h3 id="partner-heading" class="sr-only">With you now</h3>
+  <h2 id="partner-heading" class="sr-only">With you now</h2>
 
   {#if finding}
     <p class="banner" role="status" data-testid="finding-partner">
@@ -360,6 +364,7 @@
         label={notesLabel}
         count={cards.length}
         noun="card"
+        level={3}
       />
       {@render pair()}
       <NoteBoard

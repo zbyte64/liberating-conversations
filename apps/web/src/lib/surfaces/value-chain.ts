@@ -1,15 +1,10 @@
 /**
- * Geometry and labels for the value chain map (`ValueChainMap.svelte`): the dependency edges stop
- * at the chip edges instead of running under them, and duplicate initials fall back to the
- * card's number so two chips never share a badge.
+ * Geometry and labels for the value chain map (`ValueChainMap.svelte`): chips laid out clear of
+ * each other near their dots, dependency edges that stop at the chip edges instead of running
+ * under them, and duplicate initials that fall back to the card's number so two chips never
+ * share a badge.
  */
 import type { Place } from './template';
-
-/** A chip's size as fractions of the plane's width and height. */
-export interface ChipSize {
-  readonly width: number;
-  readonly height: number;
-}
 
 /** A chip's box in plane fractions. */
 export interface ChipBox {
@@ -26,84 +21,176 @@ export interface Edge {
   readonly y2: number;
 }
 
-/**
- * The chip's box in plane fractions. A chip near an edge anchors to that edge (left/top at
- * 0..15 %, right/bottom at 85..100 %) instead of centring, matching `.vc-node`'s transform.
- */
-export function chipBox(point: Place, size: ChipSize): ChipBox {
-  const anchorX = point.x < 0.15 ? 0 : point.x > 0.85 ? 1 : 0.5;
-  const anchorY = point.y < 0.15 ? 0 : point.y > 0.85 ? 1 : 0.5;
-  const left = point.x - anchorX * size.width;
-  const top = point.y - anchorY * size.height;
-  return { left, top, right: left + size.width, bottom: top + size.height };
-}
-
-/** A chip's dot on the plane, named by the note it belongs to. */
+/** A component's dot on the plane, in plane fractions, and the name its chip shows. */
 export interface ChipPoint {
   readonly id: string;
   readonly x: number;
   readonly y: number;
+  readonly text: string;
+}
+
+/** A plane's size in pixels. */
+export interface PlaneSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** One chip as laid out: its box, its width in pixels, the name it shows, and where its dot is. */
+export interface ChipLayout {
+  readonly box: ChipBox;
+  readonly width: number;
+  /** The name on the chip, shortened to fit; empty when the chip is its initials alone. */
+  readonly label: string;
+  /** The component's own place, which the chip covers unless it had to move off it. */
+  readonly dot: { readonly x: number; readonly y: number };
+  readonly moved: boolean;
+}
+
+/** `.vc-node`: one line, 28px tall; its badge, padding and border take 40px of its width. */
+const CHIP_HEIGHT = 28;
+const CHIP_CHROME = 40;
+/** Width per character of the chip's 0.75rem semibold name. */
+const CHIP_CHAR_WIDTH = 6.6;
+/** The initials badge alone, the narrowest a chip gets: its name is then only in the tip. */
+const BADGE_ONLY = CHIP_HEIGHT;
+/**
+ * The widest a chip may be, widest first. A chip with no clear spot near its dot tries a narrower
+ * chip (fewer letters, the whole name in its tip), then the badge alone, before it moves further.
+ */
+const CHIP_CAPS = [168, 132, 100, BADGE_ONLY] as const;
+/** How far a chip may move off its dot to find a clear spot, and the least space between chips. */
+const CHIP_REACH = 48;
+const CHIP_GAP = 4;
+const GRID_STEP = 4;
+
+interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function clampTo(value: number, low: number, high: number): number {
+  return Math.max(low, Math.min(high, value));
+}
+
+function tooClose(a: Rect, b: Rect): boolean {
+  return (
+    a.x < b.x + b.width + CHIP_GAP &&
+    b.x < a.x + a.width + CHIP_GAP &&
+    a.y < b.y + b.height + CHIP_GAP &&
+    b.y < a.y + a.height + CHIP_GAP
+  );
 }
 
 /**
- * Spread chips whose boxes overlap vertically, keeping each dot's x and moving only the chip
- * label down or up to the nearest free slot. Chips that do not overlap keep their dot's place,
- * and the result is keyed by the chip's id.
+ * The clear top-left nearest the chip centred on (x, y), at most `reach` away, kept whole on the
+ * plane; undefined when none is.
  */
-export function spreadChips(
+function nearestFree(
+  x: number,
+  y: number,
+  width: number,
+  plane: PlaneSize,
+  taken: readonly Rect[],
+  reach: number,
+): Rect | undefined {
+  const maxLeft = Math.max(0, plane.width - width);
+  const maxTop = Math.max(0, plane.height - CHIP_HEIGHT);
+  const startLeft = clampTo(x - width / 2, 0, maxLeft);
+  const startTop = clampTo(y - CHIP_HEIGHT / 2, 0, maxTop);
+  let best: Rect | undefined;
+  let bestDistance = reach * reach;
+  const lowTop = Math.max(0, startTop - reach);
+  const highTop = Math.min(maxTop, startTop + reach);
+  const lowLeft = Math.max(0, startLeft - reach);
+  const highLeft = Math.min(maxLeft, startLeft + reach);
+  const tops = [startTop];
+  for (let top = lowTop; top <= highTop; top += GRID_STEP) tops.push(top);
+  const lefts = [startLeft];
+  for (let left = lowLeft; left <= highLeft; left += GRID_STEP) lefts.push(left);
+  for (const top of tops) {
+    for (const left of lefts) {
+      const distance = (left - startLeft) ** 2 + (top - startTop) ** 2;
+      if (distance > bestDistance || (best !== undefined && distance === bestDistance)) continue;
+      const rect = { x: left, y: top, width, height: CHIP_HEIGHT };
+      if (taken.some((other) => tooClose(rect, other))) continue;
+      best = rect;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** A chip's width for a name under a cap: the name's own width, never under the badge alone. */
+function chipWidth(text: string, cap: number): number {
+  if (cap <= BADGE_ONLY) return BADGE_ONLY;
+  const natural = Math.ceil(text.trim().length * CHIP_CHAR_WIDTH) + CHIP_CHROME;
+  return Math.min(cap, natural);
+}
+
+/** The name a chip of a width shows: as many characters as fit, cut at a word. */
+function labelFor(text: string, width: number): string {
+  if (width <= BADGE_ONLY) return '';
+  return shortNameOf(text, Math.max(4, Math.floor((width - CHIP_CHROME) / CHIP_CHAR_WIDTH)));
+}
+
+/**
+ * Every component's chip on the plane, clear of the others. A chip sits on its dot when it can;
+ * else at the nearest clear spot a short reach away, at the widest chip that has one; else as its
+ * badge alone at the nearest clear spot, however far. A chip off its dot says so (`moved`), so
+ * the map can draw the dot and a leader to it: the place keeps its meaning.
+ */
+export function layOutChips(
   points: readonly ChipPoint[],
-  sizes: Readonly<Record<string, ChipSize>>,
-  gap = 0.015,
-): Readonly<Record<string, Place>> {
-  const placed: ChipBox[] = [];
-  const result: Record<string, Place> = {};
+  plane: PlaneSize,
+): Readonly<Record<string, ChipLayout>> {
+  const result: Record<string, ChipLayout> = {};
+  if (plane.width <= 0 || plane.height <= 0) return result;
+  const taken: Rect[] = [];
   for (const point of points) {
-    const size = sizes[point.id];
-    if (size === undefined) {
-      result[point.id] = { x: point.x, y: point.y };
-      continue;
+    const x = point.x * plane.width;
+    const y = point.y * plane.height;
+    let rect: Rect | undefined;
+    for (const cap of CHIP_CAPS) {
+      rect = nearestFree(x, y, chipWidth(point.text, cap), plane, taken, CHIP_REACH);
+      if (rect !== undefined) break;
     }
-    const step = size.height + gap;
-    let chosenY = point.y;
-    let chosenBox = chipBox({ x: point.x, y: chosenY }, size);
-    if (
-      chosenBox.left < 0 ||
-      chosenBox.right > 1 ||
-      chosenBox.top < 0 ||
-      chosenBox.bottom > 1 ||
-      placed.some(
-        (other) =>
-          chosenBox.left < other.right + gap &&
-          chosenBox.right > other.left - gap &&
-          chosenBox.top < other.bottom + gap &&
-          chosenBox.bottom > other.top - gap,
-      )
-    ) {
-      const maxSteps = Math.ceil(1 / Math.max(step, 0.01));
-      for (let offset = 1; offset <= maxSteps; offset += 1) {
-        const candidates = [point.y + offset * step, point.y - offset * step];
-        const foundY = candidates.find((candidateY) => {
-          if (candidateY < 0 || candidateY > 1) return false;
-          const box = chipBox({ x: point.x, y: candidateY }, size);
-          if (box.left < 0 || box.right > 1 || box.top < 0 || box.bottom > 1) return false;
-          return !placed.some(
-            (other) =>
-              box.left < other.right + gap &&
-              box.right > other.left - gap &&
-              box.top < other.bottom + gap &&
-              box.bottom > other.top - gap,
-          );
-        });
-        if (foundY === undefined) continue;
-        chosenY = foundY;
-        chosenBox = chipBox({ x: point.x, y: chosenY }, size);
-        break;
-      }
+    for (let reach = CHIP_REACH * 2; rect === undefined; reach *= 2) {
+      rect = nearestFree(x, y, BADGE_ONLY, plane, taken, reach);
+      if (reach > plane.width + plane.height) break;
     }
-    placed.push(chosenBox);
-    result[point.id] = { x: point.x, y: chosenY };
+    const placed = rect ?? {
+      x: clampTo(x - BADGE_ONLY / 2, 0, Math.max(0, plane.width - BADGE_ONLY)),
+      y: clampTo(y - CHIP_HEIGHT / 2, 0, Math.max(0, plane.height - CHIP_HEIGHT)),
+      width: BADGE_ONLY,
+      height: CHIP_HEIGHT,
+    };
+    taken.push(placed);
+    const box: ChipBox = {
+      left: placed.x / plane.width,
+      top: placed.y / plane.height,
+      right: (placed.x + placed.width) / plane.width,
+      bottom: (placed.y + placed.height) / plane.height,
+    };
+    result[point.id] = {
+      box,
+      width: placed.width,
+      label: labelFor(point.text, placed.width),
+      dot: { x: point.x, y: point.y },
+      moved:
+        x < placed.x || x > placed.x + placed.width || y < placed.y || y > placed.y + placed.height,
+    };
   }
   return result;
+}
+
+/** The point on a chip's edge nearest its dot: where a leader from the dot meets the chip. */
+export function leaderEnd(chip: ChipLayout): { readonly x: number; readonly y: number } {
+  return {
+    x: clampTo(chip.dot.x, chip.box.left, chip.box.right),
+    y: clampTo(chip.dot.y, chip.box.top, chip.box.bottom),
+  };
 }
 
 /** How many characters a chip shows; the full name is its tooltip and the ledger's row. */
@@ -149,31 +236,26 @@ function segmentHit(a: Place, b: Place, box: ChipBox): readonly [number, number]
 }
 
 /**
- * The line between two chips, trimmed to stop at each chip's edge so the arrowhead stays
- * visible outside the target. Falls back to the centres when the chips overlap or a size is
- * unknown.
+ * The line between two chips' centres, trimmed to stop at each chip's edge so the arrowhead
+ * stays visible outside the target. Falls back to the centres when the chips overlap.
  */
-export function trimmedEdge(
-  from: Place,
-  to: Place,
-  fromSize: ChipSize | undefined,
-  toSize: ChipSize | undefined,
-): Edge {
-  const centres: Edge = { x1: from.x, y1: from.y, x2: to.x, y2: to.y };
-  if (fromSize === undefined || toSize === undefined) return centres;
-  const leave = segmentHit(from, to, chipBox(from, fromSize));
-  const enter = segmentHit(from, to, chipBox(to, toSize));
+export function trimmedEdge(from: ChipBox, to: ChipBox): Edge {
+  const a = { x: (from.left + from.right) / 2, y: (from.top + from.bottom) / 2 };
+  const b = { x: (to.left + to.right) / 2, y: (to.top + to.bottom) / 2 };
+  const centres: Edge = { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+  const leave = segmentHit(a, b, from);
+  const enter = segmentHit(a, b, to);
   if (leave === null || enter === null) return centres;
   const tStart = leave[1];
   const tEnd = enter[0];
   if (tEnd <= tStart) return centres;
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
   return {
-    x1: from.x + dx * tStart,
-    y1: from.y + dy * tStart,
-    x2: from.x + dx * tEnd,
-    y2: from.y + dy * tEnd,
+    x1: a.x + dx * tStart,
+    y1: a.y + dy * tStart,
+    x2: a.x + dx * tEnd,
+    y2: a.y + dy * tEnd,
   };
 }
 

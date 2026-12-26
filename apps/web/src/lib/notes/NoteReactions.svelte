@@ -323,7 +323,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     cursor: pointer;

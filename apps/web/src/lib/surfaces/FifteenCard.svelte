@@ -174,7 +174,7 @@
   data-column={column ? '' : undefined}
   aria-labelledby="fifteen-heading"
 >
-  <h3 id="fifteen-heading" class="sr-only">My 15%</h3>
+  <h2 id="fifteen-heading" class="sr-only">My 15%</h2>
 
   {#if sharing}
     <FifteenNextStep
@@ -190,6 +190,7 @@
       <ZonePrompt
         structureId={view.structureId}
         groupId="fifteen:harvest"
+        level={3}
         label="Brought to the room"
         count={brought.length}
         noun="card"
@@ -209,7 +210,7 @@
 
     <FifteenKeptStrip {view} {consulting} {kept} keptNote={copy.keptNote} />
 
-    <h4 class="fifteen-label">Next steps in the room</h4>
+    <h3 class="fifteen-label">Next steps in the room</h3>
     {#if roomNext.length > 0}
       <ul class="fifteen-next-list" data-testid="fifteen-next-steps">
         {#each roomNext as value (value.owner)}
@@ -256,6 +257,7 @@
       <ZonePrompt
         structureId={view.structureId}
         groupId={NOTES_ID}
+        level={3}
         label={boardLabel}
         prompt={copy.guide}
         count={boardCards.length}
@@ -283,6 +285,7 @@
               {ownPeerId}
               {card}
               tags={flagsFor(card)}
+              solo={!consulting && !sharing}
               onToggleControl={() => toggle(card, CONTROL_FLAG)}
               onToggleShare={() => toggleShare(card)}
             />

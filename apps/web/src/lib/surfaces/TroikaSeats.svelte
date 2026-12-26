@@ -7,6 +7,8 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import NoteText from '#lib/artifact-panels/NoteText.svelte';
+  import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
   import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from './audience';
@@ -25,6 +27,8 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** A long challenge shows its first lines inside the ring; "Read all of it" opens the rest. */
+  const expansion = new NoteExpansion();
   const phase = $derived(phaseOf(view.stepId));
   /** In a trio this round, with a phase to play. */
   const seated = $derived(view.role !== 'waiting' && view.role !== undefined && phase !== null);
@@ -112,7 +116,6 @@
       />
     {/each}
     {#if !mini && challenge !== undefined && challenge.text !== ''}
-      {@const challengeSymbols = symbolsOf(challenge.text)}
       <div
         class="troika-challenge note-face placed"
         data-testid="troika-challenge"
@@ -122,18 +125,11 @@
         style:--tilt="{tiltOf(challenge.noteId ?? challenge.owner)}deg"
         {@attach paper(false)}
       >
-        {#if challengeSymbols !== null}
-          <p class="note-text symbol-text">
-            <span class="symbol-glyphs" aria-hidden="true">
-              {#each challengeSymbols as symbol, symbolIndex (symbolIndex)}
-                <span>{symbol}</span>
-              {/each}
-            </span>
-            <span class="sr-only">{challenge.text}</span>
-          </p>
-        {:else}
-          <p class="note-text">{challenge.text}</p>
-        {/if}
+        <NoteText
+          text={challenge.text}
+          expandKey={challenge.noteId ?? challenge.owner}
+          {expansion}
+        />
         <footer class="note-foot">
           <span class="note-author">{challenge.ownerName}</span>
           {#if challenge.noteId !== undefined}
@@ -212,7 +208,7 @@
     <div class="troika-groups" data-testid="troika-grid">
       {#each groups as group, index (group.id)}
         <section class="troika-cell" data-testid="troika-group-card">
-          <h3 class="label-caps">Group {index + 1}</h3>
+          <h2 class="label-caps">Group {index + 1}</h2>
           {@render table(group.seats, true)}
         </section>
       {/each}
@@ -424,6 +420,12 @@
     translate: -50% -50%;
     width: 9rem;
   }
+  /* The ring is a fixed circle: the card shows fewer lines so it stays inside the chairs,
+     and "Read all of it" opens the rest (the type never shrinks). */
+  .troika-challenge :global(.note-text.clamped) {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
   .troika-groups {
     order: -2;
     display: flex;
@@ -437,7 +439,7 @@
     gap: 0.4rem;
     min-width: 0;
   }
-  .troika-cell h3 {
+  .troika-cell h2 {
     margin: 0;
   }
   .troika-pad {

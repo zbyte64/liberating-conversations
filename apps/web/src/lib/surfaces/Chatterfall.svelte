@@ -166,6 +166,7 @@
           label="My notes from earlier steps"
           prompt={`These notes stay yours. ${wallHeld ? 'Hold one for the wall' : 'Add one to the wall'} to put it with the ideas here.`}
           count={earlier.length}
+          level={3}
         />
         <div class="split-board">
           <NoteBoard
@@ -191,6 +192,7 @@
           label={wallHeld ? 'My held ideas' : 'My ideas'}
           count={mine.length}
           noun="idea"
+          level={3}
         >
           <p class="text-sm text-base-content/70" data-testid="chatterfall-hint">
             {#if wallHeld}
@@ -246,6 +248,7 @@
           label="The wall"
           count={wall.length}
           noun="idea"
+          level={3}
         />
         <div class="wall" data-testid="chatterfall-wall" bind:this={wallEl}>
           {#each wall as card (card.noteId)}

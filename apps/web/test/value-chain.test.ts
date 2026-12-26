@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  chipBox,
   initialsOf,
+  layOutChips,
+  leaderEnd,
   shortNameOf,
-  spreadChips,
   trimmedEdge,
   uniqueInitials,
 } from '#lib/surfaces/value-chain';
@@ -12,13 +12,8 @@ import {
 describe('value chain map edges', () => {
   it('stops the line at both chips so the arrowhead stays visible', () => {
     const edge = trimmedEdge(
-      { x: 0.5, y: 0.5 },
-      { x: 0.8, y: 0.5 },
-      { width: 0.1, height: 0.1 },
-      {
-        width: 0.2,
-        height: 0.1,
-      },
+      { left: 0.45, top: 0.45, right: 0.55, bottom: 0.55 },
+      { left: 0.7, top: 0.45, right: 0.9, bottom: 0.55 },
     );
     expect(edge.x1).toBeCloseTo(0.55);
     expect(edge.x2).toBeCloseTo(0.7);
@@ -26,32 +21,15 @@ describe('value chain map edges', () => {
     expect(edge.y2).toBeCloseTo(0.5);
   });
 
-  it('follows the chip anchor near an edge of the plane', () => {
-    // A chip at x = 0.05 anchors from its left edge, so its box is [0.05, 0.15].
-    const edge = trimmedEdge(
-      { x: 0.05, y: 0.5 },
-      { x: 0.5, y: 0.5 },
-      { width: 0.1, height: 0.1 },
-      { width: 0.2, height: 0.1 },
-    );
-    expect(edge.x1).toBeCloseTo(0.15);
-    expect(edge.x2).toBeCloseTo(0.4);
-  });
-
-  it('falls back to the centres when the chips overlap or sizes are unknown', () => {
+  it('falls back to the centres when the chips overlap', () => {
     const overlapping = trimmedEdge(
-      { x: 0.4, y: 0.5 },
-      { x: 0.45, y: 0.5 },
-      { width: 0.3, height: 0.3 },
-      { width: 0.3, height: 0.3 },
+      { left: 0.25, top: 0.35, right: 0.55, bottom: 0.65 },
+      { left: 0.3, top: 0.35, right: 0.6, bottom: 0.65 },
     );
-    expect(overlapping).toEqual({ x1: 0.4, y1: 0.5, x2: 0.45, y2: 0.5 });
-    expect(trimmedEdge({ x: 0.2, y: 0.2 }, { x: 0.8, y: 0.8 }, undefined, undefined)).toEqual({
-      x1: 0.2,
-      y1: 0.2,
-      x2: 0.8,
-      y2: 0.8,
-    });
+    expect(overlapping.x1).toBeCloseTo(0.4);
+    expect(overlapping.x2).toBeCloseTo(0.45);
+    expect(overlapping.y1).toBeCloseTo(0.5);
+    expect(overlapping.y2).toBeCloseTo(0.5);
   });
 });
 
@@ -73,35 +51,56 @@ describe('value chain map initials', () => {
 });
 
 describe('value chain map chips', () => {
-  it('spreads overlapping chips vertically while keeping separate chips on their dots', () => {
-    const sizes = {
-      a: { width: 0.2, height: 0.1 },
-      b: { width: 0.2, height: 0.1 },
-      c: { width: 0.2, height: 0.1 },
-    };
-    const spread = spreadChips(
-      [
-        { id: 'a', x: 0.5, y: 0.5 },
-        { id: 'b', x: 0.52, y: 0.5 },
-        { id: 'c', x: 0.8, y: 0.5 },
-      ],
-      sizes,
-    );
-    expect(spread.a).toEqual({ x: 0.5, y: 0.5 });
-    expect(spread.b?.x).toBeCloseTo(0.52);
-    expect(spread.b?.y ?? 0).toBeGreaterThan(0.5);
-    expect(spread.c).toEqual({ x: 0.8, y: 0.5 });
-    const boxes = Object.keys(sizes).map((id) =>
-      chipBox(spread[id] ?? { x: 0, y: 0 }, sizes[id as keyof typeof sizes]),
-    );
-    for (let first = 0; first < boxes.length; first += 1) {
-      for (let second = first + 1; second < boxes.length; second += 1) {
-        const a = boxes[first]!;
-        const b = boxes[second]!;
-        const overlap =
-          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-        expect(overlap).toBe(false);
+  const plane = { width: 800, height: 500 };
+  type Laid = ReturnType<typeof layOutChips>;
+  function overlapping(chips: Laid): string[] {
+    const ids = Object.keys(chips);
+    const pairs: string[] = [];
+    for (const [index, first] of ids.entries()) {
+      for (const second of ids.slice(index + 1)) {
+        const a = chips[first]!.box;
+        const b = chips[second]!.box;
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+          pairs.push(`${first}|${second}`);
+        }
       }
+    }
+    return pairs;
+  }
+
+  it('keeps a lone chip on its dot, and moves a chip off a taken dot only a short way', () => {
+    const chips = layOutChips(
+      [
+        { id: 'a', x: 0.5, y: 0.5, text: 'Checkout API' },
+        { id: 'b', x: 0.5, y: 0.5, text: 'Payment provider' },
+        { id: 'c', x: 0.9, y: 0.1, text: 'User app' },
+      ],
+      plane,
+    );
+    expect(chips.a?.moved).toBe(false);
+    expect(chips.c?.moved).toBe(false);
+    expect(chips.b?.moved).toBe(true);
+    expect(overlapping(chips)).toEqual([]);
+    const end = leaderEnd(chips.b!);
+    expect(Math.hypot((end.x - 0.5) * plane.width, (end.y - 0.5) * plane.height)).toBeLessThan(60);
+  });
+
+  it('narrows crowded chips, down to the badge alone, instead of letting them overlap', () => {
+    const points = Array.from({ length: 24 }, (_, index) => ({
+      id: `p${index}`,
+      x: 0.45 + (index % 4) * 0.03,
+      y: 0.45 + Math.floor(index / 4) * 0.02,
+      text: `Component ${index} with a long name that does not fit a chip`,
+    }));
+    const chips = layOutChips(points, plane);
+    expect(overlapping(chips)).toEqual([]);
+    const labels = Object.values(chips).map((chip) => chip.label);
+    expect(labels.some((label) => label === '')).toBe(true);
+    for (const chip of Object.values(chips)) {
+      expect(chip.box.left).toBeGreaterThanOrEqual(0);
+      expect(chip.box.right).toBeLessThanOrEqual(1);
+      expect(chip.box.top).toBeGreaterThanOrEqual(0);
+      expect(chip.box.bottom).toBeLessThanOrEqual(1);
     }
   });
 

@@ -137,9 +137,9 @@
   style:min-height={bounds !== undefined ? laneStyle.minHeight : undefined}
 >
   {#if bounds !== undefined}
-    <h3 id={`topic-column-${column.id}`} class="topic-column-title sr-only">
+    <h2 id={`topic-column-${column.id}`} class="topic-column-title sr-only">
       {column.label}
-    </h3>
+    </h2>
     <p class="topic-lane-count" aria-hidden="true">
       <span class="topic-column-count" data-testid="topic-column-count">{entries.length}</span>
     </p>

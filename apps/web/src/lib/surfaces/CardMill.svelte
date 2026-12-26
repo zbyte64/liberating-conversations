@@ -390,6 +390,11 @@
     min-height: 0;
     color: var(--color-base-content);
   }
+  /* The challenge spans the board: a centred column item shrinks to its content, so the
+     phone's one-line fold would run off both edges instead of cutting to fit. */
+  .mill > :global(.phone-fold) {
+    align-self: stretch;
+  }
   /* A participant's paper: the shared note face at the shared card size. */
   .mill-note {
     flex: 0 1 auto;

@@ -20,6 +20,7 @@
     boardAspect,
     boardIssues,
     readBoardTheme,
+    textBounds as textBoundsInFrame,
     zoneBounds as zoneBoundsInFrame,
     zoneCentre as zoneCentreInFrame,
     zoneRole as zoneRoleInFrame,
@@ -28,6 +29,7 @@
     zonesAtPage,
     type BoardPoint,
     type BoardRect,
+    type BoardText,
     type SvgBoardApi,
     type ZoneRole,
   } from './svg-board';
@@ -123,6 +125,11 @@
     return frame === null ? null : zoneBoundsInFrame(frame, zoneId);
   }
 
+  /** The drawn words' boxes as board fractions; empty before the frame loads. */
+  export function textBounds(): BoardText[] {
+    return frame === null ? [] : textBoundsInFrame(frame);
+  }
+
   /** The centre of a zone's bounding box, as a board fraction; null before the frame loads. */
   export function zoneCentre(zoneId: string): BoardPoint | null {
     return frame === null ? null : zoneCentreInFrame(frame, zoneId);
@@ -153,6 +160,7 @@
       zonesAt,
       zonesAtPlace,
       zoneBounds,
+      textBounds,
       zoneCentre,
       zoneSpot,
       zoneRole,
@@ -231,6 +239,9 @@
 
 <div class="svg-board" style:--svg-board-aspect={aspect}>
   {#if fontCss !== undefined}
+    <!-- The drawing is the board's backdrop: nothing in it takes a key or a pointer, and focus
+         inside a frame never reaches the page's :focus-visible ring, so it is no tab stop.
+         Screen readers still read it by its title. -->
     <iframe
       bind:this={frame}
       class="svg-board-frame"
@@ -238,6 +249,7 @@
       sandbox="allow-same-origin"
       srcdoc={boardSrcdoc(board.svg, fontCss)}
       style="pointer-events:none"
+      tabindex="-1"
       onload={handleLoad}
       data-testid="svg-board-frame"
     ></iframe>

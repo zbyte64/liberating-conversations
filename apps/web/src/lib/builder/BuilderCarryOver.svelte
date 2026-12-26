@@ -26,7 +26,7 @@
     $props();
 </script>
 
-<fieldset class="flex flex-col gap-2">
+<fieldset class="flex min-w-0 flex-col gap-2">
   <legend class="mb-1.5 text-sm font-semibold">Passed on from the step before</legend>
   <p class="text-sm opacity-75">
     Passing on copies what the previous structure collected into this one, so the room can keep

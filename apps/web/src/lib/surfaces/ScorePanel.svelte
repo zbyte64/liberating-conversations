@@ -103,7 +103,8 @@
   const showInputs = $derived(!readOnly && (!score.revealed || !anonymous));
   const showSpreads = $derived(score.revealed);
   /** The id of a criterion's legend entry, which every row scoring it is described by. */
-  const legendId = (criterionId: string): string => `score-legend-${score.artifactId}-${criterionId}`;
+  const legendId = (criterionId: string): string =>
+    `score-legend-${score.artifactId}-${criterionId}`;
 </script>
 
 <!-- A criterion's glyph on a card row: the legend wrote its name once, so here the glyph stands
@@ -255,7 +256,7 @@
                 groupId={`${score.artifactId}:${item.key}`}
                 label={`Question ${index + 1}`}
                 prompt={item.text}
-                level={4}
+                level={3}
               />
               <div class="score-levels" data-participate>
                 {#each levels as level (String(level))}

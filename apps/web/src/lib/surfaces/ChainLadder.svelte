@@ -222,7 +222,6 @@
         groupId={artifactId ?? 'whys'}
         label={declaration?.label ?? 'Why chain'}
         count={cards.length}
-        level={2}
       />
       <p class="chain-depth" data-testid="chain-depth">
         {maxDepth === undefined ? `Depth ${tree.deepest}` : `Depth ${tree.deepest} of ${maxDepth}`}

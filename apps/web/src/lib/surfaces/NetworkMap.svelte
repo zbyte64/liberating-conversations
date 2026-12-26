@@ -16,10 +16,12 @@
   import type { BoardCard } from './board';
   import { inkOfCard } from './board';
   import { asPlacedCard, type SurfaceProps } from './props';
+  import { setNudgeContext } from './network-nudge';
   import NetworkLedger from './NetworkLedger.svelte';
   import NetworkSideBySide from './NetworkSideBySide.svelte';
   import ValueChainMap from './ValueChainMap.svelte';
   import {
+    clearRelationLabels,
     closingTriangles,
     COMMITMENTS_ARTIFACT as COMMITMENTS,
     INTRODUCTIONS_ARTIFACT as INTRODUCTIONS,
@@ -35,10 +37,14 @@
     placeChips,
     placeOfTopLeft,
     relationsBetween,
+    rectAt,
     RING_RADIUS,
+    ringLabelRects,
     ringOf,
     ROLES_ARTIFACT as ROLES,
+    squareFloor,
     squareIn,
+    tipSide,
     topLeftOf,
   } from './network';
   import { getUndoContext } from '#lib/ui/undo.svelte';
@@ -57,6 +63,10 @@
   const undoStack = getUndoContext();
 
   const NEUTRAL = 'var(--color-base-200)';
+  /** Half a handle's width (the library's 6px dot): where a line leaves a chip. */
+  const HANDLE_REACH = 3;
+  /** The strip under the rings' square kept for Svelte Flow's credit (its attribution). */
+  const ATTRIBUTION_STRIP = 24;
 
   let flow = $state<FlowModule | null>(null);
   let nodeTypes = $state<NodeTypes | null>(null);
@@ -139,7 +149,7 @@
   );
   const personById = $derived(new Map(people.map((card) => [card.noteId, card])));
   const nameOf = (noteId: string): string => personById.get(noteId)?.text ?? '';
-  const square = $derived(squareIn(width, height));
+  const square = $derived(squareIn(width, Math.max(0, height - ATTRIBUTION_STRIP)));
   /**
    * Every person's place and chip. A person with a place keeps it unless another chip or a label is
    * in the way; a person with no place yet goes on the step's band (see `placeChips`).
@@ -234,11 +244,11 @@
       data: {
         kind: 'person' as const,
         name: person.text,
+        tip: tipSide(place),
         colour: colourOfRole(person.attachedTo),
         ring: ringOf(place),
         own: person.owner === ownPeerId,
         movable: canEdit(person),
-        nudge: (dx: number, dy: number) => nudge(person.noteId, dx, dy),
       },
       draggable: canEdit(person),
       connectable: canLink,
@@ -250,12 +260,32 @@
 
   const edges = $derived.by((): Edge[] => {
     if (flow === null) return [];
-    const { MarkerType } = flow;
+    const { MarkerType, getBezierPath, Position } = flow;
+    const chipRects = new Map(
+      placed.map(({ card, box, place }) => [
+        card.noteId,
+        rectAt(topLeftOf(place, square, box), box),
+      ]),
+    );
+    // A line runs from the source chip's right handle to the target chip's left one; its
+    // relation word sits at the curve's middle, printed only where it is clear.
+    const labelled = clearRelationLabels(links, chipRects, ringLabelRects(square), (from, to) => {
+      const [, x, y] = getBezierPath({
+        sourceX: from.x + from.width + HANDLE_REACH,
+        sourceY: from.y + from.height / 2,
+        sourcePosition: Position.Right,
+        targetX: to.x - HANDLE_REACH,
+        targetY: to.y + to.height / 2,
+        targetPosition: Position.Left,
+      });
+      return { x, y };
+    });
     const drawn: Edge[] = links.map((link: LinkRow) => ({
       id: link.noteId,
       source: link.a,
       target: link.b,
-      label: link.relation,
+      label: labelled.has(link.noteId) ? link.relation : undefined,
+      ariaLabel: `${nameOf(link.a)} ${link.relation} ${nameOf(link.b)}`,
       class: `nm-link nm-${link.relation}${link.isNew ? ' nm-new' : ''}`,
       markerEnd: isArrowed(link.relation) ? { type: MarkerType.ArrowClosed } : undefined,
       selectable: false,
@@ -361,6 +391,7 @@
     moveTo(id, to);
     announcer.say(`${nameOf(id)} moved to the ${ringOf(to)} ring.`);
   }
+  setNudgeContext(nudge);
 
   function connect(connection: Connection): void {
     if (!canLink || connection.source === connection.target) return;
@@ -483,7 +514,7 @@
   <ValueChainMap {view} {ownPeerId} />
 {:else}
   <section class="surface network-map" class:nm-room={sideBySide} data-testid="network-map">
-    <h3 class="sr-only">Network map</h3>
+    <h2 class="sr-only">Network map</h2>
 
     {#if sideBySide}
       <NetworkSideBySide
@@ -501,6 +532,7 @@
       <div class="nm-map">
         <div
           class="nm-flow"
+          style:--nm-floor="{squareFloor(people.length) + ATTRIBUTION_STRIP}px"
           bind:clientWidth={width}
           bind:clientHeight={height}
           data-testid="network-flow"
@@ -535,9 +567,8 @@
               zoomOnPinch={false}
               zoomOnDoubleClick={false}
               elementsSelectable={false}
-              deleteKey={null}
+              deleteKey={[]}
               nodesConnectable={canLink}
-              proOptions={{ hideAttribution: true }}
               onconnect={connect}
               onnodedragstop={({ targetNode }) => {
                 if (targetNode !== null) dropped(targetNode);

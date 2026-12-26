@@ -64,6 +64,109 @@
   width: max(40rem, min(100cqw, calc(100cqh * var(--board-aspect))));
 }
 
+/* A card placed on a diagram scales with it (the Note Size Rule): wider than a phone's chip, it
+ * is a compact card that shows its first two lines and opens on "Read all of it", with its
+ * hanging notes folded behind a count. Its type and padding never shrink, and it is wide enough
+ * that an ordinary word never breaks across lines. TemplateBoard spreads the cards so each box
+ * sits whole inside the diagram, clear of the other cards and of the diagram's words. */
+@container not (max-width: 40rem) {
+  .template-frame .note-board.diagram {
+    --placed-card-width: max(15%, 10rem);
+    --placed-card-min-height: 0px;
+  }
+  .template-frame .note-board.diagram :is(.sticky-note.placed, .note-stack.placed .sticky-note) {
+    min-height: 0;
+    overflow-wrap: break-word;
+  }
+  .template-frame .note-board.diagram .note-unit.placed > .sticky-note.placed {
+    width: 100%;
+  }
+  .template-frame
+    .note-board.diagram
+    :is(.sticky-note.placed, .note-stack.placed .sticky-note)
+    .note-text {
+    overflow-wrap: break-word;
+  }
+  .template-frame
+    .note-board.diagram
+    :is(.sticky-note.placed, .note-stack.placed .sticky-note)
+    .note-text.clamped {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  /* A diagram narrower than a desktop's (a tablet's) has room for a narrower card with one line
+     showing, still wide enough for an ordinary word. The board itself is the container here, so
+     this reads the diagram's own width. */
+  @container (max-width: 48rem) {
+    .template-frame .note-board.diagram > .placed {
+      --placed-card-width: max(15%, 9rem);
+    }
+    .template-frame
+      .note-board.diagram
+      :is(.sticky-note.placed, .note-stack.placed .sticky-note)
+      .note-text.clamped {
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
+    }
+  }
+  /* A compact card's foot is too narrow for the author, the provenance mark, an audience tag
+     and the icons on one line: the author keeps a line of its own, so the card still says who
+     wrote it, and the marks and icons wrap under it. NoteCard's own author rule is unlayered
+     and this file sits in a lower layer, so the basis needs !important to win. */
+  .template-frame
+    .note-board.diagram
+    :is(.sticky-note.placed, .note-stack.placed .sticky-note)
+    .note-foot {
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+  }
+  .template-frame
+    .note-board.diagram
+    :is(.sticky-note.placed, .note-stack.placed .sticky-note)
+    .note-foot
+    > .note-author {
+    flex: 1 0 100% !important;
+  }
+  /* The strip's widgets share rows under the face, so a card on the diagram stays short. */
+  .template-frame .note-board.diagram .note-unit.placed > .note-strip {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+}
+
+/* A placed card its reader opens (its whole text, its hanging notes, an edit or a field) or
+ * works in from the keyboard rises over its neighbours until it closes. */
+.template-frame
+  .note-board.diagram
+  > .placed:is(
+    :focus-within,
+    :has([aria-expanded='true'], .note-edit-tools, [data-testid='first-step-input'], .pile-fanned)
+  ) {
+  z-index: 4;
+}
+
+/* A zone too small for one card holds its chip instead: the pile control alone, a word's size,
+ * on the diagram where its cards would sit. Its slot is the box TemplateBoard lays out (5.5rem
+ * by a touch target's height), so the pill's middle is the point that reads as its zone. */
+.template-board-art > .zone-chip-slot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 5.5rem;
+  height: 2.75rem;
+  pointer-events: none;
+}
+.zone-chip-slot > .zone-chip {
+  width: 100%;
+  pointer-events: auto;
+}
+
+/* A crowded zone's extra cards fold under the zone's first card, whose strip says how many and
+ * opens them; folded, they are not drawn, so nothing half-covered shows through. */
+.template-frame .note-board.diagram > .placed:has(.pile-folded) {
+  visibility: hidden;
+}
+
 /* An SVG board fills the diagram cell: the sandboxed frame is the drawing, cards sit above it. */
 .template-board-art {
   position: absolute;
@@ -360,8 +463,11 @@
   padding: 0;
   list-style: none;
 }
-.first-step .btn {
-  align-self: flex-end;
+.first-steps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
 }
 
 /* The add-to group: one join of buttons, the chosen one filled (daisyUI btn-active). */

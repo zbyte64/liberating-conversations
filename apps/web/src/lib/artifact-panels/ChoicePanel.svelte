@@ -25,10 +25,24 @@
     readonly nameOf: (owner: string) => string;
     readonly sealed: readonly SealedView[];
     readonly expansion: NoteExpansion;
+    /**
+     * Cards an earlier choice panel on the page already draws. A page renders a note once, so
+     * this panel names such a card in one line over its own strip instead of drawing it again.
+     */
+    readonly shownAbove?: ReadonlySet<string>;
   }
 
-  let { choice, structureId, label, roleHolders, roster, nameOf, sealed, expansion }: Props =
-    $props();
+  let {
+    choice,
+    structureId,
+    label,
+    roleHolders,
+    roster,
+    nameOf,
+    sealed,
+    expansion,
+    shownAbove,
+  }: Props = $props();
 
   const actions = useRoomActions();
 
@@ -64,22 +78,29 @@
   {:else}
     {#each choice.cards as card (card.noteId)}
       <div class="note-unit" data-testid="choice-card" data-note={card.noteId}>
-        <article
-          class="note-face panel-note min-w-0"
-          data-note-id={card.noteId}
-          style:background={inkOfCard(card, roster)}
-          style:--tilt="{tiltOf(card.noteId)}deg"
-        >
-          <NoteText
-            text={card.text}
-            expandKey={`choice:${card.noteId}`}
-            {expansion}
-            testId="choice-card-text"
-          />
-          <footer class="note-foot">
-            <span class="note-author">{card.ownerName}</span>
-          </footer>
-        </article>
+        {#if shownAbove?.has(card.noteId) === true}
+          <p class="choice-ref" data-testid="choice-card-ref">
+            <span class="choice-ref-lead">About:</span>
+            {card.text}
+          </p>
+        {:else}
+          <article
+            class="note-face panel-note min-w-0"
+            data-note-id={card.noteId}
+            style:background={inkOfCard(card, roster)}
+            style:--tilt="{tiltOf(card.noteId)}deg"
+          >
+            <NoteText
+              text={card.text}
+              expandKey={`choice:${card.noteId}`}
+              {expansion}
+              testId="choice-card-text"
+            />
+            <footer class="note-foot">
+              <span class="note-author">{card.ownerName}</span>
+            </footer>
+          </article>
+        {/if}
         <div class="note-strip">
           <div class="flex flex-wrap gap-2" role="group" aria-label={`Choose for ${card.text}`}>
             {#each choice.options as option (option.id)}
@@ -131,6 +152,22 @@
 </section>
 
 <style>
+  /* One line that names a card an earlier panel draws, so the strip still says what it is for. */
+  .choice-ref {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    max-width: var(--note-w);
+    margin: 0;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, var(--color-base-100));
+  }
+  .choice-ref-lead {
+    font-weight: 600;
+    color: var(--color-base-content);
+  }
   .choice-option {
     color: var(--color-base-content);
     background: transparent;

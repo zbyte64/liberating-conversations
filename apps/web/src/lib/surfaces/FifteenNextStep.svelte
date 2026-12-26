@@ -46,7 +46,7 @@
 </script>
 
 <div class="fifteen-next">
-  <h4 class="fifteen-label">My next step</h4>
+  <h3 class="fifteen-label">My next step</h3>
   {#if writingNext}
     <form
       class="board-composer"

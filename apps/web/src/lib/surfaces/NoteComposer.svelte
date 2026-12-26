@@ -34,6 +34,14 @@
     onPost,
   }: Props = $props();
 
+  /** The field's name is its placeholder's words, without the keyboard hint and the ellipsis. */
+  const fieldLabel = $derived(
+    placeholder
+      .replace(/\s*Enter to\b.*$/i, '')
+      .replace(/…$/, '')
+      .trim(),
+  );
+
   let draft = $state('');
   let composerEl = $state<HTMLTextAreaElement | null>(null);
 
@@ -79,6 +87,7 @@
           bind:value={draft}
           onkeydown={composerKey}
           {placeholder}
+          aria-label={fieldLabel}
           maxlength="2000"
           rows="1"></textarea>
         <EmojiPicker

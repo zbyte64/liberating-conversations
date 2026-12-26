@@ -3,7 +3,8 @@
   // note centred below. A round's stage draws this table once a client is chosen.
   import type { FlowView } from '@libcon/agent-peer';
 
-  import { symbolsOf } from '#lib/notes/symbol';
+  import NoteText from '#lib/artifact-panels/NoteText.svelte';
+  import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
   import Chair from './Chair.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { paper } from './motion';
@@ -20,11 +21,15 @@
   let { view, client, consultants, clientChallenge, clientTurned }: Props = $props();
 
   const seats = arcSeats(3);
+  /** A long challenge shows its first lines on the table; "Read all of it" opens the rest. */
+  const expansion = new NoteExpansion();
+  /** The challenge card's height: the table grows so the card stays clear of the chairs. */
+  let challengeHeight = $state(0);
   const nameOf = (peer: string): string =>
     view.roster.find((entry) => entry.peer === peer)?.name ?? '';
 </script>
 
-<div class="spot-table" data-testid="spotlight-table">
+<div class="spot-table" data-testid="spotlight-table" style:--challenge-h="{challengeHeight}px">
   {#if client !== undefined}
     <Chair
       label={nameOf(client)}
@@ -51,7 +56,6 @@
     {/if}
   {/each}
   {#if clientChallenge !== undefined}
-    {@const challengeSymbols = symbolsOf(clientChallenge.text)}
     <div
       class="spot-challenge note-face placed"
       data-testid="spotlight-challenge"
@@ -59,20 +63,10 @@
       data-note-id={clientChallenge.noteId}
       style:background={inkOfCard(clientChallenge, view.roster)}
       style:--tilt="{tiltOf(clientChallenge.noteId)}deg"
+      bind:offsetHeight={challengeHeight}
       {@attach paper(false)}
     >
-      {#if challengeSymbols !== null}
-        <p class="note-text symbol-text">
-          <span class="symbol-glyphs" aria-hidden="true">
-            {#each challengeSymbols as symbol, symbolIndex (symbolIndex)}
-              <span>{symbol}</span>
-            {/each}
-          </span>
-          <span class="sr-only">{clientChallenge.text}</span>
-        </p>
-      {:else}
-        <p class="note-text">{clientChallenge.text}</p>
-      {/if}
+      <NoteText text={clientChallenge.text} expandKey={clientChallenge.noteId} {expansion} />
       <footer class="note-foot">
         <span class="note-author">{clientChallenge.ownerName}</span>
       </footer>
@@ -85,7 +79,10 @@
     position: relative;
     flex: 1 1 14rem;
     width: 100%;
-    min-height: 14rem;
+    /* The card is centred at 46% and the client's chair at 14%: the 32% between them holds
+       half the card plus the chair's half height (with its "listening" mark) and a gap, so a
+       long challenge, or one read in full, grows the table instead of covering the chairs. */
+    min-height: max(14rem, calc((var(--challenge-h, 0px) / 2 + 2.25rem) / 0.32));
   }
   .spot-empty-chair {
     position: absolute;

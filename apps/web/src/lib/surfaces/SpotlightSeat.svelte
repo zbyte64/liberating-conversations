@@ -81,7 +81,7 @@
               {#if seatState.canFree && !chair.mine}
                 <button
                   type="button"
-                  class="btn btn-xs"
+                  class="btn btn-sm"
                   data-testid="free-seat"
                   data-peer={chair.peer}
                   onclick={() => actions.dispatch(build.leaveSeat(chair.peer))}

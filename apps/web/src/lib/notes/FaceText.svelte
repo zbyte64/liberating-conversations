@@ -227,7 +227,7 @@
     margin: 0;
     padding: 0 0.25rem;
     border: 1px dashed color-mix(in oklab, var(--color-ink-text) 70%, transparent);
-    border-radius: 0.375rem;
+    border-radius: var(--radius-field);
     background: transparent;
     color: inherit;
     font-family: inherit;

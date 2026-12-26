@@ -5,7 +5,8 @@
 
   import { Check } from '@lucide/svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import NoteText from '#lib/artifact-panels/NoteText.svelte';
+  import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
   import { noteTarget } from '#lib/prompt-answers';
   import { getUndoContext } from '#lib/ui/undo.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -23,6 +24,8 @@
 
   const actions = useRoomActions();
   const undo = getUndoContext();
+  /** A long carried challenge shows its first lines; "Read all of it" opens the rest. */
+  const expansion = new NoteExpansion();
   const column = $derived(viewPrefs.column);
   const challengePlaceholder = $derived(
     column
@@ -110,7 +113,6 @@
     <div class="spot-carried" data-testid="spotlight-carried">
       <p class="label-caps opacity-75">Brought from an earlier structure</p>
       {#each carriedChallenges as card (card.noteId)}
-        {@const cardSymbols = symbolsOf(card.text)}
         <article
           class="spot-carried-card note-face"
           data-testid="spotlight-carried-challenge"
@@ -119,18 +121,7 @@
           style:background={inkOfCard(card, view.roster)}
           style:--tilt="{tiltOf(card.noteId)}deg"
         >
-          {#if cardSymbols !== null}
-            <p class="note-text symbol-text">
-              <span class="symbol-glyphs" aria-hidden="true">
-                {#each cardSymbols as symbol, symbolIndex (symbolIndex)}
-                  <span>{symbol}</span>
-                {/each}
-              </span>
-              <span class="sr-only">{card.text}</span>
-            </p>
-          {:else}
-            <p class="note-text">{card.text}</p>
-          {/if}
+          <NoteText text={card.text} expandKey={card.noteId} {expansion} />
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
             <NoteReactions

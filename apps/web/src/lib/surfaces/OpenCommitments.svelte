@@ -47,7 +47,7 @@
               {#if commitment.owner === ownPeerId || canFacilitate}
                 <button
                   type="button"
-                  class="btn btn-xs btn-ghost"
+                  class="btn btn-sm btn-ghost"
                   data-testid="commitment-reopen"
                   onclick={() =>
                     actions.dispatch(
@@ -62,7 +62,7 @@
             <div class="flex flex-wrap gap-2">
               <button
                 type="button"
-                class="btn btn-xs"
+                class="btn btn-sm"
                 data-testid="commitment-done"
                 onclick={() =>
                   actions.dispatch(
@@ -73,7 +73,7 @@
               </button>
               <button
                 type="button"
-                class="btn btn-xs btn-ghost"
+                class="btn btn-sm btn-ghost"
                 data-testid="commitment-drop"
                 onclick={() =>
                   actions.dispatch(

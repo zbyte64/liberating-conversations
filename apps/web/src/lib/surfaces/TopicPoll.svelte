@@ -30,7 +30,7 @@
   data-artifact={choice.artifactId}
   aria-labelledby="topic-poll-title"
 >
-  <h3 id="topic-poll-title" class="label-caps opacity-80">Keep going or move on?</h3>
+  <h2 id="topic-poll-title" class="label-caps opacity-80">Keep going or move on?</h2>
   <p class="topic-poll-question" data-testid="topic-poll-topic">{current.card.text}</p>
   {#if !pollRevealed}
     <p class="topic-poll-sealed" role="status" data-testid="topic-poll-sealed">

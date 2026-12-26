@@ -242,7 +242,7 @@
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -257,7 +257,7 @@
 .prompt-card-count {
   flex: none;
   margin-left: auto;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   opacity: 0.8;

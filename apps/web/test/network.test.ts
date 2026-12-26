@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chipBox,
+  clearRelationLabels,
   closingTriangles,
   isArrowed,
   isNewLink,
@@ -287,6 +288,58 @@ describe('network map layout', () => {
     for (const [index, rect] of rects.entries()) {
       for (const other of rects.slice(index + 1)) expect(overlapping(rect, other)).toBe(false);
     }
+  });
+
+  it('keeps a chip dropped in a small square corner on the periphery when a label is in the way', () => {
+    const small = { side: 190, left: 466, top: 0 };
+    const box = chipBox('Ada');
+    const corner = placeOfTopLeft({ x: 0, y: 14 }, small, box);
+    const chips = placeChips(
+      [person('a', 'Ada', 'ada', corner), person('g', 'Grace'), person('l', 'Linus')],
+      new Map(),
+      'core',
+      small,
+    );
+    expect(ringOf(chips[0]!.place)).toBe('periphery');
+  });
+
+  it('narrows the chips of a crowded phone square of long names instead of overlapping them', () => {
+    const square = { side: 340, left: 0, top: 0 };
+    const people = Array.from({ length: 18 }, (_, index) =>
+      person(`p${index}`, `Person ${index} — a long description of who they are to us`),
+    );
+    const chips = placeChips(people, new Map(), 'core', square);
+    const rects = chips.map(({ box, place }) => rectAt(topLeftOf(place, square, box), box));
+    for (const [index, rect] of rects.entries()) {
+      for (const label of ringLabelRects(square)) expect(overlapping(rect, label)).toBe(false);
+      for (const other of rects.slice(index + 1)) expect(overlapping(rect, other)).toBe(false);
+    }
+    const widest = Math.max(...chips.map(({ box }) => box.width));
+    expect(widest).toBeLessThan(chipBox(people[0]!.text).width);
+  });
+
+  it('prints a relation word only where it is clear of the chips and of the words before it', () => {
+    const chips = new Map<string, Rect>([
+      ['a', { x: 0, y: 0, width: 80, height: 32 }],
+      ['b', { x: 200, y: 0, width: 80, height: 32 }],
+      ['c', { x: 0, y: 100, width: 80, height: 32 }],
+    ]);
+    const middle = (from: Rect, to: Rect) => ({
+      x: (from.x + from.width / 2 + to.x + to.width / 2) / 2,
+      y: (from.y + from.height / 2 + to.y + to.height / 2) / 2,
+    });
+    const shown = clearRelationLabels(
+      [
+        { noteId: 'ab', a: 'a', b: 'b', relation: 'knows' },
+        { noteId: 'ba', a: 'b', b: 'a', relation: 'advises' },
+        { noteId: 'ac', a: 'a', b: 'c', relation: 'knows' },
+      ],
+      chips,
+      [{ x: 0, y: 56, width: 80, height: 20 }],
+      middle,
+    );
+    // a–b's middle is clear; b–a's word would sit on it; a–c's middle is on a ring label.
+    expect([...shown]).toEqual(['ab']);
   });
 
   it('places a full wall of people on a desktop square without losing any', () => {

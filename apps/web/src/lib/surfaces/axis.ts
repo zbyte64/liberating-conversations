@@ -124,3 +124,44 @@ export function axisTitle(axis: { readonly label: string }): string {
 export function axisPercent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
+
+/** A box on screen, in pixels. */
+export interface LabelBox {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function overlaps(a: LabelBox, b: LabelBox): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+/**
+ * Which dot names stay printed when the names would pile on each other or under a placed dot
+ * of mine. Each person first keeps one name (the first of theirs, in order, with room), so
+ * every person on the board stays named somewhere; then the rest keep theirs where they still
+ * fit. Returns the keys of the names to hide: their dots carry the name as a tooltip instead.
+ */
+export function crowdedLabels(
+  labels: readonly { readonly key: string; readonly owner: string; readonly box: LabelBox }[],
+  blockers: readonly LabelBox[],
+): Set<string> {
+  const kept: LabelBox[] = [];
+  const keptKeys = new Set<string>();
+  const fits = (box: LabelBox): boolean =>
+    !blockers.some((other) => overlaps(box, other)) && !kept.some((other) => overlaps(box, other));
+  const named = new Set<string>();
+  for (const label of labels) {
+    if (named.has(label.owner) || !fits(label.box)) continue;
+    named.add(label.owner);
+    kept.push(label.box);
+    keptKeys.add(label.key);
+  }
+  for (const label of labels) {
+    if (keptKeys.has(label.key) || !fits(label.box)) continue;
+    kept.push(label.box);
+    keptKeys.add(label.key);
+  }
+  return new Set(labels.filter((label) => !keptKeys.has(label.key)).map((label) => label.key));
+}

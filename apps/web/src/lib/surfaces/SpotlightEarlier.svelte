@@ -4,7 +4,8 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import NoteText from '#lib/artifact-panels/NoteText.svelte';
+  import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import NoteBoard from './NoteBoard.svelte';
   import type { StageStep } from './spotlight';
@@ -35,11 +36,13 @@
     earlierObservations,
     column,
   }: Props = $props();
+
+  /** A long challenge shows its first lines; "Read all of it" opens the rest. */
+  const expansion = new NoteExpansion();
 </script>
 
 {#if stage.round > 0 || stage.kind === 'reflect'}
   {#if ownChallenge !== undefined && !(clientChallengeOnStage && ownChallenge.owner === clientChallenge?.owner)}
-    {@const ownChallengeSymbols = symbolsOf(ownChallenge.text)}
     <section class="spot-pad" data-testid="spotlight-your-challenge">
       <div class="prompt-stack">
         <ZonePrompt
@@ -58,18 +61,7 @@
           style:background={inkOfCard(ownChallenge, view.roster)}
           style:--tilt="{tiltOf(ownChallenge.noteId)}deg"
         >
-          {#if ownChallengeSymbols !== null}
-            <p class="note-text symbol-text">
-              <span class="symbol-glyphs" aria-hidden="true">
-                {#each ownChallengeSymbols as symbol, symbolIndex (symbolIndex)}
-                  <span>{symbol}</span>
-                {/each}
-              </span>
-              <span class="sr-only">{ownChallenge.text}</span>
-            </p>
-          {:else}
-            <p class="note-text">{ownChallenge.text}</p>
-          {/if}
+          <NoteText text={ownChallenge.text} expandKey={ownChallenge.noteId} {expansion} />
           <footer class="note-foot">
             <span class="note-author">{ownChallenge.ownerName}</span>
           </footer>

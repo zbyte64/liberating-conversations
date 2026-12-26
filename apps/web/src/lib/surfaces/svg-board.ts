@@ -24,6 +24,12 @@ export interface BoardRect {
 
 export type ZoneRole = 'region' | 'spot';
 
+/** One drawn word on the board: its `data-text` reference (`zone.<id>`, `slot.<id>`) and box. */
+export interface BoardText {
+  readonly ref: string;
+  readonly bounds: BoardRect;
+}
+
 /** The slice of the room's theme a board sees (ADR 0040 §5). */
 export interface BoardTheme {
   readonly ink: string;
@@ -56,6 +62,7 @@ export interface SvgBoardApi {
   zonesAt(clientX: number, clientY: number): string[];
   zonesAtPlace(point: BoardPoint): string[];
   zoneBounds(zoneId: string): BoardRect | null;
+  textBounds(): BoardText[];
   zoneCentre(zoneId: string): BoardPoint | null;
   zoneSpot(zoneId: string, noteId: string): BoardPoint | null;
   zoneRole(zoneId: string): ZoneRole | null;
@@ -243,6 +250,32 @@ export function zoneBounds(frame: HTMLIFrameElement, zoneId: string): BoardRect 
     width: (right - left) / size.width,
     height: (bottom - top) / size.height,
   };
+}
+
+/**
+ * The drawn words (`[data-text]`: zone titles, axis titles, slots) with their boxes as board
+ * fractions, cut to the board, so a card layout can keep clear of them. Empty texts draw nothing
+ * and are left out.
+ */
+export function textBounds(frame: HTMLIFrameElement): BoardText[] {
+  const doc = safeDocument(frame);
+  if (doc === null) return [];
+  const size = contentSize(doc, frame);
+  const texts: BoardText[] = [];
+  for (const element of doc.querySelectorAll('[data-text]')) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const left = Math.max(0, rect.left / size.width);
+    const top = Math.max(0, rect.top / size.height);
+    const right = Math.min(1, rect.right / size.width);
+    const bottom = Math.min(1, rect.bottom / size.height);
+    if (right <= left || bottom <= top) continue;
+    texts.push({
+      ref: element.getAttribute('data-text') ?? '',
+      bounds: { x: left, y: top, width: right - left, height: bottom - top },
+    });
+  }
+  return texts;
 }
 
 /** The centre of a zone's bounding box, as a board fraction. */

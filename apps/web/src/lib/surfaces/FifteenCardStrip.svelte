@@ -12,11 +12,13 @@
     readonly ownPeerId: string;
     readonly card: BoardCard;
     readonly tags: readonly string[];
+    /** The solo step: every card is still only its author's, a brought one reaches the group next. */
+    readonly solo: boolean;
     readonly onToggleControl: () => void;
     readonly onToggleShare: () => void;
   }
 
-  let { ownPeerId, card, tags, onToggleControl, onToggleShare }: Props = $props();
+  let { ownPeerId, card, tags, solo, onToggleControl, onToggleShare }: Props = $props();
 
   const shareLabel = $derived(
     card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group',
@@ -26,7 +28,9 @@
 
 {#if card.owner === ownPeerId}
   <div class="fifteen-flags">
-    {#if card.status === SHARED_STATUS}
+    {#if card.status === SHARED_STATUS && solo}
+      <AudienceTag audience="you" label="Only you, then your group" testId="fifteen-bringing" />
+    {:else if card.status === SHARED_STATUS}
       <AudienceTag audience="group" label="Shared with group" testId="fifteen-shared" />
     {:else}
       <AudienceTag audience="you" testId="fifteen-only-you" />

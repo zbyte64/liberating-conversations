@@ -6,13 +6,16 @@
   import { untrack } from 'svelte';
 
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import { longPressTip } from '#lib/ui/tip';
   import { inkOfCard, type BoardCard } from './board';
   import {
     chipBox,
     INTRODUCTIONS_ARTIFACT,
+    MINI_CHIP,
     MINI_MAP_SIDE,
     type MiniMap,
     RING_RADIUS,
+    tipSide,
     topLeftOf,
     type Box,
     type Place,
@@ -109,7 +112,7 @@
 
   {#if view.surface?.artifacts?.includes(INTRODUCTIONS_ARTIFACT) ?? false}
     <section class="nm-introductions" data-testid="introductions">
-      <h4 class="nm-mini-title">The first introduction</h4>
+      <h3 class="nm-mini-title">The first introduction</h3>
       <form class="nm-composer" onsubmit={submitIntroduction}>
         <input
           class="input input-sm"
@@ -153,7 +156,7 @@
     {/if}
     {#each miniMaps as map (map.owner)}
       <section class="nm-mini" data-testid="network-mini-map" data-owner={map.owner}>
-        <h4 class="nm-mini-title">{map.ownerName}’s map</h4>
+        <h3 class="nm-mini-title">{map.ownerName}’s map</h3>
         <div class="nm-mini-square">
           {@render rings()}
           <svg
@@ -172,12 +175,16 @@
           </svg>
           {#each map.nodes as person (person.noteId)}
             {@const place: Place = map.spots.get(person.noteId) ?? { x: 0.5, y: 0.5 }}
-            {@const box: Box = map.boxes.get(person.noteId) ?? chipBox(person.text)}
+            {@const box: Box = map.boxes.get(person.noteId) ?? chipBox(person.text, MINI_CHIP)}
             {@const topLeft = topLeftOf(place, map.square, box)}
+            {@const tip = tipSide(place)}
             <span
-              class="nm-mini-node"
+              class="nm-mini-node tip"
               data-testid="network-mini-node"
-              title={person.text}
+              data-tip={person.text}
+              data-tip-side={tip.side}
+              data-tip-align={tip.align}
+              {@attach longPressTip}
               style:left={miniPercent(topLeft.x)}
               style:top={miniPercent(topLeft.y)}
               style:width={miniPercent(box.width)}

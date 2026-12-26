@@ -62,7 +62,7 @@
   data-category={entryCategory.id}
 >
   <div class="flex items-start gap-3">
-    <span class="font-display text-4xl opacity-40" aria-hidden="true">{index + 1}</span>
+    <span class="font-display text-4xl text-base-content/70" aria-hidden="true">{index + 1}</span>
     <div class="flex min-w-0 flex-1 flex-col gap-1 pt-1">
       <h4
         class="font-display flex min-w-0 flex-wrap items-center gap-2 text-2xl"

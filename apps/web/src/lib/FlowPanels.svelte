@@ -164,8 +164,17 @@
     });
   });
 
-  /** The Selection Process role and term, pinned at the top of every step of the structure. */
+  /** The Selection Process role and term, leading the board of every step of the structure. */
   const pinnedRole = $derived(pinnedRoleOf(view));
+  /** The board already draws the role note as a card (the proposal a consent step asks about). */
+  const roleOnBoard = $derived.by(() => {
+    const noteId = pinnedRole?.noteId;
+    if (noteId === undefined) return false;
+    return (
+      surfaceNoteIds.includes(noteId) ||
+      view.choices.some((choice) => choice.cards.some((card) => card.noteId === noteId))
+    );
+  });
 
   /** The non-grid artifacts the generic panels render (the pinned role lives at the top). */
   const genericArtifacts = $derived(
@@ -369,24 +378,6 @@
         {cohortWait}
       </p>
     {/if}
-    {#if pinnedRole !== undefined}
-      <div class="pinned-role" data-testid="pinned-role" data-artifact={pinnedRole.artifactId}>
-        <PurposeBanner
-          {view}
-          artifactId={pinnedRole.artifactId}
-          pinnedArtifact
-          readOnly={pinnedRole.readOnly === true}
-          prefix="role"
-          label="Role and term:"
-          prompt="The role in one sentence, and its term"
-          waiting="The facilitator is writing the role and term."
-          saveLabel="Save role and term"
-        />
-      </div>
-    {/if}
-    {#if view.selection !== undefined}
-      <SelectionPanel {view} />
-    {/if}
     <ProcessChangePanel {view} part="open" />
     {#if view.timeBox && !view.summary && !view.stopped}
       <p
@@ -480,6 +471,30 @@
         </div>
       {/if}
       <div class="prompt-poster-board">
+        {#if (pinnedRole !== undefined && !roleOnBoard) || view.selection !== undefined}
+          <!-- Selection Process: the role and term, then the proposal the rule derives, lead the
+           board on the field; the role note shows here only while no card on the board is it. -->
+          <div class="flex flex-none flex-col gap-3 p-1 md:p-3">
+            {#if pinnedRole !== undefined && !roleOnBoard}
+              <div data-testid="pinned-role" data-artifact={pinnedRole.artifactId}>
+                <PurposeBanner
+                  {view}
+                  artifactId={pinnedRole.artifactId}
+                  pinnedArtifact
+                  readOnly={pinnedRole.readOnly === true}
+                  prefix="role"
+                  label="Role and term:"
+                  prompt="The role in one sentence, and its term"
+                  waiting="The facilitator is writing the role and term."
+                  saveLabel="Save role and term"
+                />
+              </div>
+            {/if}
+            {#if view.selection !== undefined}
+              <SelectionPanel {view} />
+            {/if}
+          </div>
+        {/if}
         {#if surface}
           {@const Surface = surface}
           <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
@@ -582,7 +597,6 @@
               groupId="earlier-notes"
               label="Your notes"
               count={earlierNotes.length}
-              level={2}
             />
             <NoteBoard
               cards={earlierNotes}

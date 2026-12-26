@@ -29,7 +29,11 @@
     readonly noun?: string;
     /** The plural, when it is not just `noun` + "s" (e.g. "axis" → "axes"). */
     readonly nouns?: string;
-    /** The heading level the label takes (a surface already headed by the step's h1). */
+    /**
+     * The heading level the label takes. The step title is the page's h1, so a group that is a
+     * region of the step is an h2 (the default); a group nested inside another headed region
+     * takes the next level under it.
+     */
     readonly level?: 2 | 3 | 4;
     readonly testId?: string;
     /** What sits in the head under its words (a zone cap, a step's own control). */
@@ -44,7 +48,7 @@
     count,
     noun = 'note',
     nouns,
-    level = 3,
+    level = 2,
     testId = 'zone-prompt',
     children,
   }: Props = $props();

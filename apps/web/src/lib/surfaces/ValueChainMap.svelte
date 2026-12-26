@@ -10,14 +10,15 @@
   import { briefly } from './template';
   import type { SurfaceProps } from './props';
   import {
-    shortNameOf,
-    spreadChips,
+    layOutChips,
+    leaderEnd,
     trimmedEdge,
     uniqueInitials,
-    type ChipSize,
+    type ChipPoint,
   } from './value-chain';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import { longPressTip } from '#lib/ui/tip';
 
   const actions = useRoomActions();
 
@@ -90,45 +91,18 @@
     );
   });
 
-  /** Measured chip sizes as plane fractions, so dependency edges stop at their edges. */
-  let planeEl = $state<HTMLElement | null>(null);
-  let nodeSizes = $state<Record<string, ChipSize>>({});
-  $effect(() => {
-    const plane = planeEl;
-    if (plane === null) return;
-    // Re-measure when the cards, their names, or the board's dots change.
-    void boardEpoch;
-    void cards.map((card) => `${card.noteId}:${card.text}`).join('\u0000');
-    let last = '';
-    const measure = () => {
-      const rect = plane.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const next: Record<string, ChipSize> = {};
-      for (const node of plane.querySelectorAll<HTMLElement>('.vc-node')) {
-        const noteId = node.dataset.note;
-        if (noteId === undefined) continue;
-        next[noteId] = {
-          width: node.offsetWidth / rect.width,
-          height: node.offsetHeight / rect.height,
-        };
-      }
-      const key = JSON.stringify(next);
-      if (key === last) return;
-      last = key;
-      nodeSizes = next;
-    };
-    const observer = new ResizeObserver(() => measure());
-    observer.observe(plane);
-    for (const node of plane.querySelectorAll<HTMLElement>('.vc-node')) observer.observe(node);
-    measure();
-    return () => observer.disconnect();
-  });
+  /** The plane's size in pixels: chips are laid out in it, clear of each other. */
+  let planeWidth = $state(0);
+  let planeHeight = $state(0);
 
-  /** Where each component sits on the board, as fractions from its top-left. */
-  const positions = $derived.by((): Readonly<Record<string, { x: number; y: number }>> => {
+  /**
+   * Each component's chip on the board: on its dot when it is clear, else near it on a narrower
+   * chip or its badge alone (the whole name in the chip's tip), with a leader back to the dot.
+   */
+  const chips = $derived.by(() => {
     void boardEpoch;
     if (placement === undefined || axes === undefined || svgBoard === null) return {};
-    const points: { id: string; x: number; y: number }[] = [];
+    const points: ChipPoint[] = [];
     for (const card of placement.cards) {
       const values = card.mine ?? card.placements[0]?.values;
       if (values === undefined) continue;
@@ -138,9 +112,9 @@
         (axis, value) => svgBoard?.axisPointAt(axis, value) ?? null,
       );
       if (point === undefined) continue;
-      points.push({ id: card.noteId, x: point.x, y: point.y });
+      points.push({ id: card.noteId, x: point.x, y: point.y, text: nameOf(card.noteId) });
     }
-    return spreadChips(points, nodeSizes);
+    return layOutChips(points, { width: planeWidth, height: planeHeight });
   });
 
   const links = $derived(
@@ -209,7 +183,8 @@
     <div class="vc-plane-wrap" data-scroll-x>
       <div
         class="vc-plane"
-        bind:this={planeEl}
+        bind:clientWidth={planeWidth}
+        bind:clientHeight={planeHeight}
         data-plane-frame={placement?.artifactId ?? 'value-chain'}
         data-testid="value-chain-plane"
         style:--board-aspect={aspect ?? 8 / 5}
@@ -217,10 +192,10 @@
         <SvgBoard {board} onapi={receiveBoard} onready={boardReady}>
           <svg class="vc-edges" viewBox="0 0 1000 {1000 / (aspect ?? 1.6)}" aria-hidden="true">
             {#each links as link (link.noteId)}
-              {@const from = positions[link.from]}
-              {@const to = positions[link.to]}
+              {@const from = chips[link.from]}
+              {@const to = chips[link.to]}
               {#if from !== undefined && to !== undefined}
-                {@const edge = trimmedEdge(from, to, nodeSizes[link.from], nodeSizes[link.to])}
+                {@const edge = trimmedEdge(from.box, to.box)}
                 <line
                   x1={edge.x1 * 1000}
                   y1={(edge.y1 * 1000) / (aspect ?? 1.6)}
@@ -246,23 +221,46 @@
               </marker>
             </defs>
           </svg>
-          {#each cards.filter((candidate) => positions[candidate.noteId] !== undefined) as card (card.noteId)}
-            {@const point = positions[card.noteId] as { x: number; y: number }}
-            <div
-              class="vc-node"
-              data-testid="value-chain-node"
-              data-note={card.noteId}
-              data-owner={card.owner}
-              style:left="{point.x * 100}%"
-              style:top="{point.y * 100}%"
-              style:background={inkOfCard(card, view.roster)}
-              style:--vc-tx={point.x < 0.15 ? '0%' : point.x > 0.85 ? '-100%' : '-50%'}
-              style:--vc-ty={point.y < 0.15 ? '0%' : point.y > 0.85 ? '-100%' : '-50%'}
-              title={card.text}
-            >
-              <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
-              <span class="vc-node-name">{shortNameOf(card.text)}</span>
-            </div>
+          <!-- A chip moved off its component's place: the place as a dot, and a leader to it. -->
+          <svg class="vc-leaders" viewBox="0 0 1000 {1000 / (aspect ?? 1.6)}" aria-hidden="true">
+            {#each cards as card (card.noteId)}
+              {@const chip = chips[card.noteId]}
+              {#if chip !== undefined && chip.moved}
+                {@const end = leaderEnd(chip)}
+                <line
+                  x1={chip.dot.x * 1000}
+                  y1={(chip.dot.y * 1000) / (aspect ?? 1.6)}
+                  x2={end.x * 1000}
+                  y2={(end.y * 1000) / (aspect ?? 1.6)}
+                />
+                <circle cx={chip.dot.x * 1000} cy={(chip.dot.y * 1000) / (aspect ?? 1.6)} r="6" />
+              {/if}
+            {/each}
+          </svg>
+          {#each cards as card (card.noteId)}
+            {@const chip = chips[card.noteId]}
+            {#if chip !== undefined}
+              <div
+                class="vc-node tip"
+                class:vc-badge={chip.label === ''}
+                data-testid="value-chain-node"
+                data-note={card.noteId}
+                data-owner={card.owner}
+                data-tip={card.text}
+                data-tip-side={chip.dot.y < 0.5 ? 'bottom' : undefined}
+                data-tip-align={chip.dot.x < 0.3 ? 'start' : chip.dot.x > 0.7 ? 'end' : undefined}
+                style:left="{chip.box.left * 100}%"
+                style:top="{chip.box.top * 100}%"
+                style:width="{chip.width}px"
+                style:background={inkOfCard(card, view.roster)}
+                {@attach longPressTip}
+              >
+                <span class="vc-node-mark" aria-hidden="true">{initials.get(card.noteId)}</span>
+                <span class="vc-node-name" class:sr-only={chip.label === ''}>
+                  {chip.label === '' ? card.text : chip.label}
+                </span>
+              </div>
+            {/if}
           {/each}
         </SvgBoard>
       </div>
@@ -274,7 +272,7 @@
       <div class="vc-ledger">
         <ul class="vc-components" data-testid="value-chain-components">
           {#each cards as card (card.noteId)}
-            {@const point = positions[card.noteId]}
+            {@const point = chips[card.noteId]}
             <li
               class="vc-item note-unit"
               data-testid="value-chain-component"
@@ -424,28 +422,54 @@
   .vc-edges marker path {
     fill: var(--color-base-content);
   }
+  .vc-leaders {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .vc-leaders line {
+    stroke: var(--color-base-content);
+    stroke-width: 2.5;
+  }
+  .vc-leaders circle {
+    fill: var(--color-base-content);
+  }
+  /* A chip's box is laid out by `layOutChips` (value-chain.ts): 28px tall, its width set inline,
+   * its top-left at its place, so the chips never cover each other. */
   .vc-node {
     position: absolute;
     z-index: 2;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 0.25rem;
-    width: max-content;
-    max-width: min(9rem, 46vw);
-    padding: 0.2rem 0.45rem 0.2rem 0.25rem;
+    height: 1.75rem;
+    padding: 0 0.45rem 0 0.25rem;
     border: 1.5px solid var(--color-base-content);
     border-radius: 999px;
     color: var(--color-ink-text);
-    transform: translate(var(--vc-tx, -50%), var(--vc-ty, -50%));
     box-shadow: var(--shadow-paper);
-    overflow-wrap: anywhere;
+  }
+  /* The badge alone: a crowded map's chip, its name in the tip. */
+  .vc-node.vc-badge {
+    justify-content: center;
+    padding: 0;
+  }
+  /* The chip under the pointer or held rises above its neighbours, so its tip is whole. */
+  .vc-node:hover,
+  .vc-node:global([data-tip-open]) {
+    z-index: 3;
   }
   .vc-node-mark {
     display: grid;
     flex: none;
     place-items: center;
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.25rem;
+    height: 1.25rem;
     border-radius: 50%;
     background: var(--color-base-content);
     color: var(--color-base-100);
@@ -479,11 +503,10 @@
       gap: 1.5rem;
       overflow: hidden;
     }
+    /* The map takes the whole height of its column: a wide screen draws it large. */
     .vc-plane-wrap {
-      height: clamp(16rem, 60cqh, 36rem);
-      max-height: 100%;
+      height: 100%;
       min-height: 0;
-      align-self: center;
     }
     .vc-ledger {
       display: flex;
@@ -561,19 +584,6 @@
       width: 37.5rem;
       min-width: 37.5rem;
       margin: 0;
-    }
-    .vc-node {
-      max-width: min(8.5rem, 46vw);
-      gap: 0.2rem;
-      padding: 0.18rem 0.38rem 0.18rem 0.2rem;
-    }
-    .vc-node-mark {
-      width: 1.15rem;
-      height: 1.15rem;
-      font-size: 0.75rem;
-    }
-    .vc-node-name {
-      font-size: 0.75rem;
     }
   }
   .vc-hint {

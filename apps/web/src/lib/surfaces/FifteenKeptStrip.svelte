@@ -25,7 +25,7 @@
 
 {#if kept.length > 0}
   <section class="fifteen-kept" data-testid="fifteen-kept" aria-label="Kept with you">
-    <h4 class="fifteen-label">Kept with you</h4>
+    <h3 class="fifteen-label">Kept with you</h3>
     <p class="fifteen-kept-note">{keptNote}</p>
     <ul class="fifteen-kept-list">
       {#each kept as card (card.noteId)}

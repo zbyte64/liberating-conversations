@@ -197,7 +197,7 @@
   {@const claimed = myDot(card)}
   <button
     type="button"
-    class="btn btn-xs"
+    class="btn btn-sm"
     class:btn-neutral={claimed}
     class:btn-outline={!claimed}
     data-testid="w3-claim"

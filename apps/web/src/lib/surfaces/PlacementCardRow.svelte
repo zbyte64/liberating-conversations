@@ -121,7 +121,7 @@
       </p>
       <button
         type="button"
-        class="btn btn-xs self-start"
+        class="btn btn-sm self-start"
         data-testid="placement-clear"
         onclick={onClear}
       >

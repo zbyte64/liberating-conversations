@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  crowdedLabels,
   directionOf,
   laneOffset,
   lanesOf,
@@ -86,5 +87,20 @@ describe('the axis board helpers', () => {
         500,
       ),
     ).toBeNull();
+  });
+
+  it('hides piled names but keeps every person named once and clears my dot', () => {
+    const box = (left: number, top: number) => ({ left, top, right: left + 40, bottom: top + 10 });
+    const labels = [
+      { key: 'a:1', owner: 'a', box: box(0, 0) },
+      { key: 'b:1', owner: 'b', box: box(20, 5) },
+      { key: 'b:2', owner: 'b', box: box(100, 0) },
+      { key: 'a:2', owner: 'a', box: box(110, 5) },
+      { key: 'c:1', owner: 'c', box: box(300, 0) },
+    ];
+    // My dot covers c's only name: c stays hidden there rather than printing under it.
+    const mine = [{ left: 310, top: 0, right: 330, bottom: 20 }];
+    expect([...crowdedLabels(labels, mine)].sort()).toEqual(['a:2', 'b:1', 'c:1']);
+    expect(crowdedLabels(labels, []).has('c:1')).toBe(false);
   });
 });

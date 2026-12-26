@@ -384,7 +384,7 @@
                       groupId={`${grid.artifactId}:${column.id}`}
                       label={column.label}
                       prompt={column.prompt}
-                      level={4}
+                      level={3}
                     />
                   </th>
                 {/each}

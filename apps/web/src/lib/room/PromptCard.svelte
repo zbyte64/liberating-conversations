@@ -514,7 +514,7 @@
   .step-title {
     min-width: 0;
     margin: 0;
-    font-size: clamp(1.375rem, 1.9vw, 1.75rem);
+    font-size: clamp(1.5rem, 1.9vw, 2rem);
     line-height: 1;
     text-wrap: balance;
     overflow-wrap: anywhere;
@@ -770,7 +770,7 @@
     }
     .step-title {
       min-width: 0;
-      font-size: 1.375rem;
+      font-size: 1.5rem;
     }
     .step-title-text {
       display: block;

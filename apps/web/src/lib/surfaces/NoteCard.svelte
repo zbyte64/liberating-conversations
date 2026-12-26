@@ -569,12 +569,15 @@
 
   /* The author line shares the row with the card's controls: it shrinks and ellipsizes so a
      control never sits over the name and the note keeps one shape whether or not the surface
-     shows per-note icons. */
+     shows per-note icons. On a narrow note it keeps room for a readable name (never squeezed
+     to nothing by the provenance mark and icons): those wrap to a second row instead. */
   .note-foot {
+    flex-wrap: wrap;
     row-gap: 0.35rem;
   }
   .note-author {
     flex: 1 1 0;
+    min-width: min(100%, 5rem);
     max-width: 100%;
   }
 </style>

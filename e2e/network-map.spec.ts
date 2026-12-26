@@ -162,7 +162,7 @@ test.describe('the network map on Social Network Webbing', () => {
       await toConnect(room);
 
       await expect(ada.page.getByTestId('network-node')).toHaveCount(NAMES.length);
-      await expect(ada.page.locator('.svelte-flow__attribution')).toHaveCount(0);
+      await expect(ada.page.locator('.svelte-flow__attribution')).toBeVisible();
       const width = await ada.page.evaluate(() => document.documentElement.scrollWidth);
       expect(width).toBeLessThanOrEqual(360);
 

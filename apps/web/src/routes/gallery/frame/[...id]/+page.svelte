@@ -98,7 +98,12 @@
 
 {#if data.screen.kind === 'builder'}
   {#if scenario}
-    <LsBuilder {storage} roomId={`gallery-${scenario.id}`} initial={scenario.draft} />
+    <!-- The room's pre-start screen, reduced to its builder column: the same page heading the
+         host reads beside the builder, and the same main landmark and padding around it. -->
+    <main class="flex min-h-full flex-col gap-6 p-3 md:p-5">
+      <h1 class="font-display px-2 text-[2rem]">Set up the room</h1>
+      <LsBuilder {storage} roomId={`gallery-${scenario.id}`} initial={scenario.draft} />
+    </main>
   {/if}
 {:else if snapshot && runtime}
   <RoomScreen

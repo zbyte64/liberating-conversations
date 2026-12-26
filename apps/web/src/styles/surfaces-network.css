@@ -7,7 +7,9 @@
   height: 100%;
   width: 100%;
   min-width: 0;
-  min-height: 0;
+  /* Never shorter than the map's floor and the ledger's: the poster grows and the board
+     scrolls instead. */
+  min-height: min-content;
   color: var(--color-base-content);
   container-type: inline-size;
 }
@@ -17,21 +19,28 @@
   display: flex;
   flex: 0 0 55%;
   flex-direction: column;
-  min-height: 17rem;
+  min-height: min-content;
   min-width: 0;
 }
 
+/* Svelte Flow's own stylesheet loads with the canvas, after ours, and is mostly unlayered (its
+   edge label rule sits in a later layer), so it wins over this layered file: an override of a
+   library property here takes `!important`, or the library's `--xy-*` variable where it has one. */
 .nm-flow {
   position: relative;
   flex: 1 1 0;
   /* The square holds its three ring labels (Immediate sits 0.86 of the side down plus its
-   * text); below about 11rem the labels spill out of the map into the legend. */
-  min-height: 11rem;
+   * text); below about 11rem the labels spill out of the map into the legend. The square sits
+   * above the 1.5rem attribution strip (NetworkMap). A map of many people needs more:
+   * `--nm-floor` (NetworkMap) is the square its chips sit clear in plus the strip, never taller
+   * than the map is wide (a narrow map narrows its chips instead). */
+  min-height: max(12.5rem, min(var(--nm-floor, 0px), 100cqi));
   width: 100%;
   --xy-background-color: transparent;
   --xy-edge-stroke: var(--color-base-content);
   --xy-edge-label-color: var(--color-base-content);
   --xy-edge-label-background-color: var(--color-base-100);
+  --xy-attribution-background-color: transparent;
 }
 /* Phone rules for the map and ledger live after `.nm-ledger` (below), so the ledger's base
    flex and overflow do not win over them by source order. */
@@ -44,6 +53,38 @@
   min-width: 0;
   min-height: 0;
   opacity: 0;
+}
+
+/* A relation word on a line: the type ramp's floor, not the library's 10px. NetworkMap prints
+   a word only where it is clear of the chips and the other words. */
+.nm-flow .svelte-flow__edge-label {
+  font-size: 0.75rem !important;
+  line-height: 1rem;
+}
+
+/* Svelte Flow's credit stays, quiet: the small type in the muted ink, in the strip NetworkMap
+   keeps clear under the rings' square, so it never sits on a chip. */
+.nm-flow .svelte-flow__attribution {
+  margin: 0 !important;
+  padding: 0 0.25rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1.5rem;
+}
+
+.nm-flow .svelte-flow__attribution a {
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent) !important;
+}
+
+/* A chip's tip (its whole name) opens over its neighbours: the chip under the pointer, in focus
+   or held rises above them. The chip's wrapper holds focus, so its focus shows the tip too. */
+.nm-flow .svelte-flow__node:hover,
+.nm-flow .svelte-flow__node:focus-visible,
+.nm-flow .svelte-flow__node:has([data-tip-open]) {
+  z-index: 10 !important;
+}
+
+.nm-flow .svelte-flow__node:focus-visible .nm-node.tip::after {
+  display: block;
 }
 
 .nm-groups {
@@ -147,8 +188,9 @@
   text-align: center;
 }
 
-/* The chip is 32px tall; this widens its touch target to 44px without moving the chip. */
-.nm-node::after {
+/* The chip is 32px tall; this widens its touch target to 44px without moving the chip (its
+   `::after` is the tip). */
+.nm-node::before {
   content: '';
   position: absolute;
   inset: -6px 0;
@@ -204,9 +246,11 @@
   padding: 0;
 }
 
+/* A small map is about its nominal square (MINI_MAP_SIDE, 320px) wide where the board allows,
+   so its chips scale by about one and their names fit the pill. */
 .nm-mini-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
   gap: 0.75rem;
   align-items: start;
 }
@@ -229,11 +273,11 @@
   color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 }
 
+/* Not clipped: the layout keeps every chip on the square, and a chip's tip may open past it. */
 .nm-mini-square {
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  overflow: hidden;
   border-radius: var(--radius-field, 0.625rem);
   background: color-mix(in oklab, var(--color-base-100) 80%, transparent);
 }
@@ -252,7 +296,9 @@
   vector-effect: non-scaling-stroke;
 }
 
-.nm-mini-node {
+/* The `.tip` class (iconography.css, imported later) sets `position: relative`; the square's
+   scope keeps the chip absolutely placed. */
+.nm-mini-square > .nm-mini-node {
   position: absolute;
   display: flex;
   align-items: center;
@@ -264,7 +310,6 @@
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
-  overflow: hidden;
   box-shadow: var(--shadow-paper);
 }
 

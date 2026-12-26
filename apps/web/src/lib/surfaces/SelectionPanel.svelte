@@ -41,7 +41,7 @@
 
 {#snippet holderLine()}
   <p class="selection-holder" data-testid="selection-holder" data-holder={selection?.holder ?? ''}>
-    <span class="label-caps opacity-75">Proposed:</span>
+    <span class="label-caps selection-muted">Proposed:</span>
     <strong>{proposed}</strong>
   </p>
 {/snippet}
@@ -55,8 +55,8 @@
       data-testid="selection-panel"
     >
       <header class="selection-head">
-        <h2 id="selection-heading" class="label-caps opacity-80">Derived proposal</h2>
-        <p class="selection-rule text-sm opacity-75" data-testid="selection-rule">
+        <h2 id="selection-heading" class="label-caps selection-muted">Derived proposal</h2>
+        <p class="selection-rule selection-muted text-sm" data-testid="selection-rule">
           {selection.rule}
         </p>
       </header>
@@ -75,14 +75,14 @@
               <span>{entry.name}</span>
               <strong>{entry.count}</strong>
               {#if entry.selfNominee}
-                <span class="selection-self label-caps">self-nominated</span>
+                <span class="selection-self selection-muted label-caps">self-nominated</span>
               {/if}
             </li>
           {/each}
         </ul>
       {/if}
 
-      <p class="selection-method text-sm opacity-75" data-testid="selection-method">
+      <p class="selection-method selection-muted text-sm" data-testid="selection-method">
         {methodLine}
       </p>
     </section>
@@ -90,14 +90,15 @@
 {/if}
 
 <style>
+  /* A region on the board's field, never a box: the labels and the field set it apart. */
   .selection-panel {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    padding: 0.75rem 1rem;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 18%, transparent);
-    border-radius: var(--radius-box);
     min-width: 0;
+  }
+  .selection-muted {
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
   .selection-head {
     display: flex;
@@ -127,7 +128,6 @@
   }
   .selection-self {
     font-size: 0.75rem;
-    opacity: 0.75;
   }
   .selection-method {
     margin: 0;

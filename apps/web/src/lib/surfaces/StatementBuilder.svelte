@@ -411,6 +411,7 @@
               groupId={slot.id}
               label={slot.label}
               count={pick?.cards.length ?? 0}
+              level={3}
             />
             {#if tally !== undefined}
               <p class="text-xs opacity-75" data-testid="slot-tally" data-slot={slot.id}>

@@ -144,7 +144,7 @@
   data-testid="station-map"
   aria-labelledby="station-map-heading"
 >
-  <h3 id="station-map-heading" class="sr-only">Stations</h3>
+  <h2 id="station-map-heading" class="sr-only">Stations</h2>
 
   {#if phase.kind === 'round'}
     <StationRound
@@ -179,6 +179,7 @@
             label={presenterName}
             prompt={card.text}
             count={list.length}
+            level={3}
           />
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
@@ -204,6 +205,7 @@
           groupId="inspired"
           label="Ideas that inspired"
           count={inspiredCards.length}
+          level={3}
         />
         <form class="station-compose" onsubmit={(event) => submit(event, saveInspired)}>
           <label class="sr-only" for="station-inspired-input">An idea that inspired you</label>
