@@ -155,6 +155,17 @@
   const noteActions = getRoomActions();
   const canReply = $derived(noteActions !== undefined && onAdd !== undefined && !readOnly);
 
+  /** A carried card's birthplace ("From 1"), shown in its foot; none for a card born here. */
+  function provenanceOf(card: BoardCard): { label: string; title: string } | undefined {
+    if (rungLabel === undefined) return undefined;
+    if (card.bornStructure !== undefined) {
+      return { label: `From ${card.bornStructure}`, title: `From ${card.bornStructure}` };
+    }
+    if (card.bornStepId === card.stepId) return undefined;
+    const origin = rungLabel(card.bornStepId);
+    return { label: `From ${origin}`, title: `Born in ${origin}` };
+  }
+
   let boardEl = $state<HTMLDivElement | null>(null);
   let undoButtonEl = $state<HTMLButtonElement | null>(null);
   /** Cards with an open editor: the board refuses to lift them. */
@@ -606,24 +617,8 @@
   {/if}
 {/snippet}
 
-{#snippet bornTag(card: BoardCard)}
-  {#if rungLabel && (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
-    {@const origin = card.bornStructure ?? rungLabel(card.bornStepId)}
-    <span
-      class="note-provenance"
-      data-testid="note-born"
-      title={card.bornStructure ? `From ${card.bornStructure}` : `Born in ${origin}`}
-    >
-      From {origin}
-    </span>
-  {/if}
-{/snippet}
-
 {#snippet unit(card: BoardCard, positioned: boolean)}
-  {@const born =
-    rungLabel !== undefined &&
-    (card.bornStepId !== card.stepId || card.bornStructure !== undefined)}
-  {#if cardStrip || born}
+  {#if cardStrip}
     {@const place = notePlace(card, indexOf.get(card.noteId) ?? 0, localPos)}
     <div
       class="note-unit"
@@ -637,10 +632,7 @@
         : undefined}
     >
       {@render noteCard(card, false, positioned, positioned)}
-      <div class="note-strip">
-        {#if born}{@render bornTag(card)}{/if}
-        {#if cardStrip}{@render cardStrip(card)}{/if}
-      </div>
+      <div class="note-strip">{@render cardStrip(card)}</div>
     </div>
   {:else}
     {@render noteCard(card, false, positioned)}
@@ -672,6 +664,7 @@
     {dotsLeft}
     {cardExtras}
     {cardAttachments}
+    provenance={provenanceOf(card)}
     {forPointer}
     consumeDragClick={noteDrag.consumeDragClick}
     onCommitEdit={saveEdit}

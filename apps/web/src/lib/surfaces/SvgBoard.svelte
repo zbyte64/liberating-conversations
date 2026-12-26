@@ -48,6 +48,11 @@
     readonly onready?: () => void;
     /** Receives the imperative API once the component mounts (a bind:this-free alternative). */
     readonly onapi?: (api: SvgBoardApi) => void;
+    /**
+     * The page colour token (e.g. `--color-base-200`) the frame paints as its ground instead of
+     * the board paper, for a board drawn straight onto its surface with no sheet of its own.
+     */
+    readonly ground?: string;
     /** The card layer above the frame. */
     readonly children?: Snippet;
   }
@@ -61,6 +66,7 @@
     occupied = [],
     onready,
     onapi,
+    ground,
     children,
   }: Props = $props();
 
@@ -198,7 +204,16 @@
   $effect(() => {
     const current = doc;
     if (current === null || typeof window === 'undefined') return;
-    const write = (): void => applyBoardTheme(current, readBoardTheme(window));
+    const groundToken = ground;
+    const write = (): void => {
+      applyBoardTheme(current, readBoardTheme(window));
+      if (groundToken === undefined) return;
+      const colour = window
+        .getComputedStyle(document.documentElement)
+        .getPropertyValue(groundToken)
+        .trim();
+      if (colour !== '') current.documentElement.style.setProperty('--libcon-ground', colour);
+    };
     write();
     const observer = new MutationObserver(write);
     observer.observe(document.documentElement, {

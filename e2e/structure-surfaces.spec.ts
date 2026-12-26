@@ -225,6 +225,28 @@ test.describe('structure surfaces in the browser', () => {
       const firstPartner = (await ada.page.getByTestId('partner-name').textContent()) ?? '';
       expect(firstPartner.trim().length).toBeGreaterThan(0);
       await expect(ada.page.getByTestId('connection-trail')).toHaveCount(0);
+      // Replies are for other people's notes: Ada's own sticky offers none; her partner's does.
+      await expect(ada.page.locator('[data-seat="me"] [data-testid="note-reply"]')).toHaveCount(0);
+      // Whoever sits with Ada sees her answer in their partner seat; the reply stacks under it.
+      const pages = [room.page, ...room.guests.map((guest) => guest.page)];
+      const adaSeatOn = (page: (typeof pages)[number]) =>
+        page.locator('[data-seat="them"]', { hasText: 'one clear question' });
+      let partnerIndex = -1;
+      await expect
+        .poll(async () => {
+          const seated = await Promise.all(pages.map((page) => adaSeatOn(page).count()));
+          partnerIndex = seated.findIndex((count) => count > 0);
+          return partnerIndex;
+        })
+        .toBeGreaterThanOrEqual(0);
+      const partnerPage = pages[partnerIndex];
+      if (partnerPage === undefined) throw new Error('nobody is seated with Ada');
+      const adaSeat = adaSeatOn(partnerPage);
+      await adaSeat.getByTestId('note-reply').click();
+      await adaSeat.getByTestId('reply-input').fill('tell me more');
+      await adaSeat.getByTestId('reply-input').press('Enter');
+      await expect(adaSeat.getByTestId('pair-reply')).toHaveText(/tell me more/);
+      await expect(partnerPage.getByTestId('partner-board')).not.toContainText('tell me more');
 
       // Round 2: the new partner slides in. The pairing is known at once, so the banner does not
       // linger; the trail names the one already met.

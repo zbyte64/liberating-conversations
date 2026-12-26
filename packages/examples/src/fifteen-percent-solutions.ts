@@ -2,7 +2,21 @@
  * 15% Solutions: what can each person do on their own by next week?
  */
 import { FIFTEEN_PERCENT_SOLUTIONS_ID } from '@libcon/structures';
-import { ALL_IDS, buildExample, mark, noteEach, ownCard } from './build.js';
+import { ALL_IDS, buildExample, cardOf, mark, note, noteEach, ownCard } from './build.js';
+
+/** Help is offered on someone else's card: each person helps the next member of their group. */
+const HELP: readonly (readonly [by: string, on: string, text: string])[] = [
+  ['priya', 'maya', 'Keep it visible on the wall so people see who is trying what.'],
+  ['maya', 'devon', 'Ask someone from nights to read the new field back and see if it is clear.'],
+  ['devon', 'priya', 'Pair the read-back with a simple script so it does not sound like a form.'],
+  [
+    'kwame',
+    'tomas',
+    'Check the shorter form against one referral before changing it for everyone.',
+  ],
+  ['tomas', 'ines', 'Tell the team the cover list is there and ask one person to test finding it.'],
+  ['ines', 'kwame', 'Ask the morning chair for the slot before Monday and confirm the day before.'],
+];
 
 export const fifteenPercentSolutionsExample = buildExample({
   structureId: FIFTEEN_PERCENT_SOLUTIONS_ID,
@@ -23,20 +37,9 @@ export const fifteenPercentSolutionsExample = buildExample({
     },
     {
       stepIndex: 1,
-      commands: [
-        ...noteEach(
-          'help',
-          {
-            maya: 'Keep it visible on the wall so people see who is trying what.',
-            devon: 'Ask someone from nights to read the new field back and see if it is clear.',
-            priya: 'Pair the read-back with a simple script so it does not sound like a form.',
-            tomas: 'Check the shorter form against one referral before changing it for everyone.',
-            ines: 'Tell the team the cover list is there and ask one person to test finding it.',
-            kwame: 'Ask the morning chair for the slot before Monday and confirm the day before.',
-          },
-          { attachedTo: ownCard('solo-notes') },
-        ),
-      ],
+      commands: HELP.map(([by, on, text]) =>
+        note(by, 'help', text, { attachedTo: cardOf('solo-notes', on) }),
+      ),
     },
     {
       stepIndex: 2,

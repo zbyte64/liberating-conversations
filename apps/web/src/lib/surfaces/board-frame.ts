@@ -69,6 +69,8 @@ const BOARD_PALETTE =
  * canvas transparent over the room's field; when it differs, browsers paint an opaque base
  * behind the frame. The root then paints the room's own paper (the field colour, kept live by
  * the frame's theme properties) over that base, so a theme switched after mount stays legible.
+ * A board laid straight onto its surface's ground (the topic queue) paints that ground instead
+ * (`--libcon-ground`, also kept live), so the frame shows no sheet of its own.
  * With no parent to read (server render, tests) it follows the system.
  */
 function frameColorScheme(): string {
@@ -84,5 +86,5 @@ function frameColorScheme(): string {
 export function boardSrcdoc(svg: string, fontCss: string = boardFontCss): string {
   const fontStyle = fontCss === '' ? '' : `<style>${fontCss}</style>`;
   const scheme = frameColorScheme();
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${scheme}"><meta http-equiv="Content-Security-Policy" content="${BOARD_CSP}">${fontStyle}<style>:root{color-scheme:${scheme};${BOARD_PALETTE}}html,body{margin:0;height:100%;overflow:hidden;background:transparent}html{background:var(--libcon-paper)}svg{display:block;width:100%;height:100%}</style></head><body>${svg}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${scheme}"><meta http-equiv="Content-Security-Policy" content="${BOARD_CSP}">${fontStyle}<style>:root{color-scheme:${scheme};${BOARD_PALETTE}}html,body{margin:0;height:100%;overflow:hidden;background:transparent}html{background:var(--libcon-ground,var(--libcon-paper))}svg{display:block;width:100%;height:100%}</style></head><body>${svg}</body></html>`;
 }

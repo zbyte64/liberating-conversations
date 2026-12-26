@@ -112,6 +112,12 @@ test.describe('design review gallery', () => {
  * the participant's own writing field (the first visible control that is a `textarea`, a text
  * `input`, `note-input` or `artifact-input`) is above the fold: one way to take part is in reach
  * and the rest of the column scrolls. With neither in view the first control is reported.
+ *
+ * Wide rule (DESIGN.md The Dock Rule): from 48rem up nothing docks, so the writing composer sits
+ * in flow on the step poster, under the notes it adds to, and a board taller than the screen
+ * puts it below the fold. There the screen passes when the first control is above the fold, or
+ * when the participant's writing field is on the poster and, scrolled into view, is fully inside
+ * the viewport and uncovered (the end of the board is in reach, not under the console).
  */
 const PARTICIPATE_SELECTOR =
   '[data-participate], [data-testid="note-input"], [data-testid="artifact-input"]';
@@ -197,7 +203,7 @@ test.describe('fold check', () => {
           timeout: 30_000,
         });
         const probe = await page.evaluate(
-          async ({ selector, writing, orWriting }): Promise<FoldProbe> => {
+          async ({ selector, writing, orWriting, inFlowWriting }): Promise<FoldProbe> => {
             window.scrollTo(0, 0);
             for (const board of document.querySelectorAll('.stage-board')) board.scrollTop = 0;
             const painted = Promise.withResolvers<void>();
@@ -280,18 +286,30 @@ test.describe('fold check', () => {
             };
 
             const firstProbe = check(first);
-            if (!orWriting || (!firstProbe.outside && firstProbe.covered.length === 0)) {
-              return firstProbe;
-            }
+            const passes = (probe: FoldProbe & { kind: 'control' }): boolean =>
+              !probe.outside && probe.covered.length === 0;
+            if ((!orWriting && !inFlowWriting) || passes(firstProbe)) return firstProbe;
             const field = controls.find((element) => element.matches(writing));
-            if (field === undefined || field === first) return firstProbe;
+            if (field === undefined) return firstProbe;
+            if (orWriting) {
+              if (field === first) return firstProbe;
+              const fieldProbe = check(field);
+              return passes(fieldProbe) ? fieldProbe : firstProbe;
+            }
+            // Wide: the writing field is in flow on the poster; scroll the board to it.
+            if (field.closest('[data-testid="step-poster"]') === null) return firstProbe;
+            field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const scrolled = Promise.withResolvers<void>();
+            requestAnimationFrame(() => scrolled.resolve());
+            await scrolled.promise;
             const fieldProbe = check(field);
-            return !fieldProbe.outside && fieldProbe.covered.length === 0 ? fieldProbe : firstProbe;
+            return passes(fieldProbe) ? fieldProbe : firstProbe;
           },
           {
             selector: PARTICIPATE_SELECTOR,
             writing: WRITING_SELECTOR,
             orWriting: viewport.device === 'phone',
+            inFlowWriting: viewport.device !== 'phone',
           },
         );
 

@@ -199,7 +199,6 @@
       {score}
       {structureId}
       sealed={sealed.find((entry) => entry.artifactId === score.artifactId)}
-      {ownPeerId}
       {roster}
       {artifacts}
     />

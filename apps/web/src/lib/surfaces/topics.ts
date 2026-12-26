@@ -273,14 +273,30 @@ export function topicColumns(zones: readonly Zone[] | undefined): TopicColumn[] 
   });
 }
 
-/** The lane a topic sits in: its stored zone when declared, else its rank's status lane. */
+/**
+ * The lane a topic sits in. Writing a topic puts it in To discuss and the rounds move it on
+ * from there, so a stored To discuss zone never holds a ranked topic back: its rank's status
+ * lane wins. A topic stored in any other declared lane (placed there by hand) stays there; a
+ * topic with no stored lane takes its status lane. A queue that declares no lane for a status
+ * (a lone queue lane) keeps the topic in its stored lane, else its To discuss or first lane,
+ * so no topic ever drops off the board.
+ */
 export function topicLaneOf(
   entry: QueueTopic,
   columns: readonly TopicColumn[],
 ): string | undefined {
+  const statusLane = columns.find((column) => column.role === entry.status)?.id;
   const stored = entry.card.zone;
-  if (stored !== undefined && columns.some((column) => column.id === stored)) return stored;
-  return columns.find((column) => column.role === entry.status)?.id;
+  const storedColumn =
+    stored === undefined ? undefined : columns.find((column) => column.id === stored);
+  if (
+    statusLane !== undefined &&
+    (storedColumn === undefined || storedColumn.role === 'to-discuss')
+  )
+    return statusLane;
+  return (
+    storedColumn?.id ?? columns.find((column) => column.role === 'to-discuss')?.id ?? columns[0]?.id
+  );
 }
 
 /** The queue's topics in one lane, in queue order. */

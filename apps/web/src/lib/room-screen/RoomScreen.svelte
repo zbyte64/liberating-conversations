@@ -152,6 +152,12 @@
   );
 
   const running = $derived(stage.flags.running);
+  /**
+   * The generic step composer (DESIGN.md The Dock Rule): below 48rem it docks in the stage's
+   * row under the board; from 48rem up it sits in flow in the poster, after the cards it adds
+   * to. One instance at a time, so its test ids stay unique.
+   */
+  const composerShown = $derived(!removed && !displaced && running && stage.flags.showComposer);
   const preStart = $derived(stage.flags.preStart);
 
   /** The room's polite status line: the step on screen, a person at the door. */
@@ -370,9 +376,7 @@
   rail={removed || displaced ? undefined : railNode}
   overlay={removed || displaced ? undefined : overlayNode}
   toast={removed || displaced ? undefined : toastNode}
-  composer={!removed && !displaced && running && stage.flags.showComposer
-    ? composerNode
-    : undefined}
+  composer={composerShown && !wide ? composerNode : undefined}
   controls={!removed && !displaced && stage.flags.showConsole ? consolePill : undefined}
 >
   {#if displaced || removed || room.phase !== 'admitted'}
@@ -393,6 +397,7 @@
       {view}
       {ownPeerId}
       {stage}
+      composer={composerShown && wide ? composerNode : undefined}
       {environment}
       {sheets}
       {sessionState}

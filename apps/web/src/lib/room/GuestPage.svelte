@@ -136,7 +136,7 @@
         {/if}
 
         {#if scoreView !== null}
-          <ScorePanel score={scoreView} ownPeerId={view.peer} {onScore} readOnly={!canWrite} />
+          <ScorePanel score={scoreView} {onScore} readOnly={!canWrite} />
         {/if}
 
         {#if choiceView !== null}

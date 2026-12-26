@@ -5,7 +5,7 @@
  * label for one thing the meeting should take up — no discussion, no outcome tag. The labels
  * queue in the order they were written; no source text is copied.
  */
-import { gridBoard } from './board-generators.js';
+import { queueBoard } from './board-generators.js';
 import { structureDefinitionSchema } from './schema.js';
 import type { Zone } from '@libcon/protocol';
 import type { StructureInput } from './schema.js';
@@ -48,7 +48,7 @@ export const agendaLabels: StructureInput = {
     {
       id: 'agenda-board',
       title: 'Agenda labels queue',
-      svg: gridBoard({ columns: ['queue'] }),
+      svg: queueBoard({ columns: ['queue'] }),
     },
   ],
   steps: [

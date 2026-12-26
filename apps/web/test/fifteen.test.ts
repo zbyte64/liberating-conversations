@@ -9,9 +9,10 @@ import {
   fifteenBoardLabel,
   fifteenCopy,
   fifteenHelpCards,
-  fifteenHelpOn,
+  fifteenHelpReplies,
   fifteenMode,
   fifteenNextStep,
+  helpTargetOf,
   keptBackCards,
   HELP_ID,
   NEXT_ID,
@@ -102,7 +103,7 @@ describe('the 15% step fields', () => {
     expect(fifteenBoardCards(artifacts, { ...base, sharing: true })).toEqual([]);
   });
 
-  it('groups help notes under the card they hang on', () => {
+  it('stacks help notes as replies under the board card they hang on, dropping strays', () => {
     const artifacts = [
       artifact({ noteId: 'mine' }),
       artifact({ artifactId: HELP_ID, noteId: 'h1', attachedTo: 'mine', text: 'first' }),
@@ -111,8 +112,34 @@ describe('the 15% step fields', () => {
     ];
     const help = fifteenHelpCards(artifacts);
     expect(help.map((card) => card.noteId)).toEqual(['h1', 'h2', 'h3']);
-    expect(fifteenHelpOn(help, 'mine').map((card) => card.noteId)).toEqual(['h1', 'h3']);
-    expect(fifteenHelpOn(help, 'missing')).toEqual([]);
+    const board = fifteenBoardCards(artifacts, {
+      ownPeerId: 'ada',
+      together: true,
+      facilitating: false,
+      sharing: false,
+    });
+    const replies = fifteenHelpReplies(help, board);
+    expect(replies.map((card) => [card.noteId, card.replyTo])).toEqual([
+      ['h1', 'mine'],
+      ['h3', 'mine'],
+    ]);
+    expect(fifteenHelpReplies(help, [])).toEqual([]);
+  });
+
+  it('aims a reply on a help note at the brought card that help hangs on', () => {
+    const artifacts = [
+      artifact({ noteId: 'brought' }),
+      artifact({ artifactId: HELP_ID, noteId: 'h1', attachedTo: 'brought' }),
+    ];
+    const [brought] = fifteenBoardCards(artifacts, {
+      ownPeerId: 'ada',
+      together: false,
+      facilitating: false,
+      sharing: false,
+    });
+    const [help] = fifteenHelpCards(artifacts);
+    expect(helpTargetOf(brought!)).toBe('brought');
+    expect(helpTargetOf(help!)).toBe('brought');
   });
 
   it('finds my next step and the other next steps in the room', () => {
@@ -163,7 +190,6 @@ describe('the 15% step fields', () => {
     const solo = fifteenCopy({ consulting: false, together: false, column: false });
     expect(solo.nextPlaceholder).toBe('My next step, in one line. Enter to save');
     expect(solo.composerPlaceholder).toBe('Add a card… Enter to post');
-    expect(solo.helpPlaceholder).toBe('Offer help on this card… Enter to post');
     expect(solo.guide).toContain('Write what is in your reach.');
     expect(solo.boardEmptyText).toBe('Write the part you can act on yourself.');
     expect(solo.keptNote).toBe('Only you see these cards; they stayed back with you.');
@@ -171,7 +197,6 @@ describe('the 15% step fields', () => {
     const column = fifteenCopy({ consulting: true, together: true, column: true });
     expect(column.nextPlaceholder).toBe('My next step, in one line');
     expect(column.composerPlaceholder).toBe('Add a card…');
-    expect(column.helpPlaceholder).toBe('Offer help on this card…');
     expect(column.guide).toContain('The cards you and your group brought.');
     expect(column.boardEmptyText).toBe('No cards brought to your group yet.');
     expect(column.keptNote).toContain('Bring one to your group');

@@ -45,6 +45,8 @@
     readonly dotsLeft?: number;
     readonly cardExtras?: Snippet<[BoardCard]>;
     readonly cardAttachments?: Snippet<[BoardCard]>;
+    /** Where a carried card was born ("From 1"), shown in its foot beside the author. */
+    readonly provenance?: { readonly label: string; readonly title: string };
     /** Strips the "Enter to …" hint when the board has no Enter habit (touch, column view). */
     readonly forPointer: (placeholder: string) => string;
     /** True when the press that opened this card was the end of a drag (do not edit). */
@@ -80,6 +82,7 @@
     dotsLeft,
     cardExtras,
     cardAttachments,
+    provenance,
     forPointer,
     consumeDragClick,
     onCommitEdit,
@@ -94,6 +97,8 @@
   const noteActions = getRoomActions();
   const symbols = $derived(symbolsOf(card.text));
   const mine = $derived(card.owner === ownPeerId && !readOnly);
+  /** Replies are for other people's notes: nobody answers their own card. */
+  const replyable = $derived(canReply && card.owner !== ownPeerId);
 
   let editing = $state(false);
   let editDraft = $state('');
@@ -257,7 +262,7 @@
 
   function postReply(): void {
     const text = replyDraft.trim();
-    if (text === '' || noteActions === undefined || !canReply) return;
+    if (text === '' || noteActions === undefined || !replyable) return;
     noteActions.reply(card, text);
     replying = false;
     replyDraft = '';
@@ -385,6 +390,11 @@
   {/if}
   <footer class="note-foot">
     <span class="note-author">{card.ownerName}</span>
+    {#if provenance}
+      <span class="note-provenance" data-testid="note-born" title={provenance.title}>
+        {provenance.label}
+      </span>
+    {/if}
     <RelayedBy name={card.relayedBy} />
     {#if card.held}
       <AudienceTag audience="you" label="Only you" testId="note-held" />
@@ -397,7 +407,7 @@
         testId="note-colour"
       />
     {/if}
-    {#if canReply}
+    {#if replyable}
       <button
         type="button"
         class="note-reply tip"

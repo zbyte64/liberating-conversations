@@ -3,8 +3,9 @@
   // ordered by the revealed dot vote. The round's topic is round k's k-th ranked card — a view
   // rule, not engine state. Before the vote opens the topics stay in write order and only the
   // sealed count is shown; each round's keep-going / move-on poll sits under the current topic.
+  import { Plus } from '@lucide/svelte';
   import { untrack } from 'svelte';
-  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
   import { asCard, type SurfaceProps } from './props';
@@ -13,6 +14,7 @@
   import TopicLane from './TopicLane.svelte';
   import TopicPoll from './TopicPoll.svelte';
   import { submitOnEnter } from './interaction/keyboard';
+  import { useMediaQuery } from '#lib/room-screen/room-effects.svelte';
   import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { boardAspect, type BoardRect, type SvgBoardApi } from './svg-board';
@@ -34,8 +36,11 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
-  /** On a phone the sealed line and the dots hint share one fold (PhoneFold). */
-  const phone = new MediaQuery('(max-width: 47.99rem)');
+  /**
+   * On a phone the sealed line and the dots hint share one fold (PhoneFold), and the topic
+   * composer is the surface's last child so the stage docks it at the board's lower edge.
+   */
+  const phone = useMediaQuery('(max-width: 47.99rem)');
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
   /** The notes artifact holding the topics this step draws. */
@@ -238,6 +243,12 @@
   const canWriteTopics = $derived(
     topicArtifactId !== undefined && votesArtifact === undefined && choice === undefined,
   );
+  /** From a tablet up the composer heads the To discuss lane, where a new topic lands. */
+  const composerLaneId = $derived(
+    canWriteTopics && !phone.current
+      ? (columns.find((candidate) => candidate.role === 'to-discuss') ?? columns[0])?.id
+      : undefined,
+  );
   const canVote = $derived(votesId !== undefined && votesArtifact !== undefined);
   const dotsLeft = $derived(Math.max(0, (votesArtifact?.jar ?? 0) - view.myDots.length));
   let topicDraft = $state('');
@@ -268,66 +279,72 @@
   data-testid="topic-queue"
   aria-label="Topic queue"
 >
-  <header class="topic-head">
-    <h2 class="topic-title">Topics</h2>
-    {#if sealedVotes}
-      {@const votes = sealedVotes}
-      {#snippet sealedLine()}
-        <p class="topic-sealed" role="status" data-testid="topic-queue-sealed">
-          {sealedSentence(votes)}
-          <span class="topic-sealed-note">Topics stay in the order they were written.</span>
-        </p>
-      {/snippet}
-      <!-- On a phone the sealed line and the dots hint fold to one line (the hint when there
+  {#if sealedVotes || discussion}
+    <header class="topic-head">
+      {#if sealedVotes}
+        {@const votes = sealedVotes}
+        {#snippet sealedLine()}
+          <p class="topic-sealed" role="status" data-testid="topic-queue-sealed">
+            {sealedSentence(votes)}
+            <span class="topic-sealed-note">Topics stay in the order they were written.</span>
+          </p>
+        {/snippet}
+        <!-- On a phone the sealed line and the dots hint fold to one line (the hint when there
            are dots to spend), so the topics stay in reach. -->
-      <PhoneFold
-        label="how the dots are counted"
-        testId="topic-sealed-fold"
-        summary={canVote && phone.current ? dotHint : sealedLine}
-      >
-        {@render sealedLine()}
-        {#if canVote && phone.current}
-          {@render dotHint()}
-        {/if}
-      </PhoneFold>
-    {:else if discussion}
-      <p class="topic-round" data-testid="topic-round">
-        Round {queue.round}{#if current}: now discussing “{current.card.text}”{:else}: the queue is
-          clear{/if}
-      </p>
-    {/if}
-  </header>
+        <PhoneFold
+          label="how the dots are counted"
+          testId="topic-sealed-fold"
+          summary={canVote && phone.current ? dotHint : sealedLine}
+        >
+          {@render sealedLine()}
+          {#if canVote && phone.current}
+            {@render dotHint()}
+          {/if}
+        </PhoneFold>
+      {:else if discussion}
+        <p class="topic-round" data-testid="topic-round">
+          Round {queue.round}{#if current}: now discussing “{current.card.text}”{:else}: the queue
+            is clear{/if}
+        </p>
+      {/if}
+    </header>
+  {/if}
 
   {#if choice !== undefined && pollCard !== undefined && current !== undefined}
     <TopicPoll {choice} {pollCard} {current} {pollRevealed} {sealedPoll} />
   {/if}
 
-  {#if canWriteTopics}
-    <form class="topic-composer" onsubmit={addTopic} data-testid="topic-composer">
+  <!-- One composer: in the To discuss lane from a tablet up, the surface's last child on a
+       phone (a board-composer, so the stage docks it). -->
+  {#snippet topicComposer()}
+    <form
+      class="board-composer note-composer topic-composer"
+      onsubmit={addTopic}
+      data-testid="topic-composer"
+    >
       <label class="sr-only" for="topic-composer-input">Write a topic</label>
       <textarea
         id="topic-composer-input"
-        class="textarea w-full text-base"
+        class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
         data-testid="topic-input"
         data-note-composer={topicArtifactId}
         data-participate
-        rows="2"
+        rows="1"
         maxlength="2000"
-        placeholder={column
-          ? 'Write a topic you want to talk about…'
-          : 'Write a topic you want to talk about… Enter to add'}
+        placeholder={column ? 'Write a topic…' : 'Write a topic… Enter to add'}
         bind:value={topicDraft}
         onkeydown={submitOnEnter}></textarea>
       <button
         type="submit"
-        class="btn btn-primary btn-sm"
+        class="btn btn-primary btn-circle"
         data-testid="topic-add"
+        aria-label="Add topic"
         disabled={topicDraft.trim() === ''}
       >
-        Add topic
+        <Plus size={20} aria-hidden="true" />
       </button>
     </form>
-  {/if}
+  {/snippet}
 
   {#snippet dotHint()}
     <p class="topic-dot-hint" data-testid="topic-dot-hint">
@@ -357,6 +374,7 @@
         occupied={occupiedZones}
         onapi={receiveBoard}
         onready={boardReady}
+        ground="--color-base-200"
       >
         {#each columns as column (column.id)}
           {@const bounds = laneBounds.get(column.id)}
@@ -380,6 +398,7 @@
               prompt={declaredZones.find((zone) => zone.id === column.id)?.prompt}
               {votesId}
               laneStyle={laneStyle(column, bounds)}
+              composer={composerLaneId === column.id ? topicComposer : undefined}
             />
           {/if}
         {/each}
@@ -407,6 +426,7 @@
           prompt={declaredZones.find((zone) => zone.id === column.id)?.prompt}
           {votesId}
           laneStyle={{}}
+          composer={composerLaneId === column.id ? topicComposer : undefined}
         />
       {/each}
     </div>
@@ -416,6 +436,10 @@
     <p class="topic-done" data-testid="topic-queue-done">
       Every topic has had its turn. The queue is clear.
     </p>
+  {/if}
+
+  {#if canWriteTopics && phone.current}
+    {@render topicComposer()}
   {/if}
 </section>
 
@@ -434,11 +458,6 @@
     flex-direction: column;
     gap: 0.2rem;
   }
-  .topic-title {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: clamp(1.5rem, 2.4vw, 2rem);
-  }
   .topic-round,
   .topic-sealed {
     margin: 0;
@@ -456,18 +475,19 @@
   }
   .topic-board-wrap {
     width: 100%;
-    max-width: 60rem;
+    max-width: 72rem;
     margin-inline: auto;
     container-type: inline-size;
   }
-  /* The drawing keeps its proportions at the top of the board; the board's own box (paper
-     frame) and the lanes grow with the cards, so a topic in a lane is never hidden. */
+  /* The lanes sit straight on the poster: the board has no box or sheet of its own (the frame
+     paints the poster's ground, base-200), only its titles, arrows and doodles. The drawing
+     keeps its proportions at the top and the lanes grow with their cards, so a topic in a
+     lane is never hidden. */
   .topic-board-wrap :global(.svg-board) {
     aspect-ratio: auto;
     min-height: calc(100cqw / var(--topic-aspect, 1.846));
-    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 14%, transparent);
-    border-radius: 1.25rem;
-    background: color-mix(in oklab, var(--color-base-100) 40%, transparent);
+    border: 0;
+    background: transparent;
   }
   .topic-board-wrap :global(.svg-board-frame) {
     inset: 0 0 auto 0;
@@ -496,12 +516,16 @@
     font-size: 0.875rem;
     opacity: 0.75;
   }
+  /* In a narrow lane the field takes the whole row and the + sits under its end. */
   .topic-composer {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.4rem;
-    width: min(100%, 40rem);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .topic-composer textarea {
+    flex: 1 1 14rem;
+  }
+  .topic-composer .btn-circle {
+    flex: none;
   }
   .topic-dot-hint {
     margin: 0;
@@ -511,6 +535,15 @@
   @media (max-width: 48rem) {
     .topic-grid {
       grid-template-columns: 1fr;
+    }
+  }
+  /* On a phone the queue is one column that grows the poster and the stage board scrolls it:
+     a scroller of its own would hold the topic composer (sticky bottom: 0 anchors to the
+     nearest scroller), so it could never dock at the board's lower edge. */
+  @media (max-width: 47.99rem) {
+    .topic-queue {
+      height: auto;
+      overflow: visible;
     }
   }
 </style>
