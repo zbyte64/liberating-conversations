@@ -102,7 +102,8 @@ test.describe('design review gallery', () => {
  * The fold check: on a participant screen, the control a participant uses to take part (the
  * first visible `[data-participate]`, `note-input` or `artifact-input`) must be fully inside the
  * viewport and uncovered with the board scrolled to the top. Read-only steps (no such control)
- * are skipped. Every structure step and round is checked on desktop at 1440×900 (the gallery's
+ * are skipped, and a disabled control (a field only someone else may write in) is not a way to
+ * take part. Every structure step and round is checked on desktop at 1440×900 (the gallery's
  * desktop) and 1280×800, on tablet at 820×1180 and on phone at 390×844, and the test fails once
  * at the end with every violation listed, with checked/skipped/violation counts per viewport.
  *
@@ -206,7 +207,9 @@ test.describe('fold check', () => {
             const controls = [...document.querySelectorAll<HTMLElement>(selector)].filter(
               (element) => {
                 const box = element.getBoundingClientRect();
+                // A disabled control (a field for someone else to write in) is no way to take part.
                 return (
+                  !element.matches(':disabled') &&
                   box.width > 0 &&
                   box.height > 0 &&
                   element.checkVisibility({ opacityProperty: true, visibilityProperty: true })

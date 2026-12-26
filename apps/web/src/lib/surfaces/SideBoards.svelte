@@ -7,8 +7,9 @@
   import type { BoardNoteView, BoardView } from '@libcon/agent-peer';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
 
@@ -21,7 +22,6 @@
     zoneAfterMoveAttempt,
   } from './board-controls';
   import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
-  import { submitOnEnter } from './interaction/keyboard';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -61,9 +61,6 @@
   let reviewDrafts = $state<Record<string, string>>({});
   /** The note whose Retire button has been armed and needs a second click. */
   let pendingRetire = $state<string | null>(null);
-  /** The note being edited and its draft text. */
-  let editingNote = $state<string | null>(null);
-  let editDraft = $state('');
 
   const column = $derived(viewPrefs.column);
   const openCount = $derived(openBoardCount(boards));
@@ -76,24 +73,13 @@
     boardDrafts[boardId] = '';
   }
 
-  function startEdit(noteId: string, text: string): void {
-    editingNote = noteId;
-    editDraft = text;
+  /** The author may set a note aside; a facilitator may also remove an imported entry. */
+  function mayDelete(note: BoardNoteView): boolean {
+    return note.owner === ownPeerId || (canFacilitate && note.imported === true);
   }
 
-  function saveEdit(event: SubmitEvent, boardId: string, noteId: string): void {
-    event.preventDefault();
-    const text = editDraft.trim();
-    editingNote = null;
-    if (text !== '') actions.dispatch(build.editBoardNote(boardId, noteId, text));
-  }
-
-  function editKey(event: KeyboardEvent): void {
-    if (submitOnEnter(event)) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      editingNote = null;
-    }
+  function deleteNote(boardId: string, noteId: string): void {
+    actions.dispatch(build.deleteBoardNote(boardId, noteId));
   }
 
   function saveReview(boardId: string, noteId: string): void {
@@ -128,7 +114,6 @@
   {@const addressed = note.status === 'addressed'}
   {@const retired = note.status === 'retired'}
   {@const key = boardControlKey(board.id, note.noteId)}
-  {@const symbols = symbolsOf(note.text)}
   <li
     class="board-note-unit note-unit"
     data-testid="board-note-unit"
@@ -147,42 +132,16 @@
       style:background={inkOfCard(note, roster)}
       style:--tilt="{tiltOf(note.noteId)}deg"
     >
-      {#if editingNote === note.noteId}
-        <form
-          class="board-edit-form note-edit-tools"
-          onsubmit={(event) => saveEdit(event, board.id, note.noteId)}
-        >
-          <label class="sr-only" for={`board-edit-${note.noteId}`}>Edit note</label>
-          <textarea
-            id={`board-edit-${note.noteId}`}
-            class="textarea textarea-sm w-full text-base"
-            data-testid="board-edit-input"
-            data-note-edit
-            rows="2"
-            maxlength="2000"
-            bind:value={editDraft}
-            onkeydown={(event) => editKey(event)}></textarea>
-          <div class="flex gap-2">
-            <button type="submit" class="btn btn-xs btn-primary" data-testid="board-edit-save">
-              Save
-            </button>
-            <button type="button" class="btn btn-xs" onclick={() => (editingNote = null)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      {:else}
-        {#if symbols !== null}
-          <p class="board-note-text note-text symbol-text">
-            <span class="symbol-glyphs" aria-hidden="true">
-              {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
-            </span>
-            <span class="sr-only">{note.text}</span>
-          </p>
-        {:else}
-          <p class="board-note-text note-text">{note.text}</p>
-        {/if}
-      {/if}
+      <FaceText
+        text={note.text}
+        editable={note.owner === ownPeerId && !note.imported}
+        label="your note"
+        textClass="board-note-text"
+        editTestId="board-edit"
+        inputTestId="board-edit-input"
+        onSave={(text) => actions.dispatch(build.editBoardNote(board.id, note.noteId, text))}
+        {...mayDelete(note) ? { onDelete: () => deleteNote(board.id, note.noteId) } : {}}
+      />
       <footer class="note-foot">
         <span class="note-author">{note.ownerName}</span>
         {#if note.status}
@@ -205,6 +164,13 @@
           <span class="note-tag" data-testid="board-note-kept">kept</span>
         {/if}
         <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
+        {#if mayDelete(note)}
+          <NoteTear
+            note={note.noteId}
+            testId="board-delete"
+            onTear={() => deleteNote(board.id, note.noteId)}
+          />
+        {/if}
       </footer>
     </div>
     <div class="board-note-strip note-strip" data-testid="board-note-strip">
@@ -315,26 +281,6 @@
               {/each}
             </select>
           </label>
-        {/if}
-        {#if note.owner === ownPeerId && !note.imported}
-          <button
-            type="button"
-            class="btn btn-xs"
-            data-testid="board-edit"
-            onclick={() => startEdit(note.noteId, note.text)}
-          >
-            Edit
-          </button>
-        {/if}
-        {#if note.owner === ownPeerId || (canFacilitate && note.imported)}
-          <button
-            type="button"
-            class="btn btn-xs"
-            data-testid="board-delete"
-            onclick={() => actions.dispatch(build.deleteBoardNote(board.id, note.noteId))}
-          >
-            Delete
-          </button>
         {/if}
       </div>
     </div>
@@ -588,7 +534,7 @@
   .board-note.addressed {
     filter: saturate(0.78);
   }
-  .board-note.addressed .board-note-text {
+  .board-note.addressed :global(.board-note-text) {
     text-decoration: line-through;
     text-decoration-thickness: 1px;
   }
@@ -603,11 +549,6 @@
   }
   .board-control {
     display: inline-flex;
-  }
-  .board-edit-form {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
   }
   .board-form {
     display: flex;

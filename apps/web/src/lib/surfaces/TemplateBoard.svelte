@@ -631,7 +631,13 @@
         backdropArt={diagramBackdrop}
       />
     {:else}
-      <div class="template-frame no-notes" style:--board-aspect={currentAspect ?? 8 / 5}>
+      <!-- A journal page with no cards is the page drawn on paper alongside: following it is
+           this step's part to play. -->
+      <div
+        class="template-frame no-notes"
+        style:--board-aspect={currentAspect ?? 8 / 5}
+        data-participate={journal ? '' : undefined}
+      >
         <div class="template-board-art">
           <SvgBoard
             {board}

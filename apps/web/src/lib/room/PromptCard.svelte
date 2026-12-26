@@ -202,6 +202,71 @@
     return undefined;
   });
 
+  /**
+   * True while the foot row cannot hold the answers' words beside who I am with and the target:
+   * the answers drop to glyph and count (each button still names its answer), the target keeps
+   * its caption without the pips, and the chips pack tighter, so the row does not wrap for their
+   * sake. The row's full width and the width it was crowded at are kept, so it only takes the
+   * words back once the row has grown wider and they fit: the decision never flips at one width.
+   * The measurement reads plain variables, not `crowded`, so the effect never depends on itself.
+   */
+  let footEl = $state<HTMLElement | null>(null);
+  let crowded = $state(false);
+
+  $effect(() => {
+    const el = footEl;
+    if (folded || el === null) {
+      crowded = false;
+      return;
+    }
+    // Start from the full row; the observer re-measures once it has painted.
+    crowded = false;
+    let isCrowded = false;
+    let fullWidth = 0;
+    let crowdedAt = 0;
+    const measure = (): void => {
+      const width = el.clientWidth;
+      if (isCrowded) {
+        // A little slack for margins and rounding.
+        if (width <= crowdedAt || fullWidth + 8 > width) return;
+        isCrowded = false;
+        crowded = false;
+        return;
+      }
+      const items = [
+        ...el.querySelectorAll<HTMLElement>(':scope > :not(.company), :scope > .company > *'),
+      ].filter((item) => item.offsetWidth > 0 && !item.classList.contains('sr-only'));
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      fullWidth = items.reduce((sum, item) => sum + item.offsetWidth + gap, 0);
+      const top = items[0]?.offsetTop ?? 0;
+      if (!items.some((item) => item.offsetTop > top + 4)) return;
+      isCrowded = true;
+      crowdedAt = width;
+      crowded = true;
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    measure();
+    return () => resize.disconnect();
+  });
+
+  /** True while the title is cut to its one line (a phone), so its tip carries the whole name. */
+  let titleEl = $state<HTMLElement | null>(null);
+  let titleCut = $state(false);
+
+  $effect(() => {
+    const el = titleEl;
+    if (el === null) return;
+    void view.stepTitle;
+    const measure = (): void => {
+      titleCut = el.scrollWidth > el.clientWidth + 1;
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    measure();
+    return () => resize.disconnect();
+  });
+
   /** True while the prompt is clamped to its lines, so the link only appears then. */
   let promptEl = $state<HTMLElement | null>(null);
   let clamped = $state(false);
@@ -254,9 +319,20 @@
           <CategoryGlyph id={category.id} size={22} />
           <span class="sr-only">{category.name}</span>
         </span>
-        <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
-          {view.stepTitle}
-        </h1>
+        <!-- On a phone the title keeps to one line; cut, it carries its whole name as a tip (on
+             a wrapper, so the focus a step change gives the heading never opens it). -->
+        <span
+          class="title-tip"
+          class:tip={titleCut}
+          data-tip={titleCut ? view.stepTitle : undefined}
+          data-tip-side="bottom"
+          data-tip-align="start"
+          {@attach longPressTip}
+        >
+          <h1 class="step-title font-display" data-testid="step-title" tabindex="-1">
+            <span class="step-title-text" bind:this={titleEl}>{view.stepTitle}</span>
+          </h1>
+        </span>
       </span>
 
       {#if !folded && (view.rounds > 1 || askerName !== '' || isCustomStructureId(view.structureId))}
@@ -354,7 +430,7 @@
 
     <!-- "Read all of it" opens the clamped prompt from the row under it, so it costs no row of
          its own and covers no words. -->
-    <div class="step-foot">
+    <div class="step-foot" data-crowded={crowded ? 'true' : undefined} bind:this={footEl}>
       {#if clamped}
         <button type="button" class="read-more link text-sm font-semibold" onclick={onMore}>
           Read all of it
@@ -364,18 +440,14 @@
         <p class="company" data-testid="my-group">
           <span class="sr-only">With {companyLabel}</span>
           {#each company as member (member.peer)}
-            <span
-              class="company-chip"
-              style:background-color="color-mix(in oklab, {inkOf(member.peer)} 28%, transparent)"
-              aria-hidden="true"
-            >
+            <span class="company-chip" style:--chip-ink={inkOf(member.peer)} aria-hidden="true">
               <span
                 class="ink-dot"
                 style:background-color={inkOf(member.peer)}
                 data-ink-owner={member.peer}
                 aria-hidden="true"
               ></span>
-              {member.name}
+              <span class="company-name">{member.name}</span>
             </span>
           {/each}
         </p>
@@ -537,7 +609,7 @@
     text-wrap: pretty;
     overflow-wrap: anywhere;
   }
-  /* Three lines on a phone and in the column view, two on a wider board. */
+  /* Three lines in the column view on a tablet or desktop, two on a phone and a wider board. */
   .step-prompt {
     display: -webkit-box;
     max-width: 70ch;
@@ -616,6 +688,7 @@
     gap: 0.375rem;
     padding: 0.125rem 0.625rem 0.125rem 0.25rem;
     border-radius: 9999px;
+    background-color: color-mix(in oklab, var(--chip-ink) 28%, transparent);
     font-size: 0.875rem;
     font-weight: 600;
   }
@@ -647,6 +720,14 @@
       display: none;
     }
   }
+  .step-foot[data-crowded] :global(.prompt-answer-label),
+  .step-foot[data-crowded] .pips {
+    display: none;
+  }
+  .step-foot[data-crowded] .company-chip {
+    gap: 0.25rem;
+    padding-right: 0.5rem;
+  }
 
   /* Phone: the title and its controls share the first line, and what follows (round, pictograms,
      what comes next) wraps under both at the card's full width. A tighter type scale keeps the
@@ -655,7 +736,11 @@
     .title-line {
       flex-wrap: wrap;
       row-gap: 0.25rem;
-      column-gap: 0.75rem;
+      column-gap: 0.5rem;
+    }
+    /* Tighter pictograms, so what comes next more often shares their line. */
+    .title-line :global(.pictogram-strip) {
+      column-gap: 0.5rem;
     }
     .title-flow {
       display: contents;
@@ -674,8 +759,24 @@
     .next-up {
       order: 2;
     }
+    /* What comes next shares the pictograms' line when a few words of its name fit, cut to fit
+       (the tooltip has it whole); otherwise it takes the next line. */
+    .next-up {
+      flex: 1 0 7.5rem;
+    }
+    .title-tip {
+      display: flex;
+      min-width: 0;
+    }
     .step-title {
+      min-width: 0;
       font-size: 1.375rem;
+    }
+    .step-title-text {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .fold-toggle {
       width: 2.75rem;
@@ -687,6 +788,25 @@
     .step-prompt {
       font-size: 0.875rem;
       line-height: 1.38;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    /* Who I am with is a row of overlapping ink dots, so the answers keep their row; the names
+       stay as the row's screen-reader text. */
+    .company-chip {
+      padding: 0;
+      background: transparent;
+    }
+    .company-chip + .company-chip {
+      margin-left: -0.75rem;
+    }
+    .company-chip .ink-dot {
+      width: 1.25rem;
+      height: 1.25rem;
+      box-shadow: 0 0 0 2px var(--color-base-100);
+    }
+    .company-name {
+      display: none;
     }
   }
   :global(.stage[data-column]) .fold-toggle {

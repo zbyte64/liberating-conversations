@@ -10,6 +10,7 @@
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
   import { refusalSentence } from '#lib/room/refusal';
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { isNextStepStep } from '#lib/surfaces/boards';
   import type { BoardCard } from '#lib/surfaces/board';
@@ -398,51 +399,68 @@
       </p>
     {/if}
     {#if seatState && view.surface?.component !== 'spotlight-stage'}
-      <section
-        class="flex flex-col gap-2 rounded-box bg-base-200 p-4"
-        aria-labelledby="open-seats-heading"
-        data-testid="open-seats"
-      >
-        <h2 id="open-seats-heading" class="label-caps opacity-80">Seats</h2>
+      {@const seats = seatState}
+      {@const canSit =
+        !view.openSeats ||
+        view.openSeats.only === undefined ||
+        view.openSeats.only.includes(ownPeerId)}
+      {#snippet seatCount()}
         <p class="text-sm" data-testid="open-seats-count">
-          {seatState.filled} of {seatState.seats} seated · {seatState.seatsLeft}
-          {seatState.seatsLeft === 1 ? 'seat' : 'seats'} left
+          {seats.filled} of {seats.seats} seated · {seats.seatsLeft}
+          {seats.seatsLeft === 1 ? 'seat' : 'seats'} left
         </p>
-        <p class="text-sm opacity-80" data-testid="open-seats-names">
-          {seatState.seatedNames.length > 0
-            ? `Seated now: ${seatState.seatedNames.join(', ')}`
-            : 'No one is seated yet.'}
-        </p>
-        {#if !seatState.mine && seatState.reservedText !== undefined}
-          <p class="text-sm opacity-80" data-testid="open-seats-reserved">
-            {seatState.reservedText}
-          </p>
+      {/snippet}
+      {#snippet seatButton()}
+        {#if seats.mine}
+          <button
+            type="button"
+            class="btn btn-sm min-h-[2.75rem]"
+            data-testid="leave-seat"
+            onclick={() => actions.dispatch(build.leaveSeat())}
+          >
+            Leave the seat
+          </button>
+        {:else if canSit}
+          <button
+            type="button"
+            class="btn btn-sm btn-primary min-h-[2.75rem]"
+            data-testid="take-seat"
+            disabled={!seats.canTake}
+            onclick={() => actions.dispatch(build.takeSeat())}
+          >
+            Take the seat
+          </button>
         {/if}
-        {#if seatState.mine}
-          <p>
-            <button
-              type="button"
-              class="btn btn-sm min-h-[2.75rem]"
-              data-testid="leave-seat"
-              onclick={() => actions.dispatch(build.leaveSeat())}
-            >
-              Leave the seat
-            </button>
+      {/snippet}
+      <!-- On a phone the seats fold to their count, with the seat to take or leave beside it. -->
+      <PhoneFold
+        label="the seats"
+        testId="open-seats-fold"
+        summary={seatCount}
+        actions={seatButton}
+      >
+        <section
+          class="flex flex-col gap-2 rounded-box bg-base-200 p-4"
+          aria-labelledby="open-seats-heading"
+          data-testid="open-seats"
+        >
+          <h2 id="open-seats-heading" class="label-caps opacity-80">Seats</h2>
+          {@render seatCount()}
+          <p class="text-sm opacity-80" data-testid="open-seats-names">
+            {seatState.seatedNames.length > 0
+              ? `Seated now: ${seatState.seatedNames.join(', ')}`
+              : 'No one is seated yet.'}
           </p>
-        {:else if !view.openSeats || view.openSeats.only === undefined || view.openSeats.only.includes(ownPeerId)}
-          <p>
-            <button
-              type="button"
-              class="btn btn-sm btn-primary min-h-[2.75rem]"
-              data-testid="take-seat"
-              disabled={!seatState.canTake}
-              onclick={() => actions.dispatch(build.takeSeat())}
-            >
-              Take the seat
-            </button>
-          </p>
-        {/if}
-      </section>
+          {#if !seatState.mine && seatState.reservedText !== undefined}
+            <p class="text-sm opacity-80" data-testid="open-seats-reserved">
+              {seatState.reservedText}
+            </p>
+          {/if}
+          {#if seats.mine || canSit}
+            <p>{@render seatButton()}</p>
+          {/if}
+        </section>
+      </PhoneFold>
     {/if}
     <article
       class="prompt-poster"

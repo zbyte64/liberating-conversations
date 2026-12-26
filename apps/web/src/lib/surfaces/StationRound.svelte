@@ -63,6 +63,12 @@
     feedbackDraft = '';
   });
 
+  /**
+   * Feedback is left on this station's card: in the column view (a phone) its control follows
+   * the card, before the slips so far and the rail, so it stays above the fold.
+   */
+  const feedbackHere = $derived(phase.phase !== 'present' && !presenting);
+
   function saveFeedback(event: SubmitEvent): void {
     event.preventDefault();
     const text = feedbackDraft.trim();
@@ -72,6 +78,43 @@
     feedbackOpen = false;
   }
 </script>
+
+{#snippet feedback()}
+  {#if feedbackOpen}
+    <form class="station-compose" data-testid="feedback-form" onsubmit={saveFeedback}>
+      <label class="sr-only" for="station-feedback-input">Feedback for this station</label>
+      <textarea
+        id="station-feedback-input"
+        class="textarea"
+        data-testid="feedback-input"
+        data-note-composer={FEEDBACK}
+        data-participate
+        rows="2"
+        maxlength="500"
+        placeholder="Feedback for the presenter"
+        bind:value={feedbackDraft}></textarea>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        data-testid="feedback-save"
+        disabled={feedbackDraft.trim() === ''}
+      >
+        Leave feedback
+      </button>
+    </form>
+  {:else}
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm station-add"
+      data-testid="feedback-add"
+      data-participate
+      aria-expanded="false"
+      onclick={() => (feedbackOpen = true)}
+    >
+      Add feedback
+    </button>
+  {/if}
+{/snippet}
 
 {#if myStation !== null}
   {@const myStationSymbols = symbolsOf(myStation.text)}
@@ -96,6 +139,9 @@
       <RelayedBy name={myStation.relayedBy} />
     </footer>
   </article>
+  {#if column && feedbackHere}
+    {@render feedback()}
+  {/if}
   <StationSlips {view} {ownPeerId} slips={feedbackOn(myStation.noteId)} />
 {:else}
   <p class="station-line" role="status" data-testid="station-waiting">
@@ -189,39 +235,8 @@
       Next round you rotate to {nextTile.presenterName}'s station.
     </p>
   {/if}
-  {#if feedbackOpen}
-    <form class="station-compose" data-testid="feedback-form" onsubmit={saveFeedback}>
-      <label class="sr-only" for="station-feedback-input">Feedback for this station</label>
-      <textarea
-        id="station-feedback-input"
-        class="textarea"
-        data-testid="feedback-input"
-        data-note-composer={FEEDBACK}
-        data-participate
-        rows="2"
-        maxlength="500"
-        placeholder="Feedback for the presenter"
-        bind:value={feedbackDraft}></textarea>
-      <button
-        type="submit"
-        class="btn btn-primary"
-        data-testid="feedback-save"
-        disabled={feedbackDraft.trim() === ''}
-      >
-        Leave feedback
-      </button>
-    </form>
-  {:else}
-    <button
-      type="button"
-      class="btn btn-ghost btn-sm station-add"
-      data-testid="feedback-add"
-      data-participate
-      aria-expanded="false"
-      onclick={() => (feedbackOpen = true)}
-    >
-      Add feedback
-    </button>
+  {#if !column}
+    {@render feedback()}
   {/if}
 {/if}
 

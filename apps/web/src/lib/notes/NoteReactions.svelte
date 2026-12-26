@@ -278,6 +278,15 @@
     opacity: 0.8;
     cursor: pointer;
   }
+  /* A coarse pointer gets a 44px target from an invisible hit area: the trigger (and the
+     card's foot) keep their size. */
+  @media (pointer: coarse) {
+    .note-react::before {
+      position: absolute;
+      inset: -0.5rem;
+      content: '';
+    }
+  }
   .note-react:hover,
   .note-react:focus-visible,
   .note-react[aria-expanded='true'] {

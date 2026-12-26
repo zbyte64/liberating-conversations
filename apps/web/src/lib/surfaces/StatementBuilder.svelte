@@ -9,7 +9,12 @@
   import PurposeBanner from './PurposeBanner.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
+  import { MediaQuery } from 'svelte/reactivity';
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
   import { submitOnEnter } from './interaction/keyboard';
@@ -36,6 +41,8 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** On a phone the status, the dots hint and the sentence fold to one line (PhoneFold). */
+  const phone = new MediaQuery('(max-width: 47.99rem)');
   const notesDecl = $derived(
     view.artifacts.find(
       (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
@@ -152,9 +159,6 @@
   let drafts = $state<Record<string, string>>({});
   /** Slots where a save just landed, for the "Saved." line. */
   let saved = $state<Record<string, boolean>>({});
-  /** The author's own card open in its inline editor, and its text. */
-  let editingNote = $state<string | null>(null);
-  let editDraft = $state('');
 
   /** The step and artifact whose composers these are: a new step resets the local drafts. */
   const resetKey = $derived(`${view.stepId}\u0000${notesId ?? ''}`);
@@ -162,8 +166,6 @@
     void resetKey;
     drafts = {};
     saved = {};
-    editingNote = null;
-    editDraft = '';
   });
 
   function prefixFor(slotId: string): string {
@@ -213,17 +215,16 @@
   }
 
   /** Save an edit made on one of the author's own cards; the slot composer stays blank. */
-  function saveEdit(event: SubmitEvent, card: StatementCardInput): void {
-    event.preventDefault();
+  function saveEdit(card: StatementCardInput, text: string): void {
     if (notesId === undefined) return;
-    const text = editDraft.trim();
-    if (text !== '' && text !== card.text) {
-      actions.dispatch(
-        build.editNote(notesId, card.noteId, slotFullText(text, prefixFor(card.slot))),
-      );
-    }
-    editingNote = null;
-    editDraft = '';
+    actions.dispatch(
+      build.editNote(notesId, card.noteId, slotFullText(text, prefixFor(card.slot))),
+    );
+  }
+
+  function deleteCard(card: StatementCardInput): void {
+    if (notesId !== undefined && !readOnly)
+      actions.dispatch(build.deleteNote(notesId, card.noteId));
   }
 
   function sealedText(cast: number, reveal: SealedView['reveal'] | undefined): string {
@@ -282,30 +283,31 @@
       This step has no sentence slots yet.
     </p>
   {:else}
+    {#snippet sealedLine(state: SealedView)}
+      <p class="text-sm opacity-75" role="status" data-testid="statement-sealed">
+        {sealedText(state.cast, state.reveal)}
+      </p>
+    {/snippet}
+    {#snippet hint()}
+      <p class="text-sm opacity-75" data-testid="statement-hint">
+        {allocation.dots}
+        {allocation.dots === 1 ? 'dot' : 'dots'} in each slot{#if allocation.perCard !== null}, at
+          most {allocation.perCard} on one card{/if}.
+      </p>
+    {/snippet}
     <header class="flex flex-col gap-1">
       <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 class="label-caps opacity-80">{notesDecl.label}</h3>
-        {#if sealed}
-          <p class="text-sm opacity-75" role="status" data-testid="statement-sealed">
-            {sealedText(sealed.cast, sealed.reveal)}
-          </p>
+        {#if sealed && !phone.current}
+          {@render sealedLine(sealed)}
         {/if}
       </div>
-      {#if votesDecl}
-        <p class="text-sm opacity-75" data-testid="statement-hint">
-          {allocation.dots}
-          {allocation.dots === 1 ? 'dot' : 'dots'} in each slot{#if allocation.perCard !== null}, at
-            most {allocation.perCard} on one card{/if}.
-        </p>
+      {#if votesDecl && !phone.current}
+        {@render hint()}
       {/if}
     </header>
 
-    <div
-      class="statement-assembled"
-      data-testid="statement-assembled"
-      data-complete={assembled.complete}
-      aria-live="polite"
-    >
+    {#snippet sentence()}
       <p class="statement-sentence">
         {#if sentenceParts.length === 0}
           The sentence appears here as cards fill each slot.
@@ -316,17 +318,39 @@
               </span>{:else}{part.text}{/if}{/each}
         {/if}
       </p>
-      {#if !assembled.complete}
-        <p class="text-sm opacity-75" data-testid="statement-missing">
-          Still missing: {missingLabels.join(', ')}.
-        </p>
+    {/snippet}
+    <!-- On a phone the status, the dots hint and the assembled sentence fold to one line above
+         the slots: the hint when there are dots to spend, else the sentence. -->
+    <PhoneFold
+      label="the sentence so far"
+      testId="statement-fold"
+      summary={votesDecl ? hint : sentence}
+    >
+      {#if phone.current && sealed}
+        {@render sealedLine(sealed)}
       {/if}
-      {#if sealed}
-        <p class="text-xs text-base-content/70" data-testid="statement-preview-note">
-          Until the dots open, this preview counts only your own dots.
-        </p>
+      {#if phone.current && votesDecl}
+        {@render hint()}
       {/if}
-    </div>
+      <div
+        class="statement-assembled"
+        data-testid="statement-assembled"
+        data-complete={assembled.complete}
+        aria-live="polite"
+      >
+        {@render sentence()}
+        {#if !assembled.complete}
+          <p class="text-sm opacity-75" data-testid="statement-missing">
+            Still missing: {missingLabels.join(', ')}.
+          </p>
+        {/if}
+        {#if sealed}
+          <p class="text-xs text-base-content/70" data-testid="statement-preview-note">
+            Until the dots open, this preview counts only your own dots.
+          </p>
+        {/if}
+      </div>
+    </PhoneFold>
 
     <div class="statement-columns" style:--slots={slots.length}>
       {#each slots as slot (slot.id)}
@@ -425,7 +449,6 @@
             {:else}
               <ol class="statement-cards" data-testid="slot-cards">
                 {#each pick.cards as card (card.noteId)}
-                  {@const symbols = symbolsOf(card.text)}
                   {@const myOnCard = myCardDots(card, view.myDots)}
                   {@const myDot = myOnCard > 0}
                   {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
@@ -441,55 +464,33 @@
                       style:background={inkOfCard(card, view.roster)}
                       style:--tilt="{tiltOf(card.noteId)}deg"
                     >
-                      {#if editingNote === card.noteId}
-                        <form class="spec-edit" onsubmit={(event) => saveEdit(event, card)}>
-                          <textarea
-                            class="textarea w-full"
-                            data-testid="slot-edit-input"
-                            data-note-edit
-                            rows="2"
-                            maxlength="2000"
-                            aria-label="Edit {slot.label}"
-                            bind:value={editDraft}></textarea>
-                          <button
-                            type="submit"
-                            class="btn btn-primary btn-sm"
-                            data-testid="slot-edit-save"
-                          >
-                            Save
-                          </button>
-                        </form>
-                      {:else if !readOnly && card.owner === ownPeerId}
-                        <button
-                          type="button"
-                          class="spec-text spec-text-own note-text"
-                          data-testid="slot-card-text"
-                          aria-label="Edit: {card.text}"
-                          onclick={() => {
-                            editingNote = card.noteId;
-                            editDraft = card.text;
-                          }}
-                        >
-                          {#if symbols}
-                            <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                            <span class="sr-only">{card.text}</span>
-                          {:else}
-                            {card.text}
-                          {/if}
-                        </button>
-                      {:else}
-                        <p class="statement-text note-text">
-                          {#if symbols}
-                            <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                            <span class="sr-only">{card.text}</span>
-                          {:else}
-                            {card.text}
-                          {/if}
-                        </p>
-                      {/if}
+                      <FaceText
+                        text={card.text}
+                        editable={!readOnly && card.owner === ownPeerId}
+                        label={slot.label}
+                        textClass="statement-text"
+                        editTestId="slot-card-text"
+                        inputTestId="slot-edit-input"
+                        onSave={(text) => saveEdit(card, text)}
+                        onDelete={() => deleteCard(card)}
+                      />
                       <footer class="statement-foot note-foot">
                         <span class="note-author">{card.ownerName}</span>
                         <RelayedBy name={relayedByNote.get(card.noteId)} />
+                        <!-- A sealed dot vote counts in secret: reactions would show support early. -->
+                        {#if votesDecl === undefined}
+                          <NoteReactions
+                            target={noteTarget(card.noteId)}
+                            about={`${card.ownerName}'s card`}
+                          />
+                        {/if}
+                        {#if !readOnly && card.owner === ownPeerId}
+                          <NoteTear
+                            note={card.noteId}
+                            testId="slot-card-tear"
+                            onTear={() => deleteCard(card)}
+                          />
+                        {/if}
                       </footer>
                     </article>
                     {#if (pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0) || votesDecl !== undefined}

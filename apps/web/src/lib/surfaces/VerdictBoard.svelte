@@ -12,7 +12,9 @@
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
@@ -25,6 +27,8 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** On a phone a consent panel's status, rule and range fold into one line (PhoneFold). */
+  const phone = new MediaQuery('(max-width: 47.99rem)');
   /** The edit forms of this person's own proposals, keyed by note id, for a face tap. */
   let ownEditors = $state<Record<string, { startEditing: () => void } | undefined>>({});
   const consentChoices = $derived(view.choices.filter((choice) => choice.consent));
@@ -141,12 +145,23 @@
 >
   <h2 id="verdict-heading" class="sr-only">Verdicts</h2>
 
-  {#if view.consentLoop !== undefined}
+  {#snippet loopRule(loop: NonNullable<typeof view.consentLoop>)}
     <p class="text-sm opacity-80" data-testid="verdict-loop-rule">
-      This consent loop runs at most {view.consentLoop.max}
-      {view.consentLoop.max === 1 ? 'pass' : 'passes'} by rule (pass {view.consentLoop.passes} of
-      {view.consentLoop.max}); after that unresolved items stay unresolved and the round moves on.
+      This consent loop runs at most {loop.max}
+      {loop.max === 1 ? 'pass' : 'passes'} by rule (pass {loop.passes} of
+      {loop.max}); after that unresolved items stay unresolved and the round moves on.
     </p>
+  {/snippet}
+
+  <!-- On a phone with consent panels the rule moves into each panel's fold. -->
+  {#if view.consentLoop !== undefined && !(phone.current && consentChoices.length > 0)}
+    {@const loop = view.consentLoop}
+    {#snippet loopSummary()}
+      {@render loopRule(loop)}
+    {/snippet}
+    <PhoneFold label="the consent loop rule" testId="verdict-loop-fold" summary={loopSummary}>
+      {@render loopRule(loop)}
+    </PhoneFold>
   {/if}
 
   {#if consentChoices.length === 0 && isDecisionsStep}
@@ -283,7 +298,7 @@
           count={model.cards.length}
           noun="proposal"
         />
-        <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        {#snippet status()}
           {#if choice.revealed}
             <p class="text-sm opacity-75" role="status" data-testid="verdict-open">
               The tallies are open.
@@ -296,17 +311,25 @@
               )}
             </p>
           {/if}
-        </header>
-
-        {#if model.rangeLine !== null}
-          <p class="text-sm opacity-80" data-testid="verdict-range">
-            {model.rangeLine}
-          </p>
-        {/if}
-
-        {#if model.rangeOfTolerance !== null}
-          <RangeOfTolerance />
-        {/if}
+        {/snippet}
+        <!-- On a phone the status, the loop rule and the range fold to the status's one line
+             above the proposals; "Show all" opens them. -->
+        <PhoneFold label="how this round works" testId="verdict-intro-fold" summary={status}>
+          <header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            {@render status()}
+          </header>
+          {#if phone.current && view.consentLoop !== undefined}
+            {@render loopRule(view.consentLoop)}
+          {/if}
+          {#if model.rangeLine !== null}
+            <p class="text-sm opacity-80" data-testid="verdict-range">
+              {model.rangeLine}
+            </p>
+          {/if}
+          {#if model.rangeOfTolerance !== null}
+            <RangeOfTolerance />
+          {/if}
+        </PhoneFold>
 
         {#if model.lazyConsentRule !== undefined}
           <p class="rounded-box bg-base-200 px-3 py-2 text-sm" data-testid="verdict-lazy-rule">

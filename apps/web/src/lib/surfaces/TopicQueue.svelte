@@ -4,7 +4,7 @@
   // rule, not engine state. Before the vote opens the topics stay in write order and only the
   // sealed count is shown; each round's keep-going / move-on poll sits under the current topic.
   import { untrack } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
 
   import type { BoardCard } from './board';
   import { asCard, type SurfaceProps } from './props';
@@ -13,6 +13,7 @@
   import TopicLane from './TopicLane.svelte';
   import TopicPoll from './TopicPoll.svelte';
   import { submitOnEnter } from './interaction/keyboard';
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { boardAspect, type BoardRect, type SvgBoardApi } from './svg-board';
   import {
@@ -33,6 +34,8 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** On a phone the sealed line and the dots hint share one fold (PhoneFold). */
+  const phone = new MediaQuery('(max-width: 47.99rem)');
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
   /** The notes artifact holding the topics this step draws. */
@@ -268,10 +271,25 @@
   <header class="topic-head">
     <h2 class="topic-title">Topics</h2>
     {#if sealedVotes}
-      <p class="topic-sealed" role="status" data-testid="topic-queue-sealed">
-        {sealedSentence(sealedVotes)}
-        <span class="topic-sealed-note">Topics stay in the order they were written.</span>
-      </p>
+      {@const votes = sealedVotes}
+      {#snippet sealedLine()}
+        <p class="topic-sealed" role="status" data-testid="topic-queue-sealed">
+          {sealedSentence(votes)}
+          <span class="topic-sealed-note">Topics stay in the order they were written.</span>
+        </p>
+      {/snippet}
+      <!-- On a phone the sealed line and the dots hint fold to one line (the hint when there
+           are dots to spend), so the topics stay in reach. -->
+      <PhoneFold
+        label="how the dots are counted"
+        testId="topic-sealed-fold"
+        summary={canVote && phone.current ? dotHint : sealedLine}
+      >
+        {@render sealedLine()}
+        {#if canVote && phone.current}
+          {@render dotHint()}
+        {/if}
+      </PhoneFold>
     {:else if discussion}
       <p class="topic-round" data-testid="topic-round">
         Round {queue.round}{#if current}: now discussing “{current.card.text}”{:else}: the queue is
@@ -311,12 +329,15 @@
     </form>
   {/if}
 
-  {#if canVote}
+  {#snippet dotHint()}
     <p class="topic-dot-hint" data-testid="topic-dot-hint">
       {dotsLeft > 0
         ? `You have ${dotsLeft} ${dotsLeft === 1 ? 'dot' : 'dots'} to spend on the topics you most want to talk about.`
         : 'Your dots are placed. Tap a dotted topic to take one back.'}
     </p>
+  {/snippet}
+  {#if canVote && !(phone.current && sealedVotes)}
+    {@render dotHint()}
   {/if}
 
   {#if cards.length === 0}
@@ -350,6 +371,7 @@
               {revealed}
               {showVotes}
               {canVote}
+              canWrite={canWriteTopics}
               {dotsLeft}
               {takeBackLocked}
               active={activeLaneId === column.id}
@@ -376,6 +398,7 @@
           {revealed}
           {showVotes}
           {canVote}
+          canWrite={canWriteTopics}
           {dotsLeft}
           {takeBackLocked}
           active={false}

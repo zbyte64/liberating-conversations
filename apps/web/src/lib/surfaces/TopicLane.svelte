@@ -4,7 +4,10 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
-  import { symbolsOf } from '#lib/notes/symbol';
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import type { BoardCard } from './board';
   import { inkOfCard, tiltOf } from './board';
   import type { BoardRect } from './svg-board';
@@ -39,6 +42,8 @@
     readonly revealed: boolean;
     readonly showVotes: boolean;
     readonly canVote: boolean;
+    /** True when this step lets the person write topics: their own then edit in place. */
+    readonly canWrite: boolean;
     readonly dotsLeft: number;
     readonly takeBackLocked: boolean;
     /** True when this lane holds the round's current topic. */
@@ -62,6 +67,7 @@
     revealed,
     showVotes,
     canVote,
+    canWrite,
     dotsLeft,
     takeBackLocked,
     active,
@@ -149,7 +155,7 @@
     <ul class="topic-list">
       {#each entries as entry (entry.card.noteId)}
         {@const isCurrent = entry.card.noteId === currentNoteId}
-        {@const symbols = symbolsOf(entry.card.text)}
+        {@const ownTopic = canWrite && !canVote && entry.card.owner === ownPeerId}
         <li
           class="topic-unit note-unit"
           data-testid="topic-card"
@@ -166,16 +172,36 @@
             style:background={inkOfCard(entry.card, view.roster)}
             style:--tilt="{tiltOf(entry.card.noteId)}deg"
           >
-            <p class="topic-card-text note-text" data-testid="topic-card-text">
-              {#if symbols}
-                <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-                <span class="sr-only">{entry.card.text}</span>
-              {:else}
-                {entry.card.text}
-              {/if}
-            </p>
+            <FaceText
+              text={entry.card.text}
+              editable={ownTopic}
+              label="your topic"
+              textClass="topic-card-text"
+              textTestId="topic-card-text"
+              editTestId="topic-card-edit"
+              inputTestId="topic-card-edit-input"
+              onSave={(text) =>
+                actions.dispatch(build.editNote(entry.card.artifactId, entry.card.noteId, text))}
+              onDelete={() =>
+                actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
+            />
             <footer class="topic-card-foot note-foot">
               <span class="note-author topic-author">{entry.card.ownerName}</span>
+              <!-- While dots are cast, reactions would show support before the count does. -->
+              {#if !canVote}
+                <NoteReactions
+                  target={noteTarget(entry.card.noteId)}
+                  about={`${entry.card.ownerName}'s topic`}
+                />
+              {/if}
+              {#if ownTopic}
+                <NoteTear
+                  note={entry.card.noteId}
+                  testId="topic-card-tear"
+                  onTear={() =>
+                    actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
+                />
+              {/if}
             </footer>
           </article>
           <div class="note-strip topic-strip">

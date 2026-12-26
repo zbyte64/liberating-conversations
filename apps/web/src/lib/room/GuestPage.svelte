@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { ScoreValue, GuestView } from '@libcon/engine';
 
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import type { GuestRefusal } from '#lib/guest-session';
   import {
@@ -49,8 +51,6 @@
 
   let draft = $state('');
   let zone = $state('');
-  let editingId = $state<string | null>(null);
-  let editingText = $state('');
 
   const scoreView = $derived(view === null ? null : guestScoreView(view));
   const choiceView = $derived(view === null ? null : guestChoiceView(view));
@@ -71,19 +71,13 @@
     draft = '';
   }
 
-  function startEdit(noteId: string, text: string): void {
-    editingId = noteId;
-    editingText = text;
+  function saveEdit(noteId: string, text: string): void {
+    if (!view || !canWrite) return;
+    onEditNote(view.ask.artifactId, noteId, text);
   }
 
-  function submitEdit(event: SubmitEvent, noteId: string): void {
-    event.preventDefault();
-    if (!view || !canWrite) return;
-    const text = editingText.trim();
-    if (text === '') return;
-    onEditNote(view.ask.artifactId, noteId, text);
-    editingId = null;
-    editingText = '';
+  function deleteNote(noteId: string): void {
+    if (view) onDeleteNote(view.ask.artifactId, noteId);
   }
 </script>
 
@@ -200,56 +194,24 @@
                       {guestZoneOf(view, card.zone)?.label}
                     </p>
                   {/if}
-                  {#if editingId === card.noteId}
-                    <form
-                      class="flex flex-col gap-2"
-                      onsubmit={(event) => submitEdit(event, card.noteId)}
-                    >
-                      <textarea
-                        class="textarea w-full"
-                        rows="3"
-                        bind:value={editingText}
-                        maxlength="2000"
-                        data-testid="guest-note-edit-input"></textarea>
-                      <div class="flex gap-2">
-                        <button
-                          type="submit"
-                          class="btn btn-primary btn-sm"
-                          data-testid="guest-note-edit-save"
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-sm"
-                          onclick={() => (editingId = null)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </form>
-                  {:else}
-                    <p class="note-text" data-testid="guest-note-text">{card.text}</p>
-                    {#if canWrite}
-                      <div class="flex gap-2">
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-sm"
-                          data-testid="guest-note-edit"
-                          onclick={() => startEdit(card.noteId, card.text)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn-ghost btn-sm"
-                          data-testid="guest-note-delete"
-                          onclick={() => onDeleteNote(view.ask.artifactId, card.noteId)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    {/if}
+                  <FaceText
+                    text={card.text}
+                    editable={canWrite}
+                    label="your note"
+                    textTestId="guest-note-text"
+                    editTestId="guest-note-edit"
+                    inputTestId="guest-note-edit-input"
+                    onSave={(text) => saveEdit(card.noteId, text)}
+                    onDelete={() => deleteNote(card.noteId)}
+                  />
+                  {#if canWrite}
+                    <footer class="note-foot">
+                      <NoteTear
+                        note={card.noteId}
+                        testId="guest-note-delete"
+                        onTear={() => deleteNote(card.noteId)}
+                      />
+                    </footer>
                   {/if}
                 </li>
               {/each}

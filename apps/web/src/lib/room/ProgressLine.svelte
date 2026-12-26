@@ -286,7 +286,8 @@
   {/if}
 
   {#if !summaryUp}
-    <p class="line-clamp-2 text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
+    <!-- One line, cut to fit: the step's own card carries the whole title. -->
+    <p class="truncate text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
       {view.structureTitle} · {view.stepTitle}
     </p>
   {/if}

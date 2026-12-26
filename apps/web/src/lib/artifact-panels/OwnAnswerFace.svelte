@@ -13,6 +13,8 @@
   import { composerAudience } from '#lib/surfaces/audience';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
 
+  import { NoteExpansion } from './note-expansion';
+
   /**
    * This person's own one-answer sticky, written on its face. Empty, the face is the field and
    * nudges them to type; saved, the face reads like everybody's and a tap on its text writes on
@@ -39,6 +41,9 @@
     $props();
 
   const actions = useRoomActions();
+  /** A long saved answer clamps on the resting face, like every card, with "Read all of it". */
+  const EXPAND_KEY = 'own-answer';
+  const expansion = new NoteExpansion();
 
   let draft = $state('');
   /** True while the person writes on a saved answer (an empty one is always the field). */
@@ -160,9 +165,26 @@
           <span class="sr-only">{card.text}</span>
         </span>
       {:else}
-        <span class="note-text clamped" data-testid="artifact-value">{card.text}</span>
+        <span
+          class="note-text"
+          class:clamped={!expansion.expanded.has(EXPAND_KEY)}
+          data-testid="artifact-value"
+          {@attach expansion.clipWatch(EXPAND_KEY)}
+        >
+          {card.text}
+        </span>
       {/if}
     </button>
+    {#if cardSymbols === null && (expansion.clipped.has(EXPAND_KEY) || expansion.expanded.has(EXPAND_KEY))}
+      <button
+        type="button"
+        class="note-more"
+        aria-expanded={expansion.expanded.has(EXPAND_KEY)}
+        onclick={() => expansion.toggle(EXPAND_KEY)}
+      >
+        {expansion.expanded.has(EXPAND_KEY) ? 'Show less' : 'Read all of it'}
+      </button>
+    {/if}
   {/if}
   <footer class="note-foot">
     <span class="note-author" data-testid={card !== undefined ? 'artifact-owner' : undefined}>

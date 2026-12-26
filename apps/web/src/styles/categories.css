@@ -140,6 +140,11 @@
 @media (max-width: 47.99rem) {
   .prompt-poster-board {
     --poster-chrome: 1.5rem;
+    /* A phone keeps the board's first row close under the step's words. */
+    padding-top: 0.25rem;
+  }
+  .prompt-poster-head {
+    padding: 0.6rem 0.75rem 0.5rem;
   }
 }
 @media (min-width: 48rem) {

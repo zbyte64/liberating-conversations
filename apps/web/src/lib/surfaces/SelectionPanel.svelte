@@ -4,6 +4,8 @@
   // proposes. It never offers a pick: a facilitator or agent cannot choose the person.
   import type { FlowView } from '@libcon/agent-peer';
 
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
+
   let { view }: { readonly view: FlowView } = $props();
 
   const selection = $derived(view.selection);
@@ -37,47 +39,54 @@
   });
 </script>
 
+{#snippet holderLine()}
+  <p class="selection-holder" data-testid="selection-holder" data-holder={selection?.holder ?? ''}>
+    <span class="label-caps opacity-75">Proposed:</span>
+    <strong>{proposed}</strong>
+  </p>
+{/snippet}
+
 {#if selection !== undefined}
-  <section
-    class="selection-panel"
-    aria-labelledby="selection-heading"
-    data-testid="selection-panel"
-  >
-    <header class="selection-head">
-      <h2 id="selection-heading" class="label-caps opacity-80">Derived proposal</h2>
-      <p class="selection-rule text-sm opacity-75" data-testid="selection-rule">
-        {selection.rule}
+  <!-- On a phone the panel folds to the proposed holder; "Show all" opens the rule and tally. -->
+  <PhoneFold label="the derived proposal" testId="selection-fold" summary={holderLine}>
+    <section
+      class="selection-panel"
+      aria-labelledby="selection-heading"
+      data-testid="selection-panel"
+    >
+      <header class="selection-head">
+        <h2 id="selection-heading" class="label-caps opacity-80">Derived proposal</h2>
+        <p class="selection-rule text-sm opacity-75" data-testid="selection-rule">
+          {selection.rule}
+        </p>
+      </header>
+
+      {@render holderLine()}
+
+      {#if selection.counts.length > 0}
+        <ul class="selection-tally" aria-label="Nomination tally" data-testid="selection-tally">
+          {#each selection.counts as entry (entry.peer)}
+            <li
+              class="selection-count"
+              data-testid="selection-count"
+              data-peer={entry.peer}
+              data-count={entry.count}
+            >
+              <span>{entry.name}</span>
+              <strong>{entry.count}</strong>
+              {#if entry.selfNominee}
+                <span class="selection-self label-caps">self-nominated</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      <p class="selection-method text-sm opacity-75" data-testid="selection-method">
+        {methodLine}
       </p>
-    </header>
-
-    <p class="selection-holder" data-testid="selection-holder" data-holder={selection.holder ?? ''}>
-      <span class="label-caps opacity-75">Proposed:</span>
-      <strong>{proposed}</strong>
-    </p>
-
-    {#if selection.counts.length > 0}
-      <ul class="selection-tally" aria-label="Nomination tally" data-testid="selection-tally">
-        {#each selection.counts as entry (entry.peer)}
-          <li
-            class="selection-count"
-            data-testid="selection-count"
-            data-peer={entry.peer}
-            data-count={entry.count}
-          >
-            <span>{entry.name}</span>
-            <strong>{entry.count}</strong>
-            {#if entry.selfNominee}
-              <span class="selection-self label-caps">self-nominated</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    <p class="selection-method text-sm opacity-75" data-testid="selection-method">
-      {methodLine}
-    </p>
-  </section>
+    </section>
+  </PhoneFold>
 {/if}
 
 <style>

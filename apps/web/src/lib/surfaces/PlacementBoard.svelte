@@ -530,6 +530,7 @@
             onMoveToZone={(card, zoneId) => moveToZone(placement, card, axes, zoneId)}
             onMoveAxis={(card, axisId, value) => moveAxis(placement, card, axisId, value)}
             vote={voteRow}
+            reactions={votesId === undefined || votesRevealed}
           />
         {:else}
           <div class="placement-layout">
@@ -590,6 +591,7 @@
                       onMoveToZone={(zoneId) => moveToZone(placement, card, axes, zoneId)}
                       onMoveAxis={(axisId, value) => moveAxis(placement, card, axisId, value)}
                       vote={voteRow}
+                      reactions={votesId === undefined || votesRevealed}
                     />
                   {/each}
                 </ol>

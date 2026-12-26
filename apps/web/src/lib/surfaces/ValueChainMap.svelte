@@ -543,6 +543,12 @@
     .vc-pan-hint {
       display: block;
     }
+    /* The components and their links come first, so the first link to make is above the fold;
+       the map (and its pan hint) follows. */
+    .vc-ledger,
+    .vc-hint {
+      order: -1;
+    }
     /* A phone shows the map whole only by shrinking its labels below 12px, so the plane keeps
        a 600px floor (21px SVG labels render at 12.6px) and pans inside its own frame. */
     .vc-plane-wrap {

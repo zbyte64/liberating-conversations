@@ -1,10 +1,16 @@
 <script lang="ts">
   // The one card the facilitator writes, pinned above a step's board: the purpose (Min Specs),
   // the worst result (Creative Destruction) or the challenge (25/10). Shown only when the step
-  // declares it. The facilitator can set it, and can edit or clear a value that arrived
-  // carried from an earlier structure; everyone else waits or reads it.
+  // declares it. The facilitator sets it, and edits it by clicking the card's text (it turns
+  // into the edit field on the card) or clears it with the × in the card's foot, a value that
+  // arrived carried from an earlier structure too; everyone else waits or reads it.
   import { build } from '@libcon/engine';
+  import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
+  import { noteTarget } from '#lib/prompt-answers';
   import { useRoomActions } from '#lib/room-actions';
+  import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
 
@@ -17,7 +23,10 @@
     pinnedArtifact?: boolean;
     /** True when the card is carried read-only: show it, but never offer edits or clearing. */
     readOnly?: boolean;
-    /** Test-id prefix: `<prefix>-banner`, `-form`, `-input`, `-save`, `-waiting`. */
+    /**
+     * Test-id prefix: `<prefix>-banner` (the text), `-edit` (the face button), `-input` (the
+     * field), `-form` and `-save` (the first write), `-clear` (the ×), `-waiting`.
+     */
     prefix: string;
     /** The label before the pinned text, e.g. "Purpose:". */
     label: string;
@@ -26,7 +35,7 @@
     /** What everyone else reads while the facilitator has not written it yet. */
     waiting: string;
     saveLabel: string;
-    /** Offer the Clear control for carried cards (off where a card is not this person's to clear). */
+    /** Offer the × clear glyph (off where a card is not this person's to clear). */
     clearable?: boolean;
   };
 
@@ -52,29 +61,21 @@
   // facilitator's newest value is the one pinned.
   const pinned = $derived(candidates.at(-1));
   let draft = $state('');
-  let editing = $state(false);
+  /** What the card is, for its edit and clear names ("challenge"). */
+  const subject = $derived(label.replace(/:$/, '').toLowerCase());
 
+  /** The first value, from the form shown while nothing is pinned. */
   function save(event: SubmitEvent): void {
     event.preventDefault();
     const text = draft.trim();
     if (text === '') return;
-    if (pinned?.noteId !== undefined) {
+    actions.saveNote(artifactId, text);
+    draft = '';
+  }
+
+  function edit(text: string): void {
+    if (pinned?.noteId !== undefined)
       actions.dispatch(build.editNote(artifactId, pinned.noteId, text));
-    } else {
-      actions.saveNote(artifactId, text);
-    }
-    draft = '';
-    editing = false;
-  }
-
-  function startEdit(): void {
-    draft = pinned?.text ?? '';
-    editing = true;
-  }
-
-  function cancel(): void {
-    draft = '';
-    editing = false;
   }
 
   function clear(): void {
@@ -82,83 +83,64 @@
       if (value.noteId !== undefined) actions.dispatch(build.deleteNote(artifactId, value.noteId));
     }
     draft = '';
-    editing = false;
   }
 </script>
 
+{#snippet pinnedLine(card: NonNullable<typeof pinned>)}
+  <!-- Folded on a phone: the card as one tinted line, its label and its first words. -->
+  <p
+    class="purpose-line"
+    data-testid="{prefix}-banner"
+    style:background={inkOfCard(card, view.roster)}
+  >
+    <span class="purpose-line-lead">{label}</span>
+    {card.text}
+  </p>
+{/snippet}
+
 {#if declared}
   {#if pinned !== undefined}
-    {#if editing && canEdit}
-      <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
-        <label for="{prefix}-input">{prompt}</label>
-        <textarea
-          id="{prefix}-input"
-          class="textarea"
-          data-testid="{prefix}-input"
-          data-note-edit
-          rows="2"
-          maxlength="2000"
-          bind:value={draft}></textarea>
-        <div class="purpose-actions">
-          <button
-            type="submit"
-            class="btn btn-primary"
-            data-testid="{prefix}-save"
-            disabled={draft.trim() === ''}
-          >
-            {saveLabel}
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost"
-            data-testid="{prefix}-cancel"
-            onclick={cancel}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    {:else}
-      <div class="purpose-pinned">
-        <article
-          class="purpose-banner note-face"
-          style:background={inkOfCard(pinned, view.roster)}
-          style:--tilt="{tiltOf(pinned.noteId ?? artifactId)}deg"
-        >
-          <p class="purpose-text note-text" data-testid="{prefix}-banner">
-            <span class="purpose-label">{label}</span>
-            {pinned.text}
-          </p>
-          <footer class="note-foot">
-            <span class="note-author">{pinned.ownerName}</span>
-          </footer>
-        </article>
-        {#if canEdit}
-          <div class="purpose-actions">
-            {#if pinned.noteId !== undefined}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-testid="{prefix}-edit"
-                onclick={startEdit}
-              >
-                Edit
-              </button>
-            {/if}
-            {#if clearable && candidates.length > 0}
-              <button
-                type="button"
-                class="btn btn-ghost btn-sm"
-                data-testid="{prefix}-clear"
-                onclick={clear}
-              >
-                Clear
-              </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <PhoneFold label={`the ${subject}`} testId="{prefix}-fold">
+      {#snippet summary()}
+        {@render pinnedLine(pinned)}
+      {/snippet}
+      <article
+        class="purpose-banner note-face"
+        data-note-id={pinned.noteId}
+        style:background={inkOfCard(pinned, view.roster)}
+        style:--tilt="{tiltOf(pinned.noteId ?? artifactId)}deg"
+      >
+        <FaceText
+          text={pinned.text}
+          editable={canEdit && pinned.noteId !== undefined}
+          label={subject}
+          lead={label}
+          textClass="purpose-text"
+          textTestId="{prefix}-banner"
+          editTestId="{prefix}-edit"
+          inputTestId="{prefix}-input"
+          onSave={edit}
+          {...canEdit && clearable ? { onDelete: clear } : {}}
+        />
+        <footer class="note-foot">
+          <span class="note-author">{pinned.ownerName}</span>
+          {#if pinned.noteId !== undefined}
+            <NoteReactions
+              target={noteTarget(pinned.noteId)}
+              about={`${pinned.ownerName}'s note`}
+            />
+          {/if}
+          {#if canEdit && clearable}
+            <NoteTear
+              onTear={clear}
+              testId="{prefix}-clear"
+              label={`Clear the ${subject}`}
+              tip="Clear"
+            />
+          {/if}
+        </footer>
+      </article>
+    </PhoneFold>
   {:else if canEdit}
     <form class="purpose-form" data-testid="{prefix}-form" onsubmit={save}>
       <label for="{prefix}-input">{prompt}</label>
@@ -185,18 +167,19 @@
 {/if}
 
 <style>
-  .purpose-pinned {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
+  .purpose-banner {
+    width: 100%;
   }
-  .purpose-pinned .purpose-banner {
-    flex: 1 1 18rem;
+  .purpose-line {
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-field, 0.625rem);
+    color: var(--color-ink-text);
+    font-weight: 600;
   }
-  .purpose-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
+  .purpose-line-lead {
+    margin-right: 0.4rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 </style>

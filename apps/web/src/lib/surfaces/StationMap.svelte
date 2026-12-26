@@ -446,6 +446,11 @@
   .station-map.column-view .station-stack {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* In the column view (a phone) the wall this person writes on comes before the stations
+     being reviewed, so the writing field is above the fold. */
+  .station-map.column-view > .station-wall {
+    order: -1;
+  }
   .station-map.column-view .station-setup-unit {
     width: min(100%, var(--note-col-w));
     margin-inline: auto;
