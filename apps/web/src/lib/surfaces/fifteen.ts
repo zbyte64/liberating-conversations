@@ -71,12 +71,29 @@ export function fifteenHelpCards(artifacts: FlowView['artifacts']): BoardCard[] 
   });
 }
 
-/** The help notes hanging under one card. */
-export function fifteenHelpOn(
+/**
+ * The help notes as replies on the board: each stacks under the brought card it hangs on, in
+ * the order the room wrote them. Help on a card that is not on this board (taken back, or
+ * another group's) is left off, so it never floats loose as a card of its own.
+ */
+export function fifteenHelpReplies(
   helpCards: readonly BoardCard[],
-  cardId: string,
-): readonly BoardCard[] {
-  return helpCards.filter((card) => card.attachedTo === cardId);
+  boardCards: readonly BoardCard[],
+): BoardCard[] {
+  const onBoard = new Set(boardCards.map((card) => card.noteId));
+  return helpCards.flatMap((card) =>
+    card.attachedTo !== undefined && onBoard.has(card.attachedTo)
+      ? [{ ...card, replyTo: card.attachedTo }]
+      : [],
+  );
+}
+
+/**
+ * The brought card a reply helps: the card itself, or, for a reply on a help note, the card
+ * that help hangs on, so every help note in a thread is help on the one brought card.
+ */
+export function helpTargetOf(card: BoardCard): string {
+  return card.artifactId === HELP_ID ? (card.attachedTo ?? card.noteId) : card.noteId;
 }
 
 /** My next step and everyone else's, as artifacts for the share step. */
@@ -141,7 +158,6 @@ export function unsharedOwnNoteIds(
 export interface FifteenCopy {
   readonly nextPlaceholder: string;
   readonly composerPlaceholder: string;
-  readonly helpPlaceholder: string;
   readonly guide: string;
   readonly boardEmptyText: string;
   readonly keptNote: string;
@@ -157,12 +173,9 @@ export function fifteenCopy(input: {
       ? 'My next step, in one line'
       : 'My next step, in one line. Enter to save',
     composerPlaceholder: input.column ? 'Add a card…' : 'Add a card… Enter to post',
-    helpPlaceholder: input.column
-      ? 'Offer help on this card…'
-      : 'Offer help on this card… Enter to post',
     guide:
       input.consulting || input.together
-        ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and offer help under it.'
+        ? 'The cards you and your group brought. Cards you kept back stay with you in “Kept with you”; ask what would make each card easier and reply under it with your help.'
         : 'Write what is in your reach. "No permission needed" marks a card you can start without asking anyone. Only cards you bring reach your group in the next step; the rest stay private to you.',
     boardEmptyText:
       input.consulting || input.together

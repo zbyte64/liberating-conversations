@@ -41,7 +41,9 @@
   //
   // A step that declares a `surface` renders the component it names (`surfaces/`) in place of
   // the generic cards; a step that declares none renders the cards its artifacts collect. The
-  // writing a generic step asks for sits in the stage's dock (`room/StepComposer.svelte`).
+  // writing a generic step asks for (`room/StepComposer.svelte`) sits in the stage's dock on a
+  // phone and, from 48rem up, in flow at the foot of the poster's board region (`foot`), after
+  // the cards it adds to.
 
   interface Props {
     readonly view: FlowView;
@@ -57,6 +59,8 @@
     readonly speakerMs?: number | null;
     /** The running step's poster head: the prompt card and the facilitator's card. */
     readonly head?: Snippet;
+    /** The step's writing, at the foot of the poster's board region (from 48rem up). */
+    readonly foot?: Snippet | undefined;
   }
 
   let {
@@ -67,6 +71,7 @@
     speakerMs = null,
     timeBoxOverrun,
     head,
+    foot,
   }: Props = $props();
 
   const column = $derived(viewPrefs.column);
@@ -589,6 +594,11 @@
             />
           </section>
         {/if}
+        {#if foot}
+          <section class="stage-composer poster-composer" aria-label="Your writing">
+            {@render foot()}
+          </section>
+        {/if}
       </div>
     </article>
 
@@ -624,3 +634,14 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  /* The step's writing on a wide stage: in flow at the foot of the poster's board region, under
+     the cards it adds to; a short board leaves it at the poster's lower edge. */
+  .poster-composer {
+    flex: none;
+    min-width: 0;
+    margin-top: auto;
+    padding: 0.75rem 0.5rem 0.5rem;
+  }
+</style>

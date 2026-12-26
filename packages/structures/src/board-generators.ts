@@ -546,6 +546,60 @@ ${beatMarks.join('\n')}
 </svg>`;
 }
 
+/** Options for {@link queueBoard}. */
+export interface QueueBoardOptions {
+  /** Zone ids of the queue's columns, left to right (1–4). */
+  readonly columns: readonly string[];
+}
+
+/**
+ * The columns a queue stacks its cards in, such as the topic queue's To discuss / Discussing /
+ * Discussed. Each column's heading and prompt sit above an undrawn zone box, with an arrow
+ * between neighbouring columns. The surface draws each box over the board, so a column grows
+ * with the cards it holds and never covers its heading. A `gridBoard` column, by contrast,
+ * draws its own fixed box with the heading inside it. The prompt line has no fallback: it
+ * stays empty unless the zone declares a prompt.
+ */
+export function queueBoard({ columns }: QueueBoardOptions): string {
+  assertIds('queue column', columns, 1, 4);
+  const width = 960;
+  const height = 520;
+  const pad = 24;
+  const gap = 30;
+  const boxTop = 88;
+  const columnWidth = (width - pad * 2 - gap * (columns.length - 1)) / columns.length;
+  const zones: string[] = [];
+  const heads: string[] = [];
+  columns.forEach((id, index) => {
+    const x = pad + index * (columnWidth + gap);
+    const mid = round(x + columnWidth / 2);
+    zones.push(
+      `  <g data-zone="${id}">\n` +
+        `    <rect class="zone-box" x="${round(x)}" y="${boxTop}" width="${round(columnWidth)}" height="${height - boxTop - pad - 4}" />\n` +
+        `  </g>`,
+    );
+    heads.push(
+      `  <text class="column-title" data-text="zone.${id}" x="${mid}" y="42" text-anchor="middle">${id}</text>`,
+      `  <text class="column-prompt" data-text="zone.${id}.prompt" x="${mid}" y="67" text-anchor="middle"></text>`,
+    );
+    if (index > 0) {
+      heads.push(
+        `  <path class="arrow" d="M ${round(x - gap + 4)} 50 h 16 m -6 -5 l 6 5 l -6 5" />`,
+      );
+    }
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMin meet" class="libcon-queue">
+${style('libcon-queue', [
+  '.zone-box { fill: none; stroke: none; }',
+  '.column-title { fill: var(--ink); fill-opacity: 0.86; font-size: 24px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }',
+  '.column-prompt { fill: var(--ink); fill-opacity: 0.76; font-size: 16px; font-weight: 500; }',
+  '.arrow { fill: none; stroke: var(--ink); stroke-opacity: 0.5; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }',
+])}
+${zones.join('\n')}
+${heads.join('\n')}
+</svg>`;
+}
+
 /** Options for {@link lanesBoard}. */
 export interface LanesBoardOptions {
   /** Zone ids of the lanes, top to bottom (2–5). */

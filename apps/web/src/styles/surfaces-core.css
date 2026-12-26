@@ -428,6 +428,22 @@
   display: none;
 }
 
+/* A face with step widgets under it is one unit: a single hairline frames the face and its
+ * strip together, so the widgets read as the note's own. The frame is an outline, drawn
+ * outside the box, so the face keeps its size (the Note Size Rule) and the grid never
+ * reflows; the offset stays under half the smallest board gap so neighbouring frames never
+ * touch. A framed face stands straight: its tilt would poke through the frame. */
+.note-unit:has(> .note-strip > *) {
+  width: min(100%, var(--note-w));
+  border-radius: 0.9rem;
+  outline: 1px solid color-mix(in oklab, var(--color-base-content) 22%, transparent);
+  outline-offset: 0.3rem;
+}
+
+.note-unit:has(> .note-strip > *) > :is(.sticky-note, .note-face) {
+  rotate: none;
+}
+
 .prompt-poster-board > [data-column] .note-strip,
 .artifacts-column .note-strip,
 .note-board[data-column] .note-strip,
@@ -435,9 +451,22 @@
 .fifteen-card[data-column] .note-strip,
 .w3-ladder[data-column] .note-strip,
 .chatterfall[data-column] .note-strip,
-.side-boards[data-column] .note-strip {
+.side-boards[data-column] .note-strip,
+.prompt-poster-board > [data-column] .note-unit:has(> .note-strip > *),
+.artifacts-column .note-unit:has(> .note-strip > *),
+.note-board[data-column] .note-unit:has(> .note-strip > *),
+.summary-screen[data-column] .note-unit:has(> .note-strip > *),
+.fifteen-card[data-column] .note-unit:has(> .note-strip > *),
+.w3-ladder[data-column] .note-unit:has(> .note-strip > *),
+.chatterfall[data-column] .note-unit:has(> .note-strip > *),
+.side-boards[data-column] .note-unit:has(> .note-strip > *) {
   width: min(100%, var(--note-col-w));
   margin-inline: auto;
+}
+
+/* Inside a framed unit the strip fills the unit, which already takes the column width. */
+.note-unit:has(> .note-strip > *) > .note-strip {
+  width: 100%;
 }
 
 /* The column view (the simple view): one full-width column of cards, mine first (NoteBoard
@@ -649,6 +678,12 @@
   max-width: none;
 }
 
+/* A reply under a framed note and its strip clears the frame instead of tucking over the
+ * strip's widgets. */
+.note-stack > .note-unit:has(> .note-strip > *) + * {
+  margin-top: 0.75rem;
+}
+
 /* The author's text is the card's one control for editing: a plain button, so Enter and Space
  * edit it natively and the dot, tear and other controls stay separate Tab stops. */
 .note-body {
@@ -799,18 +834,17 @@
   white-space: nowrap;
 }
 
-/* Provenance ("From 1", a carried card's step): one quiet Archivo label in both themes,
- * never a dark monospace-looking pill. */
+/* Provenance ("From 1", a carried card's step) is the note's own data, so it sits in the
+ * note's foot beside the author: one quiet outlined label in the note's dark ink, never a chip
+ * hanging off the card. */
 .note-provenance {
-  align-self: flex-start;
-  width: max-content;
-  max-width: 100%;
+  flex: none;
+  max-width: 50%;
   overflow: hidden;
-  padding: 0.1rem 0.5rem;
-  border: 1px solid color-mix(in oklab, var(--color-base-content) 32%, transparent);
+  padding: 0 0.45rem;
+  border: 1px solid color-mix(in oklab, var(--color-ink-text) 45%, transparent);
   border-radius: 999px;
-  background: var(--color-base-100);
-  color: var(--color-base-content);
+  color: var(--color-ink-text);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.35;

@@ -11,7 +11,7 @@
  * §5.2.1; changed for this app: topic cards carry their own outcome and time box, and the
  * agenda is consented with `choice consent`.
  */
-import { gridBoard } from './board-generators.js';
+import { queueBoard } from './board-generators.js';
 import { CONSENT_ROUND_ID } from './consent-round.js';
 import { ONE_TWO_FOUR_ALL_ID } from './one-two-four-all.js';
 import { READ_BACK_ID } from './read-back.js';
@@ -108,7 +108,7 @@ export const agenda: StructureInput = {
     {
       id: 'agenda-lanes',
       title: 'Agenda topics: to discuss, discussing and discussed',
-      svg: gridBoard({ columns: ['to-discuss', 'discussing', 'discussed'] }),
+      svg: queueBoard({ columns: ['to-discuss', 'discussing', 'discussed'] }),
     },
   ],
   expands: {

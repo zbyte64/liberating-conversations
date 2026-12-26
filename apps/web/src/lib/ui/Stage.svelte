@@ -16,6 +16,14 @@
    *                    [ dock (generic step composer / facilitator controls) ]
    *                    [ rail as a dock ]
    *
+   * The Dock Rule: a composer sits where its note will land. Below 48rem the writing composer
+   * floats at the board's lower edge on every step, short board or long: a surface's own
+   * composer sticks there, the chosen note composer goes to its block's foot and sticks, and the
+   * generic step composer (`composer`) sits in the dock row under the board. From 48rem up
+   * nothing docks: every composer is in flow on the poster, beside the notes it adds to (the page
+   * renders the generic step composer inside the poster there and passes no `composer` here), and
+   * the dock row holds only the facilitator's console.
+   *
    * The narrow order is the reading order: the board comes before the writing, so the keyboard
    * follows the eye (title → board → composer). A landscape phone is too short to stack: its
    * compact anchor collapses to one line across the top, so the board fills the height beside
@@ -23,8 +31,8 @@
    *
    * `children` is the board: it fills its cell, is a size container (cqw/cqh units work for
    * anything inside it) and scrolls when its content cannot fit. The running step's poster
-   * (its prompt card and notes) lives inside it; a docked composer gets matching space at the
-   * end of the scroll so the last card is never hidden under it.
+   * (its prompt card and notes) lives inside it; on a phone a docked composer gets matching
+   * scroll room so a card scrolled into view lands clear of it.
    * `overlay` renders above everything, positioned against the stage (sheets, the facilitator's
    * floating pill).
    */
@@ -82,30 +90,37 @@
     return () => resize.disconnect();
   });
 
-  // A surface's composer is sticky on a phone; the step's note composer docks at every width,
-  // so the writing field is reachable without scrolling past the notes above it. When the
-  // board's content is taller than the region, scroll-padding-bottom includes the docked
-  // composer's height so a card scrolled into view lands above it, and the board ends at the
-  // composer so the composer stays at the board's lower edge at the end of the scroll. Other
-  // floating composers (and the console) keep an end-of-board spacer so their content can
-  // scroll clear of them.
+  // Below 48rem the writing composer sits at the board's lower edge on every step, so the
+  // writing field is in reach without scrolling past the notes above it; from 48rem up every
+  // composer stays in flow on the poster and nothing here moves it. On a phone a surface's own
+  // composer is sticky (CSS below). A note board has many composers; only the chosen one (the
+  // last visible) goes to the edge, and every other one stays static in flow after its own cards.
   //
-  // A note board has many composers; only the chosen one (the last visible) may stick to the
-  // board scroller's lower edge (`data-surface-dock`), and every other one stays static in flow
-  // after its own cards. Whether the chosen composer can dock is decided from layout alone,
-  // never from the current scroll position: its containing block must extend past the
-  // scrollport's lower edge (the composer's flow position sits below the fold, so the content
-  // under the bar can scroll clear) and reach at least one composer above that edge (otherwise
-  // sticky clamps the bar at the block's top, hanging it below the board). That keeps
-  // `data-docked` stable across programmatic scroll resets, so the band can never go stale,
-  // and it is set whenever the composer is genuinely at the bottom edge.
+  // The chosen note composer first takes its block's foot (`data-surface-foot`, an auto top
+  // margin): on a short board the poster fills the board, so the foot is the board's lower edge
+  // and the composer lands there with no band. When that flow position still sits below the fold
+  // (the content is taller than the board), it sticks to the board scroller's lower edge
+  // (`data-surface-dock`), and it paints its band (`data-docked`) only when the content before it
+  // actually runs under the stuck bar; over the poster's own free space a band would cut across
+  // the frame. A composer inside a nested scroller (a template column, a diagram scroller) would
+  // stick to that box instead of the board, so it stays in flow.
+  //
+  // Every one of those choices is decided from layout alone, never from the current scroll
+  // position, so the attributes are stable across programmatic scroll resets and the band can
+  // never go stale. When the board's content is taller than the region, scroll-padding-bottom
+  // includes the docked composer's height so a card scrolled into view lands above it, and the
+  // board ends at the composer so the composer stays at the board's lower edge at the end of the
+  // scroll. Other floating composers (and the console) keep an end-of-board spacer so their
+  // content can scroll clear of them.
   $effect(() => {
     if (boardEl === null) return;
     const board: HTMLElement = boardEl;
+    const phone = window.matchMedia('(max-width: 47.99rem)');
     let currentPad = 0;
     let currentEndPad = 0;
     let currentConsole = 0;
-    let dockedNote: HTMLElement | null = null;
+    /** The chosen note composer on a phone: at its block's foot, and docked when it must be. */
+    let chosenNote: HTMLElement | null = null;
     const watched: Element[] = [];
     let frame = 0;
     let dockFrame = 0;
@@ -151,87 +166,98 @@
     }
 
     /**
-     * Whether the note composer would dock at the board's bottom edge with the board scrolled to
-     * its origin. Measured in the composer's own flow box (the sticky offset is cleared, without
-     * a paint in between): the containing block may have free space under its last child, so the
-     * block's bottom says nothing about whether the composer itself starts below the fold.
-     * Computed from content offsets (current scroll added back), so the answer does not change
-     * as the board scrolls.
+     * Whether the composer sits inside a scroller nested in the board. Sticky bottom:0 anchors
+     * to the nearest scroll container, so such a composer would stick to that box and never
+     * land at the board's lower edge.
      */
-    function noteComposerDockable(element: HTMLElement): boolean {
-      const block = element.parentElement;
-      if (block === null) return false;
-      clearNoteDock(element);
-      // Sticky bottom:0 anchors to the nearest scroll container. A composer inside a nested
-      // scroller (a template column, a diagram scroller) would stick to that box instead of the
-      // board, so it never lands at the board's lower edge: leave it in the flow.
-      for (let node = block; node !== board; node = node.parentElement) {
+    function inNestedScroller(element: HTMLElement): boolean {
+      for (let node = element.parentElement; node !== null && node !== board; ) {
         const style = getComputedStyle(node);
         if (
           /(auto|scroll|hidden|overlay)/.test(style.overflowY) ||
           /(auto|scroll|hidden|overlay)/.test(style.overflowX)
         ) {
-          return false;
+          return true;
         }
-        if (node.parentElement === null) break;
+        node = node.parentElement;
       }
+      return false;
+    }
+
+    /**
+     * Places the chosen note composer for the board scrolled to its origin: at its block's foot,
+     * then docked (sticky) when that flow position is below the fold, with the band when the
+     * content before it runs under the stuck bar. Measured in the composer's own flow box (the
+     * sticky offset cleared, without a paint in between) and from content offsets (current
+     * scroll added back), so the answer does not change as the board scrolls. Returns the
+     * composer's height when it docks, else 0.
+     */
+    function placeNoteComposer(element: HTMLElement): number {
+      const block = element.parentElement;
+      if (block === null) return 0;
+      element.removeAttribute('data-surface-dock');
+      element.removeAttribute('data-docked');
+      element.setAttribute('data-surface-foot', '');
       const boardRect = board.getBoundingClientRect();
       const blockRect = block.getBoundingClientRect();
       const elementRect = element.getBoundingClientRect();
       const height = elementRect.height;
-      if (height < 1) return false;
+      if (height < 1) return 0;
       const scrollTop = board.scrollTop;
       const blockTop = blockRect.top - boardRect.top + scrollTop;
       const flowBottom = elementRect.bottom - boardRect.top + scrollTop;
       const viewHeight = boardRect.height;
       // Sticky bottom:0 holds the bar at the scrollport's lower edge while the containing block
-      // covers the composer's height above that edge, and the composer's flow position must sit
-      // below the fold so the content it covers can scroll clear. If the block's top is lower
-      // than that, sticky clamps the bar at the block's top and hangs it below the board; if the
-      // composer is already in view, leave it in the flow.
+      // covers the composer's height above that edge. If the block's top is lower than that,
+      // sticky clamps the bar at the block's top and hangs it below the board; if the foot is
+      // already in view, the composer is at the edge (or as low as its block lets it go) in flow.
       const reachesEdge = blockTop + height <= viewHeight + 0.5;
       const belowFold = flowBottom > viewHeight + 0.5;
-      return reachesEdge && belowFold;
+      if (!reachesEdge || !belowFold) return 0;
+      // The foot's free space is the auto margin's used value: without it, the composer would
+      // end where the content before it ends, so that content runs under the bar only when this
+      // end is below the fold too.
+      const footSpace = parseFloat(getComputedStyle(element).marginTop) || 0;
+      element.setAttribute('data-surface-dock', '');
+      element.toggleAttribute('data-docked', flowBottom - footSpace > viewHeight + 0.5);
+      return Math.ceil(height);
     }
 
     function clearNoteDock(element: HTMLElement): void {
+      element.removeAttribute('data-surface-foot');
       element.removeAttribute('data-surface-dock');
       element.removeAttribute('data-docked');
     }
 
     /**
-     * Picks the step's note composer (the last visible one) and marks it docked only when it
-     * can sit at the board's lower edge. Returns its height when docked, else 0.
+     * On a phone, picks the step's note composer (the last visible one outside a nested
+     * scroller) and places it at the board's lower edge. Returns its height when docked, else 0.
+     * From 48rem up every note composer stays in flow.
      */
     function dockNoteComposer(): number {
-      const notes = [
-        ...board.querySelectorAll<HTMLElement>('.board-composer.note-composer'),
-      ].filter((element) => {
-        if (element.getClientRects().length === 0) return false;
-        const style = getComputedStyle(element);
-        return style.display !== 'none' && style.visibility !== 'hidden';
-      });
-      const chosen = notes.at(-1) ?? null;
-      for (const element of board.querySelectorAll<HTMLElement>('.board-composer.note-composer')) {
+      const composers = board.querySelectorAll<HTMLElement>('.board-composer.note-composer');
+      const chosen = phone.matches
+        ? ([...composers]
+            .filter((element) => {
+              if (element.getClientRects().length === 0) return false;
+              const style = getComputedStyle(element);
+              return style.display !== 'none' && style.visibility !== 'hidden';
+            })
+            .at(-1) ?? null)
+        : null;
+      for (const element of composers) {
         if (element !== chosen) clearNoteDock(element);
       }
-      if (chosen === null) {
-        dockedNote = null;
+      if (chosen === null || inNestedScroller(chosen)) {
+        if (chosen !== null) clearNoteDock(chosen);
+        chosenNote = null;
         return 0;
       }
-      if (!noteComposerDockable(chosen)) {
-        clearNoteDock(chosen);
-        dockedNote = null;
-        return 0;
-      }
-      const height = Math.ceil(chosen.getBoundingClientRect().height);
-      chosen.setAttribute('data-surface-dock', '');
-      chosen.setAttribute('data-docked', '');
-      dockedNote = chosen;
-      return height;
+      chosenNote = chosen;
+      return placeNoteComposer(chosen);
     }
 
-    /** Tags stuck surface composers and measures their reserved space. */
+    /** Tags stuck surface composers, lifts the toast and measures their reserved space. */
     function measureComposers(): number {
       const boardRect = board.getBoundingClientRect();
       let composerHeight = 0;
@@ -253,10 +279,17 @@
           stickyHeight = Math.max(stickyHeight, boardRect.bottom - elementRect.top);
         }
       }
-      // The docked note composer holds the bottom edge; lift the toast by its height so a
-      // notice never sits over the writing fields, independent of the scroll position.
-      if (dockedNote !== null) {
-        stickyHeight = Math.max(stickyHeight, dockedNote.getBoundingClientRect().height);
+      // The chosen note composer holds the board's lower edge: docked, lift the toast by its
+      // height independent of the scroll position; at its foot in flow, lift it while it sits
+      // at that edge. A notice never sits over the writing fields.
+      if (chosenNote !== null) {
+        const noteRect = chosenNote.getBoundingClientRect();
+        const bottomGap = boardRect.bottom - noteRect.bottom;
+        if (chosenNote.hasAttribute('data-surface-dock')) {
+          stickyHeight = Math.max(stickyHeight, noteRect.height);
+        } else if (bottomGap >= -2 && bottomGap <= 48) {
+          stickyHeight = Math.max(stickyHeight, boardRect.bottom - noteRect.top);
+        }
       }
       if (stickyHeight !== toastLift) toastLift = stickyHeight;
       return composerHeight;
@@ -310,13 +343,15 @@
     }
     mutations.observe(board, { childList: true, subtree: true, characterData: true });
     board.addEventListener('scroll', onScroll, { passive: true });
+    phone.addEventListener('change', schedule);
     watch();
     measure();
     return () => {
-      if (dockedNote !== null) clearNoteDock(dockedNote);
+      if (chosenNote !== null) clearNoteDock(chosenNote);
       resize.disconnect();
       mutations.disconnect();
       board.removeEventListener('scroll', onScroll);
+      phone.removeEventListener('change', schedule);
       cancelAnimationFrame(frame);
       cancelAnimationFrame(dockFrame);
     };
@@ -453,12 +488,16 @@
     border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
     color: var(--color-base-content);
   }
-  /* The one chosen note composer docks at the board scroller's lower edge at every width, and
-   * on a phone a surface's own composer does too; every other note composer stays in flow. The
-   * band paints only while the composer is actually stuck there (`data-docked`): in the flow at
-   * the top of a short board it would otherwise cut across the poster's frame. The background
+  /* On a phone the one chosen note composer takes its block's foot and, when the board is
+   * taller than the region, docks at the board scroller's lower edge; a surface's own composer
+   * docks there too. Every other note composer, and every composer from 48rem up, stays in flow.
+   * The band paints only while the docked composer covers content (`data-docked`): over the
+   * poster's free space or in the flow it would cut across the poster's frame. The background
    * bleeds to the board's edges as ink (border-image outset, clipped by the board scroller),
    * which adds no scroll width. */
+  .stage-board :global(.board-composer.note-composer[data-surface-foot]) {
+    margin-top: auto;
+  }
   .stage-board :global(.board-composer.note-composer[data-surface-dock]) {
     position: sticky;
     bottom: 0;

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   import type { FlowView } from '@libcon/agent-peer';
   import type { Clock, SequencedEvent, SessionState } from '@libcon/engine';
 
@@ -14,8 +16,9 @@
   import type { StageModel } from './stage-model.js';
 
   /**
-   * The running step's board: the prompt strip, the surface or generic cards, the end-of-board
-   * export panel, and the layout motion that glides cards when the view changes.
+   * The running step's board: the prompt strip, the surface or generic cards, the step
+   * composer when it sits in the poster (from 48rem up), the end-of-board export panel, and the
+   * layout motion that glides cards when the view changes.
    */
   interface Props {
     readonly view: FlowView;
@@ -26,10 +29,21 @@
     readonly sessionState: SessionState | null;
     readonly exportEvents: () => readonly SequencedEvent[];
     readonly clock: Clock;
+    /** The generic step composer, in flow at the foot of the poster's board region. */
+    readonly composer?: Snippet | undefined;
   }
 
-  let { view, ownPeerId, stage, environment, sheets, sessionState, exportEvents, clock }: Props =
-    $props();
+  let {
+    view,
+    ownPeerId,
+    stage,
+    environment,
+    sheets,
+    sessionState,
+    exportEvents,
+    clock,
+    composer,
+  }: Props = $props();
 
   const controls = useRoomControls();
 
@@ -66,6 +80,7 @@
       timeLeft={stage.timer.liveTimeLeft}
       {ownPeerId}
       head={promptStrip}
+      foot={composer}
       boardsOpen={sheets.open === 'boards'}
       speakerMs={stage.timer.liveSpeakerMs}
       timeBoxOverrun={stage.timer.liveTimeBoxOverrun}

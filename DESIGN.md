@@ -131,7 +131,9 @@ Rules:
 - The Glyph Rule. A glyph's colour is its meaning: its category, or its Fitzgerald word class.
 - The Paper Rule. A card casts a paper shadow and nothing else casts shadow.
 - The Note Size Rule. A post-it is one size everywhere (`--note-w` by `--note-min-h`; `--note-col-w` by `--note-col-min-h` in the column view): on every step, round, wall, tray and summary, the same note keeps the same shape; only a card placed on a diagram scales with it.
-- The Face Rule. The face holds the note: text, author line and the per-note icons. Step widgets (consent, scores, sliders, tags, pickers) sit in a strip under the face, never inside it.
+- The Face Rule. Everything that belongs to a note is on the note: the face holds its text, author line, provenance ("From 1") and the per-note icons. Step widgets (consent, scores, sliders, tags, pickers) sit in a strip under the face, never inside it, and one hairline frames the face and its strip together, so nothing the note owns floats loose beside it.
+- The Reply Rule. A person answers other people's notes, never their own: Reply (and any answer a step asks for on a card, such as an offer of help) shows only on someone else's note, and an answer is a sticky in the reply stack under that note, never a bespoke thread.
+- The Dock Rule. A composer sits where its note will land. Below 48rem the writing composer floats at the board's lower edge on every step, short board or long; from 48rem up nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).
 - The Keep Rule. A person's notes stay in view for the whole structure: a step that does not show them lists them read-only under "Your notes".
 Elevation:
 - Paper: --shadow-paper
@@ -151,6 +153,10 @@ Don't:
 - Don't use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - Don't use emoji as interface icons; emoji are what people write (symbol cards).
 - Don't put a step widget inside a note's face, or leave a text button without a visible boundary.
+- Don't hang a note's data (provenance, tags, counts) outside its card, or let a widget strip float apart from its face.
+- Don't draw a frame inside a frame: a column, lane or zone is one frame that grows with its notes, and no card ever covers its title.
+- Don't show a column the structure never fills: a lane that names a state (Discussing, Discussed) holds the cards in that state as the session runs.
+- Don't let one glyph stand for two things on a page: each scoring criterion, zone or option kind gets its own glyph.
 - Don't use amber in a diagram except on a zone that is lit or active now.
 Do:
 - Do let each step fill the viewport: the board is the step's prompt card, and the rail sits on its edge.
@@ -158,6 +164,7 @@ Do:
 - Do draw every glyph as a 1.5px line in its meaning's colour: its category, or its Fitzgerald word class.
 - Do write a glyph's name once on a page, and let the glyph stand alone with a tooltip after that.
 - Do let regions grow with their content and the stage scroll; never clip a card or print over the text below.
+- Do lay out cards that carry widgets (scores, consent, tags) in the same note grid as any other card, several to a row on a wide board, never one per row beside empty width.
 - (+15 more)
 Map: apps/web/src/lib/categories.ts
 Map: apps/web/src/styles/categories.css

@@ -1,45 +1,22 @@
 <script lang="ts">
-  // The strip under one 15% card: the help thread when the step offers help, and the author's
-  // two marks (no permission needed, bring to my group) or the read-only mark on a brought card.
+  // The strip under one 15% card: the author's two marks (no permission needed, bring to my
+  // group) or the read-only mark on a brought card. Help offers are replies, not strip widgets.
   import { Check, EyeOff, UsersRound } from '@lucide/svelte';
 
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { longPressTip } from '#lib/ui/tip';
   import type { BoardCard } from './board';
   import { CONTROL_FLAG, SHARED_STATUS } from './fifteen';
-  import FifteenHelpThread from './FifteenHelpThread.svelte';
 
   interface Props {
     readonly ownPeerId: string;
     readonly card: BoardCard;
     readonly tags: readonly string[];
-    readonly showHelp: boolean;
-    readonly helps: readonly BoardCard[];
-    readonly helpOpen: boolean;
-    helpDraft: string;
-    readonly helpPlaceholder: string;
     readonly onToggleControl: () => void;
     readonly onToggleShare: () => void;
-    readonly onOpenHelp: () => void;
-    readonly onCancelHelp: () => void;
-    readonly onSaveHelp: () => void;
   }
 
-  let {
-    ownPeerId,
-    card,
-    tags,
-    showHelp,
-    helps,
-    helpOpen,
-    helpDraft = $bindable(''),
-    helpPlaceholder,
-    onToggleControl,
-    onToggleShare,
-    onOpenHelp,
-    onCancelHelp,
-    onSaveHelp,
-  }: Props = $props();
+  let { ownPeerId, card, tags, onToggleControl, onToggleShare }: Props = $props();
 
   const shareLabel = $derived(
     card.status === SHARED_STATUS ? 'Brought to my group' : 'Bring to my group',
@@ -47,19 +24,6 @@
   const control = $derived(tags.includes(CONTROL_FLAG));
 </script>
 
-{#if showHelp}
-  <FifteenHelpThread
-    {ownPeerId}
-    {card}
-    {helps}
-    open={helpOpen}
-    bind:draft={helpDraft}
-    placeholder={helpPlaceholder}
-    onOpen={onOpenHelp}
-    onCancel={onCancelHelp}
-    onSave={onSaveHelp}
-  />
-{/if}
 {#if card.owner === ownPeerId}
   <div class="fifteen-flags">
     {#if card.status === SHARED_STATUS}

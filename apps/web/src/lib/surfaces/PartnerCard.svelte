@@ -22,6 +22,11 @@
   import { arrivals } from '#lib/surfaces/motion-kind';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import { Reply } from '@lucide/svelte';
+  import { tick } from 'svelte';
+  import { iconClass } from '#lib/icon-roles';
+  import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
+  import { longPressTip } from '#lib/ui/tip';
 
   const actions = useRoomActions();
 
@@ -76,9 +81,23 @@
   );
   const cards = $derived(
     view.myNotesBoard.filter(
-      (card) => notesId !== undefined && card.artifactId === notesId && !pairNotes.has(card.noteId),
+      (card) =>
+        notesId !== undefined &&
+        card.artifactId === notesId &&
+        !pairNotes.has(card.noteId) &&
+        !(card.replyTo !== undefined && pairNotes.has(card.replyTo)),
     ),
   );
+  /** Replies to the pair's stickies stack under the sticky they answer, not on the board. */
+  const repliesOf = $derived.by(() => {
+    const byParent = new Map<string, (typeof view.myNotesBoard)[number][]>();
+    for (const card of view.myNotesBoard) {
+      if (notesId === undefined || card.artifactId !== notesId) continue;
+      if (card.replyTo === undefined || !pairNotes.has(card.replyTo)) continue;
+      byParent.set(card.replyTo, [...(byParent.get(card.replyTo) ?? []), card]);
+    }
+    return byParent;
+  });
   const column = $derived(viewPrefs.column);
   /** The step's own label: a card carried in keeps the label of the step it was born in. */
   const notesLabel = $derived(
@@ -91,6 +110,66 @@
   const notesPlaceholder = $derived(
     column ? 'What partners told me…' : 'What partners told me… Enter to post',
   );
+
+  /**
+   * A partner's sticky as the card a reply answers. The answer carries into this round's notes
+   * under the same note id (`carry: 'own'`), so the reply stacks on this round's artifact.
+   */
+  function replyTarget(peer: string, name: string, answer: ReturnType<typeof answerOf>) {
+    if (answer?.noteId === undefined || notesId === undefined || peer === ownPeerId) {
+      return undefined;
+    }
+    return {
+      artifactId: notesId,
+      noteId: answer.noteId,
+      owner: peer,
+      ownerName: name,
+      text: answer.text,
+      stepId: view.stepId,
+      bornStepId: view.stepId,
+      held: false,
+    };
+  }
+  const replyTargets = $derived(
+    new Map(
+      partners.flatMap((partner, index) => {
+        const target = replyTarget(partner.peer, partner.name, partnerAnswers[index]);
+        return target === undefined ? [] : [[target.noteId, target] as const];
+      }),
+    ),
+  );
+
+  /** The partner sticky whose reply composer is open, and its draft. */
+  let replyingTo = $state<string | null>(null);
+  let replyDraft = $state('');
+  let replyEl = $state<HTMLTextAreaElement | null>(null);
+
+  function toggleReply(noteId: string): void {
+    replyDraft = '';
+    replyingTo = replyingTo === noteId ? null : noteId;
+    if (replyingTo !== null) void tick().then(() => replyEl?.focus());
+  }
+
+  function postReply(noteId: string): void {
+    const text = replyDraft.trim();
+    const card = replyTargets.get(noteId);
+    if (text === '' || card === undefined) return;
+    actions.reply(card, text);
+    replyingTo = null;
+    replyDraft = '';
+  }
+
+  function replyKey(event: KeyboardEvent, noteId: string): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      postReply(noteId);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      replyingTo = null;
+      replyDraft = '';
+    }
+  }
 
   let stage = $state<HTMLDivElement | null>(null);
   const partnersSeen = arrivals();
@@ -114,11 +193,11 @@
   answer: ReturnType<typeof answerOf>,
   side: 'me' | 'them',
 )}
+  {@const replies = answer?.noteId !== undefined ? (repliesOf.get(answer.noteId) ?? []) : []}
+  <div class="pair-seat" class:note-stack={replies.length > 0} data-seat={side} data-peer={peer}>
   <article
     class="note-face panel-note pair-note"
     class:pair-name-card={answer === undefined}
-    data-seat={side}
-    data-peer={peer}
     data-note-id={answer?.noteId}
     style:background={inkOfCard({ owner: peer, ink: answer?.ink }, view.roster)}
     style:--tilt={answer?.noteId !== undefined ? `${tiltOf(answer.noteId)}deg` : '0deg'}
@@ -129,10 +208,66 @@
         <span class="note-author" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
           {name}
         </span>
+        {#if side === 'them' && answer.noteId !== undefined && replyTargets.has(answer.noteId)}
+          {@const noteId = answer.noteId}
+          <button
+            type="button"
+            class="pair-reply tip"
+            data-testid="note-reply"
+            data-note-icon
+            data-tip="Reply"
+            data-tip-align="end"
+            aria-label={`Reply to ${name}'s card`}
+            aria-expanded={replyingTo === noteId}
+            onclick={() => toggleReply(noteId)}
+            {@attach longPressTip}
+          >
+            <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
+          </button>
+        {/if}
         {#if answer.noteId !== undefined}
           <NoteReactions target={noteTarget(answer.noteId)} about={`${name}'s note`} />
         {/if}
       </footer>
+      {#if side === 'them' && answer.noteId !== undefined && replyingTo === answer.noteId}
+        {@const noteId = answer.noteId}
+        <form
+          class="pair-reply-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            postReply(noteId);
+          }}
+        >
+          <textarea
+            class="textarea textarea-sm pair-reply-input"
+            data-testid="reply-input"
+            data-note-icon
+            data-reply-to={noteId}
+            aria-label={`Reply to ${name}`}
+            placeholder={column ? `Reply to ${name}…` : `Reply to ${name}… Enter to post`}
+            rows="1"
+            maxlength="2000"
+            bind:this={replyEl}
+            bind:value={replyDraft}
+            onkeydown={(event) => replyKey(event, noteId)}></textarea>
+          <EmojiPicker
+            target={() => replyEl}
+            noteIcon
+            onInput={(value) => {
+              replyDraft = value;
+            }}
+          />
+          <button
+            type="submit"
+            class="btn btn-primary btn-circle btn-sm"
+            data-testid="reply-save"
+            data-note-icon
+            aria-label="Post reply"
+          >
+            <Reply size={15} aria-hidden="true" />
+          </button>
+        </form>
+      {/if}
     {:else}
       <p class="note-text pair-name" data-testid={side === 'me' ? 'partner-me' : 'partner-name'}>
         {name}
@@ -140,6 +275,22 @@
       <footer class="note-foot"></footer>
     {/if}
   </article>
+  {#each replies as reply (reply.noteId)}
+    <article
+      class="note-face panel-note pair-note"
+      data-testid="pair-reply"
+      data-note-id={reply.noteId}
+      style:background={inkOfCard(reply, view.roster)}
+      style:--tilt="0deg"
+    >
+      <NoteText text={reply.text} expandKey={`pair-reply:${reply.noteId}`} {expansion} />
+      <footer class="note-foot">
+        <span class="note-author">{reply.ownerName}</span>
+        <NoteReactions target={noteTarget(reply.noteId)} about={`${reply.ownerName}'s note`} />
+      </footer>
+    </article>
+  {/each}
+  </div>
 {/snippet}
 
 <section
@@ -262,8 +413,47 @@
     gap: 0.75rem;
     min-width: 0;
   }
-  .pair-note {
+  /* The seat is the sticky's own width (a sticky alone sized the row before replies stacked under
+     it), so the pair stays side by side and wraps rather than stretching to the text's length. */
+  .pair-seat {
     flex: none;
+    width: min(100%, var(--note-w));
+    min-width: 0;
+  }
+  .pair-seat > .pair-note {
+    width: 100%;
+  }
+  .pair-seat.note-stack > .pair-note + .pair-note {
+    width: calc(100% - 1.25rem);
+  }
+  .pair-reply {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    margin-inline-start: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.8;
+    cursor: pointer;
+  }
+  .pair-reply:hover,
+  .pair-reply:focus-visible {
+    opacity: 1;
+    background: color-mix(in oklab, currentColor 12%, transparent);
+  }
+  .pair-reply-form {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+  .pair-reply-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 2.25rem;
   }
   .pair-link {
     flex: none;
@@ -288,6 +478,9 @@
   .partner-card[data-column] .pair-stage {
     flex-direction: column;
     align-items: stretch;
+  }
+  .partner-card[data-column] .pair-seat {
+    width: 100%;
   }
   .partner-card[data-column] .pair-link {
     align-self: center;

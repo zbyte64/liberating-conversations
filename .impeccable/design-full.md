@@ -328,11 +328,14 @@ anchor column, where the host admits people next to Start.
 **Composer** is one line that grows with its text: a field and a round + (or ✓) button, Enter to
 post, Shift+Enter for a new line. No Save bars and no field labels on screen; the placeholder says
 what to write, in the artifact's own words ("My challenge…"), and adds "Enter to post" only for a
-fine pointer outside the column view. On a phone one note composer at most docks at the board's
-lower edge (sticky, never fixed): the last visible one, and only when it can genuinely sit at that
-edge without clamping over its own cards; any other composer stays in flow after its cards. Its
-band paints only while it is docked (`data-docked`), and the board's scroll padding includes its
-height, so every card can scroll fully clear of it. On a narrow board the field takes the whole
+fine pointer outside the column view. **The Dock Rule:** a composer sits where its note will
+land, and it sits there the same way on every step. Below 48rem one writing composer (the last
+visible one) floats at the board's lower edge on every step, whether the board is short or long;
+any other composer stays in flow after its cards. Its band paints only while it overlays content
+(`data-docked`), and the board's scroll padding includes its height, so every card can scroll
+fully clear of it. From 48rem up nothing docks: every composer, the step's own writing included,
+sits in flow on the poster beside the notes it adds to: after a grid's cards, or at the top of
+the column a new card joins ("To discuss"), never in a band under the board. On a narrow board the field takes the whole
 row; the swatch, pickers, audience cue and + share one row beneath it. A step with several
 writable artifacts has one composer with a segmented choice of what to write ("Topic | Clarifying
 question"), never a stack of composers. A sentence starter ("We propose that")
@@ -383,9 +386,18 @@ poster holds what the step collects.
 slots, on the poster: the same frame at a 2px border, the category glyph alone (the poster named
 the category), the group's name and prompt, how many notes answer it, and the one-tap answers as
 glyphs and counts. The group's notes stack under it. Its count names what it counts (cards, ideas,
-questions, options, placements, axes), never "notes" for things that are not notes. Where a step
-hangs ideas on earlier cards (dimensions, questions), each target card heads its group by its own
+questions, options, placements, axes), never "notes" for things that are not notes. Where a step hangs ideas on earlier cards (dimensions, questions), each target card heads its group by its own
 text.
+
+**Columns and lanes** (Lean Coffee, Agenda) are zones laid side by side: each is one frame that
+grows with its cards, its title and count in its head and never under a card; there is no frame
+inside a frame and no fixed backdrop behind a lane that its cards outgrow. A lane that names a
+state holds the cards in that state as the session runs: the topic being discussed sits in
+"Discussing", finished topics in "Discussed". A lane the structure never fills is not shown.
+
+**Criterion glyphs.** Each scoring criterion (Ease, Impact, Fun, or a custom one) has its own line
+glyph in the describing colour, beside its name where the name is written once and alone after
+that. A category glyph never stands in for a criterion: one glyph means one thing on a page.
 
 **Pictogram strip** says what a step asks without reading: two to four line glyphs in their
 Fitzgerald colours (who in people ochre, what in action green, how long and who sees in
@@ -439,19 +451,24 @@ card has its ink, dark text, a paper shadow, a 0.85rem / 0.95rem padding, the no
 type size. Cards are the same size everywhere (`--note-w` wide and `--note-min-h` tall at
 minimum; in the column view one `--note-col-w` width, centred, with `--note-col-min-h`), so a note
 keeps its shape from one step to the next; only a card placed on a diagram scales with it. The
-face holds only the note: its text, author line and the per-note icons (reply, dot, colour, tear).
-A step's own widgets (consent buttons, scores, placement sliders, status and outcome tags, link
-pickers, help threads) sit in a strip attached under the face, so the face never changes size
-when the step does. A person's notes stay in view for the whole structure: on a step that does
+face holds the note and everything that belongs to it: its text, author line, provenance and the
+per-note icons (reply, dot, colour, tear). Nothing the note owns hangs off the card's side or
+below it as a loose chip. A step's own widgets (consent buttons, scores, placement sliders,
+status and outcome tags, link pickers) sit in a strip attached under the face, so the face never
+changes size when the step does, and one hairline (an outline, offset 0.3rem, so the face keeps
+its size) frames the face and its strip as one unit; a framed face stands straight. A strip may
+be larger than the face but never wider than the note. Cards with strips sit in the note grid
+like any other card, several to a row on a wide board. A person's notes stay in view for the whole structure: on a step that does
 not show them, they appear read-only under "Your notes" on the poster. Where a layout needs a
 smaller footprint, the card shows fewer lines and opens on tap; its type never shrinks. One note
 is one card: results never
 merge several notes into one card, and a page renders a note once (note roots carry
 `data-note-id`; "Your notes" leaves out what the surface already shows). The strip under the face
-aligns to the face's left edge and width. The author line shows the author's display name, also on
+aligns to the face's left edge and takes its width. The author line shows the author's display name, also on
 your own cards (never "You", never "(you)" in the text). A card being scored blind (25/10) is
 neutral paper with no author line or ink until the scores are revealed. The provenance mark ("From"
-and the rung it was born on, a quiet Archivo label) sits in the card's foot. A card that another person has just added gets an amber ring until it is touched or about
+and the rung it was born on, a quiet outlined label in the note's dark ink) sits in the card's
+foot beside the author line, never under the card. A card that another person has just added gets an amber ring until it is touched or about
 four seconds pass. A held or kept card has a dashed hairline and an "Only you" tag (an eye-off
 glyph with its label) in its foot. Tear-off is a quiet control in the card's corner, always
 reachable on touch. The foot carries the card's controls as glyphs alone, because they repeat on
@@ -460,7 +477,10 @@ author and any facilitator can use on a posted card to pick one of the six inks.
 
 **Reply stack.** A card written in answer to another card sits under it in a stack. The replies are
 indented and tuck slightly under the card above, at full card size, and the stack moves as one.
-Stacks are one level deep.
+Stacks are one level deep. **The Reply Rule:** a person answers other people's notes, never their
+own. Reply shows only on someone else's note; a step that asks for an answer on a card (an offer
+of help in 15% Solutions, a question for a partner) uses the same reply: the answer is a sticky in
+the answerer's ink in the reply stack, never a bespoke row, thread or full-width button.
 
 **Composer** offers the six inks as swatches (the checked one carries a check glyph, not only its
 colour) and an emoji button that inserts at the caret. Beside it, a glyph and label say who will
@@ -512,6 +532,10 @@ no marketing claim.
 - **Do** keep every step's own affordance available in the column view.
 - **Do** give every text button a visible boundary, and every control at least 24px (44px for a step's main action on a phone).
 - **Do** let regions grow with their content and the stage scroll; never clip a card or print over the text below.
+- **Do** put a composer where its note will land: in flow on the poster from 48rem up, floating at the board's lower edge on every step below it.
+- **Do** keep everything a note owns on the note, and frame a note and its widget strip with one hairline.
+- **Do** answer a card with a reply sticky under it, and offer Reply only on other people's notes.
+- **Do** lay out cards that carry widgets in the same note grid as any other card.
 - **Do** say what an empty region is waiting for, in one sentence.
 - **Do** use only the six ramp sizes and the five radii.
 - **Do** tint text selection with a light ink wash and give native controls the ink accent.
@@ -531,5 +555,11 @@ no marketing claim.
 - **Don't** use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - **Don't** use emoji as interface icons; emoji are what people write (symbol cards).
 - **Don't** put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.
+- **Don't** hang a note's data (provenance, tags, counts) outside its card, or let its widget strip float apart from its face.
+- **Don't** offer Reply, help or any answer on a person's own note.
+- **Don't** dock a composer in a band under the board on a wide screen, or leave it mid-board on a phone.
+- **Don't** draw a frame inside a frame, or let a card cover a column's title.
+- **Don't** show a lane the structure never fills.
+- **Don't** let one glyph stand for two things on a page.
 - **Don't** use amber in a diagram except on a zone that is lit or active now.
 - **Don't** show a raw template token, an internal id or "undefined" to a person.

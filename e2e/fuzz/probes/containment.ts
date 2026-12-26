@@ -234,9 +234,11 @@ export function checkContainment(
   }
 
   // The phone docks the chosen note composer with `position: sticky; bottom: 0` inside the board
-  // scroller ([data-surface-dock]) and paints its band only while it is stuck at the board's
-  // lower edge ([data-docked]). At most one note composer carries the marker; when it is docked
-  // it must be sticky, visible, inside the viewport, at the board's bottom edge and uncovered.
+  // scroller ([data-surface-dock]) when its foot is below the fold, and paints its band
+  // ([data-docked]) when the content before it runs under the stuck bar. At most one note
+  // composer carries the marker; a stuck one without its band must not sit over a note, and a
+  // docked one must be sticky, visible, inside the viewport, at the board's bottom edge and
+  // uncovered.
   if (ctx.stage.matches('.stage')) {
     const board = ctx.doc.querySelector<HTMLElement>('main.stage-board');
     const dockedNotes = [
@@ -270,13 +272,24 @@ export function checkContainment(
         boardRect === undefined ? Number.NaN : boardRect.bottom - composerRect.bottom;
       const atBoardEdge = bottomGap >= -2 && bottomGap <= 4;
       if (!docked.hasAttribute('data-docked')) {
-        if (atBoardEdge) {
+        const under = atBoardEdge
+          ? noteElements.find((note) => {
+              const noteRect = note.getBoundingClientRect();
+              return (
+                noteRect.bottom > composerRect.top + 1 &&
+                noteRect.top < composerRect.bottom - 1 &&
+                noteRect.right > composerRect.left + 1 &&
+                noteRect.left < composerRect.right - 1
+              );
+            })
+          : undefined;
+        if (under !== undefined) {
           ctx.push(
             'containment',
             docked,
             docked.innerText ?? '',
-            [ctx.toIssueRect(composerRect), ...(boardRect ? [ctx.toIssueRect(boardRect)] : [])],
-            `docked composer: [data-surface-dock] is at the board's bottom edge but its band is not painted (data-docked missing)`,
+            [ctx.toIssueRect(composerRect), ctx.toIssueRect(under.getBoundingClientRect())],
+            `docked composer: [data-surface-dock] sits over ${ctx.selectorOf(under)} at the board's bottom edge but its band is not painted (data-docked missing)`,
           );
         }
         continue;

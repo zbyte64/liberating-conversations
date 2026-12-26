@@ -4,8 +4,9 @@
   // Solo: my cards on my board. Each card carries two marks its author sets: "No permission
   // needed" (what I can start on my own) and "Bring to my group" (what I want help with).
   // Consultation: my cards again, beside the cards my group brought, which are read-only to me;
-  // help notes hang under the brought cards (visible to the group), and the cards I kept back
-  // show in a read-only "Kept with you" strip. Share: the cards the room brought on a read-only
+  // help notes stack as replies under the brought cards (visible to the group: a Reply on
+  // someone else's card offers help on it), and the cards I kept back show in a read-only
+  // "Kept with you" strip. Share: the cards the room brought on a read-only
   // wall, my one next step as a card of mine, and the next steps the others wrote. The flags are
   // the engine's entry tags, keyed by card; the engine stores the strings and never interprets
   // them.
@@ -26,12 +27,13 @@
     fifteenBoardLabel,
     fifteenCopy,
     fifteenHelpCards,
-    fifteenHelpOn,
+    fifteenHelpReplies,
     fifteenMode,
     fifteenNextStep,
     flagsEchoed,
     flagsOf,
     HELP_ID,
+    helpTargetOf,
     keptBackCards,
     NOTES_ID,
     SHARED_STATUS,
@@ -44,9 +46,24 @@
   import FifteenNextStep from './FifteenNextStep.svelte';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { build } from '@libcon/engine';
-  import { useRoomActions } from '#lib/room-actions';
+  import { setRoomActions, useRoomActions, type RoomActions } from '#lib/room-actions';
 
   const actions = useRoomActions();
+
+  /**
+   * In the consultation a reply is a help offer: the board's Reply on a brought card (or on a
+   * help note under it) lands on the help notes, attached to the brought card. Without help
+   * notes (the solo step) a reply stays an ordinary reply.
+   */
+  const boardActions: RoomActions = Object.create(actions, {
+    reply: {
+      value: (card: BoardCard, text: string): void => {
+        if (helpArtifact === undefined) actions.reply(card, text);
+        else actions.saveNote(HELP_ID, text, helpTargetOf(card));
+      },
+    },
+  });
+  setRoomActions(boardActions);
 
   type Props = SurfaceProps;
 
@@ -76,7 +93,12 @@
   const helpArtifact = $derived(
     view.artifacts.find((value) => value.artifactId === HELP_ID && value.kind === 'notes'),
   );
-  const helpCards = $derived(fifteenHelpCards(view.artifacts));
+  /** The board's cards with the help notes stacked as replies under the cards they help. */
+  const boardWithHelp = $derived(
+    helpArtifact === undefined
+      ? boardCards
+      : [...boardCards, ...fifteenHelpReplies(fifteenHelpCards(view.artifacts), boardCards)],
+  );
 
   /** The cards I kept back from the group; they stayed with me and show in a read-only strip. */
   const kept = $derived(keptBackCards(view.myNotesBoard, NOTES_ID, ownPeerId, view.stepId));
@@ -94,26 +116,6 @@
       actions.dispatch(build.markNote(NOTES_ID, noteId, SHARED_STATUS));
     }
   });
-
-  let helpFor = $state<string | null>(null);
-  let helpDraft = $state('');
-
-  function startHelp(cardId: string): void {
-    helpFor = cardId;
-    helpDraft = '';
-  }
-
-  function cancelHelp(): void {
-    helpFor = null;
-    helpDraft = '';
-  }
-
-  function saveHelp(cardId: string): void {
-    const text = helpDraft.trim();
-    if (text === '' || helpArtifact === undefined) return;
-    actions.saveNote(HELP_ID, text, cardId);
-    cancelHelp();
-  }
 
   const nextState = $derived(fifteenNextStep(view.artifacts, ownPeerId));
   const myNext = $derived(nextState.myNext);
@@ -261,7 +263,7 @@
       />
       <div class="fifteen-board-row">
         <NoteBoard
-          cards={boardCards}
+          cards={boardWithHelp}
           {ownPeerId}
           roster={view.roster}
           stepId={view.stepId}
@@ -281,16 +283,8 @@
               {ownPeerId}
               {card}
               tags={flagsFor(card)}
-              showHelp={helpArtifact !== undefined}
-              helps={fifteenHelpOn(helpCards, card.noteId)}
-              helpOpen={helpFor === card.noteId}
-              bind:helpDraft
-              helpPlaceholder={copy.helpPlaceholder}
               onToggleControl={() => toggle(card, CONTROL_FLAG)}
               onToggleShare={() => toggleShare(card)}
-              onOpenHelp={() => startHelp(card.noteId)}
-              onCancelHelp={cancelHelp}
-              onSaveHelp={() => saveHelp(card.noteId)}
             />
           {/snippet}
         </NoteBoard>

@@ -294,6 +294,55 @@ describe('topic lane grouping', () => {
     expect(lanes['discussing']?.map((entry) => entry.card.noteId)).toEqual(['b']);
     expect(lanes['discussed']?.map((entry) => entry.card.noteId)).toEqual(['a']);
   });
+
+  it('moves topics written into To discuss on through the rounds in vote order', () => {
+    const columns = topicColumns([
+      { id: 'to-discuss', label: 'To discuss' },
+      { id: 'discussing', label: 'Discussing' },
+      { id: 'discussed', label: 'Discussed' },
+    ]);
+    const written = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
+      ...card(id),
+      zone: 'to-discuss',
+    }));
+    const votesByNote = { a: 1, b: 6, c: 4, d: 5, e: 3, f: 2 };
+    const laneIds = (round: number, revealed = true): Record<string, string[]> =>
+      Object.fromEntries(
+        Object.entries(
+          topicLaneEntries(topicQueue({ cards: written, votesByNote, revealed, round }), columns),
+        ).map(([lane, entries]) => [lane, entries.map((entry) => entry.card.noteId)]),
+      );
+
+    expect(laneIds(0, false)).toEqual({
+      'to-discuss': ['a', 'b', 'c', 'd', 'e', 'f'],
+      discussing: [],
+      discussed: [],
+    });
+    expect(laneIds(1)).toEqual({
+      'to-discuss': ['d', 'c', 'e', 'f', 'a'],
+      discussing: ['b'],
+      discussed: [],
+    });
+    expect(laneIds(5)).toEqual({
+      'to-discuss': ['a'],
+      discussing: ['f'],
+      discussed: ['b', 'd', 'c', 'e'],
+    });
+  });
+
+  it('keeps a lone queue lane holding every topic in a discussion round', () => {
+    const columns = topicColumns([{ id: 'queue', label: 'Agenda labels' }]);
+    const queue = topicQueue({
+      cards: [{ ...card('a'), zone: 'queue' }, card('b')],
+      votesByNote: { a: 1, b: 3 },
+      revealed: true,
+      round: 1,
+    });
+    expect(topicLaneEntries(queue, columns)['queue']?.map((entry) => entry.card.noteId)).toEqual([
+      'b',
+      'a',
+    ]);
+  });
 });
 
 describe('the sealed ballot sentence', () => {

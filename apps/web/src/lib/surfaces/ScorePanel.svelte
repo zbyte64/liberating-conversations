@@ -13,19 +13,21 @@
     scoreValueLabel,
     type ScoreValue,
   } from '@libcon/engine';
+  import { iconClass } from '#lib/icon-roles';
   import { getRoomActions } from '#lib/room-actions';
 
   import { sealedSentence } from '#lib/surfaces/sealed';
+  import { longPressTip } from '#lib/ui/tip';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf, type InkMember } from './board';
+  import { criterionAnchors, criterionGlyph, CRITERION_ROLE } from './score-criteria';
 
   interface Props {
     readonly score: ScoreView;
     readonly sealed?: SealedView;
     /** The structure whose category colours the panel's prompt card. */
     readonly structureId?: string;
-    readonly ownPeerId: string;
     /** Explicit score handler (the guest page); the room's components use the context. */
     readonly onScore?: (
       artifactId: string,
@@ -48,7 +50,6 @@
     score,
     sealed,
     structureId = 'score-board',
-    ownPeerId,
     onScore,
     readOnly = false,
     roster = [],
@@ -101,7 +102,24 @@
   // An anonymous survey reads as totals only once revealed; a read-only review shows none.
   const showInputs = $derived(!readOnly && (!score.revealed || !anonymous));
   const showSpreads = $derived(score.revealed);
+  /** The id of a criterion's legend entry, which every row scoring it is described by. */
+  const legendId = (criterionId: string): string => `score-legend-${score.artifactId}-${criterionId}`;
 </script>
+
+<!-- A criterion's glyph on a card row: the legend wrote its name once, so here the glyph stands
+     alone with the name as its tip. -->
+{#snippet criterionMark(criterion: { readonly id: string; readonly label: string })}
+  {@const Glyph = criterionGlyph(criterion)}
+  <span
+    class="score-criterion-glyph tip {iconClass(CRITERION_ROLE)}"
+    data-tip={criterion.label}
+    aria-label={criterion.label}
+    role="img"
+    {@attach longPressTip}
+  >
+    <Glyph size={18} strokeWidth={1.75} aria-hidden="true" />
+  </span>
+{/snippet}
 
 <section
   class="score-panel prompt-stack flex min-w-0 flex-col gap-3"
@@ -135,9 +153,31 @@
     </p>
   {/if}
 
+  {#if score.form === 'cards' && score.criteria.length > 0 && (showInputs || showSpreads)}
+    <!-- Each criterion's name and anchors, written once for every card below. -->
+    <ul class="score-legend" data-testid="score-legend">
+      {#each score.criteria as criterion (criterion.id)}
+        {@const Glyph = criterionGlyph(criterion)}
+        {@const anchors = criterionAnchors(criterion)}
+        <li class="score-legend-item" id={legendId(criterion.id)} data-criterion={criterion.id}>
+          <Glyph
+            size={18}
+            strokeWidth={1.75}
+            class="score-legend-glyph {iconClass(CRITERION_ROLE)}"
+            aria-hidden="true"
+          />
+          <span class="font-semibold">{criterion.label}</span>
+          {#if anchors !== ''}
+            <span class="score-anchors">{anchors}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
   {#if showInputs}
     {#if score.form === 'cards'}
-      <ul class="flex min-w-0 flex-col gap-3" data-testid="score-cards">
+      <ul class="score-cards" data-testid="score-cards">
         {#each score.items as item (item.key)}
           {@const symbols = symbolsOf(item.text)}
           <li class="note-unit" data-testid="score-card" data-note={item.key}>
@@ -157,28 +197,21 @@
               </p>
               <footer class="note-foot">
                 <span class="note-author">
-                  {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
+                  {item.ownerName ?? ''}
                 </span>
               </footer>
             </article>
             <div class="note-strip">
               {#each score.criteria as criterion (criterion.id)}
                 <div
-                  class="prompt-stack score-criterion"
+                  class="score-criterion"
                   role="group"
                   aria-label={`${item.text}: ${criterion.label}`}
+                  aria-describedby={legendId(criterion.id)}
                   data-testid="score-criterion"
                   data-criterion={criterion.id}
                 >
-                  <ZonePrompt
-                    {structureId}
-                    groupId={`${score.artifactId}:${item.key}:${criterion.id}`}
-                    label={criterion.label}
-                    prompt={criterion.low !== undefined || criterion.high !== undefined
-                      ? `${criterion.low ?? ''} to ${criterion.high ?? ''}`
-                      : undefined}
-                    level={4}
-                  />
+                  {@render criterionMark(criterion)}
                   <div class="score-levels" data-participate>
                     {#each levels as level (String(level))}
                       <button
@@ -252,7 +285,7 @@
 
   {#if showSpreads}
     {#if score.form === 'cards'}
-      <ol class="flex min-w-0 flex-col gap-3" data-testid="score-spreads">
+      <ol class="score-cards" data-testid="score-spreads">
         {#each score.items as item (item.key)}
           {@const spreadSymbols = symbolsOf(item.text)}
           <li
@@ -277,19 +310,16 @@
               </p>
               <footer class="note-foot">
                 <span class="note-author">
-                  {item.owner === ownPeerId ? 'You' : (item.ownerName ?? '')}
+                  {item.ownerName ?? ''}
                 </span>
               </footer>
             </article>
             <div class="note-strip">
-              <ul class="flex min-w-0 flex-col gap-1 text-sm" data-testid="score-spread-criteria">
+              <ul class="score-spread-criteria" data-testid="score-spread-criteria">
                 {#each item.spreads as spread (spread.id)}
-                  <li
-                    class="flex min-w-0 flex-wrap items-baseline gap-x-2"
-                    data-testid="score-spread"
-                  >
-                    <span class="font-semibold">{spread.label}:</span>
-                    <span class="tabular opacity-85">
+                  <li class="score-spread" data-testid="score-spread" data-criterion={spread.id}>
+                    {@render criterionMark(spread)}
+                    <span class="tabular">
                       {spread.count === 0 ? 'No scores yet' : formatSpread(score.scale, spread)}
                     </span>
                   </li>
@@ -339,14 +369,79 @@
 </section>
 
 <style>
+  /* The criteria legend: each criterion's glyph, name and anchors on one line where it fits. */
+  .score-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    min-width: 0;
+    font-size: 0.875rem;
+    line-height: 1.3;
+  }
+  .score-legend-item {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.4rem;
+    min-width: 0;
+  }
+  .score-legend-item :global(.score-legend-glyph) {
+    flex: none;
+  }
+  .score-anchors {
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  }
+  /* Score cards share the note grid (NoteBoard): one post-it width per track, as many tracks
+     as the width holds, rows as tall as their tallest card. */
+  .score-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: clamp(0.75rem, 1.6cqi, 1.25rem);
+    min-width: 0;
+  }
+  /* The column view: one centred column of column-width cards and trays. */
+  :global([data-column]) .score-cards {
+    grid-template-columns: min(100%, var(--note-col-w));
+    justify-content: center;
+  }
+  :global([data-column]) .score-cards :is(.note-unit, .panel-note, .note-strip) {
+    width: min(100%, var(--note-col-w));
+  }
+  /* One criterion per row: its glyph, then its levels. */
   .score-criterion {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     width: 100%;
+    min-width: 0;
+  }
+  .score-criterion-glyph {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .score-spread-criteria {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+    min-width: 0;
+    font-size: 0.875rem;
+  }
+  .score-spread {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
   }
   .score-levels {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     gap: 0.375rem;
-    width: 100%;
     min-width: 0;
   }
   .score-level {
@@ -366,12 +461,11 @@
     font-weight: 600;
     cursor: pointer;
   }
-  /* A numeric scale shares one row: the buttons flex to the strip's width (never below 32px
-     or above 44px), so 1–5 fits the note strip at every viewport. */
+  /* A numeric scale shares one row: the buttons share the tray's width evenly (never below
+     32px wide; always 44px tall), so 1–5 fills the note's tray at every viewport. */
   .score-level-num {
     flex: 1 1 0;
     min-width: 2rem;
-    max-width: 2.75rem;
     padding-inline: 0.35rem;
   }
   .score-level.active {

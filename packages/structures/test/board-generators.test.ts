@@ -7,6 +7,7 @@ import {
   gridBoard,
   lanesBoard,
   planeBoard,
+  queueBoard,
   radialBoard,
   ringsBoard,
   spectrumBoard,
@@ -68,6 +69,37 @@ describe('gridBoard', () => {
     expect(() => gridBoard({ columns: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })).toThrow(/1 to 6/);
     expect(() => gridBoard({ columns: ['a'], rows: ['r1'] })).toThrow(/2 to 5/);
     expect(() => gridBoard({ columns: ['a'], rows: ['same', 'same'] })).toThrow(/unique/);
+  });
+});
+
+describe('queueBoard', () => {
+  it('keeps each heading and prompt above its undrawn zone box', () => {
+    const svg = queueBoard({ columns: ['to-discuss', 'discussing', 'discussed'] });
+    validates(svg);
+    expect(zoneIds(svg)).toEqual(['to-discuss', 'discussing', 'discussed']);
+    expect(textRefs(svg)).toEqual([
+      'zone.to-discuss',
+      'zone.to-discuss.prompt',
+      'zone.discussing',
+      'zone.discussing.prompt',
+      'zone.discussed',
+      'zone.discussed.prompt',
+    ]);
+    // The zone groups hold only their boxes: a heading inside one would sit under the cards.
+    for (const group of svg.matchAll(/<g data-zone="[^"]+">([\s\S]*?)<\/g>/g)) {
+      expect(group[1]).not.toContain('data-text');
+      expect(group[1]).toMatch(/class="zone-box"[^>]* y="88"/);
+    }
+  });
+
+  it('spans one column across the board and refuses malformed or excessive ids', () => {
+    const svg = queueBoard({ columns: ['queue'] });
+    validates(svg);
+    expect(svg).toContain('<rect class="zone-box" x="24" y="88" width="912"');
+    expect(svg).not.toContain('class="arrow"');
+    expect(() => queueBoard({ columns: [] })).toThrow(/1 to 4/);
+    expect(() => queueBoard({ columns: ['a', 'b', 'c', 'd', 'e'] })).toThrow(/1 to 4/);
+    expect(() => queueBoard({ columns: ['Bad Id'] })).toThrow(/kebab-case/);
   });
 });
 
