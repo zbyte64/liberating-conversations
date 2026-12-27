@@ -529,27 +529,29 @@
     padding: 0.2rem 0.3rem;
     resize: vertical;
   }
-  /* The Dock Rule: on a phone the writing composer floats at the board's lower edge, so it is
+  /* The Dock Rule: while the stage docks (the column view, or a phone) the writing composer floats at the board's lower edge, so it is
      the map's last flow item. On the plenary the wall's frame dissolves into the map (its head
      and ideas keep their place before the stations), so the composer is the map's own child
      for the stage to dock, not the foot of the short wall. Last here, so it overrides the
      wall's own display. */
-  @media (max-width: 47.99rem) {
-    .station-composer {
-      order: 1;
-    }
-    .station-wall,
-    .station-wall > .prompt-stack {
-      display: contents;
-    }
-    .station-map.column-view > .station-wall > .prompt-stack > :global(.prompt-card),
-    .station-map.column-view .station-wall-list {
-      order: -1;
-    }
-    .station-wall > .prompt-stack > :global(.prompt-card) {
-      padding-top: 0.375rem;
-      border-top: 1px solid
-        color-mix(in oklab, var(--cat, var(--color-base-content)) 45%, transparent);
-    }
+  :global(.stage[data-dock]) .station-composer {
+    order: 1;
+  }
+  :global(.stage[data-dock]) .station-wall,
+  :global(.stage[data-dock]) .station-wall > .prompt-stack {
+    display: contents;
+  }
+  :global(.stage[data-dock])
+    .station-map.column-view
+    > .station-wall
+    > .prompt-stack
+    > :global(.prompt-card),
+  :global(.stage[data-dock]) .station-map.column-view .station-wall-list {
+    order: -1;
+  }
+  :global(.stage[data-dock]) .station-wall > .prompt-stack > :global(.prompt-card) {
+    padding-top: 0.375rem;
+    border-top: 1px solid
+      color-mix(in oklab, var(--cat, var(--color-base-content)) 45%, transparent);
   }
 </style>

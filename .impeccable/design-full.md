@@ -329,13 +329,13 @@ anchor column, where the host admits people next to Start.
 post, Shift+Enter for a new line. No Save bars and no field labels on screen; the placeholder says
 what to write, in the artifact's own words ("My challenge…"), and adds "Enter to post" only for a
 fine pointer outside the column view. **The Dock Rule:** a composer sits where its note will
-land, and it sits there the same way on every step. Below 48rem one writing composer (the last
-visible one) floats at the board's lower edge on every step, whether the board is short or long;
+land, and it sits there the same way on every step. In the column view (Simple view, at any
+width) and on a phone, one writing composer (the last visible one) floats at the board's lower edge on every step, whether the board is short or long;
 any other composer stays in flow after its cards. It looks the same on every step: a floating
 bar with its band (`data-docked`) at the board's lower edge, whether or not notes run under it.
 It is never drawn inside the poster on one step and floating on the next; judge this across a
 structure's steps, not one screen at a time. The board's scroll padding includes its height, so
-every card can scroll fully clear of it. From 48rem up nothing docks: every composer, the step's own writing included,
+every card can scroll fully clear of it. A wide board view docks nothing: every composer, the step's own writing included,
 sits in flow on the poster beside the notes it adds to: after a grid's cards, or at the top of
 the column a new card joins ("To discuss"), never in a band under the board. On a narrow board the field takes the whole
 row; the swatch, pickers, audience cue and + share one row beneath it. A step with several
@@ -559,7 +559,7 @@ no marketing claim.
 - **Don't** put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.
 - **Don't** hang a note's data (provenance, tags, counts) outside its card, or let its widget strip float apart from its face.
 - **Don't** offer Reply, help or any answer on a person's own note.
-- **Don't** dock a composer in a band under the board on a wide screen, or leave it mid-board on a phone.
+- **Don't** dock a composer in a band under the board on a wide board view, or leave it mid-board in the column view or on a phone.
 - **Don't** draw a frame inside a frame, or let a card cover a column's title.
 - **Don't** show a lane the structure never fills.
 - **Don't** let one glyph stand for two things on a page.

@@ -746,7 +746,7 @@
       },
       {
         "name": "The Dock Rule",
-        "body": "A composer sits where its note will land. Below 48rem the writing composer floats at the board's lower edge on every step, short board or long, and looks the same on every step: a floating bar with its band, whether or not notes run under it, never drawn inside the poster on one step and floating on the next. From 48rem up nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).",
+        "body": "A composer sits where its note will land. In the column view (Simple view, at any width) and on a phone, the writing composer floats at the board's lower edge on every step, short board or long, and looks the same on every step: a floating bar with its band, whether or not notes run under it, never drawn inside the poster on one step and floating on the next. On a wide board view nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).",
         "section": "components"
       },
       {
@@ -798,7 +798,7 @@
       "Don't put a step widget (vote, tag, keep/strike, Why?, scores, Move to…) inside a note's face.",
       "Don't hang a note's data (provenance, tags, counts) outside its card, or let its widget strip float apart from its face.",
       "Don't offer Reply, help or any answer on a person's own note.",
-      "Don't dock a composer in a band under the board on a wide screen, or leave it mid-board on a phone.",
+      "Don't dock a composer in a band under the board on a wide board view, or leave it mid-board in the column view or on a phone.",
       "Don't draw a frame inside a frame, or let a card cover a column's title.",
       "Don't show a lane the structure never fills.",
       "Don't let one glyph stand for two things on a page.",
@@ -809,6 +809,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "7261244737c68f43526a81b391e9f2b3185c135abc2576eae7b7806d7573cfa8"
+    "digest": "cbb7ec01df34f86ab05e66c8b5cb207402026f1315711edffcfa8c4653a5d8ae"
   }
 }

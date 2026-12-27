@@ -174,8 +174,11 @@
     chosenSlot = undefined;
   });
 
-  /** On a phone the step writes through one docked composer instead of one per column. */
-  const docked = $derived(phone.current && !readOnly);
+  /**
+   * While the stage docks (the column view, or a phone) the step writes through one docked
+   * composer instead of one per column.
+   */
+  const docked = $derived(viewPrefs.dock && !readOnly);
   /** The docked composer's slot: the one picked, else the first this person has not filled. */
   const activeSlot = $derived(
     slots.find((slot) => slot.id === chosenSlot) ??

@@ -119,8 +119,13 @@ test.describe('design review gallery', () => {
  * when the participant's writing field is on the poster and, scrolled into view, is fully inside
  * the viewport and uncovered (the end of the board is in reach, not under the console).
  *
- * Dock check (DESIGN.md The Dock Rule, phone): the writing composer looks the same on every
- * step. On each phone screen, the composer holding the participant's writing field, when it
+ * Simple view: the desktop and the tablet are checked a second time with the View sheet's
+ * Simple view turned on (`libcon.simple`), where every step is the column view. There the
+ * column-view rules apply as on a phone: the phone rule for the fold, and the dock check.
+ *
+ * Dock check (DESIGN.md The Dock Rule: the column view, or a phone): the writing composer looks
+ * the same on every step. On each phone or simple-view screen, the composer holding the
+ * participant's writing field, when it
  * sits on the board (not in a nested scroller, which keeps it in flow by design), must be at the
  * board's lower edge with the board scrolled to the top and wear the docked band. A composer
  * drawn inside the poster on one step and floating on the next fails here, even though both
@@ -132,10 +137,12 @@ const PARTICIPATE_SELECTOR =
 const WRITING_SELECTOR =
   'textarea, input:is(:not([type]), [type="text"]), [data-testid="note-input"], [data-testid="artifact-input"]';
 const FOLD_VIEWPORTS = [
-  { device: 'desktop', width: 1440, height: 900 },
-  { device: 'desktop', width: 1280, height: 800 },
-  { device: 'tablet', width: 820, height: 1180 },
-  { device: 'phone', width: 390, height: 844 },
+  { device: 'desktop', width: 1440, height: 900, simple: false },
+  { device: 'desktop', width: 1280, height: 800, simple: false },
+  { device: 'tablet', width: 820, height: 1180, simple: false },
+  { device: 'phone', width: 390, height: 844, simple: false },
+  { device: 'desktop', width: 1440, height: 900, simple: true },
+  { device: 'tablet', width: 820, height: 1180, simple: true },
 ] as const;
 
 interface DockViolation {
@@ -206,16 +213,24 @@ test.describe('fold check', () => {
     const skipped: string[] = [];
     const counts: Record<string, { checked: number; skipped: number; violations: number }> = {};
     for (const viewport of viewports) {
-      const size = `${viewport.width}×${viewport.height}`;
+      const size = `${viewport.width}×${viewport.height}${viewport.simple ? ' simple' : ''}`;
       const count = (counts[`${viewport.device} ${size}`] = {
         checked: 0,
         skipped: 0,
         violations: 0,
       });
+      // The column view goes with the phone and with Simple view: the same fold and dock rules.
+      const column = viewport.device === 'phone' || viewport.simple;
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      // The View sheet's choice lives in this origin's storage and is read before first paint.
+      await page.goto('/gallery');
+      await page.evaluate((simple) => {
+        if (simple) localStorage.setItem('libcon.simple', 'on');
+        else localStorage.removeItem('libcon.simple');
+      }, viewport.simple);
       for (const frameId of screens) {
-        const screenId = `${frameId}/participant-${viewport.device}-light`;
-        await page.goto(`/gallery/frame/${screenId}`);
+        const screenId = `${frameId}/participant-${viewport.device}-light${viewport.simple ? ' (simple view)' : ''}`;
+        await page.goto(`/gallery/frame/${frameId}/participant-${viewport.device}-light`);
         await expect(page.locator('html')).toHaveAttribute('data-gallery-ready', '', {
           timeout: 30_000,
         });
@@ -325,12 +340,12 @@ test.describe('fold check', () => {
           {
             selector: PARTICIPATE_SELECTOR,
             writing: WRITING_SELECTOR,
-            orWriting: viewport.device === 'phone',
-            inFlowWriting: viewport.device !== 'phone',
+            orWriting: column,
+            inFlowWriting: !column,
           },
         );
 
-        if (viewport.device === 'phone') {
+        if (column) {
           const dock = await page.evaluate(
             ({ writing }): DockProbe => {
               const board = document.querySelector<HTMLElement>('.stage-board');
@@ -447,7 +462,7 @@ test.describe('fold check', () => {
     ).toEqual([]);
     expect(
       dockViolations,
-      `${dockViolations.length} phone composer(s) not docked with the band:\n` +
+      `${dockViolations.length} column-view composer(s) not docked with the band:\n` +
         dockViolations
           .map((violation) => `- ${violation.screenId}: ${violation.problem}`)
           .join('\n'),

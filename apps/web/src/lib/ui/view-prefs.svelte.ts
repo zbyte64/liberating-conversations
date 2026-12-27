@@ -35,6 +35,14 @@ class ViewPrefs {
     return columnFor(this.simple, this.#narrow?.current ?? false);
   }
 
+  /**
+   * True while the writing composer docks at the board's lower edge (DESIGN.md The Dock Rule):
+   * in the column view at any width, and on a phone even when the column view is turned off.
+   */
+  get dock(): boolean {
+    return this.column || (this.#narrow?.current ?? false);
+  }
+
   setSimple(choice: SimpleChoice): void {
     this.simple = choice;
     applySimpleChoice(choice, this.#storage);

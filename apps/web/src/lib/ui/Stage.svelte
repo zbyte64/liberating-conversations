@@ -16,13 +16,14 @@
    *                    [ dock (generic step composer / facilitator controls) ]
    *                    [ rail as a dock ]
    *
-   * The Dock Rule: a composer sits where its note will land. Below 48rem the writing composer
-   * floats at the board's lower edge on every step, short board or long: a surface's own
-   * composer sticks there, the chosen note composer goes to its block's foot and sticks, and the
-   * generic step composer (`composer`) sits in the dock row under the board. From 48rem up
-   * nothing docks: every composer is in flow on the poster, beside the notes it adds to (the page
-   * renders the generic step composer inside the poster there and passes no `composer` here), and
-   * the dock row holds only the facilitator's console.
+   * The Dock Rule: a composer sits where its note will land. In the column view (the simple
+   * view, at any width) and on a phone, the writing composer floats at the board's lower edge on
+   * every step, short board or long: a surface's own composer sticks there, the chosen note
+   * composer goes to its block's foot and sticks, and below 48rem the generic step composer
+   * (`composer`) sits in the dock row under the board (from 48rem up the page renders it inside
+   * the poster, where it docks like any note composer). On a wide board view nothing docks:
+   * every composer is in flow on the poster, beside the notes it adds to, and the dock row holds
+   * only the facilitator's console.
    *
    * The narrow order is the reading order: the board comes before the writing, so the keyboard
    * follows the eye (title → board → composer). A landscape phone is too short to stack: its
@@ -115,12 +116,16 @@
   $effect(() => {
     if (boardEl === null) return;
     const board: HTMLElement = boardEl;
-    const phone = window.matchMedia('(max-width: 47.99rem)');
+    // Read here so a change of view (the column view turned on or off, a phone rotated past
+    // 48rem) re-runs the whole placement from scratch.
+    const docking = viewPrefs.dock;
     let currentPad = 0;
     let currentEndPad = 0;
     let currentConsole = 0;
-    /** The chosen note composer on a phone: at its block's foot, and docked when it must be. */
+    /** The chosen note composer while docking: at its block's foot, docked when it must be. */
     let chosenNote: HTMLElement | null = null;
+    /** The box grown so the chosen composer's foot lands on the board's lower edge. */
+    let grownBox: HTMLElement | null = null;
     const watched: Element[] = [];
     let frame = 0;
     let dockFrame = 0;
@@ -195,6 +200,7 @@
     function placeNoteComposer(element: HTMLElement): number {
       const block = element.parentElement;
       if (block === null) return 0;
+      releaseGrownBox();
       element.style.removeProperty('margin-top');
       element.removeAttribute('data-surface-dock');
       element.removeAttribute('data-docked');
@@ -225,9 +231,25 @@
           const used = parseFloat(getComputedStyle(element).marginTop) || 0;
           element.style.marginTop = `${used + gap}px`;
         }
-        const landed = element.getBoundingClientRect().bottom - boardRect.top + scrollTop;
+        const landedAt = (): number =>
+          element.getBoundingClientRect().bottom - boardRect.top + scrollTop;
+        let landed = landedAt();
+        // A sibling that takes the free space (a flex-grow column above the composer) absorbs
+        // the margin, so the composer stays put. Then the box it sits in grows by what is
+        // left instead, which pushes what follows that box (the poster's disclosures) down.
+        if (viewHeight - landed > 0.5) {
+          element.style.removeProperty('margin-top');
+          const short = viewHeight - landedAt();
+          const box = boxAncestor(element);
+          if (box !== null) {
+            box.style.minHeight = `${box.getBoundingClientRect().height + short}px`;
+            grownBox = box;
+            landed = landedAt();
+          }
+        }
         if (Math.abs(viewHeight - landed) > 4) {
           element.style.removeProperty('margin-top');
+          releaseGrownBox();
           return 0;
         }
         element.setAttribute('data-surface-dock', '');
@@ -239,7 +261,22 @@
       return Math.ceil(height);
     }
 
+    /** The nearest ancestor that draws a box (one with `display: contents` adds none). */
+    function boxAncestor(element: HTMLElement): HTMLElement | null {
+      for (let node = element.parentElement; node !== null && node !== board;) {
+        if (getComputedStyle(node).display !== 'contents') return node;
+        node = node.parentElement;
+      }
+      return null;
+    }
+
+    function releaseGrownBox(): void {
+      grownBox?.style.removeProperty('min-height');
+      grownBox = null;
+    }
+
     function clearNoteDock(element: HTMLElement): void {
+      releaseGrownBox();
       element.style.removeProperty('margin-top');
       element.removeAttribute('data-surface-foot');
       element.removeAttribute('data-surface-dock');
@@ -259,7 +296,7 @@
         return style.display !== 'none' && style.visibility !== 'hidden';
       };
       const composers = [...board.querySelectorAll<HTMLElement>('.board-composer')];
-      const chosen = phone.matches
+      const chosen = docking
         ? (composers.filter((element) => isNoteComposer(element) && shown(element)).at(-1) ??
           composers.filter(shown).at(-1) ??
           null)
@@ -362,7 +399,6 @@
     }
     mutations.observe(board, { childList: true, subtree: true, characterData: true });
     board.addEventListener('scroll', onScroll, { passive: true });
-    phone.addEventListener('change', schedule);
     watch();
     measure();
     return () => {
@@ -370,7 +406,6 @@
       resize.disconnect();
       mutations.disconnect();
       board.removeEventListener('scroll', onScroll);
-      phone.removeEventListener('change', schedule);
       cancelAnimationFrame(frame);
       cancelAnimationFrame(dockFrame);
     };
@@ -382,6 +417,7 @@
   class:has-anchor={anchor !== undefined}
   class:has-rail={rail !== undefined}
   data-column={viewPrefs.column ? 'true' : undefined}
+  data-dock={viewPrefs.dock ? '' : undefined}
   data-testid={testid}
   style={`--stage-top-h: ${topH}px; --console-h: ${consoleH}px; --dock-pad: ${dockPad}px`}
 >
@@ -507,9 +543,10 @@
     border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
     color: var(--color-base-content);
   }
-  /* On a phone the one chosen note composer takes its block's foot and, when the board is
-   * taller than the region, docks at the board scroller's lower edge; a surface's own composer
-   * docks there too. Every other note composer, and every composer from 48rem up, stays in flow.
+  /* While the stage docks (`data-dock`: the column view at any width, or a phone) the one
+   * chosen note composer takes its block's foot and, when the board is taller than the region,
+   * docks at the board scroller's lower edge; a surface's own composer docks there too. Every
+   * other note composer, and every composer on a wide board view, stays in flow.
    * A composer holding the board's lower edge paints its band (`data-docked`) on every step,
    * whether or not notes run under it, so the phone composer never looks part of the poster on
    * one step and floating on the next. The background bleeds to the board's edges as ink
@@ -533,12 +570,10 @@
     border-image-slice: 0 fill;
     border-image-outset: 2rem 100vw 0.75rem;
   }
-  @media (max-width: 47.99rem) {
-    .stage-board :global(.board-composer:not(.note-composer)) {
-      position: sticky;
-      bottom: 0;
-      z-index: 6;
-    }
+  .stage[data-dock] .stage-board :global(.board-composer:not(.note-composer)) {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
   }
   .stage-dock {
     grid-area: dock;

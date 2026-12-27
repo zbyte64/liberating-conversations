@@ -42,12 +42,10 @@
 .spec-composer {
   width: min(100%, 40rem);
 }
-/* The Dock Rule: on a phone the writing composer floats at the board's lower edge, so it follows
+/* The Dock Rule: while the stage docks (the column view, or a phone) the writing composer floats at the board's lower edge, so it follows
    the list there instead of heading it. */
-@media (max-width: 47.99rem) {
-  .spec-sieve > .spec-composer {
-    order: 1;
-  }
+.stage[data-dock] .spec-sieve > .spec-composer {
+  order: 1;
 }
 .spec-sieve.column-view .spec-composer .btn-circle {
   min-width: 2.75rem;

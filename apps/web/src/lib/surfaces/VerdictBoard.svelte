@@ -373,13 +373,11 @@
     gap: 0.75rem;
     width: min(100%, 40rem);
   }
-  /* On a phone the proposal writer's row docks at the board's lower edge (ComposerForm): its
+  /* While the stage docks (the column view, or a phone) the proposal writer's row docks at the board's lower edge (ComposerForm): its
      box would start after the proposals and hold the sticky row below the fold, so the row
      joins the board's own column instead. */
-  @media (max-width: 47.99rem) {
-    :global(.stage-board) .verdict-write {
-      display: contents;
-    }
+  :global(.stage[data-dock] .stage-board) .verdict-write {
+    display: contents;
   }
   .verdict-list {
     display: grid;

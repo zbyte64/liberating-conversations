@@ -658,4 +658,11 @@
     margin-top: auto;
     padding: 0.75rem 0.5rem 0.5rem;
   }
+  /* While the stage docks (the column view on a wide screen) the writing row must reach the
+     board's lower edge, and sticky only travels inside its first box: the section adds no box,
+     so the row is a flow item of the poster's board region, as tall as the notes it follows.
+     The stage then sets it at that region's foot and docks it (Stage.svelte). */
+  :global(.stage[data-dock] .stage-board) .poster-composer {
+    display: contents;
+  }
 </style>

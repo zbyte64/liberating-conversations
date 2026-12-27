@@ -37,10 +37,12 @@
 
   const column = $derived(viewPrefs.column);
   /**
-   * On a phone the sealed line and the dots hint share one fold (PhoneFold), and the topic
-   * composer is the surface's last child so the stage docks it at the board's lower edge.
+   * On a phone the sealed line and the dots hint share one fold (PhoneFold). While the stage
+   * docks (the column view, or a phone) the topic composer is the surface's last child so the
+   * stage docks it at the board's lower edge.
    */
   const phone = useMediaQuery('(max-width: 47.99rem)');
+  const docked = $derived(viewPrefs.dock);
   const surfaceArtifacts = $derived(view.surface?.artifacts ?? []);
 
   /** The notes artifact holding the topics this step draws. */
@@ -243,9 +245,9 @@
   const canWriteTopics = $derived(
     topicArtifactId !== undefined && votesArtifact === undefined && choice === undefined,
   );
-  /** From a tablet up the composer heads the To discuss lane, where a new topic lands. */
+  /** On a wide board view the composer heads the To discuss lane, where a new topic lands. */
   const composerLaneId = $derived(
-    canWriteTopics && !phone.current
+    canWriteTopics && !docked
       ? (columns.find((candidate) => candidate.role === 'to-discuss') ?? columns[0])?.id
       : undefined,
   );
@@ -314,8 +316,8 @@
     <TopicPoll {choice} {pollCard} {current} {pollRevealed} {sealedPoll} />
   {/if}
 
-  <!-- One composer: in the To discuss lane from a tablet up, the surface's last child on a
-       phone (a board-composer, so the stage docks it). -->
+  <!-- One composer: in the To discuss lane on a wide board view, the surface's last child while
+       the stage docks (a board-composer, so the stage docks it). -->
   {#snippet topicComposer()}
     <form
       class="board-composer note-composer topic-composer"
@@ -438,7 +440,7 @@
     </p>
   {/if}
 
-  {#if canWriteTopics && phone.current}
+  {#if canWriteTopics && docked}
     {@render topicComposer()}
   {/if}
 </section>
@@ -537,13 +539,11 @@
       grid-template-columns: 1fr;
     }
   }
-  /* On a phone the queue is one column that grows the poster and the stage board scrolls it:
+  /* While the stage docks (the column view, or a phone) the queue is one column that grows the poster and the stage board scrolls it:
      a scroller of its own would hold the topic composer (sticky bottom: 0 anchors to the
      nearest scroller), so it could never dock at the board's lower edge. */
-  @media (max-width: 47.99rem) {
-    .topic-queue {
-      height: auto;
-      overflow: visible;
-    }
+  :global(.stage[data-dock]) .topic-queue {
+    height: auto;
+    overflow: visible;
   }
 </style>

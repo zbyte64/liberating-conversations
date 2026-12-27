@@ -53,7 +53,7 @@
   class="composer-form flex flex-col gap-2"
   class:has-due={artifact.kind === 'commitment' && artifact.due === true}
 >
-  <!-- The writing row is the shared board composer, so on a phone the stage can dock it at the
+  <!-- The writing row is the shared board composer, so the stage can dock it (column view, or a phone) at the
        board's lower edge (DESIGN.md The Dock Rule); the extras stay in flow above it. -->
   <div
     class="composer-main board-composer flex flex-wrap items-end gap-2"
@@ -256,7 +256,7 @@
   :global(.stage[data-column]) .proposal-rule-field {
     min-height: 2.75rem;
   }
-  /* On a phone a surface that embeds the step composer (Impact & Effort Map's options, the
+  /* While the stage docks (the column view, or a phone) a surface that embeds the step composer (Impact & Effort Map's options, the
      consent round's proposals) lets the writing row dock: the composer's wrappers drop their
      boxes so the row is a flow item of the surface's column, which starts near the board's top
      (sticky can only travel inside that box), and it is ordered last so it closes the column.
@@ -265,19 +265,17 @@
      Composer: no field labels on screen). The wrappers lose their `composer` container, so the
      field takes its own row here directly. The dock row under the board (RoomComposerDock)
      sits outside `.stage-board` and keeps its boxes. */
-  @media (max-width: 47.99rem) {
-    :global(.stage-board .step-composer),
-    :global(.stage-board) .composer-form {
-      display: contents;
-    }
-    :global(.stage-board .step-composer > h3.label-caps) {
-      display: none;
-    }
-    :global(.stage-board) .composer-main {
-      order: 1;
-    }
-    :global(.stage-board) .composer-main .composer-field {
-      flex-basis: 100%;
-    }
+  :global(.stage[data-dock] .stage-board .step-composer),
+  :global(.stage[data-dock] .stage-board) .composer-form {
+    display: contents;
+  }
+  :global(.stage[data-dock] .stage-board .step-composer > h3.label-caps) {
+    display: none;
+  }
+  :global(.stage[data-dock] .stage-board) .composer-main {
+    order: 1;
+  }
+  :global(.stage[data-dock] .stage-board) .composer-main .composer-field {
+    flex-basis: 100%;
   }
 </style>

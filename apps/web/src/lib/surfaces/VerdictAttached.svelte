@@ -6,9 +6,9 @@
   import { Plus } from '@lucide/svelte';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import { untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
 
   import { useRoomActions } from '#lib/room-actions';
+  import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { submitOnEnter } from './interaction/keyboard';
   import VerdictAttachedCard from './VerdictAttachedCard.svelte';
   import { attachedNotesOf } from './verdict-view';
@@ -28,8 +28,8 @@
     $props();
 
   const actions = useRoomActions();
-  /** Below 48rem the step's one composer docks (the stage's phone rule). */
-  const phone = new MediaQuery('(max-width: 47.99rem)');
+  /** While the stage docks (the column view, or a phone) the step's one composer docks. */
+  const docked = $derived(viewPrefs.dock);
 
   /** Whether this person may hang another note on one proposal. */
   function canPostOn(card: ArtifactView): boolean {
@@ -68,7 +68,7 @@
   {:else}
     <!-- First in the reading order, so the step's writing field leads its reply fields; ordered
          last on screen, where it docks. -->
-    {#if phone.current && target !== undefined}
+    {#if docked && target !== undefined}
       <form
         class="board-composer note-composer attached-composer"
         data-testid="attached-form"
@@ -131,7 +131,7 @@
           {card}
           {attachedId}
           {isReactions}
-          canPost={!phone.current && canPostOn(card)}
+          canPost={!docked && canPostOn(card)}
         />
       {/each}
     </ul>

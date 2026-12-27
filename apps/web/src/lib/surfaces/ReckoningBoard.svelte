@@ -619,12 +619,10 @@
       min-height: 2.75rem;
     }
   }
-  /* The Dock Rule: on a phone the stage grows the way composer's top margin to land it on the
+  /* The Dock Rule: while the stage docks (the column view, or a phone) the stage grows the way composer's top margin to land it on the
      board's lower edge; the columns keep their content height (neither take the free space nor
      give it back) so that margin moves the composer. */
-  @media (max-width: 47.99rem) {
-    .reckoning-columns {
-      flex: none;
-    }
+  :global(.stage[data-dock]) .reckoning-columns {
+    flex: none;
   }
 </style>
