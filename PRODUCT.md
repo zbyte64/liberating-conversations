@@ -69,6 +69,9 @@ A browser-first meeting space that walks a group through [Liberating Structures]
 3. **Privacy is stated, not implied.** Every claim about what is stored or seen is literally true and verifiable in the code. The product never says "saved" when it means "on this device".
 4. **Companion first.** Design for a narrow column beside a video call before designing the wide layout.
 5. **Open and self-hostable by construction.** Nothing depends on a single instance, a license key, or a paid tier.
+6. **The room agrees its frame first.** Every session opens with the room's consent to its plan: the agenda (the LS string) and how it will decide, including any lazy-consent rule. A facilitator or agent proposes the plan, and the room adopts it. Silence counts as consent only inside a frame the room agreed to in that session, and never outside it.
+7. **Capacity before consent.** A check-in asks what people need (rest, food, time), not only how they are. When the room shows low capacity, lazy consent is suspended for the session: silence goes back to "No answer yet", and compliance from tired people is never read as agreement.
+8. **Needs become criteria.** Judgements and objections are treated as expressions of needs. A facilitator, human or agent, may privately offer the speaker a guess at the need behind their words. The need reaches the board only when the speaker confirms it as their own card. The room adopts confirmed needs as criteria before anyone proposes a solution, so conflict becomes difference the group can work with. Before a meeting, one-to-one soundings happen on the record (personal links, async steps), never as off-record pre-decisions.
 
 ## Accessibility & Inclusion
 
