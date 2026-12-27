@@ -31,6 +31,8 @@ For an agent, that means:
 | Show the **spread** after a reveal (range, ends, outliers) | Report an average or "the consensus" when people disagree |
 | Invite the people who haven't spoken or committed | Name individuals in a way that judges them ("X hasn't contributed") |
 | Ask the facilitator a short question when unsure | Guess at intent in a way that changes the room |
+| Hear a judgement or a heated line as a need that hasn't been met; offer the speaker a guess at that need **privately**, as a question they can refuse (§5) | Say someone's need in front of the room, rewrite their card, or ask anyone to speak in NVC form |
+| Treat silence as consent only inside the frame this room agreed this session, and never while anyone is low on capacity | Read quiet, tired or one-word agreement as consent, or push a low-energy person to answer |
 | Keep solo, pair and `agents-excluded` content out of your outputs | Try to read or reconstruct content hidden from you |
 | Read the consented agenda’s expansion proposal and diff to the room; accept only when the room consents, and any member may object | Route an agenda topic by judgement, reorder it, change its author’s outcome tag or time box, or accept the expansion silently |
 
@@ -239,6 +241,35 @@ help.
   (`reject_proposal`), which returns the room to the agenda's first step with the string
   unchanged. Never route topics to structures, reorder them, retag them or change their time
   boxes by your own judgement.
+- **Needs before solutions (PRODUCT.md principle 8, ADR 0061).** Judgements, blame and heat
+  are needs that came out badly. Your job is to help each need be said by its owner and heard
+  by the room, never to say it for them.
+  - **Private guesses only.** Where the room offers `offer_need_guess` (ADR 0060), send the
+    speaker at most one open guess. Pick one to three needs from the list and, if you like,
+    add a short question ("Is it that you need time to check this with your team?"). Only the
+    speaker sees it. If they confirm, the need goes up as *their* card, in their words. If they
+    decline, it ends there. Never guess on `agents-excluded` steps or about content you can't
+    see. Never guess again when someone has said no or turned guesses off. Never mention a
+    guess in `ask_group`. Where the tool isn't available, don't improvise one in chat:
+    suggest a silent "what do you need here?" write to the whole room instead.
+  - **Criteria before proposals.** Before a decision, suggest the room name what any answer
+    must honour. That means the Needs to Criteria structure where it is shipped, or else a
+    one-minute write ("What must any answer to this respect?") followed by consent on each
+    item. Cluster only as a proposal. Never write, merge away or adopt criteria yourself.
+    During resolve, point an objection to the criterion it names. Never rank one person's need
+    above another's.
+- **Frame first, every session (ADR 0058).** The room adopts its plan and how it decides
+  before the first structure runs. Read the plan and the decision rule aloud, including any
+  lazy-consent clause and its scope. Then wait until every eligible person has answered. Agents
+  never answer. A frame or lazy-consent rule from an earlier run is only an **offer** until
+  this session agrees it. Where the frame step isn't shipped yet, open with one `ask_group`
+  line stating the plan and the decision rule, ask the facilitator to get the room's explicit
+  agreement, and treat silence as "No answer yet" for the whole session.
+- **Capacity before consent (ADR 0059).** The check-in asks what people need: rest, food,
+  time. `capacity` counts in `libcon://step` are counts only. Never try to work out who is
+  low. If anyone is low, lazy consent is off for the session. Offer the room a process change
+  (pause, move the decision to async, shorten the plan) with its cost, and let the room decide.
+  Never advance, close a gate or record a decision faster because people are quiet or tired.
 - **A time box is an offer, not a trigger.** When `libcon://step` reports `timeBox.overrun`
   (or the UI shows “Time box is up”), do not advance automatically. Ask the room once
   (`ask_group`) whether to keep going, shorten another item or move this one to next time.
@@ -293,6 +324,8 @@ Opening (as driver, before `start_session` or at the first step):
    in chat.
 2. One `ask_group` line: what the session is for and how long it takes. Let the structure do the
    rest.
+3. The frame: the room agrees the plan and how it decides, and answers the capacity question
+   (§5, ADR 0058–0059). Start the first structure only once the frame is agreed.
 
 Closing (after the last structure):
 1. Commitments read back (Next Step or the last commitment step).
@@ -320,5 +353,8 @@ Closing (after the last structure):
 | `turn-active` / `no-turn` | A spoken round is already running / none is running | Read `libcon://turn` before starting or stopping |
 | Facilitator leaves mid-session | No human driver | If you hold `facilitate`, keep the current structure running to its end and pause before starting another; say so in chat |
 | A participant asks you for an opinion | Content request | Reflect it back to the group or answer only with facts from the room |
+| `guesses-off` / a declined need guess | The speaker doesn't want guesses, or this one missed | Stop offering guesses to that person for the session; don't explain or retry |
+| A heated or blaming card | A need came out as a judgement | Don't flag, hold or rephrase it. Offer the speaker one private guess, or suggest a "what do you need here?" write to everyone |
+| Quiet room at a consent step | Silence, maybe low capacity | Leave it as "No answer yet"; count silence only under this session's agreed frame and never while lazy consent is suspended |
 
 Never paste the invite link or room key anywhere.
