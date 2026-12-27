@@ -487,6 +487,17 @@
     await scrollToPin(pin);
   }
 
+  function clearFeedback(): void {
+    const count = allPins.length;
+    if (count === 0 && reviewNotes === '') return;
+    if (!window.confirm(`Delete all ${count} pin${count === 1 ? '' : 's'} and the review notes?`))
+      return;
+    commitPins({});
+    updateNotes('');
+    draft = null;
+    status = `Cleared ${count} pin${count === 1 ? '' : 's'} and the review notes.`;
+  }
+
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function copyScreenId(screenId: string): Promise<void> {
@@ -586,6 +597,15 @@
         />
         Pin mode
       </label>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs text-error"
+        onclick={clearFeedback}
+        disabled={allPins.length === 0 && reviewNotes === ''}
+        data-testid="clear-feedback"
+      >
+        Clear all
+      </button>
       <button type="button" class="btn btn-xs" onclick={copyMarkdown} data-testid="copy-markdown">
         Copy markdown
       </button>

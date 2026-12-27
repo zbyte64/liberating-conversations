@@ -252,6 +252,16 @@
         liberatingstructures.com
       </a>.
     </p>
+    <p>
+      Source on
+      <a
+        class="underline underline-offset-4"
+        href="https://github.com/zbyte64/liberating-conversations"
+        data-testid="github-link"
+      >
+        GitHub
+      </a>.
+    </p>
     <p>This instance: <code data-testid="origin-value">{data.publicOrigin}</code></p>
   </footer>
 </main>
