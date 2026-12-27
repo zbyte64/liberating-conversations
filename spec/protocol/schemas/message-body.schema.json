@@ -1489,6 +1489,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "relayFor": {
+              "type": "string"
             }
           },
           "required": [
@@ -1516,6 +1519,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "relayFor": {
+              "type": "string"
             }
           },
           "required": [
@@ -1577,6 +1583,9 @@
                   "type": "null"
                 }
               ]
+            },
+            "relayFor": {
+              "type": "string"
             }
           },
           "required": [

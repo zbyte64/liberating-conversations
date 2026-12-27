@@ -349,7 +349,7 @@ export function validateCommand(
           ? command.artifactId
           : undefined;
     const openNode = state.cohorts !== null ? openNodeOf(state.cohorts, target.peer) : undefined;
-    // Consent to the process (a process change, an agenda expansion) is not the step's content,
+    // Consent to the process (a process change, an expansion of the string) is not the step's content,
     // and agents already read those answers by name, so an excluded step does not stop it
     // (ADR 0062); content-bearing relays still stop at an excluded step (ADR 0037).
     const step =
