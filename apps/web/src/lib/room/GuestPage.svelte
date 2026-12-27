@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ScoreValue, GuestView } from '@libcon/engine';
+  import { Check } from '@lucide/svelte';
 
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
@@ -153,16 +154,11 @@
                   data-note={card.noteId}
                 >
                   <p class="note-text">{card.text}</p>
-                  <div
-                    class="flex flex-wrap gap-2"
-                    role="group"
-                    aria-label={`Choose for ${card.text}`}
-                  >
+                  <div class="note-strip" role="group" aria-label={`Choose for ${card.text}`}>
                     {#each choiceView.options as option (option.id)}
                       <button
                         type="button"
-                        class="btn btn-sm"
-                        class:btn-primary={card.mine === option.id}
+                        class="note-choice"
                         aria-pressed={card.mine === option.id}
                         disabled={!canWrite}
                         data-testid="guest-choice-option"
@@ -174,6 +170,7 @@
                             card.mine === option.id ? null : option.id,
                           )}
                       >
+                        <Check size={14} aria-hidden="true" />
                         {option.label}
                       </button>
                     {/each}
@@ -205,13 +202,12 @@
                     onDelete={() => deleteNote(card.noteId)}
                   />
                   {#if canWrite}
-                    <footer class="note-foot">
-                      <NoteTear
-                        note={card.noteId}
-                        testId="guest-note-delete"
-                        onTear={() => deleteNote(card.noteId)}
-                      />
-                    </footer>
+                    <footer class="note-foot"></footer>
+                    <NoteTear
+                      note={card.noteId}
+                      testId="guest-note-delete"
+                      onTear={() => deleteNote(card.noteId)}
+                    />
                   {/if}
                 </li>
               {/each}

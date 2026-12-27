@@ -99,7 +99,7 @@
     readonly cardExtras?: Snippet<[BoardCard]>;
     /** What hangs on a card under its text (Ecocycle's first steps). */
     readonly cardAttachments?: Snippet<[BoardCard]>;
-    /** Step-specific widgets shown in a strip directly under the note face (never inside it). */
+    /** Step-specific answer controls, shown inside the card face as its `.note-strip`. */
     readonly cardStrip?: Snippet<[BoardCard]>;
     /** A diagram drawn under the cards: the board becomes a fixed template. */
     readonly backdrop?: Snippet;
@@ -631,15 +631,20 @@
         ? `min(${place.y * 100}%, calc(100% - var(--placed-card-min-height, 0px)))`
         : undefined}
     >
-      {@render noteCard(card, false, positioned, positioned)}
-      <div class="note-strip">{@render cardStrip(card)}</div>
+      {@render noteCard(card, false, positioned, positioned, true)}
     </div>
   {:else}
     {@render noteCard(card, false, positioned)}
   {/if}
 {/snippet}
 
-{#snippet noteCard(card: BoardCard, isReply: boolean, placed: boolean, zeroPlace = false)}
+{#snippet noteCard(
+  card: BoardCard,
+  isReply: boolean,
+  placed: boolean,
+  zeroPlace = false,
+  withStrip = false,
+)}
   {@const index = isReply ? 0 : (indexOf.get(card.noteId) ?? 0)}
   {@const mine = card.owner === ownPeerId && !readOnly}
   <NoteCard
@@ -664,6 +669,7 @@
     {dotsLeft}
     {cardExtras}
     {cardAttachments}
+    cardStrip={withStrip ? cardStrip : undefined}
     provenance={provenanceOf(card)}
     {forPointer}
     consumeDragClick={noteDrag.consumeDragClick}

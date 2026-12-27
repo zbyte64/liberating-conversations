@@ -180,7 +180,7 @@
     />
   {:else if consentChoices.length === 0}
     {#if proposalCards.length > 0}
-      <ul class="verdict-list" data-testid="proposal-cards">
+      <ul class="verdict-list note-grid" data-testid="proposal-cards">
         {#each proposalCards as card (card.noteId)}
           {@const cardSymbols = symbolsOf(card.text)}
           {@const topicMeta = topicMetaOf(card)}
@@ -225,37 +225,37 @@
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </footer>
+              <div class="note-strip">
+                {#if topicMeta !== undefined}
+                  <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
+                {/if}
+                {#if card.driver !== undefined}
+                  <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+                {/if}
+                {#if card.review !== undefined || card.rule === 'lazy-consent'}
+                  <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+                    {#if card.review !== undefined}
+                      <span class="note-meta" data-testid="proposal-review-line">
+                        review {card.review}
+                      </span>
+                    {/if}
+                    {#if card.rule === 'lazy-consent'}
+                      <span class="note-meta" data-testid="proposal-rule-line">
+                        lazy-consent rule
+                      </span>
+                    {/if}
+                  </p>
+                {/if}
+                {#if canEditOwnCard(card, ownPeerId)}
+                  <OwnCardEditor
+                    bind:this={ownEditors[card.noteId ?? '']}
+                    artifact={card}
+                    {card}
+                    showMeta={false}
+                  />
+                {/if}
+              </div>
             </article>
-            <div class="note-strip">
-              {#if topicMeta !== undefined}
-                <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
-              {/if}
-              {#if card.driver !== undefined}
-                <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
-              {/if}
-              {#if card.review !== undefined || card.rule === 'lazy-consent'}
-                <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
-                  {#if card.review !== undefined}
-                    <span class="note-meta" data-testid="proposal-review-line">
-                      review {card.review}
-                    </span>
-                  {/if}
-                  {#if card.rule === 'lazy-consent'}
-                    <span class="note-meta" data-testid="proposal-rule-line">
-                      lazy-consent rule
-                    </span>
-                  {/if}
-                </p>
-              {/if}
-              {#if canEditOwnCard(card, ownPeerId)}
-                <OwnCardEditor
-                  bind:this={ownEditors[card.noteId ?? '']}
-                  artifact={card}
-                  {card}
-                  showMeta={false}
-                />
-              {/if}
-            </div>
           </li>
         {/each}
       </ul>
@@ -355,7 +355,7 @@
             No proposals to decide yet.
           </p>
         {:else}
-          <ul class="verdict-list consent-list">
+          <ul class="verdict-list note-grid consent-list">
             {#each model.cards as card (card.noteId)}
               <VerdictProposalCard {view} {ownPeerId} {choice} {card} {strategyChoice} />
             {/each}
@@ -387,19 +387,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  /* A consent card sets its verdict strip beside its face on a wide board (VerdictProposalCard),
-     so each column holds a face and a strip. */
-  @media (width >= 64rem) {
-    .verdict-board:not(.column-view) .consent-list {
-      grid-template-columns: repeat(
-        auto-fill,
-        minmax(min(100%, calc(var(--note-w) * 2 + 1.25rem)), 1fr)
-      );
-    }
-  }
-  .verdict-board.column-view .verdict-list {
-    grid-template-columns: minmax(0, 1fr);
   }
   .verdict-card {
     display: flex;

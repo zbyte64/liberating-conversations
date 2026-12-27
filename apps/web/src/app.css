@@ -371,6 +371,7 @@
    * fill and text selection. */
   :is(
     .sticky-note,
+    .note-face:not(.neutral),
     .spec-card,
     .reckoning-slip,
     .chain-card,
@@ -384,6 +385,7 @@
   }
   :is(
     .sticky-note,
+    .note-face:not(.neutral),
     .spec-card,
     .reckoning-slip,
     .chain-card,
@@ -394,6 +396,7 @@
   )::selection,
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -420,6 +423,7 @@
    * rule covers every surface's card. */
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -443,6 +447,7 @@
 
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -464,6 +469,7 @@
   /* Chosen and primary controls fill with ink: the same inverted pill as the card's tags. */
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -486,6 +492,7 @@
 
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -509,6 +516,7 @@
 
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -525,6 +533,7 @@
   /* Focus inside a card rings in the card's ink; the page theme's ring would vanish on pastel. */
   :is(
       .sticky-note,
+      .note-face:not(.neutral),
       .spec-card,
       .reckoning-slip,
       .chain-card,
@@ -563,3 +572,4 @@
 @import './styles/surfaces-sieve.css' layer(components);
 @import './styles/categories.css' layer(components);
 @import './styles/iconography.css' layer(components);
+@import './styles/columns.css';

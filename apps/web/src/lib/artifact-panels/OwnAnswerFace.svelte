@@ -197,23 +197,23 @@
       <NoteReactions target={noteTarget(card.noteId)} about={ownerName} />
     {/if}
   </footer>
+  <div class="note-strip own-answer-status" data-testid="step-audience" bind:this={statusEl}>
+    {#if writing}
+      <EmojiPicker
+        target={() => fieldEl}
+        onInput={(value) => {
+          draft = value;
+        }}
+      />
+    {/if}
+    {#if saved}
+      <span data-testid="answer-saved">Saved.</span>
+    {:else if card !== undefined}
+      <span>Enter saves the change.</span>
+    {/if}
+    <AudienceTag audience={audience.audience} label={audience.label} plain />
+  </div>
 </article>
-<div class="own-answer-status" data-testid="step-audience" bind:this={statusEl}>
-  {#if writing}
-    <EmojiPicker
-      target={() => fieldEl}
-      onInput={(value) => {
-        draft = value;
-      }}
-    />
-  {/if}
-  {#if saved}
-    <span data-testid="answer-saved">Saved.</span>
-  {:else if card !== undefined}
-    <span>Enter saves the change.</span>
-  {/if}
-  <AudienceTag audience={audience.audience} label={audience.label} plain />
-</div>
 
 <style>
   .own-answer:focus-within {
@@ -272,12 +272,11 @@
     cursor: text;
   }
   .own-answer-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem 0.5rem;
     min-width: 0;
-    font-size: 0.875rem;
-    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+  }
+  /* The audience line is card data now, so it reads in the card's ink rather than the page's. */
+  .own-answer-status :global(.audience-tag.plain) {
+    color: inherit;
+    font-size: inherit;
   }
 </style>

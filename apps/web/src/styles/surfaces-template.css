@@ -127,8 +127,8 @@
     > .note-author {
     flex: 1 0 100% !important;
   }
-  /* The strip's widgets share rows under the face, so a card on the diagram stays short. */
-  .template-frame .note-board.diagram .note-unit.placed > .note-strip {
+  /* The strip's widgets share rows inside the card, so a card on the diagram stays short. */
+  .template-frame .note-board.diagram .note-unit.placed .note-strip {
     flex-flow: row wrap;
     align-items: center;
   }
@@ -851,15 +851,20 @@
 .column-view :is(.btn, select, input[type='range']) {
   min-height: 2.75rem;
 }
+/* The column view lays a template's zones side by side on a wide board and stacks them on a
+   phone; the stage scrolls the board as one region so the writing composer below can dock at
+   its lower edge. */
+.template-surface.column-view {
+  height: auto;
+  min-height: 0;
+}
 .template-column {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   gap: 1.25rem;
   width: 100%;
   min-height: 0;
   padding: 0.5rem 1rem 1rem;
-  overflow: auto;
 }
 .template-column .note-board {
   width: 100%;

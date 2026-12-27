@@ -83,114 +83,114 @@
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
     </footer>
+    <div class="note-strip">
+      {#if topicMeta !== undefined}
+        <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
+      {/if}
+      {#if card.driver !== undefined}
+        <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+      {/if}
+      {#if card.review !== undefined || card.rule === 'lazy-consent'}
+        <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+          {#if card.review !== undefined}
+            <span class="note-meta" data-testid="proposal-review-line">review {card.review}</span>
+          {/if}
+          {#if card.rule === 'lazy-consent'}
+            <span class="note-meta" data-testid="proposal-rule-line">lazy-consent rule</span>
+          {/if}
+        </p>
+      {/if}
+
+      {#if canPost && column}
+        {@render attachForm()}
+      {/if}
+
+      {#if notes.length > 0}
+        <ul class="flex flex-col gap-2" data-testid="attached-notes">
+          {#each notes as entry (entry.note.noteId)}
+            {@const noteSymbols = symbolsOf(entry.note.text)}
+            <li
+              class="attached-note note-face"
+              data-testid="attached-note"
+              data-note={entry.note.noteId}
+              data-note-id={entry.note.noteId}
+              style:background={inkOfCard(entry.note, view.roster)}
+              style:--tilt="{tiltOf(entry.note.noteId ?? '')}deg"
+            >
+              <p class="note-text">
+                {#if noteSymbols}
+                  <span class="note-symbol" aria-hidden="true">{noteSymbols.join(' ')}</span>
+                  <span class="sr-only">{entry.note.text}</span>
+                {:else}
+                  {entry.note.text}
+                {/if}
+              </p>
+              <footer class="note-foot">
+                <span class="note-author">{entry.note.ownerName}</span>
+                {#if entry.note.held}
+                  <AudienceTag audience="you" />
+                {/if}
+              </footer>
+              {#if !isReactions}
+                <ul class="flex flex-col gap-1 pl-3" data-testid="question-replies">
+                  {#each entry.replies as reply (reply.noteId)}
+                    {@const replySymbols = symbolsOf(reply.text)}
+                    <li
+                      class="attached-reply note-face"
+                      data-testid="question-reply"
+                      data-note={reply.noteId}
+                      data-note-id={reply.noteId}
+                      style:background={inkOfCard(reply, view.roster)}
+                    >
+                      <p class="note-text">
+                        {#if replySymbols}
+                          <span class="note-symbol" aria-hidden="true">
+                            {replySymbols.join(' ')}
+                          </span>
+                          <span class="sr-only">{reply.text}</span>
+                        {:else}
+                          {reply.text}
+                        {/if}
+                      </p>
+                      <footer class="note-foot">
+                        <span class="note-author">{reply.ownerName}</span>
+                      </footer>
+                    </li>
+                  {/each}
+                </ul>
+                <form
+                  class="flex items-end gap-2"
+                  data-testid="reply-form"
+                  data-note={entry.note.noteId}
+                  onsubmit={(event) => addReply(event, entry.note.noteId ?? '')}
+                >
+                  <label class="min-w-0 flex-1">
+                    <span class="sr-only">Answer {entry.note.text}</span>
+                    <input
+                      type="text"
+                      class="input input-sm w-full"
+                      placeholder="Answer the question…"
+                      maxlength="2000"
+                      data-testid="reply-input"
+                      data-note-composer={attachedId}
+                      bind:value={replyDrafts[entry.note.noteId ?? '']}
+                    />
+                  </label>
+                  <button type="submit" class="btn btn-primary btn-sm" data-testid="reply-save">
+                    Reply
+                  </button>
+                </form>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if canPost && !column}
+        {@render attachForm()}
+      {/if}
+    </div>
   </article>
-  <div class="note-strip">
-    {#if topicMeta !== undefined}
-      <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
-    {/if}
-    {#if card.driver !== undefined}
-      <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
-    {/if}
-    {#if card.review !== undefined || card.rule === 'lazy-consent'}
-      <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
-        {#if card.review !== undefined}
-          <span class="note-meta" data-testid="proposal-review-line">review {card.review}</span>
-        {/if}
-        {#if card.rule === 'lazy-consent'}
-          <span class="note-meta" data-testid="proposal-rule-line">lazy-consent rule</span>
-        {/if}
-      </p>
-    {/if}
-
-    {#if canPost && column}
-      {@render attachForm()}
-    {/if}
-
-    {#if notes.length > 0}
-      <ul class="flex flex-col gap-2" data-testid="attached-notes">
-        {#each notes as entry (entry.note.noteId)}
-          {@const noteSymbols = symbolsOf(entry.note.text)}
-          <li
-            class="attached-note note-face"
-            data-testid="attached-note"
-            data-note={entry.note.noteId}
-            data-note-id={entry.note.noteId}
-            style:background={inkOfCard(entry.note, view.roster)}
-            style:--tilt="{tiltOf(entry.note.noteId ?? '')}deg"
-          >
-            <p class="note-text">
-              {#if noteSymbols}
-                <span class="note-symbol" aria-hidden="true">{noteSymbols.join(' ')}</span>
-                <span class="sr-only">{entry.note.text}</span>
-              {:else}
-                {entry.note.text}
-              {/if}
-            </p>
-            <footer class="note-foot">
-              <span class="note-author">{entry.note.ownerName}</span>
-              {#if entry.note.held}
-                <AudienceTag audience="you" />
-              {/if}
-            </footer>
-            {#if !isReactions}
-              <ul class="flex flex-col gap-1 pl-3" data-testid="question-replies">
-                {#each entry.replies as reply (reply.noteId)}
-                  {@const replySymbols = symbolsOf(reply.text)}
-                  <li
-                    class="attached-reply note-face"
-                    data-testid="question-reply"
-                    data-note={reply.noteId}
-                    data-note-id={reply.noteId}
-                    style:background={inkOfCard(reply, view.roster)}
-                  >
-                    <p class="note-text">
-                      {#if replySymbols}
-                        <span class="note-symbol" aria-hidden="true">
-                          {replySymbols.join(' ')}
-                        </span>
-                        <span class="sr-only">{reply.text}</span>
-                      {:else}
-                        {reply.text}
-                      {/if}
-                    </p>
-                    <footer class="note-foot">
-                      <span class="note-author">{reply.ownerName}</span>
-                    </footer>
-                  </li>
-                {/each}
-              </ul>
-              <form
-                class="flex items-end gap-2"
-                data-testid="reply-form"
-                data-note={entry.note.noteId}
-                onsubmit={(event) => addReply(event, entry.note.noteId ?? '')}
-              >
-                <label class="min-w-0 flex-1">
-                  <span class="sr-only">Answer {entry.note.text}</span>
-                  <input
-                    type="text"
-                    class="input input-sm w-full"
-                    placeholder="Answer the question…"
-                    maxlength="2000"
-                    data-testid="reply-input"
-                    data-note-composer={attachedId}
-                    bind:value={replyDrafts[entry.note.noteId ?? '']}
-                  />
-                </label>
-                <button type="submit" class="btn btn-primary btn-sm" data-testid="reply-save">
-                  Reply
-                </button>
-              </form>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if canPost && !column}
-      {@render attachForm()}
-    {/if}
-  </div>
 </li>
 
 {#snippet attachForm()}

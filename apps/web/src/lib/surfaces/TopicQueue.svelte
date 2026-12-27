@@ -23,6 +23,8 @@
     topicLaneOf,
     topicQueue,
     topicRoundOf,
+    topicShownColumns,
+    topicStructureHasRounds,
     topicVotesFromDots,
     topicVotesFromRungs,
     topicsInColumn,
@@ -177,6 +179,22 @@
     }
     return entries;
   });
+  /** True when a topic-queue step in this structure runs a discussion round (a poll). */
+  const roundsInStructure = $derived(
+    topicStructureHasRounds(view.stringPlan.structures, view.structureId),
+  );
+  /**
+   * The lanes this step draws: all of them when the structure runs rounds (they fill as the
+   * session goes), else only the lanes that can hold a card — a lane the structure never fills
+   * is not shown.
+   */
+  const shownColumns = $derived(
+    topicShownColumns(
+      columns,
+      (columnId) => (laneEntries.get(columnId)?.length ?? 0) > 0,
+      roundsInStructure || discussion,
+    ),
+  );
   /** The board's bottom margin below the lowest lane, as a fraction of its natural height. */
   const laneMarginBottom = $derived.by(() => {
     let bottom = 0;
@@ -213,7 +231,7 @@
     };
   }
   const occupiedZones = $derived(
-    columns
+    shownColumns
       .filter((column) => (laneEntries.get(column.id)?.length ?? 0) > 0)
       .map((column) => column.id),
   );
@@ -225,7 +243,7 @@
   const activeLaneId = $derived(
     current === undefined
       ? undefined
-      : columns.find((column) => column.id === topicLaneOf(current, columns))?.id,
+      : shownColumns.find((column) => column.id === topicLaneOf(current, columns))?.id,
   );
   const pollCard = $derived(
     choice === undefined || queue.currentNoteId === undefined
@@ -248,7 +266,7 @@
   /** On a wide board view the composer heads the To discuss lane, where a new topic lands. */
   const composerLaneId = $derived(
     canWriteTopics && !docked
-      ? (columns.find((candidate) => candidate.role === 'to-discuss') ?? columns[0])?.id
+      ? (shownColumns.find((candidate) => candidate.role === 'to-discuss') ?? shownColumns[0])?.id
       : undefined,
   );
   const canVote = $derived(votesId !== undefined && votesArtifact !== undefined);
@@ -378,7 +396,7 @@
         onready={boardReady}
         ground="--color-base-200"
       >
-        {#each columns as column (column.id)}
+        {#each shownColumns as column (column.id)}
           {@const bounds = laneBounds.get(column.id)}
           {#if bounds !== undefined}
             <TopicLane
@@ -407,8 +425,8 @@
       </SvgBoard>
     </div>
   {:else}
-    <div class="topic-grid" style:--topic-cols={columns.length}>
-      {#each columns as column (column.id)}
+    <div class="topic-grid zone-columns" style:--topic-cols={shownColumns.length}>
+      {#each shownColumns as column (column.id)}
         <TopicLane
           {view}
           {ownPeerId}
@@ -509,8 +527,15 @@
     gap: 0.75rem;
     align-items: start;
   }
+  /* In the column view the lanes stay side by side as columns (Columns Rule): up to three
+     across a desktop board, one on a phone. Restated here because a component's unlayered rule
+     for .topic-grid would beat the layered core .zone-columns rule. */
   .topic-queue.column-view .topic-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    gap: 0.75rem 1.25rem;
   }
   .topic-done,
   .topic-empty {

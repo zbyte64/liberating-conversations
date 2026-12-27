@@ -130,10 +130,13 @@ Rules:
 - The Category Rule. A category hue belongs to a structure and its prompts; its name is written once on a page.
 - The Glyph Rule. A glyph's colour is its meaning: its category, or its Fitzgerald word class.
 - The Paper Rule. A card casts a paper shadow and nothing else casts shadow.
-- The Note Size Rule. A post-it is one size everywhere (`--note-w` by `--note-min-h`; `--note-col-w` by `--note-col-min-h` in the column view): on every step, round, wall, tray and summary, the same note keeps the same shape; only a card placed on a diagram scales with it.
-- The Face Rule. Everything that belongs to a note is on the note: the face holds its text, author line, provenance ("From 1") and the per-note icons. Step widgets (consent, scores, sliders, tags, pickers) sit in a strip under the face, never inside it, and one hairline frames the face and its strip together, so nothing the note owns floats loose beside it.
+- The Note Size Rule. A post-it is one size everywhere (`--note-w` by `--note-min-h`; `--note-col-w` by `--note-col-min-h` in the column view): on every step, round, wall, tray and summary, the same note keeps the same width and its face (text and foot) the same shape; an answer row only adds to the card's height, inside it; only a card placed on a diagram scales with it.
+- The Face Rule. Everything that belongs to a note or asks something of it is inside the card, on its paper: its text, author line, provenance ("From 1"), the per-note glyphs in the foot, and, under one hairline at the card's foot, the answer row with what this step asks of the card (consent, done or drop, join, share flags, an outcome and time box, scores, review dates, Move to…). Nothing hangs under the card or beside it.
+- The Corner Rule. A card's × (Set aside) sits in its top right corner, inside the card, on every card and every surface: never in the foot beside the reactions, never under or beside the card.
+- The Answer Rule. A step's answer on a card looks and acts like the dot and the reactions: pills in the note's dark ink with a glyph and a short word, filled with ink when chosen. A pill keeps its width when it toggles, so the row never reflows.
+- The Columns Rule. On a desktop board no list of notes is one card per row: cards sit several to a row, in the column view too (one `--note-col-w` width). A surface with sibling boards (lanes, slots, side boards, categories) shows them side by side as columns, up to three across a desktop board, each holding its own cards, and stacks them only on a phone; never one long board of stacked zones beside empty width.
 - The Reply Rule. A person answers other people's notes, never their own: Reply (and any answer a step asks for on a card, such as an offer of help) shows only on someone else's note, and an answer is a sticky in the reply stack under that note, never a bespoke thread.
-- The Dock Rule. A composer sits where its note will land. In the column view (Simple view, at any width) and on a phone, the writing composer floats at the board's lower edge on every step, short board or long, and looks the same on every step: a floating bar with its band, whether or not notes run under it, never drawn inside the poster on one step and floating on the next. On a wide board view nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).
+- The Dock Rule. A composer sits where its note will land. In the column view (Simple view, at any width) and on a phone, the writing composer floats at the board's lower edge on every step, short board or long, and looks the same on every step: a floating bar with its band, whether or not notes run under it, never drawn inside the poster on one step and floating on the next. When its notes can land in more than one place (categories, zones), the docked bar carries a picker of where the note goes. On a wide board view nothing docks: every composer is in flow on the poster inside the group it adds to, right after its cards (at the top of the column a new card joins), never at the poster's foot under other panels.
 - The Keep Rule. A person's notes stay in view for the whole structure: a step that does not show them lists them read-only under "Your notes".
 Elevation:
 - Paper: --shadow-paper
@@ -152,8 +155,11 @@ Don't:
 - Don't write the same glyph's name twice on a page, or repeat a category's name under a heading that already says it.
 - Don't use a primary-colour scheme, cartoon art or exclamation marks to look "friendly": the people this serves are adults.
 - Don't use emoji as interface icons; emoji are what people write (symbol cards).
-- Don't put a step widget inside a note's face, or leave a text button without a visible boundary.
-- Don't hang a note's data (provenance, tags, counts) outside its card, or let a widget strip float apart from its face.
+- Don't hang a step widget, a note's data (provenance, tags, counts, due dates) or its × under or beside the card: they sit inside it. Don't leave a text button without a visible boundary.
+- Don't put the × in a card's foot or on the reactions' line; it is the top right corner.
+- Don't lay a desktop board's notes one per row, or stack a surface's sibling boards into one long board on a desktop.
+- Don't name a level by a colour (Red, Amber, Green) without showing that colour: the level carries its colour (the status hues) beside its glyph and word.
+- Don't show a lane nobody can fill on this step without one sentence saying how a card gets there.
 - Don't draw a frame inside a frame: a column, lane or zone is one frame that grows with its notes, and no card ever covers its title.
 - Don't show a column the structure never fills: a lane that names a state (Discussing, Discussed) holds the cards in that state as the session runs.
 - Don't let one glyph stand for two things on a page: each scoring criterion, zone or option kind gets its own glyph.

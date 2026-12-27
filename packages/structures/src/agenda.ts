@@ -29,11 +29,10 @@ const MINUTE = 60_000;
 
 type ArtifactInput = NonNullable<StepInput['artifacts']>[number];
 
-/** The three lanes an agenda topic moves through, as zones on the topics artifact. */
+/** Agenda topics wait in one queue lane until the meeting takes them up; the agenda never
+ * runs discussion rounds, so it declares no Discussing or Discussed lanes. */
 const TOPIC_ZONES: Zone[] = [
   { id: 'to-discuss', label: 'To discuss', prompt: 'Agenda topics waiting their turn.' },
-  { id: 'discussing', label: 'Discussing', prompt: 'The topic on the table now.' },
-  { id: 'discussed', label: 'Discussed', prompt: 'Topics the meeting has finished with.' },
 ];
 
 const topics = (): ArtifactInput => ({
@@ -107,8 +106,8 @@ export const agenda: StructureInput = {
   boards: [
     {
       id: 'agenda-lanes',
-      title: 'Agenda topics: to discuss, discussing and discussed',
-      svg: queueBoard({ columns: ['to-discuss', 'discussing', 'discussed'] }),
+      title: 'Agenda topics: to discuss',
+      svg: queueBoard({ columns: ['to-discuss'] }),
     },
   ],
   expands: {

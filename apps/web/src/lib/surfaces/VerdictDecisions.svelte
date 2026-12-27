@@ -40,7 +40,7 @@
     {#if proposalCards.length === 0}
       <p class="text-base-content/70">No proposals were written in this round.</p>
     {:else}
-      <ul class="verdict-list" class:column>
+      <ul class="verdict-list note-grid" class:column>
         {#each proposalCards as card (card.noteId)}
           {@const decisionSymbols = symbolsOf(card.text)}
           {@const decision = view.artifacts.find(
@@ -75,41 +75,41 @@
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </footer>
+              <div class="note-strip">
+                {#if topicMeta !== undefined}
+                  <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
+                {/if}
+                {#if card.driver !== undefined}
+                  <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
+                {/if}
+                {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
+                  <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+                    {#if isResolveStep && card.version !== undefined && card.version > 1}
+                      <span class="note-meta">version {card.version}</span>
+                    {/if}
+                    {#if card.review !== undefined}
+                      <span class="note-meta" data-testid="decision-review">
+                        review {card.review}
+                      </span>
+                    {/if}
+                    {#if card.rule === 'lazy-consent'}
+                      <span class="note-meta" data-testid="decision-rule">lazy-consent rule</span>
+                    {/if}
+                  </p>
+                {/if}
+                {#if decision === undefined}
+                  <p class="verdict-outcome" data-testid="decision-unrecorded">
+                    <strong>Not recorded</strong>
+                    <span class="opacity-75"> · the proposal did not reach consent.</span>
+                  </p>
+                {:else}
+                  <p class="verdict-outcome" data-testid="decision-recorded">
+                    <strong>Recorded</strong>
+                    <span class="opacity-75"> · agreed by consent.</span>
+                  </p>
+                {/if}
+              </div>
             </article>
-            <div class="note-strip">
-              {#if topicMeta !== undefined}
-                <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
-              {/if}
-              {#if card.driver !== undefined}
-                <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
-              {/if}
-              {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
-                <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
-                  {#if isResolveStep && card.version !== undefined && card.version > 1}
-                    <span class="note-meta">version {card.version}</span>
-                  {/if}
-                  {#if card.review !== undefined}
-                    <span class="note-meta" data-testid="decision-review">
-                      review {card.review}
-                    </span>
-                  {/if}
-                  {#if card.rule === 'lazy-consent'}
-                    <span class="note-meta" data-testid="decision-rule">lazy-consent rule</span>
-                  {/if}
-                </p>
-              {/if}
-              {#if decision === undefined}
-                <p class="verdict-outcome" data-testid="decision-unrecorded">
-                  <strong>Not recorded</strong>
-                  <span class="opacity-75"> · the proposal did not reach consent.</span>
-                </p>
-              {:else}
-                <p class="verdict-outcome" data-testid="decision-recorded">
-                  <strong>Recorded</strong>
-                  <span class="opacity-75"> · agreed by consent.</span>
-                </p>
-              {/if}
-            </div>
           </li>
         {/each}
       </ul>
@@ -126,9 +126,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .verdict-list.column {
-    grid-template-columns: minmax(0, 1fr);
   }
   .verdict-card {
     display: flex;

@@ -7,13 +7,16 @@ import {
   rankTopics,
   topicColumns,
   topicLaneEntries,
+  topicLaneGuide,
   topicLaneOf,
   topicMetaLine,
   topicOutcomeLabel,
   topicOutcomeOf,
   topicQueue,
   topicRoundOf,
+  topicShownColumns,
   topicStatusAt,
+  topicStructureHasRounds,
   topicTimeBoxEdit,
   topicVotesFromDots,
   topicVotesFromRungs,
@@ -342,6 +345,83 @@ describe('topic lane grouping', () => {
       'b',
       'a',
     ]);
+  });
+
+  it('reads whether a structure runs a topic-queue discussion round from its steps', () => {
+    const leanCoffee = {
+      id: 'lean-coffee',
+      steps: [
+        {
+          artifacts: [{ id: 'topics', kind: 'notes' }],
+          surface: { component: 'topic-queue', artifacts: ['topics'] },
+        },
+        {
+          artifacts: [
+            { id: 'topics', kind: 'notes' },
+            { id: 'poll', kind: 'choice' },
+          ],
+          surface: { component: 'topic-queue', artifacts: ['topics', 'poll'] },
+        },
+      ],
+    };
+    const agenda = {
+      id: 'agenda',
+      steps: [
+        {
+          artifacts: [{ id: 'topics', kind: 'notes' }],
+          surface: { component: 'topic-queue', artifacts: ['topics'] },
+        },
+        {
+          artifacts: [
+            { id: 'topics', kind: 'notes' },
+            { id: 'verdict', kind: 'choice' },
+          ],
+          surface: { component: 'verdict-board', artifacts: ['topics', 'verdict'] },
+        },
+      ],
+    };
+    expect(topicStructureHasRounds([leanCoffee, agenda], 'lean-coffee')).toBe(true);
+    expect(topicStructureHasRounds([leanCoffee, agenda], 'agenda')).toBe(false);
+    expect(topicStructureHasRounds([leanCoffee, agenda], 'missing')).toBe(false);
+  });
+
+  it('shows only fillable lanes when the structure never runs rounds, and all once it does', () => {
+    const columns = topicColumns(undefined);
+    const occupied: Record<string, readonly string[]> = {
+      'to-discuss': ['a', 'b'],
+      discussing: [],
+      discussed: [],
+    };
+    expect(
+      topicShownColumns(columns, (id) => (occupied[id]?.length ?? 0) > 0, false).map(
+        (column) => column.role,
+      ),
+    ).toEqual(['to-discuss']);
+    expect(
+      topicShownColumns(columns, (id) => (occupied[id]?.length ?? 0) > 0, true).map(
+        (column) => column.role,
+      ),
+    ).toEqual(['to-discuss', 'discussing', 'discussed']);
+    const stored: Record<string, readonly string[]> = {
+      'to-discuss': [],
+      discussing: [],
+      discussed: ['a'],
+    };
+    expect(
+      topicShownColumns(columns, (id) => (stored[id]?.length ?? 0) > 0, false).map(
+        (column) => column.role,
+      ),
+    ).toEqual(['to-discuss', 'discussed']);
+  });
+
+  it('says in one sentence how a card gets into an empty state lane', () => {
+    expect(topicLaneGuide('to-discuss')).toBe('Topics land here as people write them.');
+    expect(topicLaneGuide('discussing')).toBe(
+      'The facilitator moves a topic here when its round starts.',
+    );
+    expect(topicLaneGuide('discussed')).toBe(
+      'The facilitator moves a topic here when its round is over.',
+    );
   });
 });
 

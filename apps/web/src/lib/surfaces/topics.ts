@@ -326,3 +326,65 @@ export function topicLaneEntries(
 export function topicsInStatus(queue: TopicQueue, status: TopicStatus): QueueTopic[] {
   return queue.topics.filter((entry) => entry.status === status);
 }
+
+/**
+ * True when any topic-queue step of the running structure runs a discussion round: a choice
+ * poll over the queue's topics. A structure that never runs one never fills the Discussing or
+ * Discussed lanes, so the queue does not draw them.
+ */
+export function topicStructureHasRounds(
+  structures: readonly {
+    readonly id: string;
+    readonly steps: readonly {
+      readonly artifacts: readonly { readonly id: string; readonly kind: string }[];
+      readonly surface?:
+        | {
+            readonly component: string;
+            readonly artifacts?: readonly string[] | undefined;
+          }
+        | undefined;
+    }[];
+  }[],
+  structureId: string,
+): boolean {
+  const structure = structures.find((candidate) => candidate.id === structureId);
+  if (structure === undefined) return false;
+  return structure.steps.some((step) => {
+    const surface = step.surface;
+    return (
+      surface !== undefined &&
+      surface.component === 'topic-queue' &&
+      step.artifacts.some(
+        (artifact) =>
+          artifact.kind === 'choice' &&
+          (surface.artifacts === undefined || surface.artifacts.includes(artifact.id)),
+      )
+    );
+  });
+}
+
+/**
+ * The lanes a step draws: every declared lane once the structure runs rounds (they fill as the
+ * session goes, and an empty one says how a card gets there), else only the lanes that can hold
+ * a card — a lane the structure never fills is not shown.
+ */
+export function topicShownColumns(
+  columns: readonly TopicColumn[],
+  filled: (columnId: string) => boolean,
+  fillsLater: boolean,
+): TopicColumn[] {
+  if (fillsLater) return [...columns];
+  return columns.filter((column) => column.role === 'to-discuss' || filled(column.id));
+}
+
+/** The one sentence an empty lane shows instead of “Nothing here.”: how a card gets there. */
+export function topicLaneGuide(role: TopicStatus): string {
+  switch (role) {
+    case 'discussing':
+      return 'The facilitator moves a topic here when its round starts.';
+    case 'discussed':
+      return 'The facilitator moves a topic here when its round is over.';
+    case 'to-discuss':
+      return 'Topics land here as people write them.';
+  }
+}

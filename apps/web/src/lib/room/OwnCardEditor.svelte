@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { X } from '@lucide/svelte';
+  import type { Snippet } from 'svelte';
+  import { tick } from 'svelte';
   import type { ArtifactView } from '@libcon/agent-peer';
   import { slotFullText, slotPrefix, slotTail } from '@libcon/agent-peer';
-  import { iconClass } from '#lib/icon-roles';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
-  import { longPressTip } from '#lib/ui/tip';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import {
     EMPTY_PROPOSAL_EXTRAS,
     proposalEditOptions,
@@ -19,21 +19,29 @@
 
   /**
    * The edit form, metadata and delete control for one of this person's own cards of a
-   * many-card notes artifact. It sits in the note strip under the card face on every board that
-   * renders the card itself, so the card has one home and its controls sit with it (Face Rule).
-   * Like NoteBoard, the card's face text is the edit button (the board wires it to
-   * `startEditing`) and the strip carries the × tear glyph, never a pair of boxed text buttons.
+   * many-card notes artifact. It renders INSIDE the card face (`ArtifactPanel` puts it in the
+   * `.note-face` article), so the card has one home and its controls sit on its paper (Face
+   * Rule): the body snippet is the face text (the board wires its tap to `startEditing`), the
+   * edit form replaces that text in place, the foot keeps the author and reactions, the answer
+   * row carries the metadata and any step controls, and `NoteTear` sits in the card's top right
+   * corner. Boards that draw the face themselves pass no snippets and keep the tear and form.
    */
   interface Props {
     /** The declaration the card belongs to (prefix, slots, proposal metadata, label). */
     readonly artifact: ArtifactView;
     /** The person's own card. */
     readonly card: ArtifactView;
-    /** Show the driver/review lines here; boards that already print them under the face pass false. */
+    /** Show the driver/review lines here; boards that already print them pass false. */
     readonly showMeta?: boolean;
+    /** The card's body text (or symbol text), shown when not editing. */
+    readonly body?: Snippet | undefined;
+    /** The card's foot (author, provenance, held tag, reactions), shown in both states. */
+    readonly footer?: Snippet | undefined;
+    /** Extra content for the card's answer row (slot, commitment controls, votes). */
+    readonly answer?: Snippet | undefined;
   }
 
-  let { artifact, card, showMeta = true }: Props = $props();
+  let { artifact, card, showMeta = true, body, footer, answer }: Props = $props();
 
   let editing = $state(false);
   let draft = $state('');
@@ -56,6 +64,7 @@
     editing = true;
     draft = slotTail(card.text, slotPrefix(artifact, card.slot ?? ''));
     extra = proposalExtrasOf(card);
+    void tick().then(() => fieldEl?.focus());
   }
 
   function cancelEditing(): void {
@@ -99,13 +108,9 @@
   }
 </script>
 
-<div
-  class="own-card-editor flex min-w-0 flex-col gap-1"
-  data-testid="composer-card"
-  data-note={card.noteId}
->
+<div class="own-card-body" data-testid="composer-card" data-note={card.noteId}>
   {#if editing}
-    <form class="flex min-w-0 flex-col gap-1" onsubmit={saveCardEdit}>
+    <form class="own-card-editor flex min-w-0 flex-col gap-2" onsubmit={saveCardEdit}>
       <div class="flex flex-wrap items-center gap-1">
         <label class="min-w-0 w-full">
           <span class="sr-only">Edit {artifact.label}</span>
@@ -188,56 +193,40 @@
       {/if}
     </form>
   {:else}
-    <div class="flex min-w-0 items-center justify-between gap-2">
-      <div class="min-w-0">
-        <span class="sr-only" data-testid="composer-card-text" aria-hidden="true">{card.text}</span>
-        {#if showMeta && card.driver !== undefined}
-          <p class="text-xs text-base-content/70" data-testid="composer-card-driver">
-            {card.driver}
-          </p>
-        {/if}
-        {#if showMeta && card.review !== undefined}
-          <p class="text-xs text-base-content/70" data-testid="composer-card-review">
-            review {card.review}
-          </p>
-        {/if}
-      </div>
-      <button
-        type="button"
-        class="own-card-tear tip"
-        data-testid="composer-card-delete"
-        data-note={card.noteId}
-        data-note-icon
-        data-tip="Set aside"
-        data-tip-side="left"
-        aria-label="Set this note aside"
-        onclick={deleteCard}
-        {@attach longPressTip}
-      >
-        <X size={16} class={iconClass('negate')} aria-hidden="true" />
-      </button>
-    </div>
+    {@render body?.()}
   {/if}
+  <span class="sr-only" data-testid="composer-card-text" aria-hidden="true">{card.text}</span>
+  {@render footer?.()}
 </div>
+<NoteTear
+  onTear={deleteCard}
+  testId="composer-card-delete"
+  note={card.noteId}
+  label="Set this note aside"
+  tip="Set aside"
+/>
+{#if (!editing && showMeta && (card.driver !== undefined || card.review !== undefined)) || answer !== undefined}
+  <div class="note-strip">
+    {#if !editing && showMeta && card.driver !== undefined}
+      <p data-testid="composer-card-driver">{card.driver}</p>
+    {/if}
+    {#if !editing && showMeta && card.review !== undefined}
+      <p data-testid="composer-card-review">review {card.review}</p>
+    {/if}
+    {@render answer?.()}
+  </div>
+{/if}
 
 <style>
-  /* Per-note controls stay quiet glyphs, 28px square (44px on a phone or column view). */
-  .own-card-tear {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    padding: 0;
-    border: 0;
-    border-radius: 9999px;
-    background: transparent;
-    color: var(--color-base-content);
-    cursor: pointer;
+  .own-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
   }
-  .own-card-tear:hover,
-  .own-card-tear:focus-visible {
-    background: color-mix(in oklab, currentColor 12%, transparent);
+  /* Keep the edit field clear of the tear in the card's top right corner. */
+  .own-card-editor textarea {
+    padding-right: 2.25rem;
   }
   .proposal-edit-rule-field {
     min-height: 1.75rem;
@@ -247,20 +236,12 @@
     .own-card-editor :is(.btn, .input, .textarea) {
       min-height: 2.75rem;
     }
-    .own-card-tear {
-      width: 2.75rem;
-      height: 2.75rem;
-    }
     .proposal-edit-rule-field {
       min-height: 2.75rem;
     }
   }
   :global([data-column]) .own-card-editor :is(.btn, .input, .textarea) {
     min-height: 2.75rem;
-  }
-  :global([data-column]) .own-card-editor .own-card-tear {
-    width: 2.75rem;
-    height: 2.75rem;
   }
   :global([data-column]) .proposal-edit-rule-field {
     min-height: 2.75rem;

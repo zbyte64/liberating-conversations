@@ -12,6 +12,7 @@
   import { submitOnEnter } from './interaction/keyboard';
   import { glideMoved, layoutRects } from './motion';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -292,7 +293,7 @@
     {/if}
 
     <div
-      class="reckoning-columns"
+      class="reckoning-columns zone-columns"
       data-testid="reckoning-columns"
       style:--columns={visibleColumns.length}
     >
@@ -329,20 +330,6 @@
                     style:background={inkOfCard(card, view.roster)}
                     style:--tilt="{tiltOf(card.noteId)}deg"
                   >
-                    {#if ownWay(card) && editingWay !== card.noteId}
-                      <button
-                        type="button"
-                        class="spec-tear btn btn-xs btn-circle btn-outline"
-                        data-testid="tear-way"
-                        aria-label="Set this note aside: {card.text}"
-                        onclick={() => actions.dispatch(build.deleteNote(WAYS_ID, card.noteId))}
-                      >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M6 6l12 12M18 6L6 18" />
-                        </svg>
-                      </button>
-                    {/if}
-
                     {#if editingWay === card.noteId}
                       <form class="spec-edit" onsubmit={(event) => saveWayEdit(event, card)}>
                         <textarea
@@ -398,63 +385,101 @@
                         about={`${card.ownerName}'s note`}
                       />
                     </footer>
-                  </div>
-
-                  {#if weDoShown(card) || stopShown(card) || addShown(card)}
-                    <div class="note-strip reckoning-strip">
-                      <div class="spec-corner reckoning-actions">
-                        {#if addShown(card)}
-                          <button
-                            type="button"
-                            class="btn btn-sm reckoning-action"
-                            data-testid="first-step-add"
-                            data-note={card.noteId}
-                            aria-label="Add a first step: {card.text}"
-                            onclick={() => openStep(card)}
-                          >
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                              <path d="M12 5v14M5 12h14" />
-                            </svg>
-                            <span>Add a first step</span>
-                          </button>
-                        {/if}
-                        {#if weDoShown(card)}
-                          <button
-                            type="button"
-                            class="btn btn-sm reckoning-action"
-                            data-testid="we-do-toggle"
-                            data-note={card.noteId}
-                            data-participate
-                            aria-label="We do this: {card.text}"
-                            aria-pressed={card.status === WE_DO}
-                            onclick={() => mark(card, WE_DO, 'we-do-toggle')}
-                          >
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                              <path d="M5 12h13M13 6l6 6-6 6" />
-                            </svg>
-                            <span>We do this</span>
-                          </button>
-                        {/if}
-                        {#if stopShown(card)}
-                          <button
-                            type="button"
-                            class="btn btn-sm reckoning-action"
-                            data-testid="stop-toggle"
-                            data-note={card.noteId}
-                            data-participate
-                            aria-label="Stop doing: {card.text}"
-                            aria-pressed={card.status === STOP}
-                            onclick={() => mark(card, STOP, 'stop-toggle')}
-                          >
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                              <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
-                            </svg>
-                            <span>Stop doing</span>
-                          </button>
-                        {/if}
+                    {#if ownWay(card) && editingWay !== card.noteId}
+                      <NoteTear
+                        note={card.noteId}
+                        testId="tear-way"
+                        label="Set this note aside: {card.text}"
+                        onTear={() => actions.dispatch(build.deleteNote(WAYS_ID, card.noteId))}
+                      />
+                    {/if}
+                    {#if weDoShown(card) || stopShown(card) || addShown(card) || addingStep === card.noteId}
+                      <div class="note-strip reckoning-strip">
+                        <div class="spec-corner reckoning-actions">
+                          {#if addShown(card)}
+                            <button
+                              type="button"
+                              class="note-choice"
+                              data-testid="first-step-add"
+                              data-note={card.noteId}
+                              aria-label="Add a first step: {card.text}"
+                              onclick={() => openStep(card)}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M12 5v14M5 12h14" />
+                              </svg>
+                              <span>Add a first step</span>
+                            </button>
+                          {/if}
+                          {#if weDoShown(card)}
+                            <button
+                              type="button"
+                              class="note-choice"
+                              data-testid="we-do-toggle"
+                              data-note={card.noteId}
+                              data-participate
+                              aria-label="We do this: {card.text}"
+                              aria-pressed={card.status === WE_DO}
+                              onclick={() => mark(card, WE_DO, 'we-do-toggle')}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 12h13M13 6l6 6-6 6" />
+                              </svg>
+                              <span>We do this</span>
+                            </button>
+                          {/if}
+                          {#if stopShown(card)}
+                            <button
+                              type="button"
+                              class="note-choice"
+                              data-testid="stop-toggle"
+                              data-note={card.noteId}
+                              data-participate
+                              aria-label="Stop doing: {card.text}"
+                              aria-pressed={card.status === STOP}
+                              onclick={() => mark(card, STOP, 'stop-toggle')}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" />
+                              </svg>
+                              <span>Stop doing</span>
+                            </button>
+                          {/if}
+                          {#if addingStep === card.noteId}
+                            <form
+                              class="spec-edit reckoning-step-form"
+                              data-testid="first-step-form"
+                              onsubmit={(event) => {
+                                event.preventDefault();
+                                saveStep(card);
+                              }}
+                            >
+                              <textarea
+                                class="textarea w-full"
+                                data-testid="first-step-field"
+                                data-note-composer={FIRST_STEPS_ID}
+                                rows="2"
+                                maxlength="240"
+                                aria-label="First step for: {card.text}"
+                                bind:value={stepDraft}
+                                {@attach focusNow}
+                                onkeydown={(event) => stepKey(event, card)}></textarea>
+                              <button
+                                type="submit"
+                                class="btn btn-primary btn-sm btn-square"
+                                data-testid="first-step-save"
+                                aria-label="Save first step"
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <path d="M5 12.5l4.5 4.5L19 7" />
+                                </svg>
+                              </button>
+                            </form>
+                          {/if}
+                        </div>
                       </div>
-                    </div>
-                  {/if}
+                    {/if}
+                  </div>
 
                   {#if card.status === STOP}
                     <ul class="reckoning-slips">
@@ -518,20 +543,6 @@
                               {/if}
                             </p>
                           {/if}
-                          {#if ownStep(step) && editingStep !== step.noteId}
-                            <button
-                              type="button"
-                              class="spec-tear btn btn-xs btn-circle btn-outline"
-                              data-testid="first-step-tear"
-                              aria-label="Set this first step aside: {step.text}"
-                              onclick={() =>
-                                actions.dispatch(build.deleteNote(FIRST_STEPS_ID, step.noteId))}
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M6 6l12 12M18 6L6 18" />
-                              </svg>
-                            </button>
-                          {/if}
                           <footer class="note-foot">
                             <span class="note-author" title={step.ownerName}>{step.ownerName}</span>
                             <NoteReactions
@@ -539,40 +550,18 @@
                               about={`${step.ownerName}'s first step`}
                             />
                           </footer>
+                          {#if ownStep(step) && editingStep !== step.noteId}
+                            <NoteTear
+                              note={step.noteId}
+                              testId="first-step-tear"
+                              label="Set this first step aside: {step.text}"
+                              onTear={() =>
+                                actions.dispatch(build.deleteNote(FIRST_STEPS_ID, step.noteId))}
+                            />
+                          {/if}
                         </li>
                       {/each}
                     </ul>
-                    {#if addingStep === card.noteId}
-                      <form
-                        class="spec-edit reckoning-step-form"
-                        data-testid="first-step-form"
-                        onsubmit={(event) => {
-                          event.preventDefault();
-                          saveStep(card);
-                        }}
-                      >
-                        <textarea
-                          class="textarea w-full"
-                          data-testid="first-step-field"
-                          data-note-composer={FIRST_STEPS_ID}
-                          rows="2"
-                          maxlength="240"
-                          aria-label="First step for: {card.text}"
-                          bind:value={stepDraft}
-                          {@attach focusNow}
-                          onkeydown={(event) => stepKey(event, card)}></textarea>
-                        <button
-                          type="submit"
-                          class="btn btn-primary btn-sm btn-square"
-                          data-testid="first-step-save"
-                          aria-label="Save first step"
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M5 12.5l4.5 4.5L19 7" />
-                          </svg>
-                        </button>
-                      </form>
-                    {/if}
                   {/if}
                 </li>
               {/each}
@@ -595,29 +584,8 @@
     font-size: 0.875rem;
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
-  .reckoning-actions .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-height: 2rem;
-    padding-inline: 0.55rem;
-  }
-  .reckoning-actions .btn svg {
-    flex: none;
-  }
-  .reckoning-actions .btn[aria-pressed='true'],
-  .reckoning-actions .btn[aria-pressed='true']:hover {
-    color: var(--color-base-100);
-    background: var(--color-base-content);
-    border-color: var(--color-base-content);
-  }
-  .reckoning-board.column-view .reckoning-actions .btn {
-    min-height: 2.75rem;
-  }
-  @media (pointer: coarse) {
-    .reckoning-actions .btn {
-      min-height: 2.75rem;
-    }
+  .reckoning-step-form {
+    flex: 1 1 100%;
   }
   /* The Dock Rule: while the stage docks (the column view, or a phone) the stage grows the way composer's top margin to land it on the
      board's lower edge; the columns keep their content height (neither take the free space nor

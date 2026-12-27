@@ -423,7 +423,7 @@
       {/if}
 
       {#if column}
-        <div class="grid-columns" data-testid="grid-columns">
+        <div class="grid-columns zone-columns" data-testid="grid-columns">
           {#each grid.columns as column, columnIndex (column.id)}
             <div
               class="prompt-stack grid-column-group"
@@ -608,8 +608,7 @@
   }
   .grid-columns {
     display: none;
-    flex-direction: column;
-    gap: 1rem;
+    min-width: 0;
   }
   .grid-column-cell {
     display: flex;
@@ -624,8 +623,16 @@
     font-size: 0.875rem;
     font-weight: 700;
   }
+  /* Each category is one column beside the others (up to three across a desktop board,
+     stacked on a phone), never one long category per row. */
   .grid-board.column-view .grid-columns {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 1.25rem;
   }
   .grid-board.column-view .grid-table-wrap,
   .grid-board.column-view .grid-cards {

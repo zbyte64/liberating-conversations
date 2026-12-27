@@ -45,6 +45,8 @@
     /** The card was touched (pointer or focus): it stops being new. */
     readonly onintent?: () => void;
     readonly children: Snippet;
+    /** Step-specific answer controls, rendered as the face's last child in its `.note-strip`. */
+    readonly cardStrip?: Snippet<[BoardCard]>;
   }
 
   let {
@@ -60,6 +62,7 @@
     chipOpen = false,
     onintent,
     children,
+    cardStrip,
   }: Props = $props();
 
   const draggable = createDraggable({
@@ -115,6 +118,9 @@
   {@attach paper(draggable.isDragging)}
 >
   {@render children()}
+  {#if cardStrip}
+    <div class="note-strip">{@render cardStrip(card)}</div>
+  {/if}
 </div>
 
 <style>

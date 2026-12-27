@@ -54,24 +54,24 @@
               <RelayedBy name={card.relayedBy} />
               <AudienceTag audience="you" testId="fifteen-kept-private" />
             </footer>
+            {#if consulting}
+              <div class="note-strip">
+                <button
+                  type="button"
+                  class="note-choice"
+                  data-testid="fifteen-kept-bring"
+                  data-note={card.noteId}
+                  onclick={(event) => {
+                    event.stopPropagation();
+                    actions.dispatch(build.markNote(NOTES_ID, card.noteId, SHARED_STATUS));
+                  }}
+                >
+                  <UsersRound size={15} strokeWidth={1.5} aria-hidden="true" />
+                  <span>Bring to my group</span>
+                </button>
+              </div>
+            {/if}
           </article>
-          {#if consulting}
-            <div class="note-strip">
-              <button
-                type="button"
-                class="btn btn-sm"
-                data-testid="fifteen-kept-bring"
-                data-note={card.noteId}
-                onclick={(event) => {
-                  event.stopPropagation();
-                  actions.dispatch(build.markNote(NOTES_ID, card.noteId, SHARED_STATUS));
-                }}
-              >
-                <UsersRound size={16} strokeWidth={1.5} aria-hidden="true" class="icon-people" />
-                Bring to my group
-              </button>
-            </div>
-          {/if}
         </li>
       {/each}
     </ul>
@@ -108,21 +108,13 @@
     min-width: 0;
   }
   :global(.fifteen-card[data-column]) .fifteen-kept-list {
-    flex-direction: column;
-  }
-  :global(.fifteen-card[data-column]) .fifteen-kept-list > * {
-    width: 100%;
-    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 0.75rem;
   }
   :global(.fifteen-card[data-column]) .fifteen-kept-item {
     width: min(100%, var(--note-col-w));
-  }
-  :global(.fifteen-card[data-column]) .btn {
-    min-height: 2.75rem;
-  }
-  @media (pointer: coarse) {
-    .btn {
-      min-height: 2.75rem;
-    }
   }
 </style>

@@ -315,11 +315,11 @@
     min-height: calc(var(--note-col-min-h) + 5.5rem);
   }
   .fifteen-card[data-column] .fifteen-next-list {
-    flex-direction: column;
-  }
-  .fifteen-card[data-column] .fifteen-next-list > * {
-    width: 100%;
-    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 0.75rem;
   }
   .fifteen-board-row {
     display: grid;

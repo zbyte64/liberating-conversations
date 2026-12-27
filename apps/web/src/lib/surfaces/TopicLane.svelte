@@ -14,6 +14,7 @@
   import type { BoardRect } from './svg-board';
   import {
     effectiveTopicMeta,
+    topicLaneGuide,
     topicOutcomeOf,
     topicTimeBoxEdit,
     TOPIC_MAX_MINUTES,
@@ -156,17 +157,19 @@
   {@render composer?.()}
   {#if entries.length === 0}
     {#if composer === undefined}
-      <p class="topic-column-empty" data-testid="topic-column-empty">Nothing here.</p>
+      <p class="topic-column-empty" data-testid="topic-column-empty">
+        {topicLaneGuide(column.role)}
+      </p>
     {/if}
   {:else}
-    <ul class="topic-list">
+    <ul class="topic-list note-grid">
       {#each entries as entry (entry.card.noteId)}
         {@const isCurrent = entry.card.noteId === currentNoteId}
         {@const ownTopic = canWrite && !canVote && entry.card.owner === ownPeerId}
         {@const meta = effectiveTopicMeta(entry.card, view.topicDefaults)}
         {@const editsTopic = topicCardsDeclared && entry.card.owner === ownPeerId}
         <li
-          class="topic-unit note-unit"
+          class="topic-unit"
           data-testid="topic-card"
           data-note={entry.card.noteId}
           data-owner={entry.card.owner}
@@ -194,6 +197,14 @@
               onDelete={() =>
                 actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
             />
+            {#if ownTopic}
+              <NoteTear
+                note={entry.card.noteId}
+                testId="topic-card-tear"
+                onTear={() =>
+                  actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
+              />
+            {/if}
             <footer class="topic-card-foot note-foot">
               <span class="note-author topic-author">{entry.card.ownerName}</span>
               <!-- While dots are cast, reactions would show support before the count does. -->
@@ -203,95 +214,87 @@
                   about={`${entry.card.ownerName}'s topic`}
                 />
               {/if}
-              {#if ownTopic}
-                <NoteTear
-                  note={entry.card.noteId}
-                  testId="topic-card-tear"
-                  onTear={() =>
-                    actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
-                />
-              {/if}
             </footer>
+            {#if showVotes || canVote || isCurrent || meta !== undefined || editsTopic}
+              <div class="note-strip topic-strip">
+                {#if showVotes || canVote}
+                  <div class="topic-card-actions">
+                    {#if showVotes}
+                      <span class="topic-votes" data-testid="topic-votes">
+                        {entry.votes}
+                        {entry.votes === 1 ? 'vote' : 'votes'}
+                      </span>
+                    {/if}
+                    {#if canVote}
+                      {@const dotted = myDotOn(entry.card)}
+                      <button
+                        type="button"
+                        class="topic-dot"
+                        class:on={dotted}
+                        data-testid="topic-dot"
+                        data-note={entry.card.noteId}
+                        data-participate
+                        aria-pressed={dotted}
+                        aria-label={dotted
+                          ? 'Take your dot back'
+                          : `Give a dot to ${entry.card.text}`}
+                        disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
+                        onclick={(event) => {
+                          event.stopPropagation();
+                          castDot(entry.card);
+                        }}
+                      >
+                        <span class="dot-mark" aria-hidden="true"></span>
+                        {#if dotted}
+                          <span class="sr-only">Your dot</span>
+                        {/if}
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+                {#if isCurrent}
+                  <span class="note-tag topic-now" data-testid="topic-now">Now</span>
+                {/if}
+                {#if meta !== undefined}
+                  <p class="topic-meta" data-testid="topic-meta">{meta}</p>
+                {/if}
+                {#if editsTopic}
+                  <div class="topic-edit" data-testid="topic-edit">
+                    <label class="topic-edit-field">
+                      <span class="sr-only">Outcome for {entry.card.text}</span>
+                      <select
+                        class="select select-xs"
+                        data-testid="topic-outcome"
+                        aria-label={`Outcome for ${entry.card.text}`}
+                        value={entry.card.outcome ?? ''}
+                        onchange={(event) => setOutcome(entry.card, event.currentTarget.value)}
+                      >
+                        <option value="">No outcome</option>
+                        {#each TOPIC_OUTCOME_OPTIONS as option (option.id)}
+                          <option value={option.id}>{option.label}</option>
+                        {/each}
+                      </select>
+                    </label>
+                    <label class="topic-edit-field">
+                      <span class="sr-only">Time box in minutes for {entry.card.text}</span>
+                      <input
+                        class="input input-xs topic-minutes"
+                        type="number"
+                        min={TOPIC_MIN_MINUTES}
+                        max={TOPIC_MAX_MINUTES}
+                        step="1"
+                        data-testid="topic-minutes"
+                        aria-label={`Time box in minutes for ${entry.card.text}`}
+                        value={entry.card.timeBoxMinutes ?? ''}
+                        onchange={(event) => setTimeBox(entry.card, event.currentTarget.value)}
+                      />
+                      <span class="topic-minutes-label">min</span>
+                    </label>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </article>
-          {#if showVotes || canVote || isCurrent || meta !== undefined || editsTopic}
-            <div class="note-strip topic-strip">
-              {#if showVotes || canVote}
-                <div class="topic-card-actions">
-                  {#if showVotes}
-                    <span class="topic-votes" data-testid="topic-votes">
-                      {entry.votes}
-                      {entry.votes === 1 ? 'vote' : 'votes'}
-                    </span>
-                  {/if}
-                  {#if canVote}
-                    {@const dotted = myDotOn(entry.card)}
-                    <button
-                      type="button"
-                      class="topic-dot"
-                      class:on={dotted}
-                      data-testid="topic-dot"
-                      data-note={entry.card.noteId}
-                      data-participate
-                      aria-pressed={dotted}
-                      aria-label={dotted
-                        ? 'Take your dot back'
-                        : `Give a dot to ${entry.card.text}`}
-                      disabled={(!dotted && dotsLeft <= 0) || (dotted && takeBackLocked)}
-                      onclick={(event) => {
-                        event.stopPropagation();
-                        castDot(entry.card);
-                      }}
-                    >
-                      <span class="dot-mark" aria-hidden="true"></span>
-                      {#if dotted}
-                        <span class="sr-only">Your dot</span>
-                      {/if}
-                    </button>
-                  {/if}
-                </div>
-              {/if}
-              {#if isCurrent}
-                <span class="note-tag topic-now" data-testid="topic-now">Now</span>
-              {/if}
-              {#if meta !== undefined}
-                <p class="topic-meta" data-testid="topic-meta">{meta}</p>
-              {/if}
-              {#if editsTopic}
-                <div class="topic-edit" data-testid="topic-edit">
-                  <label class="topic-edit-field">
-                    <span class="sr-only">Outcome for {entry.card.text}</span>
-                    <select
-                      class="select select-xs"
-                      data-testid="topic-outcome"
-                      aria-label={`Outcome for ${entry.card.text}`}
-                      value={entry.card.outcome ?? ''}
-                      onchange={(event) => setOutcome(entry.card, event.currentTarget.value)}
-                    >
-                      <option value="">No outcome</option>
-                      {#each TOPIC_OUTCOME_OPTIONS as option (option.id)}
-                        <option value={option.id}>{option.label}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <label class="topic-edit-field">
-                    <span class="sr-only">Time box in minutes for {entry.card.text}</span>
-                    <input
-                      class="input input-xs topic-minutes"
-                      type="number"
-                      min={TOPIC_MIN_MINUTES}
-                      max={TOPIC_MAX_MINUTES}
-                      step="1"
-                      data-testid="topic-minutes"
-                      aria-label={`Time box in minutes for ${entry.card.text}`}
-                      value={entry.card.timeBoxMinutes ?? ''}
-                      onchange={(event) => setTimeBox(entry.card, event.currentTarget.value)}
-                    />
-                    <span class="topic-minutes-label">min</span>
-                  </label>
-                </div>
-              {/if}
-            </div>
-          {/if}
         </li>
       {/each}
     </ul>
@@ -383,7 +386,7 @@
     grid-auto-rows: max-content;
     justify-content: center;
     align-items: start;
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -391,12 +394,7 @@
   .topic-unit {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
     min-width: 0;
-  }
-  .topic-unit .note-strip {
-    width: 100%;
-    margin-inline: 0;
   }
   .topic-card-actions {
     display: flex;
@@ -439,6 +437,12 @@
   .topic-card-foot {
     justify-content: space-between;
   }
+  /* The answer row inherits the note ink on its text lines; the Now chip keeps the inverted
+     paper text of a `.note-tag` and lines up with the row's pills. */
+  .topic-now {
+    align-self: center;
+    color: var(--color-ink-1);
+  }
   .topic-votes {
     font-variant-numeric: tabular-nums;
     font-weight: 700;
@@ -451,14 +455,14 @@
     min-width: 1.9rem;
     min-height: 1.6rem;
     padding: 0 0.4rem;
-    border: 1.5px solid color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    border: 1.5px solid color-mix(in oklab, var(--color-ink-text) 60%, transparent);
     border-radius: 999px;
     background: transparent;
-    color: var(--color-base-content);
+    color: var(--color-ink-text);
     cursor: pointer;
   }
   .topic-dot:hover {
-    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+    background: color-mix(in oklab, var(--color-ink-text) 10%, transparent);
   }
   .topic-dot:disabled {
     opacity: 0.4;
@@ -470,15 +474,19 @@
     border-radius: 999px;
     border: 1.5px solid currentColor;
   }
+  .topic-dot.on {
+    border-color: var(--color-ink-text);
+  }
   .topic-dot.on .dot-mark {
-    background: var(--color-base-content);
+    background: var(--color-ink-text);
   }
-  :global(.topic-queue.column-view) .topic-unit {
-    width: min(100%, var(--note-col-w));
-    margin-inline: auto;
-  }
+  /* In the column view a lane's topics are the shared note grid (Columns Rule): one per row on
+     a phone, several in a lone full-width lane. Restated here because a component's unlayered
+     rule for .topic-list would beat the layered core .note-grid rule. */
   :global(.topic-queue.column-view) .topic-list {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+    justify-content: start;
+    gap: 0.75rem;
   }
   :global(.topic-queue.column-view) .topic-column {
     padding: 0.75rem 0;

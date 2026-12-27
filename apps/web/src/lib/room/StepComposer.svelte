@@ -330,6 +330,7 @@
       writerLabel={writer.label}
       headed={headedArtifacts?.has(artifact.artifactId) === true}
       bind:chosen={chosenArtifact}
+      part="rest"
     />
     <fieldset class="contents" disabled={writer.disabled}>
       {#if artifact.kind === 'notes' && artifact.slots !== undefined && artifact.slots.length > 0}
@@ -386,27 +387,39 @@
           {/if}
         </section>
       {/if}
-
-      <ComposerForm
-        {artifact}
-        bind:draft={composer.drafts[key]}
-        bind:dueDraft={composer.dueDrafts[artifact.artifactId]}
-        {prefix}
-        {rule}
-        {buildCard}
-        {canWrite}
-        {coarsePointer}
-        extra={extraFor(extras, artifact.artifactId)}
-        writerDisabled={writer.disabled}
-        onSave={save}
-        onPatchExtra={setExtra}
-      />
-      {#if emptyFor === artifact.artifactId}
-        <p class="text-sm text-error" role="alert" data-testid="composer-empty">
-          Type something first. Enter saves it.
-        </p>
-      {/if}
     </fieldset>
+    <!-- The bar disables its own writing controls for a writer-only artifact; the choice of
+         what to write in it stays usable, so another kind can be picked. -->
+    {#snippet choice()}
+      <ComposerHeading
+        {artifact}
+        {declared}
+        writerLabel={writer.label}
+        headed={headedArtifacts?.has(artifact.artifactId) === true}
+        bind:chosen={chosenArtifact}
+        part="choice"
+      />
+    {/snippet}
+    <ComposerForm
+      lead={choice}
+      {artifact}
+      bind:draft={composer.drafts[key]}
+      bind:dueDraft={composer.dueDrafts[artifact.artifactId]}
+      {prefix}
+      {rule}
+      {buildCard}
+      {canWrite}
+      {coarsePointer}
+      extra={extraFor(extras, artifact.artifactId)}
+      writerDisabled={writer.disabled}
+      onSave={save}
+      onPatchExtra={setExtra}
+    />
+    {#if emptyFor === artifact.artifactId}
+      <p class="text-sm text-error" role="alert" data-testid="composer-empty">
+        Type something first. Enter saves it.
+      </p>
+    {/if}
 
     <ComposerAudience
       {artifact}

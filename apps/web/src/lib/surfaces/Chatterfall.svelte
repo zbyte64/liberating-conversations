@@ -384,6 +384,27 @@
       grid-area: wall;
     }
   }
+  /* The column view on a wide board (DESIGN.md The Columns Rule): my held ideas and their
+     composer keep the first row, the wall and the earlier notes stand side by side under it. */
+  @container board (min-width: 50rem) {
+    .chatterfall[data-column] .chatterfall-groups:has(> .chatterfall-earlier) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas:
+        'mine mine'
+        'wall earlier';
+      align-items: start;
+    }
+    .chatterfall[data-column] .chatterfall-earlier {
+      grid-area: earlier;
+    }
+    .chatterfall[data-column] .chatterfall-mine {
+      grid-area: mine;
+    }
+    .chatterfall[data-column] .chatterfall-wall {
+      grid-area: wall;
+    }
+  }
   /* An empty wall is one line in its frame, not a band. */
   .chatterfall-wall .wall-empty {
     font-size: 0.875rem;

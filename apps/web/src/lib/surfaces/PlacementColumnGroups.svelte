@@ -49,7 +49,7 @@
   }
 </script>
 
-<div class="placement-column" data-testid="placement-column">
+<div class="placement-column zone-columns" data-testid="placement-column">
   {#each groups.groups as group (group.id)}
     <div class="prompt-stack" data-testid="placement-place" data-place={group.id}>
       <ZonePrompt
@@ -125,10 +125,16 @@
 </div>
 
 <style>
+  /* The board's places sit side by side as columns on a wide board (up to three across a
+     desktop, one column on a phone), each holding its own cards. */
   .placement-column {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 1.25rem;
     min-width: 0;
   }
   .placement-column-cards {

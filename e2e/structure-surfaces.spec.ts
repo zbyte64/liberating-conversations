@@ -154,12 +154,12 @@ test.describe('structure surfaces in the browser', () => {
 
       // Two quick marks on one card build on each other (neither undoes the other), and a mark
       // never opens the card's editor.
-      const brought = cards.filter({ hasText: 'ask once, in the standup' }).locator('..');
+      const brought = cards.filter({ hasText: 'ask once, in the standup' });
       await brought.getByTestId('flag-control').click();
       await brought.getByTestId('flag-share').click();
       await expect(brought.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
       await expect(brought.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'true');
-      const kept = cards.filter({ hasText: 'rewrite the agenda myself' }).locator('..');
+      const kept = cards.filter({ hasText: 'rewrite the agenda myself' });
       await kept.getByTestId('flag-control').click();
       await expect(kept.getByTestId('flag-control')).toHaveAttribute('aria-pressed', 'true');
       await expect(kept.getByTestId('flag-share')).toHaveAttribute('aria-pressed', 'false');

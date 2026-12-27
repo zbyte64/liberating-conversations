@@ -45,6 +45,8 @@
     readonly dotsLeft?: number;
     readonly cardExtras?: Snippet<[BoardCard]>;
     readonly cardAttachments?: Snippet<[BoardCard]>;
+    /** Step-specific answer controls, shown in the face's `.note-strip` after its foot. */
+    readonly cardStrip?: Snippet<[BoardCard]>;
     /** Where a carried card was born ("From 1"), shown in its foot beside the author. */
     readonly provenance?: { readonly label: string; readonly title: string };
     /** Strips the "Enter to …" hint when the board has no Enter habit (touch, column view). */
@@ -82,6 +84,7 @@
     dotsLeft,
     cardExtras,
     cardAttachments,
+    cardStrip,
     provenance,
     forPointer,
     consumeDragClick,
@@ -294,6 +297,7 @@
   {staying}
   {arrived}
   {chipOpen}
+  {cardStrip}
   onintent={onIntent}
 >
   {#if editing}
@@ -460,25 +464,25 @@
       about={`${card.ownerName}'s note`}
       readonly={placed}
     />
-    {#if mine}
-      <button
-        type="button"
-        class="note-tear tip"
-        data-testid="note-tear"
-        data-note-icon
-        data-tip="Set aside"
-        data-tip-side="left"
-        aria-label="Set this note aside"
-        onclick={(event) => {
-          event.stopPropagation();
-          onTear();
-        }}
-        {@attach longPressTip}
-      >
-        <X size={16} class={iconClass('negate')} aria-hidden="true" />
-      </button>
-    {/if}
   </footer>
+  {#if mine}
+    <button
+      type="button"
+      class="note-tear tip"
+      data-testid="note-tear"
+      data-note-icon
+      data-tip="Set aside"
+      data-tip-side="left"
+      aria-label="Set this note aside"
+      onclick={(event) => {
+        event.stopPropagation();
+        onTear();
+      }}
+      {@attach longPressTip}
+    >
+      <X size={16} class={iconClass('negate')} aria-hidden="true" />
+    </button>
+  {/if}
   {#if replying}
     <form
       class="note-reply-form"

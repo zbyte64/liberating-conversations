@@ -9,13 +9,14 @@
   // through the page's layout motion on the step change; reduced motion swaps it for a highlight.
 
   import { fly, scale } from 'svelte/transition';
-  import { Plus, X } from '@lucide/svelte';
+  import { Ear, Plus } from '@lucide/svelte';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { popIn, tearOut } from '#lib/surfaces/motion';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -23,7 +24,6 @@
   import { dedupeByNote, phaseOf, stationIdOf, stationTiles } from '#lib/surfaces/stations';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
-  import { longPressTip } from '#lib/ui/tip';
   import { submitOnEnter } from './interaction/keyboard';
   import StationRound from './StationRound.svelte';
   import StationSlips from './StationSlips.svelte';
@@ -162,7 +162,7 @@
       {feedbackCards}
     />
   {:else if phase.kind === 'plenary'}
-    <ol class="station-stack" data-testid="station-stack">
+    <ol class="station-stack note-grid" data-testid="station-stack">
       {#each stationCards as card (card.noteId)}
         {@const list = feedbackOn(card.noteId)}
         {@const presenterName =
@@ -306,7 +306,7 @@
       </form>
     {/if}
 
-    <ul class="station-stack" data-testid="station-stack">
+    <ul class="station-stack note-grid" data-testid="station-stack">
       {#each stationCards as card (card.noteId)}
         <li
           class="station-setup-unit note-unit"
@@ -363,21 +363,6 @@
                 {/if}
               </p>
             {/if}
-            {#if card.owner === ownPeerId}
-              <button
-                type="button"
-                class="btn btn-ghost btn-circle btn-xs station-slip-tear tip"
-                data-testid="station-tear"
-                data-note-icon
-                aria-label="Set your station card aside"
-                data-tip="Set your station card aside"
-                data-tip-side="left"
-                {@attach longPressTip}
-                onclick={() => actions.dispatch(build.deleteNote(STATIONS, card.noteId))}
-              >
-                <X size={14} strokeWidth={1.5} class="icon-negate" />
-              </button>
-            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               <RelayedBy name={card.relayedBy} />
@@ -386,20 +371,30 @@
                 about={`${card.ownerName}'s station`}
               />
             </footer>
+            {#if card.owner === ownPeerId}
+              <NoteTear
+                note={card.noteId}
+                testId="station-tear"
+                label="Set your station card aside"
+                tip="Set your station card aside"
+                onTear={() => actions.dispatch(build.deleteNote(STATIONS, card.noteId))}
+              />
+            {/if}
+            {#if card.owner !== ownPeerId && view.canFacilitate}
+              <div class="note-strip station-strip">
+                <button
+                  type="button"
+                  class="note-choice"
+                  data-testid="station-make-listener"
+                  aria-label="Make {card.ownerName} a listener"
+                  onclick={() => actions.dispatch(build.makeListener(STATIONS, card.noteId))}
+                >
+                  <Ear size={14} aria-hidden="true" />
+                  Make listener
+                </button>
+              </div>
+            {/if}
           </article>
-          {#if card.owner !== ownPeerId && view.canFacilitate}
-            <div class="note-strip station-strip">
-              <button
-                type="button"
-                class="btn btn-sm station-make-listener"
-                data-testid="station-make-listener"
-                aria-label="Make {card.ownerName} a listener"
-                onclick={() => actions.dispatch(build.makeListener(STATIONS, card.noteId))}
-              >
-                Make listener
-              </button>
-            </div>
-          {/if}
         </li>
       {/each}
     </ul>
@@ -441,19 +436,6 @@
   .station-slip .note-text {
     padding-right: 2rem;
   }
-  .station-plenary-card .station-slip-tear {
-    position: absolute;
-    top: 0.3rem;
-    right: 0.3rem;
-    width: 1.75rem;
-    height: 1.75rem;
-    min-width: 1.75rem;
-    min-height: 1.75rem;
-    padding: 0;
-  }
-  .station-map.column-view .station-stack {
-    grid-template-columns: minmax(0, 1fr);
-  }
   /* In the column view (a phone) the wall this person writes on comes before the stations
      being reviewed, so the writing field is above the fold. */
   .station-map.column-view > .station-wall {
@@ -466,8 +448,7 @@
   .station-map.column-view :global(.station-slip) {
     max-width: 100%;
   }
-  .station-map.column-view :global(.btn),
-  .station-map.column-view :global(.station-slip-tear) {
+  .station-map.column-view :global(.btn) {
     min-height: 2.75rem;
     min-width: 2.75rem;
   }
@@ -475,24 +456,13 @@
     min-width: 0;
   }
   .station-strip {
-    width: min(100%, var(--note-w));
+    width: 100%;
     margin-inline: 0;
-  }
-  .station-make-listener {
-    justify-self: start;
-    font-size: 0.875rem;
-    color: var(--color-base-content);
-    background: transparent;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
-    border-radius: var(--radius-field, 0.625rem);
-  }
-  .station-make-listener:hover {
-    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   }
   .station-stack {
     display: grid;
     gap: 0.75rem;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--note-w)), 1fr));
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
     margin: 0;
     padding: 0;
     list-style: none;

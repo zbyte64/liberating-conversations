@@ -11,7 +11,7 @@
   // its own, so on a step advance the cards glide from the board into their filled rung and the
   // filled rungs slide down (Motion, through the page's layout motion).
 
-  import { ArrowUp, GripVertical } from '@lucide/svelte';
+  import { ArrowUp, Check, GripVertical } from '@lucide/svelte';
 
   import type { NoteOrigin } from '@libcon/engine';
 
@@ -21,7 +21,6 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
-  import { longPressTip } from '#lib/ui/tip';
   import { audienceCue } from '#lib/surfaces/audience';
   import NoteBoard from '#lib/surfaces/NoteBoard.svelte';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
@@ -193,13 +192,11 @@
   }
 </script>
 
-{#snippet claimToggle(card: BoardCard)}
+{#snippet claimStrip(card: BoardCard)}
   {@const claimed = myDot(card)}
   <button
     type="button"
-    class="btn btn-sm"
-    class:btn-neutral={claimed}
-    class:btn-outline={!claimed}
+    class="note-choice"
     data-testid="w3-claim"
     data-participate
     aria-pressed={claimed}
@@ -209,8 +206,10 @@
       cast(card);
     }}
   >
-    {claimed ? 'Claimed by you' : "I'll take this"}
+    <Check size={14} aria-hidden="true" />
+    I'll take this
   </button>
+  {@render claimers(card)}
 {/snippet}
 
 {#snippet claimers(card: BoardCard)}
@@ -275,8 +274,7 @@
               myDot={ranking || claiming ? myDot : undefined}
               onDot={ranking ? cast : undefined}
               dotsLeft={ranking ? dotsLeft : undefined}
-              cardStrip={claiming ? claimToggle : undefined}
-              cardAttachments={claiming ? claimers : undefined}
+              cardStrip={claiming ? claimStrip : undefined}
             />
             {#if ranking}
               {#if votesSealed}
@@ -303,7 +301,7 @@
 
     {#if filled.length > 0}
       <li class="ladder-earlier">
-        <ol class="ladder">
+        <ol class="ladder ladder-rungs zone-columns">
           {#each filled as rung (rung.stepId + ':' + rung.artifactId)}
             <li
               class="rung"
@@ -322,7 +320,7 @@
                   level={3}
                   testId="w3-rung-label"
                 />
-                <div class="rung-cards">
+                <div class="rung-cards note-grid">
                   {#each rankCards(rung.entries, (entry) => entry.dots ?? 0) as entry, position (entry.noteId ?? position)}
                     {@const offer = offers(entry.text)}
                     {@const symbols = symbolsOf(entry.text)}
@@ -358,38 +356,35 @@
                         <footer class="note-foot">
                           <span class="note-author" title={entry.ownerName}>{entry.ownerName}</span>
                         </footer>
+                        {#if entry.broughtFrom || entry.dots || offer}
+                          <div class="note-strip rung-strip">
+                            {#if entry.broughtFrom}
+                              {@const label = rungLabelOf(entry.broughtFrom)}
+                              <span class="note-origin" data-testid="w3-entry-origin">
+                                from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
+                              </span>
+                            {/if}
+                            {#if entry.dots}
+                              <span class="note-tag" data-testid="w3-entry-dots">
+                                {entry.dots}
+                                {entry.dots === 1 ? 'dot' : 'dots'}
+                              </span>
+                            {/if}
+                            {#if offer}
+                              <button
+                                type="button"
+                                class="note-choice bring-up"
+                                data-testid="w3-bring-up"
+                                aria-label="Add to {activeLabel}"
+                                onclick={() => bringUp(entry.text, originOf(entry, rung))}
+                              >
+                                <ArrowUp size={14} aria-hidden="true" class="icon-action" />
+                                Add
+                              </button>
+                            {/if}
+                          </div>
+                        {/if}
                       </article>
-
-                      {#if entry.broughtFrom || entry.dots || offer}
-                        <div class="note-strip rung-strip">
-                          {#if entry.broughtFrom}
-                            {@const label = rungLabelOf(entry.broughtFrom)}
-                            <span class="note-origin" data-testid="w3-entry-origin">
-                              from {entry.broughtFrom.ownerName}{label ? ` · ${label}` : ''}
-                            </span>
-                          {/if}
-                          {#if entry.dots}
-                            <span class="note-tag" data-testid="w3-entry-dots">
-                              {entry.dots}
-                              {entry.dots === 1 ? 'dot' : 'dots'}
-                            </span>
-                          {/if}
-                          {#if offer}
-                            <button
-                              type="button"
-                              class="btn btn-ghost btn-xs bring-up tip"
-                              data-testid="w3-bring-up"
-                              data-note-icon
-                              aria-label="Add to {activeLabel}"
-                              data-tip="Add to {activeLabel}"
-                              {@attach longPressTip}
-                              onclick={() => bringUp(entry.text, originOf(entry, rung))}
-                            >
-                              <ArrowUp size={16} aria-hidden="true" class="icon-action" />
-                            </button>
-                          {/if}
-                        </div>
-                      {/if}
                     </div>
                   {/each}
                 </div>
@@ -436,22 +431,21 @@
     font-size: 0.875rem;
   }
 
-  /* The bring-up arrow is a 44px touch target. */
-  .bring-up {
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-  }
-
   .note-origin {
     font-size: 0.75rem;
     font-weight: 600;
   }
 
-  /* In the column view the rungs read top to bottom: each prompt card heads its cards, and
-   * every earlier rung's cards are one column, full width. */
-  .w3-ladder[data-column] .rung-cards {
-    flex-direction: column;
+  /* Each earlier rung is a sibling board: on a desktop the rungs sit side by side as columns
+     (`.zone-columns` in the column view), each with its own prompt and cards. */
+  .ladder-rungs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--note-w) + 1.5rem)), 1fr));
+    align-items: start;
+    gap: 1rem;
   }
+  /* In the column view the cards sit in the note grid; every earlier rung's cards are one
+     column within their rung column. */
   .w3-ladder[data-column] .rung-unit {
     width: min(100%, var(--note-col-w));
     margin-inline: auto;

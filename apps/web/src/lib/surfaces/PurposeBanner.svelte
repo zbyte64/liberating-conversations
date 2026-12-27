@@ -2,7 +2,7 @@
   // The one card the facilitator writes, pinned above a step's board: the purpose (Min Specs),
   // the worst result (Creative Destruction) or the challenge (25/10). Shown only when the step
   // declares it. The facilitator sets it, and edits it by clicking the card's text (it turns
-  // into the edit field on the card) or clears it with the × in the card's foot, a value that
+  // into the edit field on the card) or clears it with the × in the card's corner, a value that
   // arrived carried from an earlier structure too; everyone else waits or reads it.
   import { build } from '@libcon/engine';
   import FaceText from '#lib/notes/FaceText.svelte';
@@ -130,15 +130,16 @@
               about={`${pinned.ownerName}'s note`}
             />
           {/if}
-          {#if canEdit && clearable}
-            <NoteTear
-              onTear={clear}
-              testId="{prefix}-clear"
-              label={`Clear the ${subject}`}
-              tip="Clear"
-            />
-          {/if}
         </footer>
+        {#if canEdit && clearable}
+          <NoteTear
+            note={pinned.noteId}
+            onTear={clear}
+            testId="{prefix}-clear"
+            label={`Clear the ${subject}`}
+            tip="Clear"
+          />
+        {/if}
       </article>
     </PhoneFold>
   {:else if canEdit}

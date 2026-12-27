@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  import type { FlowView } from '@libcon/agent-peer';
+  import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import { build } from '@libcon/engine';
   import ArtifactPanels from '#lib/ArtifactPanels.svelte';
   import SummaryScreen from '#lib/SummaryScreen.svelte';
@@ -24,6 +24,13 @@
   import SideBoards from '#lib/surfaces/SideBoards.svelte';
   import SpeakingOrderStrip from '#lib/room/SpeakingOrderStrip.svelte';
   import { useRoomActions } from '#lib/room-actions';
+  import { composerWriterState } from '#lib/room/composer';
+  import {
+    activeArtifactOf,
+    declaredArtifacts,
+    declaredOf,
+  } from '#lib/room/step-composer-model.js';
+  import { artifactGroups, inlineAnswerIds } from '#lib/artifact-panels/helpers';
   import { surfaceFor } from '#lib/surfaces/index';
 
   const actions = useRoomActions();
@@ -261,6 +268,49 @@
             artifact.artifactId !== attachedNotes.attachTo,
         ),
   );
+  /**
+   * The artifact whose group the step's composer sits in on the wide board (DESIGN.md Dock
+   * Rule: every composer is in flow on the poster inside the group it adds to, right after its
+   * cards). Undefined while the stage docks (the column view, where the composer goes to the
+   * board's lower edge), when the step's writing is ambiguous (several writable artifacts share
+   * one composer), or when its group is not drawn by `ArtifactPanels` (an attached or hidden
+   * artifact); the composer then stays at the poster's foot.
+   */
+  const composerGroup = $derived.by((): string | undefined => {
+    if (foot === undefined || column) return undefined;
+    const inline = inlineAnswerIds(view.artifacts, view.routing, view.choices);
+    const exclude = [...(pinnedRole !== undefined ? [pinnedRole.artifactId] : []), ...inline];
+    const declared = declaredArtifacts(view.artifacts, view.routing, exclude);
+    const writerOf = (artifact: ArtifactView) =>
+      composerWriterState({
+        artifact,
+        ownPeerId,
+        roleHolders: view.roleHolders,
+        canFacilitate: view.canFacilitate,
+        nameOf,
+        openSeat: view.openSeats !== undefined,
+      });
+    const writable = declaredOf(declared, writerOf);
+    if (writable.length !== 1) return undefined;
+    const active = activeArtifactOf(writable, null, writerOf);
+    if (active === undefined) return undefined;
+    const choiceTargets = new Set(view.choices.map((choice) => choice.of));
+    const ownName =
+      panelArtifacts.find((artifact) => artifact.owner === ownPeerId)?.ownerName ??
+      view.roster.find((member) => member.peer === ownPeerId)?.name ??
+      'You';
+    const groups = artifactGroups(
+      panelArtifacts,
+      choiceTargets,
+      inlineAnswerIds(panelArtifacts, view.routing, view.choices),
+      { peer: ownPeerId, name: ownName },
+      new Set([active.artifactId]),
+    );
+    return groups.some((group) => group.artifactId === active.artifactId)
+      ? active.artifactId
+      : undefined;
+  });
+
   /**
    * Whether the generic board region draws anything a person can see. A participant-scope note
    * with no text yet draws nothing (ArtifactPanels keeps an empty card out of the board), so a
@@ -509,7 +559,13 @@
           </div>
         {:else}
           {#if view.grids.length > 0}
-            <div class="min-h-0 flex-1 overflow-y-auto">
+            <!-- With panels under it the grid keeps its natural height (the board scrolls), so
+             it never clips into a nested scroller over the panels that follow. -->
+            <div
+              class={view.scores.length > 0 || genericArtifacts.length > 0
+                ? 'flex-none'
+                : 'min-h-0 flex-1 overflow-y-auto'}
+            >
               <GridBoard {view} {ownPeerId} />
             </div>
           {/if}
@@ -524,6 +580,8 @@
             >
               <ArtifactPanels
                 artifacts={panelArtifacts}
+                composer={composerGroup !== undefined ? foot : undefined}
+                composerTarget={composerGroup}
                 structureId={view.structureId}
                 dots={view.dots}
                 placements={view.placements}
@@ -542,49 +600,54 @@
                 {ownPeerId}
                 {nameOf}
               />
-              {#each attachedGroups as group (group.id)}
-                <section
-                  class="prompt-stack"
-                  data-testid="attached-group"
-                  data-target={group.id === 'loose' ? undefined : group.id}
-                >
-                  {#if group.target}
-                    <NoteBoard
-                      cards={[group.target]}
-                      {ownPeerId}
-                      roster={view.roster}
-                      stepId={view.stepId}
-                      readOnly
-                      testId={`attached-target:${group.id}`}
-                    />
-                  {/if}
-                  <ZonePrompt
-                    structureId={view.structureId}
-                    groupId={`${attachedNotes?.artifactId ?? 'attached'}:${group.id}`}
-                    label={attachedNotes?.label ?? group.label}
-                    count={group.cards.length}
-                    noun={attachedNoun}
-                    testId="attached-label"
-                  />
-                  <NoteBoard
-                    cards={group.cards}
-                    {ownPeerId}
-                    roster={view.roster}
-                    stepId={view.stepId}
-                    readOnly={attachedReadOnly}
-                    testId={`attached-board:${group.id}`}
-                    emptyText="No ideas here yet."
-                    onEdit={attachedReadOnly
-                      ? undefined
-                      : (card, text) =>
-                          actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
-                    onDelete={attachedReadOnly
-                      ? undefined
-                      : (card) => actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
-                  />
-                </section>
-              {/each}
-              {#if !panelShown}
+              {#if attachedGroups.length > 0}
+                <div class="attached-groups">
+                  {#each attachedGroups as group (group.id)}
+                    <section
+                      class="prompt-stack"
+                      data-testid="attached-group"
+                      data-target={group.id === 'loose' ? undefined : group.id}
+                    >
+                      {#if group.target}
+                        <NoteBoard
+                          cards={[group.target]}
+                          {ownPeerId}
+                          roster={view.roster}
+                          stepId={view.stepId}
+                          readOnly
+                          testId={`attached-target:${group.id}`}
+                        />
+                      {/if}
+                      <ZonePrompt
+                        structureId={view.structureId}
+                        groupId={`${attachedNotes?.artifactId ?? 'attached'}:${group.id}`}
+                        label={attachedNotes?.label ?? group.label}
+                        count={group.cards.length}
+                        noun={attachedNoun}
+                        testId="attached-label"
+                      />
+                      <NoteBoard
+                        cards={group.cards}
+                        {ownPeerId}
+                        roster={view.roster}
+                        stepId={view.stepId}
+                        readOnly={attachedReadOnly}
+                        testId={`attached-board:${group.id}`}
+                        emptyText="No ideas here yet."
+                        onEdit={attachedReadOnly
+                          ? undefined
+                          : (card, text) =>
+                              actions.dispatch(build.editNote(card.artifactId, card.noteId, text))}
+                        onDelete={attachedReadOnly
+                          ? undefined
+                          : (card) =>
+                              actions.dispatch(build.deleteNote(card.artifactId, card.noteId))}
+                      />
+                    </section>
+                  {/each}
+                </div>
+              {/if}
+              {#if !panelShown && composerGroup === undefined}
                 <p class="board-empty" data-testid="board-empty">No cards here yet.</p>
               {/if}
             </div>
@@ -608,7 +671,7 @@
             />
           </section>
         {/if}
-        {#if foot}
+        {#if foot && composerGroup === undefined}
           <section class="stage-composer poster-composer" aria-label="Your writing">
             {@render foot()}
           </section>
@@ -664,5 +727,21 @@
      The stage then sets it at that region's foot and docks it (Stage.svelte). */
   :global(.stage[data-dock] .stage-board) .poster-composer {
     display: contents;
+  }
+  /* Groups hung on earlier cards: each its own cell of the board's grid on a wide stage; in the
+     column view they stand side by side as columns on a wide board (DESIGN.md The Columns Rule)
+     and one under another on a phone. */
+  .attached-groups {
+    display: contents;
+  }
+  .artifacts-column .attached-groups {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 2.5rem 1.25rem;
+    min-width: 0;
   }
 </style>

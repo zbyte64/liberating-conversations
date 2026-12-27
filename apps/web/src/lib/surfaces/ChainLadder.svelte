@@ -135,61 +135,66 @@
         <RelayedBy name={card.relayedBy} />
         <span class="note-tag" data-testid="chain-node-depth">{node.depth}</span>
       </footer>
-    </article>
-    {#if canAdd}
-      <div class="note-strip chain-strip">
-        <div class="chain-actions">
-          {#if whyFor === card.noteId}
-            <form
-              class="chain-form"
-              onsubmit={(event) => saveWhy(event, node.depth)}
-              data-testid="chain-why-form"
-            >
-              <label class="sr-only" for={`why-${card.noteId}`}>Why does this matter?</label>
-              <textarea
-                id={`why-${card.noteId}`}
-                class="textarea textarea-sm w-full text-base"
-                data-testid="chain-why-input"
-                data-note={card.noteId}
-                data-note-composer={artifactId}
-                rows="1"
-                maxlength="2000"
-                placeholder="Why? Add the reason this matters…"
-                bind:value={whyDraft}
-                onkeydown={(event) => whyKey(event)}></textarea>
-              <div class="chain-form-row">
-                <button type="submit" class="btn btn-primary btn-sm" data-testid="chain-why-save">
-                  <Plus size={14} aria-hidden="true" /> Add why
+      {#if canAdd || (owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth) || (readOnly && owned && last)}
+        <div class="note-strip chain-strip">
+          {#if canAdd}
+            <div class="chain-actions">
+              {#if whyFor === card.noteId}
+                <form
+                  class="chain-form"
+                  onsubmit={(event) => saveWhy(event, node.depth)}
+                  data-testid="chain-why-form"
+                >
+                  <label class="sr-only" for={`why-${card.noteId}`}>Why does this matter?</label>
+                  <textarea
+                    id={`why-${card.noteId}`}
+                    class="textarea textarea-sm w-full text-base"
+                    data-testid="chain-why-input"
+                    data-note={card.noteId}
+                    data-note-composer={artifactId}
+                    rows="1"
+                    maxlength="2000"
+                    placeholder="Why? Add the reason this matters…"
+                    bind:value={whyDraft}
+                    onkeydown={(event) => whyKey(event)}></textarea>
+                  <div class="chain-form-row">
+                    <button
+                      type="submit"
+                      class="btn btn-primary btn-sm"
+                      data-testid="chain-why-save"
+                    >
+                      <Plus size={14} aria-hidden="true" /> Add why
+                    </button>
+                    <button type="button" class="btn btn-sm" onclick={cancelWhy}>Cancel</button>
+                  </div>
+                </form>
+              {:else}
+                <button
+                  type="button"
+                  class="note-choice"
+                  data-testid="chain-why"
+                  data-note={card.noteId}
+                  data-participate
+                  aria-label={`Why? Add a card under “${briefly(card.text)}”`}
+                  onclick={() => startWhy(card)}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Why?
                 </button>
-                <button type="button" class="btn btn-sm" onclick={cancelWhy}>Cancel</button>
-              </div>
-            </form>
-          {:else}
-            <button
-              type="button"
-              class="chain-why-btn"
-              data-testid="chain-why"
-              data-note={card.noteId}
-              data-participate
-              aria-label={`Why? Add a card under “${briefly(card.text)}”`}
-              onclick={() => startWhy(card)}
-            >
-              Why?
-            </button>
+              {/if}
+            </div>
+          {/if}
+          {#if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
+            <p class="chain-limit" data-testid="chain-max">
+              Deepest why · {maxDepth} of {maxDepth}
+            </p>
+          {/if}
+          {#if readOnly && owned && last}
+            <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
           {/if}
         </div>
-      </div>
-    {/if}
-    {#if owned && last && !readOnly && maxDepth !== undefined && node.depth >= maxDepth}
-      <div class="note-strip">
-        <p class="chain-limit" data-testid="chain-max">Deepest why · {maxDepth} of {maxDepth}</p>
-      </div>
-    {/if}
-    {#if readOnly && owned && last}
-      <div class="note-strip">
-        <p class="chain-read" data-testid="chain-read">Read this card to your partner</p>
-      </div>
-    {/if}
+      {/if}
+    </article>
   </div>
 {/snippet}
 
@@ -253,7 +258,7 @@
       </form>
     {/if}
     {#if tree.roots.length > 0}
-      <ul class="chain-tree">
+      <ul class="chain-tree zone-columns">
         {#each tree.roots as root (root.card.noteId)}
           {@render branch(root)}
         {/each}
@@ -289,7 +294,6 @@
     gap: 0.5rem;
     width: min(100%, 34rem);
   }
-  .chain-tree,
   .chain-children {
     display: flex;
     flex-direction: row;
@@ -299,9 +303,16 @@
     padding: 0;
     list-style: none;
   }
+  /* Each root heads its own vertical why chain; on a wide board the chains sit side by side as
+     columns, and in the column view `.zone-columns` gives each root the column note width. */
   .chain-tree {
-    flex-direction: column;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--note-w) + 1.5rem)), 1fr));
+    align-items: start;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
   .chain-node {
     display: flex;
@@ -320,10 +331,6 @@
   }
   .chain-ladder[data-direction='left'] .chain-children {
     flex-direction: column;
-  }
-  .chain-ladder[data-direction='left'] .chain-tree {
-    flex-direction: row;
-    align-items: center;
   }
   .chain-children {
     position: relative;
@@ -355,22 +362,6 @@
     flex-direction: column;
     gap: 0.3rem;
     align-items: flex-start;
-  }
-  .chain-why-btn {
-    align-self: flex-start;
-    min-height: 1.5rem;
-    padding: 0.15rem 0.55rem;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 50%, transparent);
-    border-radius: 999px;
-    background: transparent;
-    color: var(--color-base-content);
-    font-size: 0.75rem;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .chain-why-btn:hover,
-  .chain-why-btn:focus-visible {
-    background: color-mix(in oklab, var(--color-base-content) 10%, transparent);
   }
   .chain-form {
     display: flex;
@@ -404,8 +395,12 @@
     opacity: 0.72;
   }
   /* Column view: every chain is a single vertical thread, reading order kept regardless of
-     the board's direction, and cards take the full width. */
-  .chain-ladder.column-view .chain-tree,
+     the board's direction, and cards take the full width. The roots sit side by side through
+     `.zone-columns`. */
+  .chain-ladder.column-view .chain-tree {
+    align-items: start;
+    gap: 0.75rem 1.25rem;
+  }
   .chain-ladder.column-view .chain-children {
     flex-direction: column;
     align-items: stretch;
@@ -422,7 +417,6 @@
     width: 100%;
     min-height: var(--note-col-min-h);
   }
-  .chain-ladder.column-view .chain-why-btn,
   .chain-ladder.column-view .chain-form .btn {
     min-height: 2.75rem;
   }

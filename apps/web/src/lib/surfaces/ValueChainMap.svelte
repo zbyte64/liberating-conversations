@@ -287,28 +287,28 @@
                 <footer class="note-foot">
                   <span class="note-author">{card.ownerName}</span>
                 </footer>
+                <div class="note-strip">
+                  <span class="vc-where" data-testid="value-chain-position">
+                    {point === undefined ? 'Not placed yet' : 'Placed'}
+                  </span>
+                  {#if relations.length > 0}
+                    <select
+                      class="select select-sm vc-link-target"
+                      data-testid="value-chain-link-target"
+                      data-participate
+                      data-note={card.noteId}
+                      aria-label="Link {card.text} to"
+                      value=""
+                      onchange={(event) => pickTarget(card.noteId, event)}
+                    >
+                      <option value="">Link to…</option>
+                      {#each cards.filter((other) => other.noteId !== card.noteId) as other (other.noteId)}
+                        <option value={other.noteId}>{other.text}</option>
+                      {/each}
+                    </select>
+                  {/if}
+                </div>
               </article>
-              <div class="note-strip">
-                <span class="vc-where" data-testid="value-chain-position">
-                  {point === undefined ? 'Not placed yet' : 'Placed'}
-                </span>
-                {#if relations.length > 0}
-                  <select
-                    class="select select-sm vc-link-target"
-                    data-testid="value-chain-link-target"
-                    data-participate
-                    data-note={card.noteId}
-                    aria-label="Link {card.text} to"
-                    value=""
-                    onchange={(event) => pickTarget(card.noteId, event)}
-                  >
-                    <option value="">Link to…</option>
-                    {#each cards.filter((other) => other.noteId !== card.noteId) as other (other.noteId)}
-                      <option value={other.noteId}>{other.text}</option>
-                    {/each}
-                  </select>
-                {/if}
-              </div>
             </li>
           {/each}
         </ul>
@@ -544,7 +544,7 @@
   }
   .vc-where {
     font-size: 0.75rem;
-    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
   }
   .vc-link-target {
     max-width: 100%;

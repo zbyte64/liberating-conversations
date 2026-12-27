@@ -124,7 +124,7 @@
         ? 'Write a few sentences on how each proposal lands. Reactions open together when the step ends.'
         : 'Hang your question on the proposal; the proposal’s author answers under it.'}
     </p>
-    <ul class="verdict-list" class:column>
+    <ul class="verdict-list note-grid" class:column>
       {#each proposalCards as card (card.noteId)}
         <VerdictAttachedCard
           {view}
@@ -147,9 +147,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .verdict-list.column {
-    grid-template-columns: minmax(0, 1fr);
   }
   /* The docked composer: the picker takes its own row, then the field and the round +. */
   .attached-composer {

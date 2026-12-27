@@ -254,17 +254,17 @@
             />
           {/if}
         </footer>
+        {#if artifact.label !== '' || artifact.badge !== undefined}
+          <div class="note-strip summary-strip">
+            {#if artifact.label !== ''}
+              <span class="summary-label">{artifact.label}</span>
+            {/if}
+            {#if artifact.badge !== undefined}
+              <span class="note-tag" data-testid="summary-badge">{artifact.badge}</span>
+            {/if}
+          </div>
+        {/if}
       </article>
-      {#if artifact.label !== '' || artifact.badge !== undefined}
-        <div class="note-strip summary-strip">
-          {#if artifact.label !== ''}
-            <span class="summary-label">{artifact.label}</span>
-          {/if}
-          {#if artifact.badge !== undefined}
-            <span class="note-tag" data-testid="summary-badge">{artifact.badge}</span>
-          {/if}
-        </div>
-      {/if}
     </div>
   {/snippet}
 
@@ -278,12 +278,7 @@
         ...(artifact.replyTo !== undefined ? { replyTo: artifact.replyTo } : {}),
       })),
     )}
-    <ul
-      class={column
-        ? 'grid grid-cols-1 items-start gap-3'
-        : 'grid grid-cols-[repeat(auto-fill,min(100%,var(--note-w)))] items-start gap-3'}
-      data-testid="{prefix}s"
-    >
+    <ul class="artifact-cards note-grid" data-testid="{prefix}s">
       {#each stacks as stack (stack.root.noteId)}
         <li class="note-stack">
           {@render summaryCard(stack.root.artifact, prefix, stack.root.noteId)}
@@ -533,16 +528,25 @@
   .summary-title:focus {
     outline: none;
   }
-  /* A summary card face holds only the note; its artifact label and badge sit in the strip under
-     it, so the same note keeps the same face as on every step (Note Size Rule, Face Rule). */
+  /* A summary card face holds its note and its artifact label/badge in the answer row, so the
+     same note keeps the same face as on every step (Note Size Rule, Face Rule). */
   .summary-unit {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
     min-width: 0;
   }
+  .artifact-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
+    align-items: start;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
   .summary-label {
-    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+    color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.35;

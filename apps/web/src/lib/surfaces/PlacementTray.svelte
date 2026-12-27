@@ -77,9 +77,9 @@
           <span class="note-foot">
             <span class="note-author">{card.ownerName}</span>
           </span>
-        </div>
-        <div class="note-strip placement-tray-strip">
-          <span class="placement-marker">{marker}</span>
+          <div class="note-strip placement-tray-strip">
+            <span class="placement-marker">{marker}</span>
+          </div>
         </div>
       </li>
     {/each}

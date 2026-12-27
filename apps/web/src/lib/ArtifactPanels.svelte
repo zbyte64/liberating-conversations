@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type {
     ArtifactView,
     ChoiceView,
@@ -75,6 +76,10 @@
     readonly routing?: FlowView['routing'];
     /** Identity of the sitting (`structureIndex:stepId:round`): a new one starts a fresh sticky. */
     readonly stepKey: string;
+    /** The step's writing composer, placed inside the group it writes to on the wide board. */
+    readonly composer?: Snippet | undefined;
+    /** The artifact id whose group holds the composer (when the composer is in the board). */
+    readonly composerTarget?: string | undefined;
   }
 
   let {
@@ -96,6 +101,8 @@
     groupingKind,
     routing,
     stepKey,
+    composer,
+    composerTarget,
   }: Props = $props();
 
   /** The shared clamp state of every card in the strip. */
@@ -118,13 +125,20 @@
 
   /** Each declaration's stickies under its one head, the person's own answer first. */
   const groups = $derived(
-    artifactGroups(artifacts, choiceTargets, inlineAnswerIds(artifacts, routing, choices), {
-      peer: ownPeerId,
-      name:
-        artifacts.find((artifact) => artifact.owner === ownPeerId)?.ownerName ??
-        roster?.find((member) => member.peer === ownPeerId)?.name ??
-        'You',
-    }),
+    artifactGroups(
+      artifacts,
+      choiceTargets,
+      inlineAnswerIds(artifacts, routing, choices),
+      {
+        peer: ownPeerId,
+        name:
+          artifacts.find((artifact) => artifact.owner === ownPeerId)?.ownerName ??
+          roster?.find((member) => member.peer === ownPeerId)?.name ??
+          'You',
+      },
+      // The composer's group stays drawn before its first note, so the composer never moves.
+      new Set(composer !== undefined && composerTarget !== undefined ? [composerTarget] : []),
+    ),
   );
 
   /** The votes artifact of this step, when it is still sealed. */
@@ -141,53 +155,62 @@
   });
 </script>
 
-{#each groups as group (group.artifactId)}
-  <section
-    class="prompt-stack artifact-group"
-    aria-labelledby={`zone-prompt-${group.artifactId}`}
-    data-testid="artifact-group"
-    data-artifact={group.artifactId}
-  >
-    <ZonePrompt
-      {structureId}
-      groupId={group.artifactId}
-      label={group.label}
-      count={group.count}
-      testId="artifact-label"
-    />
-    <div class="artifact-notes">
-      {#if group.own !== undefined}
-        {#key stepKey}
-          <ArtifactPanel
-            artifact={group.own}
-            groupId={`${group.artifactId}:own`}
-            inline
-            {visibility}
-            {groupingKind}
-            {votes}
-            {ownPeerId}
-            {roster}
-            {nameOf}
-            {expansion}
-          />
-        {/key}
-      {/if}
-      {#each group.values as value (value.key)}
-        <ArtifactPanel
-          artifact={value.artifact}
-          groupId={value.key}
-          {visibility}
-          {groupingKind}
-          {votes}
-          {ownPeerId}
-          {roster}
-          {nameOf}
-          {expansion}
+{#if groups.length > 0}
+  <div class="artifact-groups">
+    {#each groups as group (group.artifactId)}
+      <section
+        class="prompt-stack artifact-group"
+        aria-labelledby={`zone-prompt-${group.artifactId}`}
+        data-testid="artifact-group"
+        data-artifact={group.artifactId}
+      >
+        <ZonePrompt
+          {structureId}
+          groupId={group.artifactId}
+          label={group.label}
+          count={group.count}
+          testId="artifact-label"
         />
-      {/each}
-    </div>
-  </section>
-{/each}
+        <div class="artifact-notes note-grid">
+          {#if group.own !== undefined}
+            {#key stepKey}
+              <ArtifactPanel
+                artifact={group.own}
+                groupId={`${group.artifactId}:own`}
+                inline
+                {visibility}
+                {groupingKind}
+                {votes}
+                {ownPeerId}
+                {roster}
+                {nameOf}
+                {expansion}
+              />
+            {/key}
+          {/if}
+          {#each group.values as value (value.key)}
+            <ArtifactPanel
+              artifact={value.artifact}
+              groupId={value.key}
+              {visibility}
+              {groupingKind}
+              {votes}
+              {ownPeerId}
+              {roster}
+              {nameOf}
+              {expansion}
+            />
+          {/each}
+        </div>
+        {#if composer !== undefined && group.artifactId === composerTarget}
+          <section class="stage-composer group-composer" aria-label="Your writing">
+            {@render composer()}
+          </section>
+        {/if}
+      </section>
+    {/each}
+  </div>
+{/if}
 
 {#each choices as choice, index (choice.artifactId)}
   <ChoicePanel
@@ -234,9 +257,23 @@
 
 <style>
   /* A declaration's stickies take the board's whole row under their head and wrap side by
-   * side, so every answer to one prompt reads as one stack; the column view keeps one column. */
-  .artifact-group {
+   * side, so every answer to one prompt reads as one stack. On the column view a sibling group
+   * is its own column (up to three across a desktop board) and stacks only on a phone. */
+  .artifact-groups {
+    display: flex;
     grid-column: 1 / -1;
+    flex-direction: column;
+    gap: 2.5rem;
+    min-width: 0;
+  }
+  :global(.stage[data-column]) .artifact-groups {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 1.25rem;
   }
   .artifact-notes {
     display: flex;
@@ -245,9 +282,16 @@
     gap: 1rem 1.25rem;
     min-width: 0;
   }
-  :global(.artifacts-column) .artifact-notes {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
+  :global(.stage[data-column]) .artifact-notes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+    grid-auto-rows: max-content;
+    align-items: start;
+    gap: 0.75rem;
+  }
+  /* The composer sits right after the cards of the group it writes to (DESIGN.md Dock Rule). */
+  .group-composer {
+    min-width: 0;
+    padding-top: 0.25rem;
   }
 </style>

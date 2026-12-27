@@ -446,7 +446,7 @@
       </div>
     </PhoneFold>
 
-    <div class="statement-columns" style:--slots={slots.length}>
+    <div class="statement-columns zone-columns">
       {#each slots as slot (slot.id)}
         {@const pick = assembled.slots.find((candidate) => candidate.slot === slot.id)}
         {@const tally = tallyFor(slot.id)}
@@ -560,42 +560,42 @@
                             about={`${card.ownerName}'s card`}
                           />
                         {/if}
-                        {#if !readOnly && card.owner === ownPeerId}
-                          <NoteTear
-                            note={card.noteId}
-                            testId="slot-card-tear"
-                            onTear={() => deleteCard(card)}
-                          />
-                        {/if}
                       </footer>
+                      {#if !readOnly && card.owner === ownPeerId}
+                        <NoteTear
+                          note={card.noteId}
+                          testId="slot-card-tear"
+                          onTear={() => deleteCard(card)}
+                        />
+                      {/if}
+                      {#if (pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0) || votesDecl !== undefined}
+                        <div class="note-strip">
+                          {#if pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0}
+                            <span class="note-tag" data-testid="slot-leading">
+                              {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
+                            </span>
+                          {/if}
+                          {#if votesDecl !== undefined}
+                            <button
+                              type="button"
+                              class="note-choice"
+                              aria-pressed={myDot}
+                              aria-label={myDot
+                                ? `Take your dot off “${card.text}”`
+                                : `Dot “${card.text}”`}
+                              disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
+                              data-testid="slot-dot"
+                              data-participate
+                              data-note={card.noteId}
+                              onclick={() => cast(card)}
+                            >
+                              <span aria-hidden="true">●</span>
+                              {total}
+                            </button>
+                          {/if}
+                        </div>
+                      {/if}
                     </article>
-                    {#if (pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0) || votesDecl !== undefined}
-                      <div class="note-strip statement-strip">
-                        {#if pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0}
-                          <span class="note-tag" data-testid="slot-leading">
-                            {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
-                          </span>
-                        {/if}
-                        {#if votesDecl !== undefined}
-                          <button
-                            type="button"
-                            class="btn btn-sm slot-dot"
-                            aria-pressed={myDot}
-                            aria-label={myDot
-                              ? `Take your dot off “${card.text}”`
-                              : `Dot “${card.text}”`}
-                            disabled={(!myDot && !canDot(card)) || (myDot && takeBackLocked)}
-                            data-testid="slot-dot"
-                            data-participate
-                            data-note={card.noteId}
-                            onclick={() => cast(card)}
-                          >
-                            <span aria-hidden="true">●</span>
-                            {total}
-                          </button>
-                        {/if}
-                      </div>
-                    {/if}
                   </li>
                 {/each}
               </ol>
@@ -654,12 +654,6 @@
     min-height: 0;
     padding-bottom: 0.25rem;
   }
-  .statement-builder.column-view .statement-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .statement-builder.column-view .statement-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .statement-builder.column-view .statement-card {
     width: min(100%, var(--note-col-w));
     margin-inline: auto;
@@ -691,29 +685,9 @@
     width: 100%;
     min-height: var(--note-min-h);
   }
-  /* The leading tag and the dot share one line under the face. */
-  .statement-strip {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    width: 100%;
-    margin-inline: 0;
-  }
-  .slot-dot {
-    color: var(--color-base-content);
-    background: transparent;
-    border: 1px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
-    border-radius: var(--radius-field, 0.625rem);
-  }
-  .slot-dot:hover {
-    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  }
-  .slot-dot[aria-pressed='true'],
-  .slot-dot[aria-pressed='true']:hover {
-    color: var(--color-base-100);
-    background: var(--color-base-content);
-    border-color: var(--color-base-content);
+  /* The strip sits inside the card's face: its leading chip centres on the row with the dot. */
+  .note-strip .note-tag {
+    align-self: center;
   }
   .statement-foot {
     justify-content: space-between;

@@ -28,8 +28,11 @@
   --note-min-h: 7.75rem;
   /* The column view (the simple view): every column card has one width, slightly narrower
    * than the narrowest column container on a 412px phone (measure: 334px), and one minimum
-   * height so the same note keeps its shape from step to step in every column. */
-  --note-col-w: min(36rem, calc(100vw - 5.5rem));
+   * height so the same note keeps its shape from step to step in every column. It is the
+   * board card's width with a 20rem floor, so a wide screen in the column view still lays
+   * several cards to a row (and several zones side by side), never one card beside empty
+   * width. */
+  --note-col-w: min(max(var(--note-w), 20rem), calc(100vw - 5.5rem));
   --note-col-min-h: 7.75rem;
   --shadow-paper: 0 1px 2px rgb(20 22 31 / 0.14), 0 6px 14px -6px rgb(20 22 31 / 0.25);
   --shadow-lifted: 0 2px 4px rgb(20 22 31 / 0.18), 0 16px 30px -10px rgb(20 22 31 / 0.4);
@@ -415,64 +418,134 @@
   position: relative;
 }
 
-/* Sits under its face, aligned to the face's left edge (never centred away from it). */
+/* The answer row (DESIGN.md Face Rule): what a step asks of one card (consent, done or drop,
+ * join, share flags, an outcome and time box, scores, review dates, Move to…) sits inside the
+ * card, under its foot, on the card's own paper behind one hairline in the note's dark ink.
+ * It is the last child of the face (`.sticky-note` / `.note-face`), never a sibling hung under
+ * it. Its controls are the card's own (app.css): dark ink outlines that fill with ink when
+ * chosen, like the dot. */
 .note-strip {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
-  width: min(100%, var(--note-w));
-  max-width: none;
   min-width: 0;
+  margin: 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid color-mix(in oklab, var(--color-ink-text) 24%, transparent);
+  color: var(--color-ink-text);
+  font-size: 0.75rem;
 }
 
 .note-strip:empty {
   display: none;
 }
 
-/* A face with step widgets under it is one unit: a single hairline frames the face and its
- * strip together, so the widgets read as the note's own. The frame is an outline, drawn
- * outside the box, so the face keeps its size (the Note Size Rule) and the grid never
- * reflows; the offset stays under half the smallest board gap so neighbouring frames never
- * touch. A framed face stands straight: its tilt would poke through the frame. */
-.note-unit:has(> .note-strip > *) {
-  width: min(100%, var(--note-w));
-  border-radius: 0.9rem;
-  outline: 1px solid color-mix(in oklab, var(--color-base-content) 22%, transparent);
-  outline-offset: 0.3rem;
+/* A card with an answer row stands straight, as a card being answered: its controls are hit
+ * where they are drawn, and the row reads as one level line. */
+:is(
+  .sticky-note,
+  .note-face,
+  .topic-card,
+  .spec-card,
+  .statement-note,
+  .reckoning-slip,
+  .chain-card,
+  .station-slip,
+  .station-plenary-card
+):has(> .note-strip > *) {
+  rotate: none !important;
 }
 
-.note-unit:has(> .note-strip > *) > :is(.sticky-note, .note-face) {
-  rotate: none;
+/* A line of text in the answer row (a status, a due date, a helper list) reads in the card's
+ * ink, never the page's muted base-content. */
+.note-strip :is(p, span, label):not(.note-tag, .note-tag *) {
+  color: inherit;
 }
 
-.prompt-poster-board > [data-column] .note-strip,
-.artifacts-column .note-strip,
-.note-board[data-column] .note-strip,
-.summary-screen[data-column] .note-strip,
-.fifteen-card[data-column] .note-strip,
-.w3-ladder[data-column] .note-strip,
-.chatterfall[data-column] .note-strip,
-.side-boards[data-column] .note-strip,
-.prompt-poster-board > [data-column] .note-unit:has(> .note-strip > *),
-.artifacts-column .note-unit:has(> .note-strip > *),
-.note-board[data-column] .note-unit:has(> .note-strip > *),
-.summary-screen[data-column] .note-unit:has(> .note-strip > *),
-.fifteen-card[data-column] .note-unit:has(> .note-strip > *),
-.w3-ladder[data-column] .note-unit:has(> .note-strip > *),
-.chatterfall[data-column] .note-unit:has(> .note-strip > *),
-.side-boards[data-column] .note-unit:has(> .note-strip > *) {
-  width: min(100%, var(--note-col-w));
-  margin-inline: auto;
+/* A fact in the answer row (a due date, a helper list, a status): a glyph and plain text in
+ * the note's ink, never pill-shaped, so it never reads as something to press. A fact the
+ * viewer is part of ("You are helping", "done") is bold. It takes its own line in the row. */
+.note-fact {
+  display: inline-flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--color-ink-text);
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+.note-fact.strong {
+  font-weight: 700;
+}
+.note-fact svg {
+  flex: none;
 }
 
-/* Inside a framed unit the strip fills the unit, which already takes the column width. */
-.note-unit:has(> .note-strip > *) > .note-strip {
-  width: 100%;
+/* One answer the card asks for: a pill in the note's dark ink with a glyph and a short word,
+ * the same family as the dot. It fills with ink when chosen and keeps one width whether
+ * chosen or not (the glyph never swaps for another of a different width), so a toggle never
+ * reflows the row. A group of them shares the row; a row that cannot fit them wraps whole
+ * pills, never a pill's word. */
+.note-choice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 1.75rem;
+  padding: 0.1rem 0.6rem;
+  border: 1.5px solid var(--color-ink-text);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-ink-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.note-choice:hover {
+  background: color-mix(in oklab, var(--color-ink-text) 12%, transparent);
+}
+.note-choice:focus-visible {
+  outline: 2px solid var(--color-ink-text);
+  outline-offset: 2px;
+}
+.note-choice:is([aria-pressed='true'], [aria-checked='true']) {
+  background: var(--color-ink-text);
+  color: var(--color-ink-1);
+}
+.note-choice:is([aria-pressed='true'], [aria-checked='true']) svg {
+  color: var(--color-ink-1);
+}
+.note-choice:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.note-choice svg {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+@media (pointer: coarse) {
+  .note-choice {
+    min-height: 2.75rem;
+  }
+}
+.stage[data-column] .note-choice {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
 }
 
-/* The column view (the simple view): one full-width column of cards, mine first (NoteBoard
-   orders them), cards straight and controls at 44px. A diagram whose geometry is kept in the
+/* In the column view the answer row's own controls take 44px like every other control. */
+.stage[data-column] .note-strip :is(.btn, .input, .select) {
+  min-height: 2.75rem;
+}
+
+/* The column view (the simple view): a grid of column cards, mine first (NoteBoard orders
+   them), cards straight and controls at 44px. A diagram whose geometry is kept in the
    column view never carries data-column on its board, so it is not touched here. */
 .surface[data-column] {
   height: auto;
@@ -505,15 +578,15 @@
 }
 
 .note-board[data-column] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
   gap: 0.75rem;
   padding: 0;
   overflow: visible;
 }
 
-/* In the column view every card has the one column width, centred, and the one minimum height,
- * whichever surface's container holds it on the phone. A placed diagram card keeps its own
- * geometry width (it is not one of these selectors). */
+/* In the column view every card has the one column width and the one minimum height,
+ * whichever surface's container holds it. A placed diagram card keeps its own geometry width
+ * (it is not one of these selectors). */
 .note-board[data-column] .sticky-note,
 .prompt-poster-board > [data-column] :is(.note-face, .panel-note):not(.placed),
 .artifacts-column :is(.panel-note, .note-face),
@@ -680,12 +753,6 @@
   max-width: none;
 }
 
-/* A reply under a framed note and its strip clears the frame instead of tucking over the
- * strip's widgets. */
-.note-stack > .note-unit:has(> .note-strip > *) + * {
-  margin-top: 0.75rem;
-}
-
 /* The author's text is the card's one control for editing: a plain button, so Enter and Space
  * edit it natively and the dot, tear and other controls stay separate Tab stops. */
 .note-body {
@@ -700,6 +767,27 @@
   font: inherit;
   text-align: inherit;
   cursor: inherit;
+}
+
+/* The text button stops short of the card's corner, so the × never sits over the button's own
+ * hit area; the room the text kept clear of the corner moves from its padding to the button,
+ * so the text wraps exactly as it does read-only. */
+.note-body {
+  width: calc(100% - 1.25rem);
+}
+.note-body > .note-text:not(.symbol-text) {
+  padding-right: 0;
+}
+.stage[data-column]
+  :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *)
+  .note-body {
+  width: calc(100% - 2.75rem);
+}
+.stage[data-column]
+  :is(.sticky-note, .note-face):not(.placed, .placed *, .board-tray *)
+  .note-body
+  > .note-text:not(.symbol-text) {
+  padding-right: 0;
 }
 
 .note-body:focus-visible,
@@ -891,9 +979,11 @@
   opacity: 0.4;
 }
 
-/* Tearing off is always reachable (touch has no hover): a quiet control in the corner. The
- * `.tip` class (iconography.css, imported later) sets `position: relative`; the card scope
- * keeps this one absolutely placed. */
+/* Tearing off is always reachable (touch has no hover): a quiet control in the card's top
+ * right corner, inside the card, on every card (`NoteTear` for every face but the board's
+ * own `NoteCard`). Never in the foot beside the reactions, never under the card. The `.tip`
+ * class (iconography.css, imported later) sets `position: relative`; the card scope keeps
+ * this one absolutely placed. */
 .sticky-note .note-tear {
   position: absolute;
   top: 0.3rem;
@@ -1008,7 +1098,7 @@
 }
 
 .chatterfall[data-column] .wall {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
 }
 
 /* A board sharing the surface with a wall: the sections stack in flow. The board holds at least

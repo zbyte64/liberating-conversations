@@ -6,7 +6,7 @@
   // Specs carry the participant's ink and the board's tilt; the marks are drawn by hand (HandMark).
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
-  import { Plus } from '@lucide/svelte';
+  import { Check, Plus, RotateCcw, Slash } from '@lucide/svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { fly, scale } from 'svelte/transition';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -14,6 +14,7 @@
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { popIn, reducedMotion, tearOut } from './motion';
@@ -276,7 +277,7 @@
         </div>
       </form>
       {#if firstSteps.length > 0}
-        <ul class="commit-list">
+        <ul class="commit-list note-grid">
           {#each firstSteps as step, index (index)}
             <li
               class="commit-step note-face"
@@ -337,7 +338,7 @@
         noun="spec"
       />
       {#if live.length > 0}
-        <ul class="spec-list" data-testid="spec-list">
+        <ul class="spec-list note-grid" data-testid="spec-list">
           {#each live as card (card.noteId)}
             {@const symbols = symbolsOf(card.text)}
             <li
@@ -400,67 +401,61 @@
                     {/if}
                   </p>
                 {/if}
-                {#if ownEditable(card) && editing !== card.noteId}
-                  <button
-                    type="button"
-                    class="spec-tear btn btn-xs btn-circle btn-outline"
-                    data-testid="tear-spec"
-                    data-note-icon
-                    aria-label="Set aside: {card.text}"
-                    onclick={() => actions.dispatch(build.deleteNote(SPECS_ID, card.noteId))}
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                {/if}
                 <footer class="note-foot">
                   <span class="note-author">{card.ownerName}</span>
                   <RelayedBy name={card.relayedBy} />
                 </footer>
+                {#if ownEditable(card) && editing !== card.noteId}
+                  <NoteTear
+                    note={card.noteId}
+                    testId="tear-spec"
+                    label="Set aside: {card.text}"
+                    onTear={() => actions.dispatch(build.deleteNote(SPECS_ID, card.noteId))}
+                  />
+                {/if}
+                {#if canSieve || striking === card.noteId}
+                  <div class="note-strip spec-strip">
+                    {#if canSieve}
+                      <div class="spec-corner" data-participate>
+                        <button
+                          type="button"
+                          class="note-choice"
+                          data-testid="keep-toggle"
+                          aria-label="Keep: {card.text}"
+                          aria-pressed={card.status === keep}
+                          onclick={() => keepToggle(card)}
+                        >
+                          <Check size={14} aria-hidden="true" />
+                          Keep
+                        </button>
+                        <button
+                          type="button"
+                          class="note-choice"
+                          data-testid="strike-toggle"
+                          aria-label="Strike: {card.text}"
+                          onclick={() => openStrike(card)}
+                        >
+                          <Slash size={14} aria-hidden="true" />
+                          Strike
+                        </button>
+                      </div>
+                    {/if}
+                    {#if striking === card.noteId}
+                      <label class="strike-reason">
+                        <span>Why? (optional)</span>
+                        <input
+                          class="input input-sm w-full"
+                          data-testid="reason-input"
+                          maxlength="140"
+                          bind:value={reasonText}
+                          {@attach focusNow}
+                          onkeydown={(event) => reasonKey(event, card)}
+                        />
+                      </label>
+                    {/if}
+                  </div>
+                {/if}
               </article>
-              {#if canSieve || striking === card.noteId}
-                <div class="note-strip spec-strip">
-                  {#if canSieve}
-                    <div class="spec-corner" data-participate>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-square"
-                        data-testid="keep-toggle"
-                        aria-label="Keep: {card.text}"
-                        aria-pressed={card.status === keep}
-                        onclick={() => keepToggle(card)}
-                      >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M5 12.5l4.5 4.5L19 7" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-square"
-                        data-testid="strike-toggle"
-                        aria-label="Strike: {card.text}"
-                        onclick={() => openStrike(card)}
-                      >
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /></svg>
-                      </button>
-                    </div>
-                  {/if}
-                  {#if striking === card.noteId}
-                    <label class="strike-reason">
-                      <span>Why? (optional)</span>
-                      <input
-                        class="input input-sm w-full"
-                        data-testid="reason-input"
-                        maxlength="140"
-                        bind:value={reasonText}
-                        {@attach focusNow}
-                        onkeydown={(event) => reasonKey(event, card)}
-                      />
-                    </label>
-                  {/if}
-                </div>
-              {/if}
             </li>
           {/each}
         </ul>
@@ -479,7 +474,7 @@
           prompt="Specs struck from the list, with who struck them and why."
           count={struck.length}
         />
-        <ul class="struck-list">
+        <ul class="struck-list note-grid">
           {#each struck as card (card.noteId)}
             {@const cardSymbols = symbolsOf(card.text)}
             <li
@@ -515,20 +510,21 @@
                 <footer class="note-foot">
                   <span class="note-author">{card.ownerName}</span>
                 </footer>
+                {#if canSieve}
+                  <div class="note-strip struck-strip">
+                    <button
+                      type="button"
+                      class="note-choice"
+                      data-testid="restore-button"
+                      aria-label="Restore: {card.text}"
+                      onclick={() => restore(card)}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      Restore
+                    </button>
+                  </div>
+                {/if}
               </article>
-              {#if canSieve}
-                <div class="note-strip struck-strip">
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    data-testid="restore-button"
-                    aria-label="Restore: {card.text}"
-                    onclick={() => restore(card)}
-                  >
-                    Restore
-                  </button>
-                </div>
-              {/if}
             </li>
           {/each}
         </ul>

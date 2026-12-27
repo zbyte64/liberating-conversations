@@ -73,6 +73,110 @@
   }
 </script>
 
+{#snippet stripBody()}
+  <p class="placement-card-title">
+    <span class="placement-marker">{index}</span>
+    {#if !inColumn && myValues === undefined}
+      <span>
+        {#if symbols}
+          <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
+          <span class="sr-only">{card.text}</span>
+        {:else}
+          {card.text}
+        {/if}
+      </span>
+    {/if}
+  </p>
+  {#if myValues !== undefined}
+    <p class="text-xs opacity-75" data-testid="placement-mine">
+      {scope === 'group' ? 'Your group: ' : 'You: '}{placementPointText(myValues, axes, board)}
+    </p>
+    <button
+      type="button"
+      class="note-choice self-start"
+      data-testid="placement-clear"
+      onclick={onClear}
+    >
+      Take it off the plane
+    </button>
+  {:else}
+    <p class="text-xs opacity-75" data-testid="placement-mine">
+      {scope === 'group' ? 'Your group has not placed this yet.' : 'You have not placed this yet.'}
+    </p>
+  {/if}
+  {#if inColumn}
+    {#if myValues === undefined}
+      <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
+        Not placed yet
+      </span>
+    {/if}
+    {#if declaredZones.length > 0}
+      <label class="placement-move">
+        <span class="label-caps">Move to…</span>
+        <select
+          class="select select-sm"
+          data-testid="placement-move"
+          aria-label={`Move ${card.text} to a place`}
+          value={zoneId ?? ''}
+          onchange={(event) => onMoveToZone(event.currentTarget.value)}
+        >
+          <option value="">Not placed yet</option>
+          {#each declaredZones as zone (zone.id)}
+            <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    {#if placement.axes.length > 0}
+      <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
+        {#each placement.axes as axis (axis)}
+          {@const value = myValues?.[axis]}
+          {#if value === undefined}
+            <div class="placement-slider placement-slider-unplaced">
+              <span>{axisName(board, axis)}</span>
+              <span class="placement-slider-track" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="note-choice"
+                data-testid="placement-place"
+                data-axis={axis}
+                onclick={() => onMoveAxis(axis, 0.5)}
+              >
+                Place
+              </button>
+            </div>
+          {:else}
+            <label class="placement-slider">
+              <span>{axisName(board, axis)}</span>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={Math.round(value * 100)}
+                aria-label={`${axisName(board, axis)} for ${card.text}`}
+                aria-valuetext={`${Math.round(value * 100)}%`}
+                onchange={(event) => onMoveAxis(axis, Number(event.currentTarget.value) / 100)}
+              />
+              <span class="tabular">{Math.round(value * 100)}%</span>
+            </label>
+          {/if}
+        {/each}
+      </div>
+    {/if}
+  {/if}
+  {#if placement.revealed}
+    {#each summaries as { axis, summary } (axis)}
+      <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
+        {placementSpreadText(summary, axis, board, ownerNameOf)}
+      </p>
+    {/each}
+  {/if}
+  {#if vote}
+    {@render vote(placement, card)}
+  {/if}
+{/snippet}
+
 <li
   class="placement-card note-unit"
   data-testid="placement-card"
@@ -99,113 +203,11 @@
           <NoteReactions target={noteTarget(card.noteId)} about={`${card.ownerName}'s card`} />
         {/if}
       </footer>
+      <div class="note-strip placement-strip">{@render stripBody()}</div>
     </article>
+  {:else}
+    <div class="placement-strip">{@render stripBody()}</div>
   {/if}
-  <div class="placement-strip" class:note-strip={showed}>
-    <p class="placement-card-title">
-      <span class="placement-marker">{index}</span>
-      {#if !inColumn && myValues === undefined}
-        <span>
-          {#if symbols}
-            <span class="note-symbol" aria-hidden="true">{symbols.join(' ')}</span>
-            <span class="sr-only">{card.text}</span>
-          {:else}
-            {card.text}
-          {/if}
-        </span>
-      {/if}
-    </p>
-    {#if myValues !== undefined}
-      <p class="text-xs opacity-75" data-testid="placement-mine">
-        {scope === 'group' ? 'Your group: ' : 'You: '}{placementPointText(myValues, axes, board)}
-      </p>
-      <button
-        type="button"
-        class="btn btn-sm self-start"
-        data-testid="placement-clear"
-        onclick={onClear}
-      >
-        Take it off the plane
-      </button>
-    {:else}
-      <p class="text-xs opacity-75" data-testid="placement-mine">
-        {scope === 'group'
-          ? 'Your group has not placed this yet.'
-          : 'You have not placed this yet.'}
-      </p>
-    {/if}
-    {#if inColumn}
-      {#if myValues === undefined}
-        <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
-          Not placed yet
-        </span>
-      {/if}
-      {#if declaredZones.length > 0}
-        <label class="placement-move">
-          <span class="label-caps">Move to…</span>
-          <select
-            class="select select-sm"
-            data-testid="placement-move"
-            aria-label={`Move ${card.text} to a place`}
-            value={zoneId ?? ''}
-            onchange={(event) => onMoveToZone(event.currentTarget.value)}
-          >
-            <option value="">Not placed yet</option>
-            {#each declaredZones as zone (zone.id)}
-              <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if placement.axes.length > 0}
-        <div class="placement-sliders" role="group" aria-label={`Position of ${card.text}`}>
-          {#each placement.axes as axis (axis)}
-            {@const value = myValues?.[axis]}
-            {#if value === undefined}
-              <div class="placement-slider placement-slider-unplaced">
-                <span>{axisName(board, axis)}</span>
-                <span class="placement-slider-track" aria-hidden="true"></span>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  data-testid="placement-place"
-                  data-axis={axis}
-                  onclick={() => onMoveAxis(axis, 0.5)}
-                >
-                  Place
-                </button>
-              </div>
-            {:else}
-              <label class="placement-slider">
-                <span>{axisName(board, axis)}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={Math.round(value * 100)}
-                  aria-label={`${axisName(board, axis)} for ${card.text}`}
-                  aria-valuetext={`${Math.round(value * 100)}%`}
-                  onchange={(event) => onMoveAxis(axis, Number(event.currentTarget.value) / 100)}
-                />
-                <span class="tabular">{Math.round(value * 100)}%</span>
-              </label>
-            {/if}
-          {/each}
-        </div>
-      {/if}
-    {/if}
-    {#if placement.revealed}
-      {#each summaries as { axis, summary } (axis)}
-        <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
-          {placementSpreadText(summary, axis, board, ownerNameOf)}
-        </p>
-      {/each}
-    {/if}
-    {#if vote}
-      {@render vote(placement, card)}
-    {/if}
-  </div>
 </li>
 
 <style>
@@ -274,7 +276,7 @@
     border-radius: var(--radius-pill, 9999px);
     background: color-mix(in oklab, var(--color-base-content) 20%, transparent);
   }
-  .placement-slider-unplaced .btn {
+  .placement-slider-unplaced .note-choice {
     min-height: 2.75rem;
   }
 </style>

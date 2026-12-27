@@ -196,31 +196,28 @@
           <!-- The routed paper is anonymous: no author, but the same foot row, so the card keeps
                the shape it has once the results name its author. -->
           <footer class="note-foot" aria-hidden="true"></footer>
+          <div class="note-strip" data-participate>
+            <div class="mill-scale" role="group" aria-label="Score this idea from 1 to 5">
+              {#each [1, 2, 3, 4, 5] as score (score)}
+                <button
+                  type="button"
+                  class="note-choice mill-score"
+                  data-testid="mill-score-{score}"
+                  aria-pressed={view.myScore === score}
+                  onclick={() => rate(score)}
+                >
+                  {score}
+                </button>
+              {/each}
+            </div>
+            {#if typeof view.myScore === 'number'}
+              <p class="mill-line" data-testid="mill-rated">
+                Rated {view.myScore}. The card moves on when the round ends.
+              </p>
+            {/if}
+          </div>
         </article>
       {/key}
-      <div
-        class="mill-scale"
-        role="group"
-        aria-label="Score this idea from 1 to 5"
-        data-participate
-      >
-        {#each [1, 2, 3, 4, 5] as score (score)}
-          <button
-            type="button"
-            class="mill-score"
-            data-testid="mill-score-{score}"
-            aria-pressed={view.myScore === score}
-            onclick={() => rate(score)}
-          >
-            {score}
-          </button>
-        {/each}
-      </div>
-      {#if typeof view.myScore === 'number'}
-        <p class="mill-line" data-testid="mill-rated">
-          Rated {view.myScore}. The card moves on when the round ends.
-        </p>
-      {/if}
     {:else}
       <p class="mill-line" data-testid="mill-watch">
         Watch the cards move. There is no new card for you this round.
@@ -338,12 +335,12 @@
             />
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
-              <NoteTear
-                note={card.noteId}
-                testId="mill-idea-tear"
-                onTear={() => actions.dispatch(build.deleteNote(IDEAS, card.noteId))}
-              />
             </footer>
+            <NoteTear
+              note={card.noteId}
+              testId="mill-idea-tear"
+              onTear={() => actions.dispatch(build.deleteNote(IDEAS, card.noteId))}
+            />
           </article>
         {/each}
       </div>
@@ -436,32 +433,26 @@
   }
   .mill-ideas {
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--note-w)), 1fr));
+    justify-content: center;
     justify-items: center;
     gap: 0.6rem;
     width: 100%;
   }
   .mill-scale {
     display: flex;
-    gap: 0.6rem;
+    flex-wrap: wrap;
+    gap: 0.35rem;
   }
-  /* Score buttons: at least 44px, the chosen score filled in base-content. */
+  /* Score pills: at least 44px, the chosen score filled like the dot. */
   .mill-score {
-    display: grid;
-    place-items: center;
-    min-width: 3rem;
-    min-height: 3rem;
-    border: 1.5px solid var(--color-base-content);
-    border-radius: var(--radius-field, 0.625rem);
-    background: var(--color-base-200);
-    color: var(--color-base-content);
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
     font-family: var(--font-display);
     font-size: 1.5rem;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
-  }
-  .mill-score[aria-pressed='true'] {
-    background: var(--color-base-content);
-    color: var(--color-base-100);
   }
   .mill-number {
     margin: 0;
@@ -473,6 +464,8 @@
   }
   .mill-results {
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--note-w)), 1fr));
+    justify-content: center;
     justify-items: center;
     gap: 0.6rem;
     width: 100%;
@@ -503,6 +496,10 @@
   }
   .mill.column-view .mill-compose > * {
     flex-basis: 100%;
+  }
+  .mill.column-view .mill-ideas,
+  .mill.column-view .mill-results {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--note-col-w)), 1fr));
   }
   .mill.column-view .mill-note,
   .mill.column-view .mill-result {

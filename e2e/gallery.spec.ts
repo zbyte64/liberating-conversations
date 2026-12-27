@@ -469,3 +469,211 @@ test.describe('fold check', () => {
     ).toEqual([]);
   });
 });
+
+/**
+ * The card check (DESIGN.md The Corner, Face and Columns Rules), on every structure step and
+ * round, for the facilitator and the first participant, at the desktop (1440×900) with Simple
+ * view off and on, and on the phone:
+ *
+ * - Corner: every visible set-aside control (a `NoteTear`, `NoteCard`'s tear, an own card's
+ *   delete) is inside a card, in its top right corner.
+ * - Face: every visible answer row (`.note-strip` with content) is inside a card, never hung
+ *   under it.
+ * - Columns (desktop only): no list of three or more cards stands one card per row in a
+ *   container wide enough for two; and, in Simple view, no two sibling zones (`.prompt-stack`)
+ *   stack one under the other on a board wide enough for two zone columns.
+ *
+ * `FOLD_ONLY` and `FOLD_DEVICES` limit it like the fold check.
+ */
+const CARD_SELECTOR = [
+  '.sticky-note',
+  '.note-face',
+  '.topic-card',
+  '.spec-card',
+  '.statement-note',
+  '.reckoning-slip',
+  '.chain-card',
+  '.station-slip',
+  '.station-plenary-card',
+].join(', ');
+const TEAR_SELECTOR =
+  'button:is([data-testid="note-tear"], [data-testid="composer-card-delete"], [data-testid$="-tear"], .face-tear, .note-tear)';
+const CARD_VIEWPORTS = [
+  { device: 'desktop', width: 1440, height: 900, simple: false },
+  { device: 'desktop', width: 1440, height: 900, simple: true },
+  { device: 'phone', width: 390, height: 844, simple: false },
+] as const;
+
+interface CardViolation {
+  readonly screenId: string;
+  readonly problem: string;
+}
+
+test.describe('card check', () => {
+  test('card controls sit inside their cards and desktop boards use columns', async ({
+    page,
+  }, testInfo) => {
+    const structures =
+      FOLD_ONLY.size === 0 ? STRUCTURES : STRUCTURES.filter(({ id }) => FOLD_ONLY.has(id));
+    const viewports =
+      FOLD_DEVICES.size === 0
+        ? CARD_VIEWPORTS
+        : CARD_VIEWPORTS.filter(({ device }) => FOLD_DEVICES.has(device));
+    expect(viewports.length, `FOLD_DEVICES names no known device`).toBeGreaterThan(0);
+    const screens = structures.flatMap((structure) => {
+      const example = findStructureExample(structure.id);
+      if (example === undefined) return [];
+      return runExample(example).map(
+        (frame) => `${structure.id}/${frame.stepIndex}.${frame.round}`,
+      );
+    });
+    const viewers = ['facilitator', 'participant'] as const;
+    test.setTimeout(60_000 + screens.length * viewports.length * viewers.length * 6_000);
+
+    const violations: CardViolation[] = [];
+    for (const viewport of viewports) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto('/gallery');
+      await page.evaluate((simple) => {
+        if (simple) localStorage.setItem('libcon.simple', 'on');
+        else localStorage.removeItem('libcon.simple');
+      }, viewport.simple);
+      for (const frameId of screens) {
+        for (const viewer of viewers) {
+          const screenId = `${frameId}/${viewer}-${viewport.device}-light${viewport.simple ? ' (simple view)' : ''}`;
+          await page.goto(`/gallery/frame/${frameId}/${viewer}-${viewport.device}-light`);
+          await expect(page.locator('html')).toHaveAttribute('data-gallery-ready', '', {
+            timeout: 30_000,
+          });
+          const problems = await page.evaluate(
+            ({ card, tear, columns, simple }): string[] => {
+              const found: string[] = [];
+              const visible = (element: Element): boolean => {
+                const box = element.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  box.height > 0 &&
+                  element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+                );
+              };
+              const name = (element: Element): string => {
+                const testId = element.getAttribute('data-testid');
+                const classes = [...element.classList]
+                  .filter((entry) => !entry.startsWith('svelte-'))
+                  .slice(0, 2);
+                return `${element.tagName.toLowerCase()}${testId === null ? '' : `[data-testid="${testId}"]`}${classes.length === 0 ? '' : `.${classes.join('.')}`}`;
+              };
+              const text = (element: Element): string =>
+                (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+              for (const control of document.querySelectorAll(tear)) {
+                if (!visible(control)) continue;
+                const face = control.parentElement?.closest(card);
+                if (face === null || face === undefined) {
+                  found.push(`${name(control)} is outside any card`);
+                  continue;
+                }
+                // Layout offsets, not client rects: a tilted card's rotated box would move the
+                // corner by its tilt.
+                const own = control as HTMLElement;
+                const placedInFace = own.offsetParent === face;
+                if (
+                  !placedInFace ||
+                  own.offsetTop > 12 ||
+                  (face as HTMLElement).clientWidth - (own.offsetLeft + own.offsetWidth) > 12
+                ) {
+                  found.push(
+                    `${name(control)} is not in the top right corner of its card "${text(face)}"`,
+                  );
+                }
+              }
+
+              for (const strip of document.querySelectorAll('.note-strip')) {
+                if (strip.childElementCount === 0 || !visible(strip)) continue;
+                if (strip.closest(card) === null) {
+                  found.push(`answer row ${name(strip)} "${text(strip)}" hangs outside its card`);
+                }
+              }
+
+              if (!columns) return found;
+              const containers = new Set<Element>();
+              for (const face of document.querySelectorAll(card)) {
+                if (!visible(face) || face.closest('.placed, .diagram, .board-tray') !== null) {
+                  continue;
+                }
+                if (face.parentElement !== null) containers.add(face.parentElement);
+                const wrapper = face.parentElement;
+                if (wrapper?.parentElement && !wrapper.matches('.note-stack')) {
+                  containers.add(wrapper.parentElement);
+                }
+              }
+              for (const container of containers) {
+                const items = [...container.children].filter(
+                  (child) =>
+                    visible(child) && (child.matches(card) || child.querySelector(card) !== null),
+                );
+                if (items.length < 3) continue;
+                const boxes = items.map((item) => item.getBoundingClientRect());
+                const first = boxes[0];
+                if (first === undefined) continue;
+                const oneColumn = boxes.every((box) => Math.abs(box.left - first.left) < 2);
+                const widest = Math.max(...boxes.map((box) => box.width));
+                if (oneColumn && container.clientWidth >= widest * 2 + 12) {
+                  found.push(
+                    `${items.length} cards one per row in ${name(container)} ` +
+                      `(${Math.round(container.clientWidth)}px wide, cards ${Math.round(widest)}px)`,
+                  );
+                }
+              }
+              if (!simple) return found;
+              const colWidth = parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--note-col-w'),
+              );
+              const parents = new Set<Element>();
+              for (const zone of document.querySelectorAll('.prompt-stack')) {
+                if (visible(zone) && zone.parentElement !== null) parents.add(zone.parentElement);
+              }
+              for (const parent of parents) {
+                const zones = [...parent.children].filter(
+                  (child) => child.matches('.prompt-stack') && visible(child),
+                );
+                if (zones.length < 2) continue;
+                const boxes = zones.map((zone) => zone.getBoundingClientRect());
+                const stacked = boxes.every(
+                  (box) => Math.abs(box.left - (boxes[0]?.left ?? 0)) < 2,
+                );
+                const room = Number.isFinite(colWidth) ? colWidth : 320;
+                if (stacked && parent.clientWidth >= 2 * (room + 24) + 20) {
+                  found.push(
+                    `${zones.length} sibling zones stacked in ${name(parent)} ` +
+                      `("${zones.map((zone) => text(zone.querySelector('.prompt-card-title') ?? zone).slice(0, 20)).join('", "')}")`,
+                  );
+                }
+              }
+              return found;
+            },
+            {
+              card: CARD_SELECTOR,
+              tear: TEAR_SELECTOR,
+              columns: viewport.device === 'desktop',
+              simple: viewport.simple,
+            },
+          );
+          for (const problem of problems) violations.push({ screenId, problem });
+        }
+      }
+    }
+
+    const reportPath = testInfo.outputPath('card-violations.json');
+    writeFileSync(reportPath, JSON.stringify(violations, null, 2));
+    await testInfo.attach('card-violations.json', {
+      path: reportPath,
+      contentType: 'application/json',
+    });
+    expect(
+      violations,
+      `${violations.length} card violation(s) (report at ${reportPath}):\n` +
+        violations.map((violation) => `- ${violation.screenId}: ${violation.problem}`).join('\n'),
+    ).toEqual([]);
+  });
+});

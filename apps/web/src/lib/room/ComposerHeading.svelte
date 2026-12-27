@@ -4,7 +4,9 @@
   /**
    * The composer's heading: a segmented choice when a step asks for more than one kind of
    * writing, else the artifact's label unless the board already heads it (the field keeps it as
-   * its name), then any note about who may write here.
+   * its name), then any note about who may write here. The choice is drawn on its own
+   * (`part="choice"`) inside the writing bar, so it docks with the field (DESIGN.md The Dock
+   * Rule); the rest (`part="rest"`) stays in flow above the bar.
    */
   interface Props {
     readonly artifact: ArtifactView;
@@ -13,12 +15,22 @@
     /** True when the artifact's own head on the board already shows its label. */
     readonly headed: boolean;
     chosen: string | null;
+    readonly part: 'choice' | 'rest';
   }
 
-  let { artifact, declared, writerLabel, headed, chosen = $bindable() }: Props = $props();
+  let { artifact, declared, writerLabel, headed, chosen = $bindable(), part }: Props = $props();
 </script>
 
-{#if declared.length > 1}
+{#if part === 'rest'}
+  {#if declared.length <= 1 && !headed}
+    <h3 class="label-caps opacity-80">{artifact.label}</h3>
+  {/if}
+  {#if writerLabel !== undefined}
+    <p class="text-sm opacity-75" role="status" data-testid="composer-writer-only">
+      {writerLabel}
+    </p>
+  {/if}
+{:else if declared.length > 1}
   <div
     class="composer-choice flex flex-wrap items-center gap-1"
     role="group"
@@ -40,11 +52,11 @@
       </button>
     {/each}
   </div>
-{:else if !headed}
-  <h3 class="label-caps opacity-80">{artifact.label}</h3>
 {/if}
-{#if writerLabel !== undefined}
-  <p class="text-sm opacity-75" role="status" data-testid="composer-writer-only">
-    {writerLabel}
-  </p>
-{/if}
+
+<style>
+  /* Inside the writing bar the choice takes its own row above the field. */
+  .composer-choice {
+    flex: 1 1 100%;
+  }
+</style>

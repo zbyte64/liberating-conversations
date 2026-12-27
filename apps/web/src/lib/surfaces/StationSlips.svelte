@@ -52,16 +52,16 @@
         <span class="note-author">{slip.ownerName}</span>
         <RelayedBy name={slip.relayedBy} />
         <NoteReactions target={noteTarget(slip.noteId)} about={`${slip.ownerName}'s feedback`} />
-        {#if slip.owner === ownPeerId}
-          <NoteTear
-            note={slip.noteId}
-            testId="feedback-tear"
-            label="Set this feedback aside"
-            tip="Set this feedback aside"
-            onTear={() => actions.dispatch(build.deleteNote(FEEDBACK, slip.noteId))}
-          />
-        {/if}
       </footer>
+      {#if slip.owner === ownPeerId}
+        <NoteTear
+          note={slip.noteId}
+          testId="feedback-tear"
+          label="Set this feedback aside"
+          tip="Set this feedback aside"
+          onTear={() => actions.dispatch(build.deleteNote(FEEDBACK, slip.noteId))}
+        />
+      {/if}
     </li>
   {/each}
 </ul>

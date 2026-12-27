@@ -124,13 +124,16 @@ export function groupLabelOf(label: string): string {
 /**
  * The step's artifacts gathered by declaration, in declaration order, so every person's
  * sticky of one kind sits under the same head. An inline answer always has its owner's sticky,
- * empty until they type, first in its group.
+ * empty until they type, first in its group. A declaration in `keep` keeps its head with no
+ * stickies yet: the group the step's composer sits in, so the composer does not move (and
+ * lose its state) when the first note lands.
  */
 export function artifactGroups(
   artifacts: readonly ArtifactView[],
   choiceTargets: ReadonlySet<string>,
   inline: ReadonlySet<string>,
   own: { readonly peer: string; readonly name: string },
+  keep: ReadonlySet<string> = new Set(),
 ): ArtifactGroup[] {
   const order: string[] = [];
   const byId = new Map<string, ArtifactView[]>();
@@ -174,7 +177,7 @@ export function artifactGroups(
         ? [{ artifact, key: `${artifactId}:${artifact.owner}:${index}` }]
         : [],
     );
-    if (values.length === 0 && mine === undefined) continue;
+    if (values.length === 0 && mine === undefined && !keep.has(artifactId)) continue;
     const owners = new Set(values.map((value) => value.artifact.owner));
     if (mine !== undefined) owners.add(mine.owner);
     groups.push({

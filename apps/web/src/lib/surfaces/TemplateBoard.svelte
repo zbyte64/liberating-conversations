@@ -20,6 +20,7 @@
 
   import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { Check, Circle } from '@lucide/svelte';
 
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
@@ -289,6 +290,62 @@
    * client: the add command carries no place, so this one `moveNote` puts it in a free spot.
    */
   const arrived = new SvelteSet<string>();
+
+  /**
+   * A card posted from the column view's docked composer with a zone picked: the add command
+   * carries no place, so once the new card arrives this client dispatches the same zone move
+   * the card's "Move to…" menu makes. Each queued zone takes the next new card of the artifact.
+   */
+  let pendingPlace = $state<{
+    readonly artifactId: string;
+    readonly known: readonly string[];
+    readonly zones: string[];
+  } | null>(null);
+
+  /** Post a card from the docked column composer, into `zone` when one was picked. */
+  function postCard(text: string, zone: string): void {
+    if (addTo === undefined) return;
+    const artifactId = addTo.id;
+    if (zone === '') {
+      actions.saveNote(artifactId, text);
+      return;
+    }
+    const known = items.map((card) => card.noteId);
+    pendingPlace =
+      pendingPlace !== null && pendingPlace.artifactId === artifactId
+        ? {
+            artifactId,
+            known: [...pendingPlace.known, ...known],
+            zones: [...pendingPlace.zones, zone],
+          }
+        : { artifactId, known, zones: [zone] };
+    actions.saveNote(artifactId, text);
+  }
+
+  $effect(() => {
+    const pending = pendingPlace;
+    if (pending === null) return;
+    const fresh = items.filter(
+      (card) =>
+        card.artifactId === pending.artifactId &&
+        card.owner === ownPeerId &&
+        !pending.known.includes(card.noteId),
+    );
+    if (fresh.length === 0) return;
+    const take = Math.min(fresh.length, pending.zones.length);
+    const known = [...pending.known];
+    for (let index = 0; index < take; index += 1) {
+      const card = fresh[index];
+      const zone = pending.zones[index];
+      if (card === undefined || zone === undefined) continue;
+      arrived.add(card.noteId);
+      known.push(card.noteId);
+      placeInZone(card, zone);
+    }
+    const zones = pending.zones.slice(take);
+    pendingPlace = zones.length === 0 ? null : { artifactId: pending.artifactId, known, zones };
+  });
+
   $effect(() => {
     if (activeBoardZone === undefined) return;
     void boardApi.epoch;
@@ -503,6 +560,7 @@
     const id = view.refusalId;
     if (id === seenRefusalId) return;
     seenRefusalId = id;
+    pendingPlace = null;
     const refused = view.refusedCommand;
     if (refused?.type !== 'moveNote') return;
     moveRollback = {
@@ -605,8 +663,7 @@
       {#if pile !== undefined}
         <button
           type="button"
-          class="btn btn-xs pile-toggle"
-          class:btn-active={openPile === card.noteId}
+          class="note-choice pile-toggle"
           data-testid="pile-toggle"
           aria-expanded={openPile === card.noteId}
           onkeydown={(event) => {
@@ -631,8 +688,7 @@
       {#if status !== undefined && card.owner === ownPeerId}
         <button
           type="button"
-          class="btn btn-sm card-status"
-          class:btn-active={card.status === status}
+          class="note-choice card-status"
           data-testid="status-toggle"
           data-status={status}
           aria-label={journal
@@ -652,6 +708,11 @@
             );
           }}
         >
+          {#if journal}
+            <Circle size={14} strokeWidth={2} aria-hidden="true" />
+          {:else}
+            <Check size={14} strokeWidth={2} aria-hidden="true" />
+          {/if}
           {journal ? (card.status === status ? 'Circled' : 'Circle') : status}
         </button>
       {/if}
@@ -775,6 +836,8 @@
         onMove={moveCard}
         cardExtras={cardMark}
         {cardStrip}
+        onColumnPost={postCard}
+        defaultZone={activeId}
         backdropArt={diagramBackdrop}
         onMeasure={(sizes, gap) => {
           cardSizes = sizes;
@@ -820,7 +883,10 @@
      their add, from TemplateFirstSteps): a solid field ground keeps the board's lines out of
      the label, and 0.75rem text in a 32px pill (44px on a phone or in the column view) keeps
      it legible and easy to hit. Unlayered, so it sets the size over daisyUI's button sizes. */
-  .template-surface :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
+  /* The strip's controls are the card's own answer pills (`.note-choice`); the pill over the
+     diagram (a zone's chip) and the first-steps buttons keep a solid field ground so the
+     board's lines never run through their words. */
+  .template-surface :global(:is(.zone-chip, .first-steps-bar .btn)) {
     min-height: 2rem;
     padding-inline: 0.7rem;
     font-size: 0.75rem;
@@ -828,22 +894,26 @@
     background-color: var(--color-base-100);
   }
   .template-surface
-    :global(
-      :is(
-        .card-status[aria-pressed='true'],
-        .pile-toggle[aria-expanded='true'],
-        .first-steps-bar .btn[aria-expanded='true']
-      )
-    ) {
+    :global(:is(.zone-chip[aria-expanded='true'], .first-steps-bar .btn[aria-expanded='true'])) {
     background-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
     border-color: var(--color-base-content);
   }
-  .template-surface.column-view :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
+  /* A pill that opens something (a folded pile) fills with ink while open, like a chosen
+     answer pill. Both stay one width across states so toggling never reflows the row. */
+  .template-surface :global(.note-choice[aria-expanded='true']) {
+    background: var(--color-ink-text);
+    color: var(--color-ink-1);
+  }
+  .template-surface :global(.card-status),
+  .template-surface :global(.pile-toggle.note-choice) {
+    min-width: 5.5rem;
+  }
+  .template-surface.column-view :global(:is(.zone-chip, .first-steps-bar .btn)) {
     min-height: 2.75rem;
     padding-inline: 0.9rem;
   }
   @media (pointer: coarse) {
-    .template-surface :global(:is(.card-status, .pile-toggle, .first-steps-bar .btn)) {
+    .template-surface :global(:is(.zone-chip, .first-steps-bar .btn)) {
       min-height: 2.75rem;
       padding-inline: 0.9rem;
     }

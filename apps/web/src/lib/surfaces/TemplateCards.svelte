@@ -8,10 +8,15 @@
   import type { FlowView } from '@libcon/agent-peer';
   import { untrack, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import { Plus } from '@lucide/svelte';
   import type { Zone } from '@libcon/protocol';
 
+  import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
+  import InkMenu from '#lib/notes/InkMenu.svelte';
+  import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import AudienceTag from './AudienceTag.svelte';
   import NoteBoard from './NoteBoard.svelte';
   import { audienceCue } from './audience';
   import type { BoardCard } from './board';
@@ -45,6 +50,10 @@
     readonly backdropArt: Snippet;
     /** Each placed card's measured box and the gap kept around it, as board fractions. */
     readonly onMeasure: (sizes: ReadonlyMap<string, CardBox>, gap: Place) => void;
+    /** Post a card from the column view's docked composer, into `zone` when one was picked. */
+    readonly onColumnPost: (text: string, zone: string) => void;
+    /** The zone a prompt step fills; the picker starts there when the step declares one. */
+    readonly defaultZone?: string | undefined;
   }
 
   let {
@@ -65,6 +74,8 @@
     cardStrip,
     backdropArt,
     onMeasure,
+    onColumnPost,
+    defaultZone = undefined,
   }: Props = $props();
 
   const actions = useRoomActions();
@@ -91,6 +102,50 @@
   const rungLabel = $derived(
     journal ? undefined : (stepId: string) => rungMark(view.structureSteps, stepId),
   );
+
+  // The column view's one writing composer: docked at the board's lower edge with its zone
+  // picker, the same mechanism as every other docked note composer (Stage's `.board-composer`).
+  let draft = $state('');
+  /** The zone the reader picked; `null` before they touch it, so the step's active zone leads. */
+  let zoneChoice = $state<string | null>(null);
+  let composerEl = $state<HTMLTextAreaElement | null>(null);
+  const sitting = $derived(`${view.structureIndex}:${view.stepId}:${view.round}`);
+  const selectedZone = $derived.by(() => {
+    if (zoneChoice !== null) {
+      return declaredZones.some((zone) => zone.id === zoneChoice) ? zoneChoice : '';
+    }
+    return defaultZone !== undefined && declaredZones.some((zone) => zone.id === defaultZone)
+      ? defaultZone
+      : '';
+  });
+  let previousSitting = untrack(() => sitting);
+  $effect(() => {
+    if (sitting === previousSitting) return;
+    previousSitting = sitting;
+    draft = '';
+    zoneChoice = null;
+  });
+  let previousCards = untrack(() => cardsId);
+  $effect(() => {
+    if (cardsId === previousCards) return;
+    previousCards = cardsId;
+    zoneChoice = null;
+  });
+
+  function postColumn(event?: SubmitEvent): void {
+    event?.preventDefault();
+    const text = draft.trim();
+    if (text === '' || writer.disabled) return;
+    onColumnPost(text, selectedZone);
+    draft = '';
+  }
+
+  function composerKey(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      postColumn();
+    }
+  }
 
   function editCard(card: BoardCard, text: string): void {
     undo?.push({
@@ -207,7 +262,7 @@
 
 <!-- Listed outside the column view (a diagram too small for its cards), a card's place would
      pin it on the plain board: the list flows its cards instead. -->
-{#snippet columnBoard(cards: BoardCard[], allowAdd: boolean)}
+{#snippet columnBoard(cards: BoardCard[])}
   <NoteBoard
     cards={viewPrefs.column ? cards : cards.map((card) => ({ ...card, pos: undefined }))}
     {ownPeerId}
@@ -218,11 +273,6 @@
     audienceLabel={audience.label}
     testId="template-cards"
     emptyText="No cards in this group yet."
-    composerArtifact={cardsId}
-    composerPlaceholder="Write to {addTo.label}…"
-    composerDisabled={writer.disabled}
-    composerDisabledLabel={writer.label}
-    onAdd={allowAdd && !writer.hide ? (text) => actions.saveNote(cardsId, text) : undefined}
     onEdit={editCard}
     onDelete={deleteCard}
     {cardExtras}
@@ -232,20 +282,23 @@
 
 {#if column}
   {@const unplacedCards = displayItems.filter((card) => zoneOf(card) === undefined)}
-  <!-- The cards waiting for a place come first, with the composer: that is where the step
-       starts, and each card moves down into its zone with "Move to…". -->
-  <div class="template-column" data-testid="template-column">
-    <div class="prompt-stack" data-testid="template-zone" data-zone="unplaced">
-      <ZonePrompt
-        structureId={view.structureId}
-        groupId="unplaced"
-        label="Not placed yet"
-        prompt="Write a card here, then use Move to… to give it a place."
-        count={unplacedCards.length}
-        noun="card"
-      />
-      {@render columnBoard(unplacedCards, true)}
-    </div>
+  <!-- The board's zones sit side by side as columns on a wide board (stacked on a phone);
+       each card moves between them with "Move to…", and the one writing composer below docks
+       at the board's lower edge with its zone picker. -->
+  <div class="template-column zone-columns" data-testid="template-column">
+    {#if declaredZones.length === 0 || unplacedCards.length > 0}
+      <div class="prompt-stack" data-testid="template-zone" data-zone="unplaced">
+        <ZonePrompt
+          structureId={view.structureId}
+          groupId="unplaced"
+          label="Not placed yet"
+          prompt="Write a card here, then use Move to… to give it a place."
+          count={unplacedCards.length}
+          noun="card"
+        />
+        {@render columnBoard(unplacedCards)}
+      </div>
+    {/if}
     {#each declaredZones as zone (zone.id)}
       {@const cards = displayItems.filter((card) => zoneOf(card) === zone.id)}
       <div class="prompt-stack" data-testid="template-zone" data-zone={zone.id}>
@@ -257,10 +310,72 @@
           count={cards.length}
           noun="card"
         />
-        {@render columnBoard(cards, false)}
+        {@render columnBoard(cards)}
       </div>
     {/each}
   </div>
+  {#if !writer.hide}
+    <form class="board-composer note-composer template-composer" onsubmit={postColumn}>
+      {#if writer.disabled && writer.label !== undefined}
+        <p class="composer-writer-note" role="status" data-testid="composer-writer-only">
+          {writer.label}
+        </p>
+      {/if}
+      <fieldset class="contents" disabled={writer.disabled}>
+        {#if declaredZones.length > 0 && !writer.disabled}
+          <label class="template-zone-pick">
+            <span class="label-caps">Zone</span>
+            <select
+              class="select select-sm"
+              data-testid="template-zone-pick"
+              aria-label="Zone for the new card"
+              value={selectedZone}
+              onchange={(event) => (zoneChoice = event.currentTarget.value)}
+            >
+              <option value="">Not placed yet</option>
+              {#each declaredZones as zone (zone.id)}
+                <option value={zone.id}>{zone.label.replace(/\n/g, ' ')}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <InkMenu ink={$preferredInk} onPick={chooseInk} />
+        <div class="composer-field">
+          <textarea
+            class="textarea max-h-32 min-h-12 [field-sizing:content] text-base"
+            data-testid="note-input"
+            data-artifact={cardsId}
+            data-note-composer={cardsId}
+            bind:this={composerEl}
+            bind:value={draft}
+            onkeydown={composerKey}
+            placeholder="Write to {addTo.label}…"
+            aria-label="Write to {addTo.label}"
+            maxlength="2000"
+            rows="1"></textarea>
+          <EmojiPicker
+            target={() => composerEl}
+            onInput={(value) => {
+              draft = value;
+            }}
+          />
+        </div>
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle"
+          data-testid="save-note"
+          aria-label="Post note"
+        >
+          <Plus size={20} aria-hidden="true" />
+        </button>
+        {#if audience && !writer.disabled}
+          <div class="composer-meta">
+            <AudienceTag audience={audience.audience} label={audience.label} plain />
+          </div>
+        {/if}
+      </fieldset>
+    </form>
+  {/if}
 {:else}
   <div class="template-frame" class:zoomed style:--board-aspect={aspect} {@attach measurePlaced}>
     <div class="zoom-row">
@@ -306,3 +421,48 @@
     </NoteBoard>
   </div>
 {/if}
+
+<style>
+  /* The column view's one writing composer: a floating bar at the board's lower edge carrying
+     the zone picker, the field, its ink, emoji and send button, matching the note composer
+     every other step docks from Stage. */
+  .template-composer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.4rem 0.5rem;
+    min-width: 0;
+    padding: 0.35rem 0.75rem 0.55rem;
+  }
+  .composer-writer-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.875rem;
+    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+  }
+  .template-zone-pick {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .template-zone-pick .select {
+    flex: 0 1 18rem;
+    min-width: 0;
+  }
+  .composer-field {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .composer-field :global(.textarea) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .composer-meta {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+</style>

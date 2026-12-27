@@ -207,7 +207,7 @@
             <button
               type="button"
               class="btn btn-sm"
-              data-testid="person-tear"
+              data-testid="person-remove"
               onclick={() => onTear(PEOPLE, card.noteId, card.text)}
             >
               Take off the map

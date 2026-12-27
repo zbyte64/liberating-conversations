@@ -1,0 +1,28 @@
+/*
+ * The Columns Rule (DESIGN.md), unlayered: app.css imports the surface styles into the
+ * `components` layer, where any component <style> would beat them; these two column-view
+ * layouts must hold on every surface that opts in with the class.
+ */
+
+/* A surface's sibling zones (lanes, slots, boards, categories): in the column view they sit side
+ * by side as columns on a board wide enough (three across a desktop board), each holding its
+ * own notes, and stack one under another on a phone. A zone column never narrows below one
+ * column card. On the wide board view a surface keeps its own zone layout. */
+.stage[data-column] .zone-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr));
+  align-items: start;
+  gap: 0.75rem 1.25rem;
+  min-width: 0;
+}
+
+/* In the column view a note list is a grid of column cards: one card per row on a phone,
+ * several to a row on a wider board. Cards keep the one column width (the Note Size Rule). */
+.stage[data-column] .note-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+  grid-auto-rows: max-content;
+  align-items: start;
+  gap: 0.75rem;
+  min-width: 0;
+}

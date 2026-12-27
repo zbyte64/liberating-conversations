@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Plus } from '@lucide/svelte';
+  import type { Snippet } from 'svelte';
   import { composerPlaceholder, type ArtifactView } from '@libcon/agent-peer';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
@@ -20,6 +21,8 @@
     dueDraft: string | undefined;
     readonly onSave: (event: SubmitEvent, artifact: ArtifactView) => void;
     readonly onPatchExtra: (artifactId: string, patch: Partial<ProposalExtras>) => void;
+    /** Drawn first inside the writing bar (the "what to write" choice), so it docks with it. */
+    readonly lead?: Snippet;
   }
 
   let {
@@ -35,6 +38,7 @@
     dueDraft = $bindable(),
     onSave,
     onPatchExtra,
+    lead,
   }: Props = $props();
 
   const isNote = $derived(artifact.kind === 'notes');
@@ -59,92 +63,95 @@
     class="composer-main board-composer flex flex-wrap items-end gap-2"
     class:note-composer={isNote}
   >
-    <label class="composer-field min-w-0 flex-1">
-      <span class="sr-only">{artifact.label}</span>
-      {#if artifact.kind === 'list'}
-        <input
-          class="input w-full text-base"
-          type="text"
-          placeholder={composerPlaceholder(artifact, {
-            bare: coarsePointer || viewPrefs.column,
-          })}
-          data-testid="artifact-input"
-          data-artifact={artifact.artifactId}
-          bind:this={fieldEl}
-          bind:value={draft}
-          maxlength="280"
-        />
-      {:else}
-        {#if prefix !== ''}
-          <span
-            class="composer-prefix text-base leading-snug opacity-75 select-none"
-            data-testid="composer-prefix"
-          >
-            {prefix}
-          </span>
+    {@render lead?.()}
+    <fieldset class="contents" disabled={writerDisabled}>
+      <label class="composer-field min-w-0 flex-1">
+        <span class="sr-only">{artifact.label}</span>
+        {#if artifact.kind === 'list'}
+          <input
+            class="input w-full text-base"
+            type="text"
+            placeholder={composerPlaceholder(artifact, {
+              bare: coarsePointer || viewPrefs.column,
+            })}
+            data-testid="artifact-input"
+            data-artifact={artifact.artifactId}
+            bind:this={fieldEl}
+            bind:value={draft}
+            maxlength="280"
+          />
+        {:else}
+          {#if prefix !== ''}
+            <span
+              class="composer-prefix text-base leading-snug opacity-75 select-none"
+              data-testid="composer-prefix"
+            >
+              {prefix}
+            </span>
+          {/if}
+          <textarea
+            class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
+            data-testid={isNote ? 'note-input' : 'artifact-input'}
+            data-artifact={artifact.artifactId}
+            data-note-composer={isNote ? artifact.artifactId : undefined}
+            placeholder={composerPlaceholder(artifact, {
+              buildCard: buildCard !== undefined,
+              multiple: rule?.multiple === true,
+              bare: coarsePointer || viewPrefs.column,
+            })}
+            disabled={!canWrite}
+            bind:this={fieldEl}
+            bind:value={draft}
+            onkeydown={(event) => submitOnEnter(event)}
+            maxlength="2000"
+            rows="1"></textarea>
         {/if}
-        <textarea
-          class="textarea max-h-40 min-h-12 w-full [field-sizing:content] text-base"
-          data-testid={isNote ? 'note-input' : 'artifact-input'}
-          data-artifact={artifact.artifactId}
-          data-note-composer={isNote ? artifact.artifactId : undefined}
-          placeholder={composerPlaceholder(artifact, {
-            buildCard: buildCard !== undefined,
-            multiple: rule?.multiple === true,
-            bare: coarsePointer || viewPrefs.column,
-          })}
-          disabled={!canWrite}
-          bind:this={fieldEl}
-          bind:value={draft}
-          onkeydown={(event) => submitOnEnter(event)}
-          maxlength="2000"
-          rows="1"></textarea>
-      {/if}
-    </label>
-    {#if isNote}
-      <span class="composer-pickers flex items-center gap-1">
-        <InkMenu ink={$preferredInk} onPick={chooseInk} />
+      </label>
+      {#if isNote}
+        <span class="composer-pickers flex items-center gap-1">
+          <InkMenu ink={$preferredInk} onPick={chooseInk} />
+          <EmojiPicker
+            target={() => fieldEl}
+            onInput={(value) => {
+              draft = value;
+            }}
+          />
+        </span>
+      {:else if artifact.kind === 'list'}
         <EmojiPicker
           target={() => fieldEl}
           onInput={(value) => {
             draft = value;
           }}
         />
-      </span>
-    {:else if artifact.kind === 'list'}
-      <EmojiPicker
-        target={() => fieldEl}
-        onInput={(value) => {
-          draft = value;
-        }}
-      />
-    {/if}
-    {#if artifact.kind === 'commitment' && artifact.due === true}
-      <label class="composer-due flex min-w-0 flex-col gap-1">
-        <span class="label-caps text-base-content/70">By when (optional)</span>
-        <input
-          type="date"
-          class="input input-sm w-auto self-start"
-          data-testid="commitment-due-input"
-          data-artifact={artifact.artifactId}
-          bind:value={dueDraft}
-          onkeydown={(event) => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            (event.currentTarget as HTMLInputElement).form?.requestSubmit();
-          }}
-        />
-      </label>
-    {/if}
-    <button
-      type="submit"
-      class="btn btn-primary btn-circle"
-      aria-label={artifact.kind === 'list' ? 'Add' : 'Save'}
-      data-testid={isNote ? 'save-note' : 'artifact-save'}
-      disabled={!canWrite}
-    >
-      <Plus size={20} aria-hidden="true" />
-    </button>
+      {/if}
+      {#if artifact.kind === 'commitment' && artifact.due === true}
+        <label class="composer-due flex min-w-0 flex-col gap-1">
+          <span class="label-caps text-base-content/70">By when (optional)</span>
+          <input
+            type="date"
+            class="input input-sm w-auto self-start"
+            data-testid="commitment-due-input"
+            data-artifact={artifact.artifactId}
+            bind:value={dueDraft}
+            onkeydown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              (event.currentTarget as HTMLInputElement).form?.requestSubmit();
+            }}
+          />
+        </label>
+      {/if}
+      <button
+        type="submit"
+        class="btn btn-primary btn-circle"
+        aria-label={artifact.kind === 'list' ? 'Add' : 'Save'}
+        data-testid={isNote ? 'save-note' : 'artifact-save'}
+        disabled={!canWrite}
+      >
+        <Plus size={20} aria-hidden="true" />
+      </button>
+    </fieldset>
   </div>
   {#if isNote && proposalHasExtras(artifact) && !writerDisabled}
     <div

@@ -140,16 +140,16 @@
         <span class="note-foot first-step-by">
           <span class="note-author">{step.ownerName}</span>
           <RelayedBy name={step.relayedBy} />
-          {#if step.owner === ownPeerId}
-            <NoteTear
-              note={step.noteId}
-              testId="first-step-remove"
-              label="Remove this {attach.label.toLowerCase()}"
-              tip="Remove"
-              onTear={() => actions.dispatch(build.deleteNote(step.artifactId, step.noteId))}
-            />
-          {/if}
         </span>
+        {#if step.owner === ownPeerId}
+          <NoteTear
+            note={step.noteId}
+            testId="first-step-remove"
+            label="Remove this {attach.label.toLowerCase()}"
+            tip="Remove"
+            onTear={() => actions.dispatch(build.deleteNote(step.artifactId, step.noteId))}
+          />
+        {/if}
       </li>
     {/each}
   </ul>

@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The × tear glyph that sets one card aside: a quiet per-note icon in the card's foot (the
-  // corner of a `.sticky-note`), 28px square with a 44px hit area on touch, 44px in the column view.
+  // The × tear glyph that sets one card aside: a quiet per-note icon in the card's top right
+  // corner, inside the card, on every face (render it as a direct child of the `.sticky-note` /
+  // `.note-face`, never in the foot or under the card). 28px square with a 44px hit area on
+  // touch, 44px in the column view.
   import { X } from '@lucide/svelte';
 
   import { iconClass } from '#lib/icon-roles';
@@ -43,13 +45,20 @@
 </button>
 
 <style>
+  /* The `.tip` class (iconography.css) sets `position: relative`; the face scope keeps the
+     glyph absolutely placed in the card's corner, clear of the foot's reactions. */
+  :global(:is(.sticky-note, .note-face, .topic-card, .spec-card, .statement-note)) .face-tear {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    z-index: 1;
+  }
   .face-tear {
     display: grid;
     flex: none;
     place-items: center;
     width: 1.75rem;
     height: 1.75rem;
-    margin-inline-start: auto;
     padding: 0;
     border: 0;
     border-radius: 9999px;
@@ -58,12 +67,13 @@
     opacity: 0.7;
     cursor: pointer;
   }
-  /* Reactions already push to the trailing edge: the × sits right after them. */
-  :global(.note-reactions) + .face-tear {
-    margin-inline-start: 0;
+  .face-tear:hover,
+  .face-tear:focus-visible {
+    opacity: 1;
+    background: color-mix(in oklab, var(--color-ink-text) 12%, transparent);
   }
   /* A coarse pointer gets a 44px target from an invisible hit area, so the glyph (and the
-     card's foot) keep their size. */
+     card's corner) keep their size. */
   @media (pointer: coarse) {
     .face-tear::before {
       position: absolute;

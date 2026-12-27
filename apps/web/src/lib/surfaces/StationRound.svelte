@@ -264,9 +264,16 @@
     padding: 0;
     list-style: none;
   }
+  /* The column view lists the stations as columns side by side on a wide board (DESIGN.md The
+     Columns Rule), one under another on a phone. */
   .station-rail.station-rail-column {
-    flex-direction: column;
-    gap: 0.75rem;
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 1.25rem;
     margin-bottom: 0.5rem;
   }
   .station-rail-column .station-tile {

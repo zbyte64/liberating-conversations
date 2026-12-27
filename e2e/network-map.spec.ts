@@ -166,7 +166,7 @@ test.describe('the network map on Social Network Webbing', () => {
       const width = await ada.page.evaluate(() => document.documentElement.scrollWidth);
       expect(width).toBeLessThanOrEqual(360);
 
-      await row(ada.page, 'Ada').getByTestId('person-tear').click();
+      await row(ada.page, 'Ada').getByTestId('person-remove').click();
       await expect(ada.page.getByTestId('note-undo')).toBeVisible();
       await expect(row(ada.page, 'Ada')).toHaveCount(0);
       await ada.page.getByTestId('note-undo-button').click();

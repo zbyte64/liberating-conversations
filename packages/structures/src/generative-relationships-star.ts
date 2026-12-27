@@ -29,7 +29,7 @@ const STAR_AXES = [
   { id: 'separateness', label: 'Separateness', low: 'Not at all', high: 'Fully' },
   { id: 'tuning', label: 'Tuning', low: 'Not at all', high: 'Fully' },
   { id: 'action', label: 'Action', low: 'Not at all', high: 'Fully' },
-  { id: 'reason', label: 'Reason to work together', low: 'Not at all', high: 'Fully' },
+  { id: 'reason', label: 'Reason to \nwork together', low: 'Not at all', high: 'Fully' },
 ] as const;
 
 const STAR: ArtifactInput = {

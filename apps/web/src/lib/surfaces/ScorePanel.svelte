@@ -4,7 +4,7 @@
   // the spread per criterion first and the derived total only as a sort key. An anonymous
   // survey shows names never, only totals; only the host's device and its standby hold the
   // raw answers.
-  import type { ArtifactView, ScoreView, SealedView } from '@libcon/agent-peer';
+  import type { ArtifactView, ScoreSpreadView, ScoreView, SealedView } from '@libcon/agent-peer';
   import {
     anonymousSurveyHiddenLine,
     build,
@@ -21,7 +21,13 @@
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf, type InkMember } from './board';
-  import { criterionAnchors, criterionGlyph, CRITERION_ROLE } from './score-criteria';
+  import {
+    criterionAnchors,
+    criterionGlyph,
+    CRITERION_ROLE,
+    NAMED_LEVEL_COLORS,
+    namedLevelColor,
+  } from './score-criteria';
 
   interface Props {
     readonly score: ScoreView;
@@ -85,18 +91,6 @@
     return inkOfCard(card ?? { owner: item.owner ?? '' }, roster);
   }
 
-  /** A glyph paired with every RAG word, so the level never relies on colour alone. */
-  function levelGlyph(value: ScoreValue): string {
-    if (typeof value === 'number') return '';
-    return value === 'red' ? '▼' : value === 'amber' ? '◆' : '▲';
-  }
-
-  function levelText(value: ScoreValue): string {
-    const word = scoreValueLabel(value);
-    const glyph = levelGlyph(value);
-    return glyph === '' ? word : `${glyph} ${word}`;
-  }
-
   const levels = $derived(scoreLevels(score.scale));
   const anonymous = $derived(score.anonymous);
   // An anonymous survey reads as totals only once revealed; a read-only review shows none.
@@ -122,6 +116,29 @@
   </span>
 {/snippet}
 
+<!-- A read-only spread: on a named-level scale each tally carries its level's colour and glyph
+     ("◆ Amber×2, ▲ Green×4 (n=6)") so the counts read at a glance and never by hue alone. -->
+{#snippet spreadCounts(spread: ScoreSpreadView)}
+  {#if score.scale === 'rag'}
+    <span class="score-spread-counts">
+      {#each spread.distribution as entry, entryIndex (entry.value)}
+        {@const tone = namedLevelColor(entry.value) ?? namedLevelColor(entry.label)}
+        <span class="score-spread-entry" data-tone={tone?.tone}>
+          {#if tone !== undefined}
+            <span class="score-spread-glyph" aria-hidden="true">{tone.glyph}</span>
+          {/if}
+          {entry.label}×<strong>
+            {entry.count}
+          </strong>{#if entryIndex < spread.distribution.length - 1},{/if}
+        </span>
+      {/each}
+      <span class="score-spread-n">(n={spread.count})</span>
+    </span>
+  {:else}
+    <span class="tabular">{formatSpread(score.scale, spread)}</span>
+  {/if}
+{/snippet}
+
 <section
   class="score-panel prompt-stack flex min-w-0 flex-col gap-3"
   aria-labelledby={`zone-prompt-${score.artifactId}`}
@@ -143,8 +160,18 @@
     </p>
   {/if}
   {#if score.scale === 'rag'}
-    <p class="text-xs text-base-content/70" data-testid="score-rag-legend">
-      Outcomes use three named levels: ▼ Red, ◆ Amber, ▲ Green.
+    <p class="score-rag-legend" data-testid="score-rag-legend">
+      <span>Outcomes use three named levels: </span>
+      <span class="score-rag-levels">
+        {#each NAMED_LEVEL_COLORS as level, index (level.tone)}
+          {#if index > 0},
+          {/if}
+          <span class="score-rag-level" data-tone={level.tone}>
+            <span aria-hidden="true">{level.glyph}</span>
+            {level.word}
+          </span>
+        {/each}<span aria-hidden="true">.</span>
+      </span>
     </p>
   {/if}
 
@@ -178,7 +205,7 @@
 
   {#if showInputs}
     {#if score.form === 'cards'}
-      <ul class="score-cards" data-testid="score-cards">
+      <ul class="score-cards note-grid" data-testid="score-cards">
         {#each score.items as item (item.key)}
           {@const symbols = symbolsOf(item.text)}
           <li class="note-unit" data-testid="score-card" data-note={item.key}>
@@ -201,56 +228,55 @@
                   {item.ownerName ?? ''}
                 </span>
               </footer>
-            </article>
-            <div class="note-strip">
-              {#each score.criteria as criterion (criterion.id)}
-                <div
-                  class="score-criterion"
-                  role="group"
-                  aria-label={`${item.text}: ${criterion.label}`}
-                  aria-describedby={legendId(criterion.id)}
-                  data-testid="score-criterion"
-                  data-criterion={criterion.id}
-                >
-                  {@render criterionMark(criterion)}
-                  <div class="score-levels" data-participate>
-                    {#each levels as level (String(level))}
-                      <button
-                        type="button"
-                        class="score-level"
-                        class:score-level-num={typeof level === 'number'}
-                        class:btn-primary={item.mine[criterion.id] === level}
-                        class:active={item.mine[criterion.id] === level}
-                        aria-pressed={item.mine[criterion.id] === level}
-                        aria-label={`${criterion.label}: ${levelText(level)}`}
-                        data-testid="score-level"
-                        data-level={String(level)}
-                        onclick={() =>
-                          submitScore(score.artifactId, {
-                            noteId: item.key,
-                            criterion: criterion.id,
-                            value: level,
-                          })}
-                      >
-                        {levelText(level)}
-                      </button>
-                    {/each}
+              <div class="note-strip">
+                {#each score.criteria as criterion (criterion.id)}
+                  <div
+                    class="score-criterion"
+                    role="group"
+                    aria-label={`${item.text}: ${criterion.label}`}
+                    aria-describedby={legendId(criterion.id)}
+                    data-testid="score-criterion"
+                    data-criterion={criterion.id}
+                  >
+                    {@render criterionMark(criterion)}
+                    <div class="score-levels" data-participate>
+                      {#each levels as level (String(level))}
+                        {@const tone = namedLevelColor(level)}
+                        <button
+                          type="button"
+                          class="note-choice score-level"
+                          class:score-level-num={typeof level === 'number'}
+                          aria-pressed={item.mine[criterion.id] === level}
+                          aria-label={`${criterion.label}: ${scoreValueLabel(level)}`}
+                          data-testid="score-level"
+                          data-level={String(level)}
+                          data-tone={tone?.tone}
+                          onclick={() =>
+                            submitScore(score.artifactId, {
+                              noteId: item.key,
+                              criterion: criterion.id,
+                              value: level,
+                            })}
+                        >
+                          {#if tone !== undefined}
+                            <span class="score-level-glyph" aria-hidden="true">{tone.glyph}</span>
+                          {/if}
+                          {scoreValueLabel(level)}
+                        </button>
+                      {/each}
+                    </div>
                   </div>
-                </div>
-              {/each}
-            </div>
+                {/each}
+              </div>
+            </article>
           </li>
         {/each}
       </ul>
     {:else}
-      <ol class="flex min-w-0 flex-col gap-3" data-testid="score-questions">
+      <ol class="score-questions note-grid" data-testid="score-questions">
         {#each score.items as item, index (item.key)}
-          <li
-            class="flex min-w-0 flex-col gap-1.5"
-            data-testid="score-question"
-            data-question={item.key}
-          >
-            <div class="prompt-stack score-criterion" role="group" aria-label={item.text}>
+          <li class="score-question" data-testid="score-question" data-question={item.key}>
+            <div class="prompt-stack score-question-card" role="group" aria-label={item.text}>
               <ZonePrompt
                 {structureId}
                 groupId={`${score.artifactId}:${item.key}`}
@@ -260,20 +286,23 @@
               />
               <div class="score-levels" data-participate>
                 {#each levels as level (String(level))}
+                  {@const tone = namedLevelColor(level)}
                   <button
                     type="button"
-                    class="score-level"
+                    class="note-choice score-level"
                     class:score-level-num={typeof level === 'number'}
-                    class:btn-primary={item.mine[item.key] === level}
-                    class:active={item.mine[item.key] === level}
                     aria-pressed={item.mine[item.key] === level}
-                    aria-label={levelText(level)}
+                    aria-label={scoreValueLabel(level)}
                     data-testid="score-level"
                     data-level={String(level)}
+                    data-tone={tone?.tone}
                     onclick={() =>
                       submitScore(score.artifactId, { question: item.key, value: level })}
                   >
-                    {levelText(level)}
+                    {#if tone !== undefined}
+                      <span class="score-level-glyph" aria-hidden="true">{tone.glyph}</span>
+                    {/if}
+                    {scoreValueLabel(level)}
                   </button>
                 {/each}
               </div>
@@ -286,7 +315,7 @@
 
   {#if showSpreads}
     {#if score.form === 'cards'}
-      <ol class="score-cards" data-testid="score-spreads">
+      <ol class="score-cards note-grid" data-testid="score-spreads">
         {#each score.items as item (item.key)}
           {@const spreadSymbols = symbolsOf(item.text)}
           <li
@@ -314,42 +343,44 @@
                   {item.ownerName ?? ''}
                 </span>
               </footer>
+              <div class="note-strip">
+                <ul class="score-spread-criteria" data-testid="score-spread-criteria">
+                  {#each item.spreads as spread (spread.id)}
+                    <li class="score-spread" data-testid="score-spread" data-criterion={spread.id}>
+                      {@render criterionMark(spread)}
+                      {#if spread.count === 0}
+                        <span class="tabular">No scores yet</span>
+                      {:else}
+                        {@render spreadCounts(spread)}
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+                {#if item.total !== undefined}
+                  <p class="score-total" data-testid="score-total">
+                    Total (sort key only): <strong class="tabular">{item.total}</strong>
+                  </p>
+                {/if}
+              </div>
             </article>
-            <div class="note-strip">
-              <ul class="score-spread-criteria" data-testid="score-spread-criteria">
-                {#each item.spreads as spread (spread.id)}
-                  <li class="score-spread" data-testid="score-spread" data-criterion={spread.id}>
-                    {@render criterionMark(spread)}
-                    <span class="tabular">
-                      {spread.count === 0 ? 'No scores yet' : formatSpread(score.scale, spread)}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
-              {#if item.total !== undefined}
-                <p class="text-xs text-base-content/70" data-testid="score-total">
-                  Total (sort key only): <strong class="tabular">{item.total}</strong>
-                </p>
-              {/if}
-            </div>
           </li>
         {/each}
       </ol>
     {:else}
-      <ol class="flex min-w-0 flex-col gap-3" data-testid="score-spreads">
+      <ol class="score-questions note-grid" data-testid="score-spreads">
         {#each score.items as item, index (item.key)}
           <li
-            class="flex min-w-0 flex-col gap-1"
+            class="prompt-stack score-question-spread"
             data-testid="score-question-spread"
             data-question={item.key}
           >
-            <p class="text-base font-semibold">
-              <span class="text-base-content/70">{index + 1}.</span>
+            <p class="score-question-title">
+              <span class="score-question-number">{index + 1}.</span>
               {item.text}
             </p>
             {#each item.spreads as spread (spread.id)}
               <p
-                class="text-sm opacity-85"
+                class="score-question-spread-line"
                 data-testid="score-spread"
                 data-suppressed={spread.suppressed === true}
               >
@@ -358,7 +389,7 @@
                 {:else if spread.count === 0}
                   No answers yet
                 {:else}
-                  {formatSpread(score.scale, spread)}
+                  {@render spreadCounts(spread)}
                 {/if}
               </p>
             {/each}
@@ -370,6 +401,32 @@
 </section>
 
 <style>
+  /* Status tones for a named colour level: its wash, its fill and its readable text. */
+  [data-tone='error'] {
+    --tone: var(--color-error);
+    --tone-content: var(--color-error-content);
+  }
+  [data-tone='warning'] {
+    --tone: var(--color-warning);
+    --tone-content: var(--color-warning-content);
+  }
+  [data-tone='success'] {
+    --tone: var(--color-success);
+    --tone-content: var(--color-success-content);
+  }
+  /* A card's ink is the same pastel in both themes, so a level on a card keeps the day status hues. */
+  :global(.note-face) [data-tone='error'] {
+    --tone: #b4232a;
+    --tone-content: #ffffff;
+  }
+  :global(.note-face) [data-tone='warning'] {
+    --tone: #9a5b00;
+    --tone-content: #ffffff;
+  }
+  :global(.note-face) [data-tone='success'] {
+    --tone: #127254;
+    --tone-content: #ffffff;
+  }
   /* The criteria legend: each criterion's glyph, name and anchors on one line where it fits. */
   .score-legend {
     display: flex;
@@ -392,9 +449,31 @@
   .score-anchors {
     color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
   }
-  /* Score cards share the note grid (NoteBoard): one post-it width per track, as many tracks
-     as the width holds, rows as tall as their tallest card. */
-  .score-cards {
+  /* The named-level legend shows each level's glyph and word on its own status wash. */
+  .score-rag-legend {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+  }
+  .score-rag-levels {
+    display: inline;
+  }
+  .score-rag-level {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--tone) 14%, transparent);
+    color: var(--tone);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  /* Score cards and survey questions sit several to a row on a wide board; the column view
+     swaps the track width for the one column card through `.note-grid`. */
+  .score-cards,
+  .score-questions {
     display: grid;
     grid-template-columns: repeat(auto-fill, min(100%, var(--note-w)));
     grid-auto-rows: max-content;
@@ -402,13 +481,28 @@
     gap: clamp(0.75rem, 1.6cqi, 1.25rem);
     min-width: 0;
   }
-  /* The column view: one centred column of column-width cards and trays. */
-  :global([data-column]) .score-cards {
-    grid-template-columns: min(100%, var(--note-col-w));
-    justify-content: center;
+  /* The core `.note-grid` rule sits in a layer, so the column view's track width is repeated
+     here: a component style (unlayered) would otherwise keep the wide view's `--note-w`. */
+  :global(.stage[data-column]) .score-cards,
+  :global(.stage[data-column]) .score-questions {
+    grid-template-columns: repeat(auto-fill, min(100%, var(--note-col-w)));
+    gap: 0.75rem;
   }
-  :global([data-column]) .score-cards :is(.note-unit, .panel-note, .note-strip) {
-    width: min(100%, var(--note-col-w));
+  .score-question-card {
+    min-width: 0;
+  }
+  .score-question-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .score-question-number {
+    color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+  }
+  .score-question-spread-line {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.45;
   }
   /* One criterion per row: its glyph, then its levels. */
   .score-criterion {
@@ -442,39 +536,71 @@
     display: flex;
     flex: 1 1 auto;
     flex-wrap: wrap;
-    gap: 0.375rem;
+    align-items: center;
+    gap: 0.3rem;
     min-width: 0;
   }
+  /* A level is a pill in the `.note-choice` family; its glyph and word never swap, so its width
+     stays the same chosen or not. */
   .score-level {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: 0.3rem;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding: 0 0.4rem;
-    border: 1.5px solid var(--color-base-content);
-    border-radius: 0.625rem;
-    background: var(--color-base-100);
-    color: var(--color-base-content);
-    font-size: 0.875rem;
-    font-weight: 600;
-    cursor: pointer;
+    gap: 0.25rem;
   }
-  /* A numeric scale shares one row: the buttons share the tray's width evenly (never below
-     32px wide; always 44px tall), so 1–5 fills the note's tray at every viewport. */
+  /* A numeric scale shares one row: the pills share the answer row's width evenly (never below
+     32px wide), so 1–5 fills the row at every viewport. */
   .score-level-num {
     flex: 1 1 0;
     min-width: 2rem;
     padding-inline: 0.35rem;
   }
-  .score-level.active {
-    background: var(--color-base-content);
-    color: var(--color-base-100);
+  .score-level-glyph,
+  .score-spread-glyph {
+    font-size: 0.95em;
+    line-height: 1;
+  }
+  /* A named colour level rests as a wash of its status hue, and fills with the hue and a ring
+     when chosen, with its word in the theme's content colour (AA contrast). */
+  .score-level[data-tone] {
+    border-color: color-mix(in oklab, var(--tone) 65%, transparent);
+    background: color-mix(in oklab, var(--tone) 14%, transparent);
+    color: var(--tone);
+  }
+  .score-level[data-tone]:hover {
+    background: color-mix(in oklab, var(--tone) 24%, transparent);
+  }
+  .score-level[data-tone]:is([aria-pressed='true'], [aria-pressed='true']:hover) {
+    background: var(--tone);
+    border-color: var(--tone);
+    color: var(--tone-content);
+    box-shadow: 0 0 0 2px var(--tone);
   }
   .score-level:focus-visible {
     outline: 2px solid var(--color-base-content);
     outline-offset: 2px;
+  }
+  /* Read-only tallies: each level's tally is a chip on its status wash with its glyph. */
+  .score-spread-counts {
+    display: inline;
+    min-width: 0;
+  }
+  .score-spread-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.02rem 0.4rem;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--tone, var(--color-base-content)) 12%, transparent);
+    color: var(--tone, inherit);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .score-spread-entry + .score-spread-entry {
+    margin-left: 0.35rem;
+  }
+  .score-spread-n {
+    margin-left: 0.25rem;
+    color: color-mix(in oklab, currentColor 62%, transparent);
+  }
+  .score-total {
+    margin: 0;
   }
 </style>

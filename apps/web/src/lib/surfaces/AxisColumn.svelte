@@ -30,7 +30,7 @@
   }
 </script>
 
-<div class="axis-column-groups" data-testid="axis-column">
+<div class="axis-column-groups zone-columns" data-testid="axis-column">
   {#each axes as axis (axis.id)}
     {@const value = myValue(axis)}
     {@const placing = others.filter((person) => valueOf(person, axis) !== undefined)}

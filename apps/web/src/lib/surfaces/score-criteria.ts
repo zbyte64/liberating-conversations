@@ -47,6 +47,34 @@ export function criterionGlyph(criterion: {
 /** A criterion is a quality: the describing word class. */
 export const CRITERION_ROLE: IconRole = 'describe';
 
+/** A named colour level (the RAG scale): its status hue, its glyph and its word. */
+export interface NamedLevelColor {
+  /** The status hue it takes: `--color-error`, `--color-warning`, `--color-success`. */
+  readonly tone: 'error' | 'warning' | 'success';
+  /** The line glyph paired with the hue, so the level never relies on colour alone. */
+  readonly glyph: string;
+  /** The word people read ("Red", "Amber", "Green"). */
+  readonly word: string;
+}
+
+/** The three named colour levels, low to high (Red → Amber → Green). */
+export const NAMED_LEVEL_COLORS: readonly NamedLevelColor[] = [
+  { tone: 'error', glyph: '▼', word: 'Red' },
+  { tone: 'warning', glyph: '◆', word: 'Amber' },
+  { tone: 'success', glyph: '▲', word: 'Green' },
+];
+
+/**
+ * The named colour level a level value or display word names ("red", "Red", "Amber"), so a
+ * scale's levels take their status hue from their own names; undefined for a numeric level or
+ * any word that is not a colour name.
+ */
+export function namedLevelColor(value: string | number | undefined): NamedLevelColor | undefined {
+  if (value === undefined) return undefined;
+  const word = String(value).trim().toLowerCase();
+  return NAMED_LEVEL_COLORS.find((level) => level.word.toLowerCase() === word);
+}
+
 /** The criterion's anchors, low end first ("Hard to do → Easy to do"); empty without any. */
 export function criterionAnchors(criterion: {
   readonly low?: string | undefined;

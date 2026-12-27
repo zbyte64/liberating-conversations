@@ -5,6 +5,7 @@
   // may declare zones (ADR 0051), drawn as columns; retired entries stay in a separate record
   // list rather than the active columns.
   import type { BoardNoteView, BoardView } from '@libcon/agent-peer';
+  import { Archive, ArchiveRestore, Bookmark, CalendarClock, Check, X } from '@lucide/svelte';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
@@ -144,6 +145,16 @@
       />
       <footer class="note-foot">
         <span class="note-author">{note.ownerName}</span>
+        <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
+      </footer>
+      {#if mayDelete(note)}
+        <NoteTear
+          note={note.noteId}
+          testId="board-delete"
+          onTear={() => deleteNote(board.id, note.noteId)}
+        />
+      {/if}
+      <div class="board-note-strip note-strip" data-testid="board-note-strip">
         {#if note.status}
           <span class="note-tag" data-testid="board-note-status">{note.status}</span>
         {/if}
@@ -163,78 +174,74 @@
         {#if note.kept}
           <span class="note-tag" data-testid="board-note-kept">kept</span>
         {/if}
-        <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
-        {#if mayDelete(note)}
-          <NoteTear
-            note={note.noteId}
-            testId="board-delete"
-            onTear={() => deleteNote(board.id, note.noteId)}
-          />
-        {/if}
-      </footer>
-    </div>
-    <div class="board-note-strip note-strip" data-testid="board-note-strip">
-      <div class="board-note-actions">
         {#if retired}
           <button
             type="button"
-            class="btn btn-xs"
+            class="note-choice"
             data-testid="board-restore"
             onclick={() => actions.dispatch(build.markBoardNote(board.id, note.noteId, null))}
           >
-            Restore
+            <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>Restore</span>
           </button>
         {:else}
           <button
             type="button"
-            class="btn btn-sm"
+            class="note-choice"
+            aria-pressed={addressed}
+            aria-label={addressed ? 'Reopen this note' : 'Mark this note addressed'}
             data-testid="board-mark"
             onclick={() =>
               actions.dispatch(
                 build.markBoardNote(board.id, note.noteId, addressed ? null : 'addressed'),
               )}
           >
-            {addressed ? 'Reopen' : 'Mark addressed'}
+            <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>Addressed</span>
           </button>
           {#if pendingRetire === key}
             <button
               type="button"
-              class="btn btn-sm"
+              class="note-choice"
               data-testid="board-retire-confirm"
               onclick={() => clickRetire(board.id, note.noteId)}
             >
-              Confirm retire
+              <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Confirm</span>
             </button>
             <button
               type="button"
-              class="btn btn-sm"
+              class="note-choice"
               data-testid="board-retire-cancel"
               onclick={() => (pendingRetire = null)}
             >
-              Cancel
+              <X size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Cancel</span>
             </button>
           {:else}
             <button
               type="button"
-              class="btn btn-sm"
+              class="note-choice"
               data-testid="board-retire"
               onclick={() => clickRetire(board.id, note.noteId)}
             >
-              Retire
+              <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Retire</span>
             </button>
           {/if}
         {/if}
         {#if board.keep && note.owner === ownPeerId}
           <button
             type="button"
-            class="btn btn-xs"
-            class:btn-primary={note.kept === true}
+            class="note-choice"
             aria-pressed={note.kept === true}
+            aria-label="Keep for next time"
             data-testid="board-keep"
             onclick={() =>
               actions.dispatch(build.keepBoardNote(board.id, note.noteId, note.kept !== true))}
           >
-            Keep for next time
+            <Bookmark size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>Keep</span>
           </button>
         {/if}
         <label class="board-control">
@@ -251,12 +258,15 @@
         </label>
         <button
           type="button"
-          class="btn btn-sm"
+          class="note-choice"
+          aria-label="Set review date (UTC)"
+          title="Set review date (UTC)"
           data-testid="board-review-set"
           disabled={reviewDrafts[key] === undefined}
           onclick={() => saveReview(board.id, note.noteId)}
         >
-          Set review date (UTC)
+          <CalendarClock size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>Set review</span>
         </button>
         {#if board.zones !== undefined && board.zones.length > 0}
           <label class="board-control">
@@ -321,87 +331,89 @@
       {#if openFirst}: open items first, then addressed{/if}
     </p>
   {/if}
-  {#each boards as board (board.id)}
-    {@const ordered = orderBoardNotes(board.notes, openFirst)}
-    {@const active = ordered.filter((note) => note.status !== 'retired')}
-    {@const retired = retiredBoardNotes(board.notes)}
-    {@const openOnBoard = board.notes.filter(
-      (note) => note.status !== 'addressed' && note.status !== 'retired',
-    ).length}
-    <section
-      class="board"
-      aria-labelledby={`board-${board.id}-heading`}
-      data-testid="board"
-      data-board={board.id}
-    >
-      <h2 id={`board-${board.id}-heading`} class="board-label">
-        {board.label}
-        <span class="board-open" data-testid="board-open-count">{openOnBoard} open</span>
-      </h2>
-      {#if board.prompt}
-        <p class="board-prompt">{board.prompt}</p>
-      {/if}
-      {#if board.keep}
-        <p class="board-rule" data-testid="board-ledger-rule">
-          Entries you mark Keep go into this room's ledger for next time. Others' entries stay
-          theirs.
-        </p>
-      {/if}
-      {@render boardForm(board)}
-      {#if board.zones !== undefined && board.zones.length > 0}
-        {@const columns = boardZoneColumns(board.notes, board.zones)}
-        <div class="board-zones" data-testid="board-zones">
-          {#each columns as column (`${column.id ?? '\u0000none'}`)}
-            <section class="board-zone" data-testid="board-zone" data-zone={column.id ?? ''}>
-              <div class="prompt-stack">
-                <ZonePrompt
-                  {structureId}
-                  groupId={column.id ?? `${board.id}:no-zone`}
-                  label={column.label}
-                  prompt={column.prompt}
-                  count={column.notes.length}
-                  level={3}
-                >
-                  {#if column.capacity !== undefined}
-                    <span class="board-zone-cap">
-                      {column.notes.length} / {column.capacity} in this zone
-                    </span>
+  <div class="board-columns zone-columns">
+    {#each boards as board (board.id)}
+      {@const ordered = orderBoardNotes(board.notes, openFirst)}
+      {@const active = ordered.filter((note) => note.status !== 'retired')}
+      {@const retired = retiredBoardNotes(board.notes)}
+      {@const openOnBoard = board.notes.filter(
+        (note) => note.status !== 'addressed' && note.status !== 'retired',
+      ).length}
+      <section
+        class="board"
+        aria-labelledby={`board-${board.id}-heading`}
+        data-testid="board"
+        data-board={board.id}
+      >
+        <h2 id={`board-${board.id}-heading`} class="board-label">
+          {board.label}
+          <span class="board-open" data-testid="board-open-count">{openOnBoard} open</span>
+        </h2>
+        {#if board.prompt}
+          <p class="board-prompt">{board.prompt}</p>
+        {/if}
+        {#if board.keep}
+          <p class="board-rule" data-testid="board-ledger-rule">
+            Entries you mark Keep go into this room's ledger for next time. Others' entries stay
+            theirs.
+          </p>
+        {/if}
+        {@render boardForm(board)}
+        {#if board.zones !== undefined && board.zones.length > 0}
+          {@const columns = boardZoneColumns(board.notes, board.zones)}
+          <div class="board-zones" data-testid="board-zones">
+            {#each columns as column (`${column.id ?? '\u0000none'}`)}
+              <section class="board-zone" data-testid="board-zone" data-zone={column.id ?? ''}>
+                <div class="prompt-stack">
+                  <ZonePrompt
+                    {structureId}
+                    groupId={column.id ?? `${board.id}:no-zone`}
+                    label={column.label}
+                    prompt={column.prompt}
+                    count={column.notes.length}
+                    level={3}
+                  >
+                    {#if column.capacity !== undefined}
+                      <span class="board-zone-cap">
+                        {column.notes.length} / {column.capacity} in this zone
+                      </span>
+                    {/if}
+                  </ZonePrompt>
+                  {#if column.notes.length === 0}
+                    <p class="side-board-empty" data-testid="board-zone-empty">Nothing here yet.</p>
+                  {:else}
+                    <ul class="board-notes" data-testid="board-notes">
+                      {#each column.notes as note (note.noteId)}
+                        {@render noteCard(board, note)}
+                      {/each}
+                    </ul>
                   {/if}
-                </ZonePrompt>
-                {#if column.notes.length === 0}
-                  <p class="side-board-empty" data-testid="board-zone-empty">Nothing here yet.</p>
-                {:else}
-                  <ul class="board-notes" data-testid="board-notes">
-                    {#each column.notes as note (note.noteId)}
-                      {@render noteCard(board, note)}
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
-            </section>
-          {/each}
-        </div>
-      {:else if active.length === 0 && retired.length === 0}
-        <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
-      {:else if active.length > 0}
-        <ul class="board-notes" data-testid="board-notes">
-          {#each active as note (note.noteId)}
-            {@render noteCard(board, note)}
-          {/each}
-        </ul>
-      {/if}
-      {#if retired.length > 0}
-        <div class="board-retired" data-testid="board-retired">
-          <h3 class="board-retired-label">Retired (kept as record)</h3>
-          <ul class="board-notes" data-testid="board-retired-notes">
-            {#each retired as note (note.noteId)}
+                </div>
+              </section>
+            {/each}
+          </div>
+        {:else if active.length === 0 && retired.length === 0}
+          <p class="side-board-empty" data-testid="board-empty">Nothing on this board yet.</p>
+        {:else if active.length > 0}
+          <ul class="board-notes" data-testid="board-notes">
+            {#each active as note (note.noteId)}
               {@render noteCard(board, note)}
             {/each}
           </ul>
-        </div>
-      {/if}
-    </section>
-  {/each}
+        {/if}
+        {#if retired.length > 0}
+          <div class="board-retired" data-testid="board-retired">
+            <h3 class="board-retired-label">Retired (kept as record)</h3>
+            <ul class="board-notes" data-testid="board-retired-notes">
+              {#each retired as note (note.noteId)}
+                {@render noteCard(board, note)}
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </section>
+    {/each}
+  </div>
 </section>
 
 <style>
@@ -416,10 +428,23 @@
     font-size: 0.75rem;
     color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
+  /* The room's sibling boards are columns, in the column view and on the wide board alike:
+     up to three across a desktop board, stacked only on a phone. */
+  .board-columns.zone-columns {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, calc(var(--note-col-w) + 1.5rem)), 1fr)
+    );
+    align-items: start;
+    gap: 0.75rem 1.25rem;
+    min-width: 0;
+  }
   .board {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+    min-width: 0;
     padding: 0.9rem 1rem;
     border-radius: var(--radius-box);
     background: var(--color-base-200);
@@ -501,6 +526,7 @@
   .board-notes {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 0.5rem;
     margin: 0;
     padding: 0;
@@ -518,17 +544,10 @@
     max-width: none;
     min-height: var(--note-min-h);
   }
-  .side-boards[data-column] .board-note {
-    min-height: 0;
-  }
-  /* The step widgets sit in the strip under the face, aligned to the face's left edge. */
-  .board-note-strip {
-    width: 100%;
-    margin-inline: 0;
-  }
-  .side-boards[data-column] .board-note-strip {
-    width: 100%;
-    margin-inline: 0;
+  /* The answer row sits inside the card's face: status chips centre on the row with the pills
+     and the compact date field. */
+  .board-note-strip .note-tag {
+    align-self: center;
   }
   /* A closed entry recedes through its desaturated paper, never through dimming its text. */
   .board-note.addressed {
@@ -541,12 +560,6 @@
   .board-note.retired {
     filter: saturate(0.55);
   }
-  .board-note-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
   .board-control {
     display: inline-flex;
   }
@@ -555,9 +568,9 @@
     align-items: flex-end;
     gap: 0.5rem;
   }
-  /* On a touch screen the strip's controls are 44px tall, like every other surface action. */
+  /* On a touch screen the answer row's fields are 44px tall, like every other surface action. */
   @media (pointer: coarse) {
-    .board-note-actions :is(.btn, .input, .select) {
+    .board-note-strip :is(.input, .select) {
       min-height: 2.75rem;
     }
   }
