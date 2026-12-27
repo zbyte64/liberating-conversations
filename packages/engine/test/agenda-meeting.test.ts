@@ -494,6 +494,33 @@ describe('agenda expansion (ADR 0053)', () => {
     expect(host.state.proposals).toHaveLength(0);
   });
 
+  it('keeps an expansion answer, its relayer and the tally across a rekey', () => {
+    const { host } = onAgendaSummary();
+    host.addMember({
+      peer: 'steward',
+      name: 'Steward',
+      capabilities: ['observe', 'contribute', 'relay'],
+      agent: true,
+      joinedAt: 9,
+    });
+    const proposalId = host.state.proposals[0]?.id ?? '';
+    must(host, 'host', { type: 'answerExpansion', proposalId, option: 'agree' });
+    must(host, 'ada', { type: 'answerExpansion', proposalId, option: 'agree' });
+    must(host, 'steward', { type: 'answerExpansion', proposalId, option: 'agree', relayFor: 'bo' });
+    expect(host.rekey('ada', 'ada2', 'Ada')).not.toBeNull();
+    expect(host.rekey('steward', 'steward2', 'Steward')).not.toBeNull();
+    expect(host.state.expansionAnswers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ peer: 'ada2', option: 'agree' }),
+        expect.objectContaining({ peer: 'bo', relayedBy: 'steward2' }),
+      ]),
+    );
+    expect(host.state.expansionAnswers?.some((answer) => answer.peer === 'ada')).toBe(false);
+    // Ada's carried answer still counts: no fresh answer is needed to accept.
+    must(host, 'host', { type: 'acceptProposal', proposalId });
+    expect(host.state.proposals).toHaveLength(0);
+  });
+
   it('runs the accepted expansion with each topic’s text as invitation and time box as duration', () => {
     const { host } = onAgendaSummary();
     const proposalId = host.state.proposals[0]?.id ?? '';

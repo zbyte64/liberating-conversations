@@ -231,6 +231,19 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
       ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
     }));
   }
+  // An expansion answer and a proposal stay their person's after a reconnect, like a process change.
+  if (state.expansionAnswers !== undefined) {
+    state.expansionAnswers = state.expansionAnswers.map((answer) => ({
+      ...answer,
+      peer: answer.peer === from ? to : answer.peer,
+      ...(answer.relayedBy !== undefined
+        ? { relayedBy: answer.relayedBy === from ? to : answer.relayedBy }
+        : {}),
+    }));
+  }
+  state.proposals = state.proposals.map((proposal) =>
+    proposal.by === from ? { ...proposal, by: to } : proposal,
+  );
   // A speaking round keeps following the same person into their new socket id.
   if (state.turn) {
     const rename = (peer: string): string => (peer === from ? to : peer);
