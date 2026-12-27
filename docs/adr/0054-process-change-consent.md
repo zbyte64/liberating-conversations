@@ -1,5 +1,7 @@
 # 54. Process changes by consent and the range-of-tolerance figure
 
+Partly superseded by ADR 0062: a member's process-change answer may arrive by relay.
+
 ## Context
 
 The sociocracy study (`research/catalog/sociocracy.md` §10) names two smaller gaps left after

@@ -1,5 +1,7 @@
 # 56. One-tap prompt answers: counts, not names
 
+Partly superseded by ADR 0062: a member's prompt answer may arrive by relay.
+
 ## Context
 
 The accessibility work for the room (2026-12-23) adds a way for nonverbal autistic and

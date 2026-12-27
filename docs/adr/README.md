@@ -60,6 +60,7 @@ and marking the old one superseded; decisions are not edited away.
 | 52  | Proposed: capacity before consent, a needs check-in that offers the room async time        | [0059](0059-capacity-before-consent.md)                                                                                       |
 | 53  | Proposed: private need guesses, confirmed by the speaker                                   | [0060](0060-private-need-guesses.md)                                                                                          |
 | 54  | Proposed: needs become criteria before proposals                                           | [0061](0061-needs-as-criteria.md)                                                                                             |
+| 55  | Relayed answers: expansion, process-change and prompt answers travel by relay              | [0062](0062-relay-answers-across-interfaces.md)                                                                               |
 
 ## Format
 

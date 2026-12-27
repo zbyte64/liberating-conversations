@@ -1,5 +1,7 @@
 # 53. Agenda-driven circle meeting
 
+Partly superseded by ADR 0062: a member's expansion answer may arrive by relay.
+
 ## Context
 
 The sociocracy study (`research/catalog/sociocracy.md` §10, rec. 3) names the main structural
