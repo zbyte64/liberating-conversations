@@ -331,9 +331,11 @@ what to write, in the artifact's own words ("My challenge…"), and adds "Enter 
 fine pointer outside the column view. **The Dock Rule:** a composer sits where its note will
 land, and it sits there the same way on every step. Below 48rem one writing composer (the last
 visible one) floats at the board's lower edge on every step, whether the board is short or long;
-any other composer stays in flow after its cards. Its band paints only while it overlays content
-(`data-docked`), and the board's scroll padding includes its height, so every card can scroll
-fully clear of it. From 48rem up nothing docks: every composer, the step's own writing included,
+any other composer stays in flow after its cards. It looks the same on every step: a floating
+bar with its band (`data-docked`) at the board's lower edge, whether or not notes run under it.
+It is never drawn inside the poster on one step and floating on the next; judge this across a
+structure's steps, not one screen at a time. The board's scroll padding includes its height, so
+every card can scroll fully clear of it. From 48rem up nothing docks: every composer, the step's own writing included,
 sits in flow on the poster beside the notes it adds to: after a grid's cards, or at the top of
 the column a new card joins ("To discuss"), never in a band under the board. On a narrow board the field takes the whole
 row; the swatch, pickers, audience cue and + share one row beneath it. A step with several

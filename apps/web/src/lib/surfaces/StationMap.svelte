@@ -9,7 +9,7 @@
   // through the page's layout motion on the step change; reduced motion swaps it for a highlight.
 
   import { fly, scale } from 'svelte/transition';
-  import { X } from '@lucide/svelte';
+  import { Plus, X } from '@lucide/svelte';
   import type { SurfaceProps } from '#lib/surfaces/props';
   import { asPlacedCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
@@ -207,25 +207,30 @@
           count={inspiredCards.length}
           level={3}
         />
-        <form class="station-compose" onsubmit={(event) => submit(event, saveInspired)}>
+        <form
+          class="board-composer station-composer"
+          onsubmit={(event) => submit(event, saveInspired)}
+        >
           <label class="sr-only" for="station-inspired-input">An idea that inspired you</label>
           <textarea
             id="station-inspired-input"
-            class="textarea"
+            class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
             data-testid="inspired-input"
             data-note-composer={INSPIRED}
             data-participate
-            rows="2"
+            rows="1"
             maxlength="500"
             placeholder="An idea that inspired you"
-            bind:value={inspiredDraft}></textarea>
+            bind:value={inspiredDraft}
+            onkeydown={submitOnEnter}></textarea>
           <button
             type="submit"
-            class="btn btn-primary"
+            class="btn btn-primary btn-circle"
             data-testid="inspired-save"
+            aria-label="Share idea"
             disabled={inspiredDraft.trim() === ''}
           >
-            Share
+            <Plus size={20} aria-hidden="true" />
           </button>
         </form>
         <ul class="station-wall-list">
@@ -271,7 +276,7 @@
         Presenters are setting up their stations.
       </p>
       <form
-        class="station-compose"
+        class="board-composer station-composer"
         data-testid="station-form"
         onsubmit={(event) => submit(event, saveStation)}
       >
@@ -280,22 +285,23 @@
         </label>
         <textarea
           id="station-draft"
-          class="textarea"
+          class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
           data-testid="station-input"
           data-note-composer={STATIONS}
           data-participate
-          rows="2"
+          rows="1"
           maxlength="280"
           placeholder="Your topic, and one line on what you will show"
           bind:value={stationDraft}
           onkeydown={submitOnEnter}></textarea>
         <button
           type="submit"
-          class="btn btn-primary"
+          class="btn btn-primary btn-circle"
           data-testid="station-save"
+          aria-label="Set up my station"
           disabled={stationDraft.trim() === ''}
         >
-          Set up my station
+          <Plus size={20} aria-hidden="true" />
         </button>
       </form>
     {/if}
@@ -465,15 +471,6 @@
     min-height: 2.75rem;
     min-width: 2.75rem;
   }
-  .station-compose {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 0.5rem;
-    align-items: end;
-  }
-  .station-compose .btn {
-    align-self: stretch;
-  }
   .station-setup-unit {
     min-width: 0;
   }
@@ -531,5 +528,28 @@
     border-radius: var(--radius-field, 0.625rem);
     padding: 0.2rem 0.3rem;
     resize: vertical;
+  }
+  /* The Dock Rule: on a phone the writing composer floats at the board's lower edge, so it is
+     the map's last flow item. On the plenary the wall's frame dissolves into the map (its head
+     and ideas keep their place before the stations), so the composer is the map's own child
+     for the stage to dock, not the foot of the short wall. Last here, so it overrides the
+     wall's own display. */
+  @media (max-width: 47.99rem) {
+    .station-composer {
+      order: 1;
+    }
+    .station-wall,
+    .station-wall > .prompt-stack {
+      display: contents;
+    }
+    .station-map.column-view > .station-wall > .prompt-stack > :global(.prompt-card),
+    .station-map.column-view .station-wall-list {
+      order: -1;
+    }
+    .station-wall > .prompt-stack > :global(.prompt-card) {
+      padding-top: 0.375rem;
+      border-top: 1px solid
+        color-mix(in oklab, var(--cat, var(--color-base-content)) 45%, transparent);
+    }
   }
 </style>

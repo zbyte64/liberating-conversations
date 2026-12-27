@@ -118,6 +118,13 @@ test.describe('design review gallery', () => {
  * puts it below the fold. There the screen passes when the first control is above the fold, or
  * when the participant's writing field is on the poster and, scrolled into view, is fully inside
  * the viewport and uncovered (the end of the board is in reach, not under the console).
+ *
+ * Dock check (DESIGN.md The Dock Rule, phone): the writing composer looks the same on every
+ * step. On each phone screen, the composer holding the participant's writing field, when it
+ * sits on the board (not in a nested scroller, which keeps it in flow by design), must be at the
+ * board's lower edge with the board scrolled to the top and wear the docked band. A composer
+ * drawn inside the poster on one step and floating on the next fails here, even though both
+ * pass the fold check.
  */
 const PARTICIPATE_SELECTOR =
   '[data-participate], [data-testid="note-input"], [data-testid="artifact-input"]';
@@ -130,6 +137,15 @@ const FOLD_VIEWPORTS = [
   { device: 'tablet', width: 820, height: 1180 },
   { device: 'phone', width: 390, height: 844 },
 ] as const;
+
+interface DockViolation {
+  readonly screenId: string;
+  readonly problem: string;
+}
+
+type DockProbe =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'composer'; readonly gap: number; readonly band: boolean };
 
 interface FoldViolation {
   readonly screenId: string;
@@ -186,6 +202,7 @@ test.describe('fold check', () => {
     test.setTimeout(60_000 + screens.length * viewports.length * 8_000);
 
     const violations: FoldViolation[] = [];
+    const dockViolations: DockViolation[] = [];
     const skipped: string[] = [];
     const counts: Record<string, { checked: number; skipped: number; violations: number }> = {};
     for (const viewport of viewports) {
@@ -313,6 +330,74 @@ test.describe('fold check', () => {
           },
         );
 
+        if (viewport.device === 'phone') {
+          const dock = await page.evaluate(
+            ({ writing }): DockProbe => {
+              const board = document.querySelector<HTMLElement>('.stage-board');
+              if (board === null) return { kind: 'none' };
+              // The step's writing composer already floats in the dock row under the board:
+              // composers on the board are then per-board ones that stay in flow.
+              const dockRow = document.querySelector('.stage-dock');
+              const docked = dockRow?.querySelector<HTMLElement>(
+                '[data-testid="note-input"], [data-testid="artifact-input"]',
+              );
+              if (docked && docked.getClientRects().length > 0) return { kind: 'none' };
+              const nested = (element: HTMLElement): boolean => {
+                for (let node = element.parentElement; node !== null && node !== board;) {
+                  const style = getComputedStyle(node);
+                  if (/(auto|scroll|hidden|overlay)/.test(style.overflowY + style.overflowX)) {
+                    return true;
+                  }
+                  node = node.parentElement;
+                }
+                return false;
+              };
+              // The step's writing composer, chosen as the stage chooses it: the last shared
+              // note composer, else the last shared composer. A surface's own writing form
+              // (a field writing a note, `data-note-composer`) that is not a shared composer
+              // cannot dock, so it is the composer under test when no shared one is shown.
+              const shared = [...board.querySelectorAll<HTMLElement>('.board-composer')].filter(
+                (element) =>
+                  element.getClientRects().length > 0 &&
+                  element.checkVisibility({ visibilityProperty: true }) &&
+                  !nested(element),
+              );
+              const bespoke = [...board.querySelectorAll<HTMLElement>(writing)]
+                .filter(
+                  (element) =>
+                    element.hasAttribute('data-note-composer') &&
+                    !element.matches(':disabled') &&
+                    element.getClientRects().length > 0 &&
+                    element.checkVisibility({ visibilityProperty: true }),
+                )
+                .map((element) => element.closest<HTMLElement>('form'))
+                .find(
+                  (form): form is HTMLElement =>
+                    form !== null && !form.classList.contains('board-composer') && !nested(form),
+                );
+              const composer =
+                shared.filter((element) => element.classList.contains('note-composer')).at(-1) ??
+                shared.at(-1) ??
+                bespoke;
+              if (composer === undefined) return { kind: 'none' };
+              const gap =
+                board.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom;
+              const band = getComputedStyle(composer).borderImageSource !== 'none';
+              return { kind: 'composer', gap: Math.round(gap), band };
+            },
+            { writing: WRITING_SELECTOR },
+          );
+          if (dock.kind === 'composer') {
+            const problems = [
+              ...(dock.gap > 4 ? [`composer sits ${dock.gap}px above the board's lower edge`] : []),
+              ...(dock.band ? [] : ['composer has no docked band']),
+            ];
+            if (problems.length > 0) {
+              dockViolations.push({ screenId, problem: problems.join('; ') });
+            }
+          }
+        }
+
         if (probe.kind === 'none') {
           skipped.push(`${screenId} @ ${size}`);
           count.skipped += 1;
@@ -346,7 +431,10 @@ test.describe('fold check', () => {
     // On disk as well as attached, so a rerun's report can be read without the HTML reporter.
     const reportPath = testInfo.outputPath('fold-violations.json');
     const checked = Object.values(counts).reduce((sum, count) => sum + count.checked, 0);
-    writeFileSync(reportPath, JSON.stringify({ counts, checked, skipped, violations }, null, 2));
+    writeFileSync(
+      reportPath,
+      JSON.stringify({ counts, checked, skipped, violations, dockViolations }, null, 2),
+    );
     await testInfo.attach('fold-violations.json', {
       path: reportPath,
       contentType: 'application/json',
@@ -356,6 +444,13 @@ test.describe('fold check', () => {
       `${violations.length} fold violation(s) across ${checked} checked screens ` +
         `(${skipped.length} read-only skipped; report at ${reportPath}):\n` +
         `${JSON.stringify(counts)}\n${report}`,
+    ).toEqual([]);
+    expect(
+      dockViolations,
+      `${dockViolations.length} phone composer(s) not docked with the band:\n` +
+        dockViolations
+          .map((violation) => `- ${violation.screenId}: ${violation.problem}`)
+          .join('\n'),
     ).toEqual([]);
   });
 });

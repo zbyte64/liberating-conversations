@@ -1,7 +1,9 @@
 <script lang="ts">
   // The statement builder (ADR 0035 §8). A slotted notes artifact is shown as one column per
   // slot: each column holds its cards, a composer that shows the slot's prefix before the cursor
-  // and stores the full sentence, and a dot button on every card. A per-slot votes artifact gives
+  // and stores the full sentence, and a dot button on every card. On a phone the columns keep
+  // their cards and one composer docks at the board's lower edge (DESIGN.md The Dock Rule), with
+  // a segmented choice of the slot to write. A per-slot votes artifact gives
   // each slot its own dots. The sentence at the top is assembled from the most-voted card in each
   // slot; a tie goes to the card written first, and an empty slot leaves its placeholder visible.
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
@@ -16,6 +18,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
+  import { Plus } from '@lucide/svelte';
   import { inkOfCard, tiltOf } from './board';
   import { submitOnEnter } from './interaction/keyboard';
   import type { SurfaceProps } from './props';
@@ -159,6 +162,8 @@
   let drafts = $state<Record<string, string>>({});
   /** Slots where a save just landed, for the "Saved." line. */
   let saved = $state<Record<string, boolean>>({});
+  /** The slot the phone's docked composer writes to, once the person picks or saves one. */
+  let chosenSlot = $state<string | undefined>(undefined);
 
   /** The step and artifact whose composers these are: a new step resets the local drafts. */
   const resetKey = $derived(`${view.stepId}\u0000${notesId ?? ''}`);
@@ -166,7 +171,19 @@
     void resetKey;
     drafts = {};
     saved = {};
+    chosenSlot = undefined;
   });
+
+  /** On a phone the step writes through one docked composer instead of one per column. */
+  const docked = $derived(phone.current && !readOnly);
+  /** The docked composer's slot: the one picked, else the first this person has not filled. */
+  const activeSlot = $derived(
+    slots.find((slot) => slot.id === chosenSlot) ??
+      slots.find(
+        (slot) => !cards.some((card) => card.owner === ownPeerId && card.slot === slot.id),
+      ) ??
+      slots[0],
+  );
 
   function prefixFor(slotId: string): string {
     return notesDecl === undefined ? '' : slotPrefix(notesDecl, slotId);
@@ -211,6 +228,8 @@
     const full = slotFullText(typed, prefix);
     drafts[slot.id] = '';
     saved[slot.id] = true;
+    // The docked composer stays on this slot for the next card rather than jumping on.
+    chosenSlot = slot.id;
     actions.saveNote(notesId, full, undefined, undefined, { slot: slot.id });
   }
 
@@ -283,6 +302,78 @@
       This step has no sentence slots yet.
     </p>
   {:else}
+    {#snippet slotField(slot: SlotLike)}
+      {@const prefix = prefixFor(slot.id)}
+      <label class="flex min-w-0 flex-1 flex-col gap-1">
+        <span class="sr-only">Write a card for {slot.label}</span>
+        <span class="slot-composer-row">
+          {#if prefix !== ''}
+            <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
+          {/if}
+          <textarea
+            class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
+            rows="1"
+            maxlength="2000"
+            placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
+            data-testid="slot-input"
+            data-participate
+            data-slot={slot.id}
+            data-note-composer={notesId}
+            bind:value={drafts[slot.id]}
+            oninput={() => (saved[slot.id] = false)}
+            onkeydown={submitOnEnter}></textarea>
+        </span>
+      </label>
+    {/snippet}
+    {#snippet slotSaved(slot: SlotLike)}
+      {#if saved[slot.id] && cards.some((card) => card.owner === ownPeerId && card.slot === slot.id)}
+        <p class="text-xs opacity-75" role="status" data-testid="slot-saved">Saved.</p>
+      {/if}
+    {/snippet}
+    <!-- The phone's one writing composer: first in the reading order (it leads the step),
+         ordered last on screen, where the stage docks it at the board's lower edge. -->
+    {#if docked && activeSlot !== undefined}
+      {@const slot = activeSlot}
+      <form
+        class="board-composer note-composer slot-dock"
+        data-testid="slot-composer"
+        data-slot={slot.id}
+        onsubmit={(event) => saveSlot(event, slot)}
+      >
+        {#if slots.length > 1}
+          <div
+            class="slot-choice flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Which part to write"
+            data-testid="slot-choice-group"
+          >
+            {#each slots as option (option.id)}
+              <button
+                type="button"
+                class="btn btn-sm"
+                aria-pressed={option.id === slot.id}
+                data-testid="slot-choice"
+                data-slot={option.id}
+                onclick={() => (chosenSlot = option.id)}
+              >
+                {option.label}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {@render slotField(slot)}
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle"
+          aria-label="Save to {slot.label}"
+          data-testid="slot-save"
+          data-slot={slot.id}
+          disabled={(drafts[slot.id] ?? '').trim() === ''}
+        >
+          <Plus size={20} aria-hidden="true" />
+        </button>
+      </form>
+    {/if}
     {#snippet sealedLine(state: SealedView)}
       <p class="text-sm opacity-75" role="status" data-testid="statement-sealed">
         {sealedText(state.cast, state.reveal)}
@@ -355,48 +446,29 @@
     <div class="statement-columns" style:--slots={slots.length}>
       {#each slots as slot (slot.id)}
         {@const pick = assembled.slots.find((candidate) => candidate.slot === slot.id)}
-        {@const mine = cards.findLast((card) => card.owner === ownPeerId && card.slot === slot.id)}
-        {@const prefix = prefixFor(slot.id)}
         {@const tally = tallyFor(slot.id)}
         {#snippet slotComposer()}
-          <form
-            class="slot-composer"
-            data-testid="slot-composer"
-            data-slot={slot.id}
-            onsubmit={(event) => saveSlot(event, slot)}
-          >
-            <label class="flex min-w-0 flex-1 flex-col gap-1">
-              <span class="sr-only">Write a card for {slot.label}</span>
-              <span class="slot-composer-row">
-                {#if prefix !== ''}
-                  <span class="slot-prefix" data-testid="slot-prefix">{prefix}</span>
-                {/if}
-                <textarea
-                  class="textarea textarea-sm max-h-32 min-h-10 w-full grow text-base [field-sizing:content]"
-                  rows="1"
-                  maxlength="2000"
-                  placeholder={column ? 'Write it…' : 'Write it… Enter to save'}
-                  data-testid="slot-input"
-                  data-participate
-                  data-slot={slot.id}
-                  data-note-composer={notesId}
-                  bind:value={drafts[slot.id]}
-                  oninput={() => (saved[slot.id] = false)}
-                  onkeydown={submitOnEnter}></textarea>
-              </span>
-            </label>
-            <button
-              type="submit"
-              class="btn btn-primary btn-sm"
-              data-testid="slot-save"
+          {#if docked}
+            {@render slotSaved(slot)}
+          {:else}
+            <form
+              class="slot-composer"
+              data-testid="slot-composer"
               data-slot={slot.id}
-              disabled={(drafts[slot.id] ?? '').trim() === ''}
+              onsubmit={(event) => saveSlot(event, slot)}
             >
-              Save
-            </button>
-          </form>
-          {#if mine !== undefined && saved[slot.id]}
-            <p class="text-xs opacity-75" role="status" data-testid="slot-saved">Saved.</p>
+              {@render slotField(slot)}
+              <button
+                type="submit"
+                class="btn btn-primary btn-sm"
+                data-testid="slot-save"
+                data-slot={slot.id}
+                disabled={(drafts[slot.id] ?? '').trim() === ''}
+              >
+                Save
+              </button>
+            </form>
+            {@render slotSaved(slot)}
           {/if}
         {/snippet}
         <section
@@ -647,6 +719,22 @@
     display: flex;
     align-items: flex-end;
     gap: 0.5rem;
+  }
+  /* The phone's docked composer: the slot choice takes its own row, then the field (with the
+     slot's sentence starter before the cursor) and the round +. */
+  .slot-dock {
+    order: 1;
+    flex-wrap: wrap;
+  }
+  .slot-choice {
+    flex: 1 0 100%;
+  }
+  .slot-dock .slot-composer-row {
+    align-items: flex-end;
+  }
+  .slot-dock .slot-prefix {
+    align-self: center;
+    padding-top: 0;
   }
   .slot-composer-row {
     display: flex;

@@ -5,6 +5,7 @@
   // first steps: small pinned slips in their author's ink. The columns and their rules live
   // in `reckoning.ts`; a mark moves its card with a glide (`motion.ts`), or a flash under reduced
   // motion.
+  import { Plus } from '@lucide/svelte';
   import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -265,25 +266,27 @@
 
   {#if declared.has(WAYS_ID)}
     {#if composerShown}
-      <form class="spec-composer" data-testid="way-composer" onsubmit={addWay}>
+      <form class="board-composer spec-composer" data-testid="way-composer" onsubmit={addWay}>
         <label class="sr-only" for="way-input">My ways to fail</label>
         <textarea
           id="way-input"
-          class="textarea"
+          class="textarea max-h-32 min-h-12 min-w-0 [field-sizing:content] text-base"
           data-testid="way-input"
           data-note-composer={WAYS_ID}
           data-participate
           rows="1"
           maxlength="2000"
           placeholder={column ? 'Write a way to fail…' : 'Write a way to fail… Enter to add'}
-          bind:value={draft}></textarea>
+          bind:value={draft}
+          onkeydown={submitOnEnter}></textarea>
         <button
           type="submit"
-          class="btn btn-primary"
+          class="btn btn-primary btn-circle"
           data-testid="way-save"
+          aria-label="Add way to fail"
           disabled={draft.trim() === ''}
         >
-          Add
+          <Plus size={20} aria-hidden="true" />
         </button>
       </form>
     {/if}
@@ -614,6 +617,14 @@
   @media (pointer: coarse) {
     .reckoning-actions .btn {
       min-height: 2.75rem;
+    }
+  }
+  /* The Dock Rule: on a phone the stage grows the way composer's top margin to land it on the
+     board's lower edge; the columns keep their content height (neither take the free space nor
+     give it back) so that margin moves the composer. */
+  @media (max-width: 47.99rem) {
+    .reckoning-columns {
+      flex: none;
     }
   }
 </style>

@@ -746,7 +746,7 @@
       },
       {
         "name": "The Dock Rule",
-        "body": "A composer sits where its note will land. Below 48rem the writing composer floats at the board's lower edge on every step, short board or long; from 48rem up nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).",
+        "body": "A composer sits where its note will land. Below 48rem the writing composer floats at the board's lower edge on every step, short board or long, and looks the same on every step: a floating bar with its band, whether or not notes run under it, never drawn inside the poster on one step and floating on the next. From 48rem up nothing docks: every composer is in flow on the poster, beside the notes it adds to (at the top of the column a new card joins).",
         "section": "components"
       },
       {

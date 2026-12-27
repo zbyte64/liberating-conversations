@@ -652,9 +652,10 @@
 
       {#if noteBoards.length > 0}
         <div class="axis-notes-column">
-          {#each noteBoards as board (board.id)}
+          {#each noteBoards as board, index (board.id)}
             {@const audience = audienceCue(view, board.id)}
-            <section class="axis-notes" aria-label={board.label}>
+            <!-- The board's row in the phone grid (surfaces-template.css): the compass is row 1. -->
+            <section class="axis-notes" aria-label={board.label} style:--axis-row={index + 2}>
               <div class="prompt-stack">
                 <ZonePrompt
                   structureId={view.structureId}

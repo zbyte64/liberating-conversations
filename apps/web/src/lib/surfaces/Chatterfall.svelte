@@ -404,8 +404,8 @@
   }
   /* The held-ideas composer stays in flow under its board: a sticky composer here would float
      over the wall and the earlier notes while they scroll past. On a phone, when the stage
-     chooses it, it sticks to the board scroller's lower edge (`data-surface-dock`) and paints
-     its band only while stuck; otherwise it stays in flow and overprints nothing. */
+     chooses it, it holds the board scroller's lower edge (`data-surface-dock`) with its band,
+     as on every other step; otherwise it stays in flow and overprints nothing. */
   .surface.chatterfall
     :global(.chatterfall-mine .split-board .board-composer:not([data-surface-dock])) {
     position: static;

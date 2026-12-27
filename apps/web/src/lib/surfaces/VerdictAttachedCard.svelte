@@ -1,7 +1,8 @@
 <script lang="ts">
   // One proposal in the clarifying-questions or quick-reactions step: the proposal face, the
   // questions or reactions hanging on it, the replies under each question, and the composer
-  // that adds another. Drafts live per card so a board of many proposals never shares one.
+  // that adds another (from 48rem up; on a phone the list's one docked composer adds it).
+  // Drafts live per card so a board of many proposals never shares one.
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import { untrack } from 'svelte';
 
@@ -15,14 +16,14 @@
 
   interface Props {
     readonly view: FlowView;
-    readonly ownPeerId: string;
     readonly card: ArtifactView;
     readonly attachedId: string;
     readonly isReactions: boolean;
-    readonly attachedHeld: boolean;
+    /** Whether this card shows its own composer for another question or reaction. */
+    readonly canPost: boolean;
   }
 
-  let { view, ownPeerId, card, attachedId, isReactions, attachedHeld }: Props = $props();
+  let { view, card, attachedId, isReactions, canPost }: Props = $props();
 
   const actions = useRoomActions();
   const notes = $derived(attachedNotesOf(view.artifacts, attachedId, card.noteId ?? ''));
@@ -34,11 +35,8 @@
         )
       : undefined,
   );
-  /** In the column view (a phone) this person's field comes before the notes already hung. */
+  /** In the column view this person's field comes before the notes already hung. */
   const column = $derived(viewPrefs.column);
-  const canPost = $derived(
-    !(attachedHeld && !notes.some((entry) => entry.note.owner === ownPeerId)) || isReactions,
-  );
 
   let attachDraft = $state('');
   let replyDrafts = $state<Record<string, string>>({});
