@@ -8,6 +8,6 @@ LLM Agents may be used to design an LS string (a sequence of Liberating structur
 The system should be complementary with other technologies like calendar invites or video meetings.
 
 Every session begins with the group agreeing its agenda and how it will decide; silence counts as consent only inside that agreed frame.
-Consent requires capacity: conversations are grounded in what people need, and the silence of tired or depleted people is never read as agreement.
+Consent requires capacity: conversations are grounded in what people need. When someone is depleted, the group can move to async so people answer when they are able, and in-the-moment silence from tired people is never read as agreement.
 Conflict is treated as unmet needs: facilitators (human or agent) may privately offer a guess at a need, and the speaker decides whether it is shared. Needs the group acknowledges become the criteria its decisions must meet.
 

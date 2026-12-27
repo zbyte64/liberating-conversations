@@ -33,8 +33,8 @@ answer is set. No structure asks the room what any proposal must honour.
   without a strategy ("everyone can afford to attend", not "hold it online").
 - Cards are `versioned` (ADR 0049).
 - A consent `choice` over them (`of: <criteria>`) adopts each criterion separately. The tally
-  rules are `consentStateOf`, so silence counts only under the room's frame (ADR 0058) and
-  never while lazy consent is suspended (ADR 0059).
+  rules are `consentStateOf`, so silence counts only at an async deadline under the room's
+  frame (ADR 0058).
 - A step may declare `recordCriteria: <artifact id>`, which works like `recordDecisions`.
   Agreed criteria are written once to a string-level `criteria` side board. The board's cards
   carry `decision` provenance, so their authors can no longer edit them (ADR 0051). With
@@ -92,7 +92,7 @@ When the string's criteria board holds adopted criteria:
   criteria. The facilitate skill says so.
 - To test:
   - the `criteria` artifact and its validation;
-  - per-criterion consent under the frame and suspension rules;
+  - per-criterion consent under the frame rule;
   - `recordCriteria` being idempotent and only recording agreed cards;
   - ledger carry and review;
   - criteria prompt cards on `propose`;

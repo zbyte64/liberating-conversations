@@ -75,8 +75,14 @@ posts.
 
 - New tool `offer_need_guess` under `facilitate`.
 - New resource `libcon://guesses`, showing the sender's own receipts only.
-- Agents get no tool to post on the speaker's behalf. `relay` cannot carry a confirmation,
-  because confirmation is the speaker's own tap.
+- A speaker who isn't in our interface gets the guess through their own channel, and their
+  reply comes back through relay (ADR 0037). Only an agent holding `relay` that delivers to
+  that speaker may read the guess (`libcon://guesses?for=<peer>`). It relays the speaker's
+  answer verbatim: `answer_need_guess { guessId, answer, text?, onBehalfOf }`, where `answer`
+  is `confirm`, `own-words` (with the speaker's text) or `decline`. The command is relayable
+  and records `relayedBy`.
+- An agent never confirms a guess it hasn't received from the speaker, and never treats
+  silence as a reply. An unanswered guess expires with the step.
 
 ## Consequences
 

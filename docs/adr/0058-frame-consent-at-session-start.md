@@ -53,7 +53,11 @@ Each eligible human (`consentEligiblePeers`) answers **Agree / Not yet / Object*
   the frame itself.
 - An objection cast while its author was eligible keeps blocking after they leave or lose
   `contribute`.
-- Agents and guests never answer. The MCP bridge gets `frame_status` but no answer tool.
+- Agents and guests never answer for themselves. A person who isn't in our interface answers
+  through relay (ADR 0037): `answerFrame` is relayable, a relayed answer is checked as if the
+  person had sent it, records `relayedBy`, and the activity log says who relayed whose answer.
+  The MCP bridge gets `frame_status` and `answer_frame { option, onBehalfOf }`, which needs
+  `relay` and refuses without `onBehalfOf`.
 
 Changing the frame on this step:
 
@@ -76,11 +80,10 @@ because the room agreed that plan.
 
 ### 3. Lazy consent belongs to the session that agreed it
 
-`lazyConsentRuleOf(state)` returns a rule only when all three hold:
+`lazyConsentRuleOf(state)` returns a rule only when both hold:
 
 - An agreed decision or ledger entry carries it.
 - The agreed frame of **this session** includes that clause.
-- ADR 0059 has not suspended it.
 
 A ledger rule from an earlier run is shown on the frame as an offer ("Last time you agreed:
 …") and is not active until this session's frame agrees it. The export names the clause under

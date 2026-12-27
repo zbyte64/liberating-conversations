@@ -1,4 +1,4 @@
-# 59. Capacity before consent: a needs check-in and lazy-consent suspension
+# 59. Capacity before consent: a needs check-in that offers the room async time
 
 Status: proposed (not implemented). Follows PRODUCT.md principle 7. Builds on ADR 0056 (one-tap
 answers, counts only) and ADR 0058 (frame step).
@@ -52,60 +52,78 @@ The check-in's prompt changes to ask about needs as well as mood:
 
 > One line: what do you need to be here today (rest, food, time), and anything on your mind.
 
-### 2. Any "I'm low" suspends lazy consent for the session
+### 2. "I'm low" offers the room a move to async
 
-When any eligible human answers `low` at any point, the engine:
+A tired person needs time, not a different counting rule. When an eligible human answers
+`low` on a sync step, and no offer is already open on that step, the engine opens an ADR 0054
+process change of a new kind, `go-async`:
 
-- emits `lazyConsentSuspended { reason: 'capacity', at }`, with no peer;
-- sets `state.lazyConsentSuspended`.
+- `by: 'capacity'`. The proposer is the room's capacity signal, never the person, and no view
+  says who answered `low`.
+- The change asks to run the rest of the current structure, or from the next consent step on,
+  in `async` tempo. The proposal states each async gate's deadline, so people know when the
+  gate closes and when the frame's lazy-consent clause (if the room agreed one, ADR 0058)
+  would count silence.
+- The room answers it like any process change: it applies only when every eligible human
+  agrees, and one `not-yet` or `object` keeps the plan. Silence never agrees it.
+- If the room keeps the plan, the offer expires with the step (ADR 0054). It reopens on a
+  later step only if someone is still `low` there, so the question returns at most once per
+  step.
+- When it applies, the engine applies a tempo override to the affected steps: async gates
+  with `silence: 'not-yet'` for consent steps (ADR 0049 §3), and personal links for people
+  who leave the call (ADR 0037).
 
-`lazyConsentRuleOf` returns undefined for the rest of the session, even if the person later
-changes their answer. The suspension is one-way within a session, so a tired person can't be
-pressured into changing their answer to bring the rule back.
+The frame's decision rule does not change. Lazy consent still acts only at an async gate's
+deadline, under a clause this session agreed. Going async gives people the time to answer
+before that deadline; it doesn't remove the deadline.
 
-While the suspension holds:
-
-- Consent gates fall back to `silence: 'not-yet'`, and unanswered stays "No answer yet"
-  (ADR 0049).
-- The frame and every consent step show one line: "Lazy consent is off for this session:
-  someone is low on capacity." The line names nobody.
-- The export records the suspension and its time.
+The export records the offer, the room's answers and the outcome, with no name for whoever
+was `low`.
 
 ### 3. Low capacity suggests, never decides
 
-If at least one person is low, the facilitator console and `libcon://step` show
-`capacity: { low, mostly, yes, needs }`. These are counts only. The console offers ready-made
-ADR 0054 process changes:
+The facilitator console and `libcon://step` show `capacity: { low, mostly, yes, needs }`, as
+counts only. Besides the `go-async` offer, the console has ready-made process changes for a
+pause (extend a step) and a shorter plan. No timer, gate, step or decision moves because of a
+capacity answer. Only the room's agreement to a process change moves anything.
 
-- pause (extend a step);
-- move the decision to async;
-- shorten the plan.
+### 4. Relayed answers
 
-No timer, gate, step or decision moves because of a capacity answer. The answer only removes
-silence-counts-as-consent and makes these suggestions available.
+A capacity answer is the person's own input, so it travels through relay like any other
+(ADR 0037). Someone who answers "I'm low" in another channel (chat, email, a steward's
+digest) has their answer relayed verbatim with `onBehalfOf`. Requiring them to open our
+interface to say they are tired would defeat the relay.
 
-### 4. Agents
+- `answerPrompt` becomes relayable. A relayed capacity answer is checked as if the person had
+  sent it and records `relayedBy`.
+- The activity log says the relay happened, naming the person but not the answer ("Steward
+  relayed Ana's capacity answer"). Everyone can answer capacity, so the line reveals nothing
+  about the value. The counts stay anonymous.
+- An agent never answers capacity for itself. It relays only an answer the person gave, and
+  never infers one from silence, tone or a slow reply.
 
-Agents can read the counts in `libcon://step` and `libcon://progress`. Agents never answer
-capacity for themselves or for anyone else: the bridge has no relay for it. A steward agent
-treats suspension as a reason to send no extra nudge. It never treats suspension as a reason
-to push.
+A steward agent reads the counts in `libcon://progress`. While anyone is `low`, it sends no
+extra nudge.
 
 ## Consequences
 
-- A single tap can switch off lazy consent for everyone. That is intended: protecting one
-  tired member matters more than speed. A member could abuse it, but the only result is that
-  everyone must answer, which costs time and not legitimacy.
-- Some people won't want to say they are low. Anonymous counts and the drawer toggle lower that
-  cost. The question is offered, and skipping it counts as no answer, not as `yes`.
+- One tap puts the question of slowing down to the whole room. It doesn't change the room
+  by itself. That keeps the decision with the group, and someone who is low no longer has to
+  make the case for a pause alone.
+- Going async lengthens the session, and silence can still count at a deadline the room
+  agreed. The protection for a tired person is time and a stated deadline, not suspending the
+  rule.
+- Some people won't want to say they are low. Anonymous counts, the drawer toggle and the
+  relay lower that cost. The question is offered, and skipping it counts as no answer, not
+  as `yes`.
 - The six-need list is a starting set. It should be tested with the accessible-stage audience
   (NVC study §8, open questions).
 - To test:
   - counts-only redaction in views, exports and agent resources;
   - the drawer toggle on later steps;
-  - one-way suspension;
-  - `lazyConsentRuleOf` undefined after suspension;
-  - gates falling back to not-yet;
-  - the step line naming nobody;
-  - suggestions offered but never applied without consent;
-  - no agent relay.
+  - a `go-async` offer opened by the first `low` on a sync step, with no name, at most once
+    per step;
+  - the offer applied only when everyone agrees, and expiring with the step;
+  - tempo overrides keeping `silence: 'not-yet'` on consent steps;
+  - a relayed capacity answer with `relayedBy` and an activity line with no value;
+  - no answer ever inferred.
