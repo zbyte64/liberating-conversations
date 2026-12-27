@@ -209,10 +209,13 @@ export function activityOf(
                 : event.option === 'not-yet'
                   ? 'answered not yet'
                   : 'objected';
+          // A relayed answer is the person's own; the relayer stays the entry's actor (ADR 0062).
           push(
             sequenced,
             'proposal',
-            `${actor} ${option} on: ${processChangeLabel(state, change)}`,
+            event.relayedBy === undefined
+              ? `${actor} ${option} on: ${processChangeLabel(state, change)}`
+              : `${nameOf(event.peer)} ${option} on: ${processChangeLabel(state, change)} (relayed by ${actor})`,
           );
         }
         break;

@@ -214,7 +214,9 @@ help.
   it, change the next structure on a summary, or raise another process change, use
   `propose_process_change { kind, minutes?, text?, structureId? }` and read the answers with
   `process_change_status` (or `libcon://process`). Only the room's eligible humans answer
-  Agree / Not yet / Object — never answer or relay an answer yourself, and do not use
+  Agree / Not yet / Object — never answer for yourself. With `relay`, relay a member's own
+  answer from their channel verbatim (`answer_process_change { changeId, option, onBehalfOf }`,
+  ADR 0062), never one they didn't give. Do not use
   `ask_group` as a substitute for this check. Every eligible human must agree before the
   engine applies a structured change; one objection or *not yet* keeps the plan, the proposer
   may withdraw with `withdraw_process_change`, and the question expires when the step changes.
@@ -234,8 +236,9 @@ help.
   When consent finishes, the engine emits a visible `agenda-expansion` proposal (read it in
   `libcon://session` proposals or the mid-session proposal panel; it shows a diff, a detail
   line and the room's consent tally). The expansion is a consent question of its own: every
-  eligible human answers Agree / Not yet / Object in the room; you never answer for yourself or
-  relay someone else's answer, and silence agrees only if the room already agreed a lazy-consent
+  eligible human answers Agree / Not yet / Object; you never answer for yourself, and you relay
+  only a member's own answer from their channel (`answer_expansion { proposalId, option,
+  onBehalfOf }`, `relay`, ADR 0062). Silence agrees only if the room already agreed a lazy-consent
   rule and the proposal's deadline passed. Next stays disabled while the proposal is open.
   Accept (`accept_proposal`) only once the tally is agreed; any member may object
   (`reject_proposal`), which returns the room to the agenda's first step with the string
@@ -349,7 +352,7 @@ Closing (after the last structure):
 | Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
 | `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |
 | `unknown-note` on `set_topic_outcome` / `set_topic_time_box` | A topic card’s outcome and time box belong to its author | Ask the author to set it themselves; never retag or re-time someone else’s topic |
-| `invalid` on `acceptProposal` / `rejectProposal` | An expansion is accepted only after every eligible human agreed; agents never consent or relay consent | Leave answers to the humans in the room; put the proposal and diff to the room and wait for its consent |
+| `invalid` on `acceptProposal` / `rejectProposal` | An expansion is accepted only after every eligible human agreed; agents never consent for themselves | Put the proposal and diff to the room and wait for its consent; relay only answers members gave you in their own channel |
 | `timeBox.overrun` | The agenda item’s time box has run out | Offer the group the choice (keep going, shorten another item, move it); never auto-advance |
 | `zone-full` | The target zone is at its capacity | Read which cards are there; the group decides what moves out before a new card enters |
 | `not-your-turn` / `turn-not-silent` | A spoken round: only the current speaker can pass or finish, and a facilitator only advances after the timer runs out | Wait for the speaker or the timer; never reorder or skip speakers |

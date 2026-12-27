@@ -464,6 +464,36 @@ describe('agenda expansion (ADR 0053)', () => {
     expect(host.state.summary?.prompt).toContain('Read-back');
   });
 
+  it('accepts relayed expansion answers as the members’ own (ADR 0062)', () => {
+    const { host } = onAgendaSummary();
+    host.addMember({
+      peer: 'steward',
+      name: 'Steward',
+      capabilities: ['observe', 'contribute', 'relay'],
+      agent: true,
+      joinedAt: 9,
+    });
+    const proposalId = host.state.proposals[0]?.id ?? '';
+    expect(refusal(host, 'steward', { type: 'answerExpansion', proposalId, option: 'agree' })).toBe(
+      'invalid',
+    );
+    must(host, 'host', { type: 'answerExpansion', proposalId, option: 'agree' });
+    for (const peer of ['ada', 'bo']) {
+      must(host, 'steward', {
+        type: 'answerExpansion',
+        proposalId,
+        option: 'agree',
+        relayFor: peer,
+      });
+    }
+    expect(host.state.expansionAnswers?.find((answer) => answer.peer === 'bo')).toMatchObject({
+      option: 'agree',
+      relayedBy: 'steward',
+    });
+    must(host, 'host', { type: 'acceptProposal', proposalId });
+    expect(host.state.proposals).toHaveLength(0);
+  });
+
   it('runs the accepted expansion with each topic’s text as invitation and time box as duration', () => {
     const { host } = onAgendaSummary();
     const proposalId = host.state.proposals[0]?.id ?? '';

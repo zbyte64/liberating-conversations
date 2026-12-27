@@ -585,6 +585,8 @@ export interface ExpansionAnswer {
   readonly peer: string;
   readonly option: 'agree' | 'not-yet' | 'object';
   readonly at: number;
+  /** The peer that relayed this answer from the person's own channel (ADR 0062). */
+  readonly relayedBy?: string;
 }
 
 /** The four one-tap answers on a prompt card (ADR 0056). */
@@ -633,6 +635,8 @@ export interface ProcessChangeAnswer {
   readonly peer: string;
   readonly option: ProcessChangeOption;
   readonly at: number;
+  /** The peer that relayed this answer from the person's own channel (ADR 0062). */
+  readonly relayedBy?: string;
 }
 
 /** Why an agreed process change could not apply yet; the answers stay recorded. */
@@ -1315,6 +1319,8 @@ export type Event =
       readonly peer: string;
       readonly option: 'agree' | 'not-yet' | 'object' | null;
       readonly at: number;
+      /** Set when a relaying peer sent the person's own answer (ADR 0062). */
+      readonly relayedBy?: string;
     }
   /**
    * One person gave, changed or withdrew a one-tap answer on a prompt card (ADR 0056).
@@ -1332,6 +1338,8 @@ export type Event =
       readonly answer: PromptAnswer | null;
       readonly counts: Readonly<Record<PromptAnswer, number>>;
       readonly at: number;
+      /** Set when a relaying peer sent the person's own answer; dropped when redacted (ADR 0062). */
+      readonly relayedBy?: string;
     }
   /** One note card moved on its board. */
   | { type: 'noteMoved'; readonly artifact: Artifact }
@@ -1457,6 +1465,8 @@ export type Event =
       readonly peer: string;
       readonly option: ProcessChangeOption | null;
       readonly at: number;
+      /** Set when a relaying peer sent the person's own answer (ADR 0062). */
+      readonly relayedBy?: string;
     }
   /** The proposer withdrew their open process change. */
   | { readonly type: 'processWithdrawn'; readonly changeId: string; readonly at: number }

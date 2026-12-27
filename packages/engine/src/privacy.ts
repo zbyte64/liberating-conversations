@@ -451,8 +451,10 @@ export function redactEventForViewer(
     case 'promptAnswered': {
       // Counts are the room's; who gave which answer stays private to that person, so an
       // exported or fanned-out copy keeps the tally and only the viewer's own answer.
+      // A relay stamp beside a count change would name the person too, so it goes as well.
       if (viewer !== null && event.peer === viewer) return event;
-      return { ...event, peer: '', answer: null };
+      const { relayedBy: _relayedBy, ...rest } = event;
+      return { ...rest, peer: '', answer: null };
     }
     case 'scored': {
       const declared = anonymousScore(state, event.artifact);

@@ -399,6 +399,40 @@ describe('answerPrompt: answer, change and withdraw', () => {
   });
 });
 
+describe('answerPrompt by relay (ADR 0062)', () => {
+  it('counts a relayed answer as the member’s own and keeps the relayer out of other viewers’ copies', () => {
+    const { host, start } = hostFor();
+    host.addMember(
+      member('steward', 'Steward', 4, {
+        agent: true,
+        capabilities: ['observe', 'contribute', 'relay'],
+      }),
+    );
+    start();
+    expect(
+      refused(host, 'bot', {
+        type: 'answerPrompt',
+        target: 'step',
+        answer: 'agree',
+        relayFor: 'bo',
+      }),
+    ).toBe('missing-capability');
+    const events = accept(host, 'steward', {
+      type: 'answerPrompt',
+      target: 'step',
+      answer: 'unsure',
+      relayFor: 'bo',
+    });
+    const event = events[0]?.event;
+    expect(event).toMatchObject({ type: 'promptAnswered', peer: 'bo', relayedBy: 'steward' });
+    expect(host.state.promptAnswers?.[0]?.answers).toEqual({ bo: 'unsure' });
+    if (event === undefined) throw new Error('an answer event');
+    expect(redactEventForViewer(host.state, event, 'cy')).not.toHaveProperty('relayedBy');
+    expect(redactEventForViewer(host.state, event, 'steward')).not.toHaveProperty('relayedBy');
+    expect(redactEventForViewer(host.state, event, 'bo')).toMatchObject({ relayedBy: 'steward' });
+  });
+});
+
 describe('answerPrompt privacy: counts, not names', () => {
   it('keeps counts in redacted state and events and only the viewer’s own answer', () => {
     const { host, start } = hostFor();

@@ -496,4 +496,38 @@ describe('process changes by consent (ADR 0054)', () => {
     expect(host.state.processChanges?.at(-1)?.status).toBe('applied');
     expect(host.state.summary?.prompt).toContain('15% Solutions');
   });
+
+  it('applies a change completed by relayed answers, crediting each person and naming the relayer (ADR 0062)', () => {
+    const host = room();
+    must(host, 'host', { type: 'proposeProcessChange', kind: 'extend', minutes: 3 });
+    const changeId = changeIdOf(host);
+    const relayed: Command = {
+      type: 'answerProcessChange',
+      changeId,
+      option: 'agree',
+      relayFor: 'ada',
+    };
+    expect(refusal(host, 'claude', relayed)).toBe('missing-capability');
+    must(host, 'host', { type: 'grant', peer: 'claude', capabilities: ['relay'] });
+    expect(
+      refusal(host, 'claude', { type: 'answerProcessChange', changeId, option: 'agree' }),
+    ).toBe('invalid');
+    expect(refusal(host, 'claude', { ...relayed, relayFor: 'claude' } as Command)).toBe('invalid');
+
+    const first = must(host, 'claude', relayed);
+    expect(first.events[0]?.event).toMatchObject({
+      type: 'processAnswered',
+      peer: 'ada',
+      option: 'agree',
+      relayedBy: 'claude',
+    });
+    must(host, 'host', { type: 'answerProcessChange', changeId, option: 'agree' });
+    const last = must(host, 'claude', { ...relayed, relayFor: 'bo' } as Command);
+    expect(last.events.map((entry) => entry.event.type)).toContain('processApplied');
+    const change = host.state.processChanges?.find((candidate) => candidate.id === changeId);
+    expect(change?.status).toBe('applied');
+    expect(change?.answers.find((answer) => answer.peer === 'ada')?.relayedBy).toBe('claude');
+    expect(change?.answers.find((answer) => answer.peer === 'host')?.relayedBy).toBeUndefined();
+    expect(processChangeLines(host.state)[0]).toContain('Ada (relayed by Claude)');
+  });
 });

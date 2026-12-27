@@ -33,7 +33,9 @@ capacity answer in ADR 0059 and the frame answer in ADR 0058 have the same need.
    - the sender needs `relay`;
    - the target must be an admitted, non-banned human member;
    - the target, not the sender, must hold the command's capability (`contribute`);
-   - an agent cannot relay on an `agents-excluded` step;
+   - an agent cannot relay a prompt answer on an `agents-excluded` step. Process-change and
+     expansion answers are about the process, not the step's content, and agents already read
+     them by name, so like `giveConsent` they are not stopped by the exclusion;
    - the handler runs as the target, so eligibility, tally and objection rules are the
      same as for the person's own tap.
 2. Agents still never answer for themselves. The engine keeps refusing an agent author on

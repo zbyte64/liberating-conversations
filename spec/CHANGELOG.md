@@ -3,6 +3,21 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-26 — expansion, process-change and prompt answers can be relayed
+
+Additive for conforming peers, no version bump (ADR 0062). No structure schema change.
+
+- **Relayable answers.** `answerExpansion`, `answerProcessChange` and `answerPrompt` accept an
+  optional `relayFor`, under the ADR 0037 rules (`relay` capability, human member target).
+  An agent may not relay a prompt answer on an `agents-excluded` step; process-change and
+  expansion answers are about the process and, like `giveConsent`, are not stopped by the
+  exclusion. Agents still never answer for themselves.
+- **`relayedBy` on answers.** `expansionAnswered`, `processAnswered` and `promptAnswered` carry
+  `relayedBy`, and stored expansion and process-change answers keep it. A redacted
+  `promptAnswered` drops it with `peer` and `answer`.
+- **MCP.** New `answer_process_change` and `answer_expansion` tools (both require
+  `onBehalfOf`); `answer_prompt` gains an optional `onBehalfOf`.
+
 ## 2026-12-25 — prompt answers react to one note card
 
 Breaking for prompt-answer targets, no version bump (ADR 0056 amended). No structure schema

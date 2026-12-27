@@ -514,12 +514,14 @@ const answerExpansionCommandSchema = z.object({
   type: z.literal('answerExpansion'),
   proposalId: f.proposalId,
   option: f.expansionOption.nullable(),
+  relayFor: f.relayFor.optional(),
 });
 
 const answerPromptCommandSchema = z.object({
   type: z.literal('answerPrompt'),
   target: f.target,
   answer: f.promptAnswer.nullable(),
+  relayFor: f.relayFor.optional(),
 });
 
 // ------------------------------------------------------------ process changes
@@ -538,6 +540,7 @@ const answerProcessChangeCommandSchema = z.object({
   type: z.literal('answerProcessChange'),
   changeId: f.changeId,
   option: f.processChangeOption.nullable(),
+  relayFor: f.relayFor.optional(),
 });
 
 const withdrawProcessChangeCommandSchema = z.object({

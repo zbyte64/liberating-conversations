@@ -329,6 +329,29 @@ export function registerFacilitationTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'answer_process_change',
+    {
+      title: 'Relay a process-change answer',
+      description:
+        'Relay one member’s own Agree / Not yet / Object on an open process change, or clear it with null (`relay`, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy, shown by name in the room and the export. Relay only an answer the member gave in their own channel, verbatim; never answer for someone who gave none, never infer one from silence. Agents never answer for themselves, so there is no form without onBehalfOf.',
+      inputSchema: {
+        changeId: commandFields.changeId,
+        option: commandFields.processChangeOption.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ changeId, option, onBehalfOf }) => {
+      const result = await run({
+        type: 'answerProcessChange',
+        changeId,
+        option,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ answered: changeId, option, onBehalfOf }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'withdraw_process_change',
     {
       title: 'Withdraw a process change',

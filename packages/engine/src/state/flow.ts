@@ -401,7 +401,15 @@ function reduceProcessAnswered(
     const answers =
       event.option === null
         ? others
-        : [...others, { peer: event.peer, option: event.option, at: event.at }];
+        : [
+            ...others,
+            {
+              peer: event.peer,
+              option: event.option,
+              at: event.at,
+              ...(event.relayedBy !== undefined ? { relayedBy: event.relayedBy } : {}),
+            },
+          ];
     return { ...rest, answers };
   });
   return;
@@ -536,6 +544,7 @@ function reduceExpansionAnswered(
             peer: event.peer,
             option: event.option,
             at: event.at,
+            ...(event.relayedBy !== undefined ? { relayedBy: event.relayedBy } : {}),
           },
         ];
   return;

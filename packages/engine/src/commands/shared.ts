@@ -30,6 +30,10 @@ export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>
   confirmProposal: true,
   markBoardNote: true,
   setBoardReview: true,
+  // ADR 0062: a member's own consent and prompt answers may arrive from outside the app.
+  answerExpansion: true,
+  answerProcessChange: true,
+  answerPrompt: true,
 };
 
 /** The write commands a guest respondent may send to their one invited artifact. */

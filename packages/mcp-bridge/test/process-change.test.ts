@@ -26,7 +26,7 @@ async function clientFor(peer: BridgePeer): Promise<Client> {
 }
 
 describe('MCP process changes (ADR 0054)', () => {
-  it('lets an agent propose and read a process change, but offers no way for it to answer', async () => {
+  it('lets an agent propose and read a process change, and relay but never give an answer', async () => {
     const peer = await BridgePeer.start({
       host: true,
       invite: inviteOf('rmcpprocess'),
@@ -44,9 +44,10 @@ describe('MCP process changes (ADR 0054)', () => {
           'propose_process_change',
           'process_change_status',
           'withdraw_process_change',
+          'answer_process_change',
+          'answer_expansion',
         ]),
       );
-      expect(tools.some((name) => /answer.*process/i.test(name))).toBe(false);
 
       const started = await client.callTool({
         name: 'start_session',
@@ -99,6 +100,31 @@ describe('MCP process changes (ADR 0054)', () => {
         arguments: { changeId: payload.changeId },
       });
       expect(JSON.parse(textOf(after))).toMatchObject({ status: 'withdrawn' });
+
+      // ADR 0062: an agent relays Ada's own answer; it never answers for itself.
+      const again = await client.callTool({
+        name: 'propose_process_change',
+        arguments: { kind: 'extend', minutes: 2 },
+      });
+      const { changeId } = JSON.parse(textOf(again)) as { changeId: string };
+      const unaddressed = await client.callTool({
+        name: 'answer_process_change',
+        arguments: { changeId, option: 'agree' },
+      });
+      expect(unaddressed.isError).toBe(true);
+      const relayed = await client.callTool({
+        name: 'answer_process_change',
+        arguments: { changeId, option: 'agree', onBehalfOf: 'ada' },
+      });
+      expect(relayed.isError ?? false, textOf(relayed)).toBe(false);
+      const applied = await client.callTool({
+        name: 'process_change_status',
+        arguments: { changeId },
+      });
+      expect(JSON.parse(textOf(applied))).toMatchObject({ status: 'applied' });
+      expect(
+        peer.state.processChanges?.find((change) => change.id === changeId)?.answers[0],
+      ).toMatchObject({ peer: 'ada', option: 'agree', relayedBy: peer.peerId });
     } finally {
       peer.close();
     }

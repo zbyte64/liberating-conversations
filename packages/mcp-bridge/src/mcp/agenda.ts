@@ -183,6 +183,29 @@ export function registerAgendaTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'answer_expansion',
+    {
+      title: 'Relay an agenda-expansion answer',
+      description:
+        'Relay one member’s own Agree / Not yet / Object on an open agenda-expansion proposal, or clear it with null (`relay`, ADR 0053, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy. Relay only an answer the member gave in their own channel, verbatim; never answer for someone who gave none, never infer one from silence. Agents never answer for themselves, so there is no form without onBehalfOf.',
+      inputSchema: {
+        proposalId: commandFields.proposalId,
+        option: commandFields.expansionOption.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ proposalId, option, onBehalfOf }) => {
+      const result = await run({
+        type: 'answerExpansion',
+        proposalId,
+        option,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ answered: proposalId, option, onBehalfOf }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'reject_proposal',
     {
       title: 'Reject a proposal',

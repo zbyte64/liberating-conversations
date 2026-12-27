@@ -220,7 +220,11 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
     state.processChanges = state.processChanges.map((change) => ({
       ...change,
       by: rename(change.by),
-      answers: change.answers.map((answer) => ({ ...answer, peer: rename(answer.peer) })),
+      answers: change.answers.map((answer) => ({
+        ...answer,
+        peer: rename(answer.peer),
+        ...(answer.relayedBy !== undefined ? { relayedBy: rename(answer.relayedBy) } : {}),
+      })),
       ...(change.agreedBy !== undefined
         ? { agreedBy: change.agreedBy.map((peer) => rename(peer)) }
         : {}),

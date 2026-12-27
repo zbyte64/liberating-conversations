@@ -165,6 +165,38 @@ describe('activityOf', () => {
     expect(entries[0]?.agent).toBe(true);
   });
 
+  it('credits a relayed process-change answer to its person and names the relayer (ADR 0062)', () => {
+    const log: SequencedEvent[] = [
+      sequenced(1, 'host', {
+        type: 'processProposed',
+        change: {
+          id: 'proc-1',
+          by: 'host',
+          at: 1_000,
+          kind: 'other',
+          where: 'step',
+          stringIndex: 0,
+          structureId: 'fixture',
+          text: 'Stretch first.',
+          status: 'open',
+          answers: [],
+        },
+      }),
+      sequenced(2, 'claude', {
+        type: 'processAnswered',
+        changeId: 'proc-1',
+        peer: 'ada',
+        option: 'agree',
+        at: 2_000,
+        relayedBy: 'claude',
+      }),
+    ];
+    const [entry] = activityOf(stateOf(log), log);
+    expect(entry?.text).toMatch(/^Ada agreed on: .* \(relayed by Claude\)$/);
+    expect(entry?.actor).toBe('claude');
+    expect(entry?.agent).toBe(true);
+  });
+
   it('names reach pressure without content, for nudges and digests', () => {
     const log: SequencedEvent[] = [
       sequenced(1, 'host', {

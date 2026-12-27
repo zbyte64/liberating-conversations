@@ -206,12 +206,27 @@ export function processChangeLines(state: SessionState): string[] {
     const status = processChangeRecordStatusOf(state, change);
     const label = processChangeLabel(state, change);
     const tally = processChangeTallyOf(state, change);
+    const relayers = new Map(
+      change.answers.flatMap((answer) =>
+        answer.relayedBy !== undefined ? [[answer.peer, answer.relayedBy] as const] : [],
+      ),
+    );
     const names = (peers: readonly string[]): string =>
       peers.map((peer) => processChangeNameOf(state, peer)).join(', ');
+    const answered = (peers: readonly string[]): string =>
+      peers
+        .map((peer) => {
+          const relayer = relayers.get(peer);
+          const name = processChangeNameOf(state, peer);
+          return relayer === undefined
+            ? name
+            : `${name} (relayed by ${processChangeNameOf(state, relayer)})`;
+        })
+        .join(', ');
     const parts: string[] = [`Proposed by ${proposer}: ${label}`];
-    if (tally.agree.length > 0) parts.push(`Agree: ${names(tally.agree)}`);
-    if (tally.notYet.length > 0) parts.push(`Not yet: ${names(tally.notYet)}`);
-    if (tally.objects.length > 0) parts.push(`Object: ${names(tally.objects)}`);
+    if (tally.agree.length > 0) parts.push(`Agree: ${answered(tally.agree)}`);
+    if (tally.notYet.length > 0) parts.push(`Not yet: ${answered(tally.notYet)}`);
+    if (tally.objects.length > 0) parts.push(`Object: ${answered(tally.objects)}`);
     if (status === 'open' && tally.noAnswer.length > 0) {
       parts.push(`No answer yet: ${names(tally.noAnswer)}`);
     }
