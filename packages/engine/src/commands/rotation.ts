@@ -22,10 +22,10 @@ export function rotationAtStart(
     stringIndex,
     structureId,
     stepIndex,
-    // An agent joining mid-rotation never changes a human's seat: the circle is a human one.
-    // Seats are in stable admission order, not the roster array's current order, so a rejoin
-    // cannot turn the circle.
-    seats: seatRotation(humansInAdmissionOrder(state.roster)),
+    // A non-member joining mid-rotation never changes a member's seat (ADR 0073 §2: the
+    // circle is the deciding members'). Seats are in stable admission order, not the roster
+    // array's current order, so a rejoin cannot turn the circle.
+    seats: seatRotation(humansInAdmissionOrder(state.roster, state.assembly)),
   });
 }
 
@@ -136,12 +136,13 @@ export function recordRound(rotation: RotationState, groups: readonly Group[]): 
 export function extendedRotation(
   rotation: RotationState | null,
   roster: readonly SessionMember[],
+  assembly?: 'agents',
 ): RotationState | null {
   if (!rotation) return rotation;
-  // Agents are never seated: a rotation is the humans' circle, and an agent joining or leaving
-  // mid-rotation must not move anybody's seat. Admission order keeps the circle's order stable
-  // when a rejoin moves a roster entry.
-  const people = humansInAdmissionOrder(roster);
+  // Participation (ADR 0073 §2): only deciding members are seated; someone outside the circle
+  // (an agent in a people room, a watcher in an assembly) joining or leaving mid-rotation must
+  // not move anybody's seat. Admission order keeps the order stable across a rejoin.
+  const people = humansInAdmissionOrder(roster, assembly);
   const inSeats = new Set(rotation.seats);
   const present = new Set(people);
   const appended = people.filter((peer) => !inSeats.has(peer));

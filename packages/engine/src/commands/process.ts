@@ -17,6 +17,7 @@ import {
   transitionFromStep,
 } from './string-flow.js';
 import { entryStepDurationMs, runningTimer } from './timers.js';
+import { isAssemblyMember } from '../assembly.js';
 import { carryArtifacts } from '../carry.js';
 import { consentEligiblePeers, isConsentEligible } from '../consent.js';
 import { recordAgreedDecision } from '../ledger.js';
@@ -79,8 +80,10 @@ export function proposeProcessChange(
   // are room-scoped questions about a member rather than the running step.
   if (isRemovalChangeKind(kind)) {
     const proposer = memberOf(state, from);
-    if (proposer === undefined || !isConsentEligible(proposer, state.banned)) {
-      return reject('invalid', 'only a human member may propose a removal change');
+    // Participation (ADR 0073 §2): removal is a consent rule, so the proposer is an eligible
+    // deciding member (agents in an assembly, people otherwise); a watcher cannot propose.
+    if (proposer === undefined || !isConsentEligible(state, proposer)) {
+      return reject('invalid', 'only an eligible member may propose a removal change');
     }
     const member = command.member;
     if (member === undefined || member.trim() === '') {
@@ -109,8 +112,9 @@ export function proposeProcessChange(
       const onRoster = memberOf(state, member);
       const suspended = activeSuspensionsOf(state).find((record) => record.member === member);
       if (onRoster !== undefined) {
+        // Participation (ADR 0073 §2): the member concerned is a deciding member of the room.
         if (!isRoleCandidate(state, member)) {
-          return reject('invalid', 'the member concerned must be a human member in the room');
+          return reject('invalid', 'the member concerned must be a deciding member in the room');
         }
       } else if (suspended === undefined) {
         return reject('unknown-peer', `${member} is not a human member or suspended`);
@@ -337,11 +341,12 @@ export function answerProcessChange(
     return reject('stale-step', 'the room has moved on from that step');
   }
   const sender = memberOf(state, from);
-  if (sender === undefined || sender.agent === true) {
-    return reject('invalid', 'agents do not answer a process change');
+  // Participation (ADR 0073 §2): process-change consent follows the predicate.
+  if (sender === undefined || !isAssemblyMember(state, sender)) {
+    return reject('invalid', 'only a deciding member answers a process change');
   }
   if (!consentEligiblePeers(state).includes(from)) {
-    return reject('invalid', 'only an eligible human member can answer a process change');
+    return reject('invalid', 'only an eligible member can answer a process change');
   }
   if (isRemovalChangeKind(change.kind) && change.member === from) {
     return reject('invalid', 'the person concerned does not answer their own removal change');
@@ -769,6 +774,7 @@ function processEffectEvents(
           rotation: extendedRotation(
             state.rotation,
             state.roster.filter((entry) => entry.peer !== member),
+            state.assembly,
           ),
           name,
         },
@@ -781,6 +787,7 @@ function processEffectEvents(
         by: recorder,
         at: context.now,
         review,
+        agreedBy: [...agreedBy],
       });
       if (decision.ok) events.push(...decision.events);
       return { ok: true, events };
@@ -898,6 +905,7 @@ function processRepeatEvents(state: SessionState, context: CommandContext): Comm
       true,
       remapGroupOwners(base.groups, seats.groups),
       structure.steps,
+      state.assembly,
     ),
     ...boardNotes(base),
   ];

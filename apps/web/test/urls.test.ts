@@ -11,6 +11,7 @@ import {
   parseGuestInviteUrl,
   parseInviteUrl,
   parsePersonalInviteUrl,
+  readAssemblyFromHash,
   readGuestSecretFromHash,
   readKeyFromHash,
   readMemberSecretFromHash,
@@ -128,6 +129,12 @@ describe('personal links', () => {
     expect(readMemberSecretFromHash(`#m=${secret}`)).toBe(secret);
   });
 
+  it('keeps a=agents on a personal link in an agent assembly', () => {
+    const link = buildPersonalInviteUrl('https://example.test', 'r1', 'key-1', secret, 'agents');
+    expect(link).toBe(`https://example.test/r/r1#k=key-1&m=${secret}&a=agents`);
+    expect(readAssemblyFromHash(new URL(link).hash)).toBe('agents');
+  });
+
   it('strips both secrets from the hash and keeps other parameters', () => {
     expect(stripInviteSecretsFromHash(`#k=key-1&m=${secret}`)).toBe('');
     expect(stripInviteSecretsFromHash(`#k=key-1&m=${secret}&x=1`)).toBe('#x=1');
@@ -164,6 +171,12 @@ describe('guest links', () => {
     expect(() => parseGuestInviteUrl(`https://example.test/r/r1#g=${secret}`)).toThrow('room key');
     expect(readGuestSecretFromHash(`#g=${secret.toUpperCase()}`)).toBeNull();
     expect(readGuestSecretFromHash(`#g=${secret}`)).toBe(secret);
+  });
+
+  it('keeps a=agents on a guest link in an agent assembly', () => {
+    const link = buildGuestInviteUrl('https://example.test', 'r1', 'key-1', secret, 'agents');
+    expect(link).toBe(`https://example.test/r/r1#k=key-1&g=${secret}&a=agents`);
+    expect(readAssemblyFromHash(new URL(link).hash)).toBe('agents');
   });
 
   it('strips the guest secret from the hash and keeps other parameters', () => {

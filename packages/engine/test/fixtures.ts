@@ -50,7 +50,7 @@ export function agreeFrame(host: FrameTestHost, log?: SequencedEvent[]): void {
     if (state.frame?.status !== 'open') return;
     const eligible = state.roster.filter(
       (member) =>
-        !member.agent &&
+        (state.assembly === 'agents' ? member.agent : !member.agent) &&
         !(member.kind === 'guest' && member.guest !== undefined) &&
         !state.banned.includes(member.peer) &&
         member.capabilities.includes('contribute'),

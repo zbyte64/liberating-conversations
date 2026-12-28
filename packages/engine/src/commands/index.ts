@@ -338,6 +338,11 @@ export function validateCommand(
   let author = from;
   let relayedBy: string | undefined;
   if (relayFor !== undefined) {
+    // Safety boundary (ADR 0073 §2): relay is refused in an agent assembly — each agent
+    // answers through its own peer, so one operator cannot speak for several members.
+    if (state.assembly === 'agents') {
+      return reject('invalid', 'relay is not available in an agent assembly');
+    }
     if (isGuestMember(sender)) {
       return reject('guest-scope', 'a guest cannot relay for another member');
     }
@@ -348,6 +353,7 @@ export function validateCommand(
       return reject('missing-capability', `${from} lacks relay`);
     }
     const target = memberOf(state, relayFor);
+    // Safety boundary (ADR 0073 §2): relay targets stay keyed on the agent flag.
     if (!target || target.agent === true || state.banned.includes(relayFor)) {
       return reject('invalid', `${relayFor} cannot be relayed for`);
     }
@@ -379,6 +385,7 @@ export function validateCommand(
             : state.cohorts !== null && openNode !== undefined
               ? nodeStep(state, state.cohorts, openNode)
               : currentStep(state);
+    // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
     if (sender.agent && step?.visibility === 'agents-excluded') {
       return reject('agents-excluded', 'this step keeps its content away from agents');
     }
@@ -435,6 +442,7 @@ export {
   sameAsSeatLeaveRefusal,
   skippedOnAdvance,
   stringFor,
+  wholeRoom,
 } from './string-flow.js';
 export { gateDeadlineAt, tickCadence, tickGate, evaluateGate } from './gates.js';
 export { foldPositions, groupsForStep, partnershipsOf, stationsOf } from './groups.js';

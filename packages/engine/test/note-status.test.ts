@@ -17,7 +17,13 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import { groupOf } from '../src/state/index.js';
-import { agreeFrame, GROUP_STATUS_FIXTURE, ONE_TWO_FOUR_ALL, STATUS_FIXTURE, startOf } from './fixtures.js';
+import {
+  agreeFrame,
+  GROUP_STATUS_FIXTURE,
+  ONE_TWO_FOUR_ALL,
+  STATUS_FIXTURE,
+  startOf,
+} from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [
   ['ada', 'Ada'],

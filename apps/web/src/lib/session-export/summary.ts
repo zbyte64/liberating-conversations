@@ -21,7 +21,8 @@ export function sessionSummaryText(state: SessionState, viewer: string | null = 
   const participants = state.roster.filter(
     (member) => !(member.kind === 'guest' && member.guest !== undefined),
   ).length;
-  const lines = [`${state.string.title} — ${participants} participants`];
+  const room = state.assembly === 'agents' ? ' (agent assembly)' : '';
+  const lines = [`${state.string.title}${room} — ${participants} participants`];
   entriesOf(state.string).forEach(({ index, structure }, position) => {
     const kindOf = (output: Artifact): string | undefined =>
       stepArtifacts(structure, output.stepId).find((declared) => declared.id === output.artifactId)

@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Command, fixedClock, fold, SessionHost, type SessionMember } from '../src/index.js';
-import { agreeFrame,
+import {
+  agreeFrame,
   FACILITATOR_FIXTURE,
   POSITION_CARRY_FIXTURE,
   POSITION_FIXTURE,

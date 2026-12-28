@@ -25,6 +25,8 @@ import type {
   StepPlan,
   StructurePlan,
 } from '../model.js';
+import { isAssemblyMember } from '../assembly.js';
+import type { AssemblyKind } from '../assembly.js';
 import { isGuestMember } from '../state/index.js';
 
 // ------------------------------------------------------------------ grouping
@@ -37,11 +39,20 @@ function admissionOrder(roster: readonly SessionMember[]): SessionMember[] {
     .map((entry) => entry.member);
 }
 
-/** People present who are not agents, in stable admission order. */
-export function humansInAdmissionOrder(roster: readonly SessionMember[]): string[] {
-  return admissionOrder(roster)
-    .filter((member) => !member.agent && !isGuestMember(member))
-    .map((member) => member.peer);
+/**
+ * Deciding members present (ADR 0073 §2: agents in an assembly, people otherwise), in stable
+ * admission order. Used for grouping and the rotation's circle.
+ */
+export function humansInAdmissionOrder(
+  roster: readonly SessionMember[],
+  assembly?: AssemblyKind,
+): string[] {
+  return (
+    admissionOrder(roster)
+      // Participation (ADR 0073 §2): grouping follows the predicate.
+      .filter((member) => isAssemblyMember({ assembly }, member) && !isGuestMember(member))
+      .map((member) => member.peer)
+  );
 }
 
 /**
@@ -97,8 +108,8 @@ function stationWalkFor(
     audiences:
       stations.length === 0
         ? []
-        : stationRound(humansInAdmissionOrder(state.roster), stations, 1).map((group) =>
-            group.members.slice(1),
+        : stationRound(humansInAdmissionOrder(state.roster, state.assembly), stations, 1).map(
+            (group) => group.members.slice(1),
           ),
   };
 }
@@ -141,6 +152,7 @@ export function seatStep(options: {
       stations,
       roleRound,
       stationWalk,
+      state.assembly,
     );
   if (step.roles?.pick === 'rotate') {
     const existing = state.roleRound;
@@ -153,9 +165,10 @@ export function seatStep(options: {
       return { groups: derive(existing), roleRound: existing, stationWalk };
     }
     const groups = derive(null);
-    const agents = new Set(
+    // Participation (ADR 0073 §2): watchers/guests are not the circle's deciding members.
+    const apart = new Set(
       state.roster
-        .filter((member) => member.agent || isGuestMember(member))
+        .filter((member) => !isAssemblyMember(state, member) || isGuestMember(member))
         .map((member) => member.peer),
     );
     const roleRound: RoleRound = {
@@ -163,7 +176,7 @@ export function seatStep(options: {
       structureId,
       round: step.roles.round,
       groups: groups
-        .map((group) => group.members.filter((peer) => !agents.has(peer)))
+        .map((group) => group.members.filter((peer) => !apart.has(peer)))
         .filter((members) => members.length > 0),
     };
     return { groups, roleRound, stationWalk };
@@ -199,10 +212,18 @@ export function groupsForStep(
   stations?: readonly Station[],
   roleRound?: RoleRound | null,
   stationWalk?: StationWalk | null,
+  assembly?: AssemblyKind,
 ): Group[] {
   const ordered = admissionOrder(roster).filter((member) => !isGuestMember(member));
-  const agents = ordered.filter((member) => member.agent).map((member) => member.peer);
-  const people = ordered.filter((member) => !member.agent).map((member) => member.peer);
+  // Participation (ADR 0073 §2): grouping follows the predicate. `people` are the deciding
+  // members grouped by the rule (agents in an assembly, people otherwise); `agents` (kept as
+  // the historical variable name) are the others, who consult alone except on an `all` step.
+  const agents = ordered
+    .filter((member) => !isAssemblyMember({ assembly }, member))
+    .map((member) => member.peer);
+  const people = ordered
+    .filter((member) => isAssemblyMember({ assembly }, member))
+    .map((member) => member.peer);
   const rule = step.grouping;
   if (rule.kind === 'stations') {
     // A station group is named by its card, so it keeps its id across the rounds that seat it.
@@ -410,9 +431,10 @@ export function stationsOf(
 ): Station[] | undefined {
   const rule = step.grouping;
   if (rule.kind !== 'stations' || rule.from === undefined) return undefined;
+  // Participation (ADR 0073 §2): station presenters are the room's deciding members.
   const humans = new Set(
     state.roster
-      .filter((member) => !member.agent && !isGuestMember(member))
+      .filter((member) => isAssemblyMember(state, member) && !isGuestMember(member))
       .map((member) => member.peer),
   );
   const presenters = new Set<string>();
@@ -445,8 +467,10 @@ export function stationsHold(
     return 'Nobody has set up a station yet: presenters put up a station card first.';
   }
   const presenters = new Set(stations.map((station) => station.presenter));
+  // Participation (ADR 0073 §2): listeners are the room's deciding members.
   const listeners = state.roster.filter(
-    (member) => !member.agent && !isGuestMember(member) && !presenters.has(member.peer),
+    (member) =>
+      isAssemblyMember(state, member) && !isGuestMember(member) && !presenters.has(member.peer),
   ).length;
   if (listeners === 0) {
     return 'Nobody is left to visit a station: ask one or two presenters to take their card back.';

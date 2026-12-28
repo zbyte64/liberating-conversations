@@ -118,6 +118,7 @@ export function parseAgentBody(payload: Readonly<Record<string, unknown>>): Agen
 /** True when `peer` may instruct an agent: a person in the roster who holds `facilitate`. */
 export function canInstruct(state: SessionState, peer: string): boolean {
   const member = state.roster.find((entry) => entry.peer === peer);
+  // Safety boundary (ADR 0073 §2): the facilitator channel stays a people-to-agent boundary.
   return member !== undefined && !member.agent && member.capabilities.includes('facilitate');
 }
 

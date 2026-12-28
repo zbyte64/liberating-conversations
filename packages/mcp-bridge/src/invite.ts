@@ -15,6 +15,8 @@ export interface BridgeInvite {
   readonly roomId: string;
   /** The 43-character base64url room key from `#k=`. */
   readonly roomKey: string;
+  /** The room kind the invite announces (ADR 0073 §1): `'agents'` for an agent assembly. */
+  readonly assembly?: 'agents';
   /** `ws(s)://<origin>/room/<roomId>`, the relay the signaling Worker serves. */
   readonly relayUrl: string;
   /** The public origin of the instance that minted the link. */
@@ -40,9 +42,16 @@ export function parseBridgeInvite(invite: string): BridgeInvite {
   if (!/^[A-Za-z0-9_-]{43}$/.test(roomKey)) {
     throw new Error('The invite link is missing its 43-character room key (#k=…)');
   }
+  const assembly = params.get('a') === 'agents' ? ('agents' as const) : undefined;
   const relayUrl = new URL(`room/${encodeURIComponent(roomId)}`, `${url.origin}/`);
   relayUrl.protocol = relayUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-  return { roomId, roomKey, relayUrl: relayUrl.toString(), origin: url.origin };
+  return {
+    roomId,
+    roomKey,
+    ...(assembly !== undefined ? { assembly } : {}),
+    relayUrl: relayUrl.toString(),
+    origin: url.origin,
+  };
 }
 
 /** The invite and parsed form of a room this bridge is about to open (`--host`). */
@@ -56,21 +65,31 @@ export interface HostedRoom {
  * Mint a room for `--host` mode: a random id (the relay's own alphabet) and a fresh 256-bit
  * room key. The bridge prints the link; the browsers open it and knock at the Hub.
  */
-export function startHostRoom(origin: string): HostedRoom {
+export function startHostRoom(origin: string, assembly?: 'agents'): HostedRoom {
   const roomId = randomRoomId();
   const roomKey = generateRoomKey();
-  const url = bridgeInviteUrl(origin, roomId, roomKey);
+  const url = bridgeInviteUrl(origin, roomId, roomKey, assembly);
   return { invite: parseBridgeInvite(url), url };
 }
-export function bridgeInviteUrl(origin: string, roomId: string, roomKey: string): string {
+export function bridgeInviteUrl(
+  origin: string,
+  roomId: string,
+  roomKey: string,
+  assembly?: 'agents',
+): string {
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${new URL(origin).origin}/`);
-  url.hash = `k=${roomKey}`;
+  url.hash = `k=${roomKey}${assembly === 'agents' ? '&a=agents' : ''}`;
   return url.toString();
 }
 
 /** The invite for an existing room id and key (a bridge resuming its sealed state). */
-export function hostInviteFor(origin: string, roomId: string, roomKey: string): BridgeInvite {
-  return parseBridgeInvite(bridgeInviteUrl(origin, roomId, roomKey));
+export function hostInviteFor(
+  origin: string,
+  roomId: string,
+  roomKey: string,
+  assembly?: 'agents',
+): BridgeInvite {
+  return parseBridgeInvite(bridgeInviteUrl(origin, roomId, roomKey, assembly));
 }
 
 /**
@@ -82,7 +101,7 @@ export function personalInviteUrl(invite: BridgeInvite, code: string): string {
     `r/${encodeURIComponent(invite.roomId)}`,
     `${new URL(invite.origin).origin}/`,
   );
-  url.hash = `k=${invite.roomKey}&m=${code}`;
+  url.hash = `k=${invite.roomKey}&m=${code}${invite.assembly === 'agents' ? '&a=agents' : ''}`;
   return url.toString();
 }
 
@@ -95,6 +114,6 @@ export function guestInviteUrl(invite: BridgeInvite, code: string): string {
     `r/${encodeURIComponent(invite.roomId)}`,
     `${new URL(invite.origin).origin}/`,
   );
-  url.hash = `k=${invite.roomKey}&g=${code}`;
+  url.hash = `k=${invite.roomKey}&g=${code}${invite.assembly === 'agents' ? '&a=agents' : ''}`;
   return url.toString();
 }

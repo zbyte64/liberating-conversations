@@ -8,6 +8,7 @@
  * serves it over MCP, and both read the same sentences.
  */
 import {
+  agreementPhrase,
   EXPANSION_RULE,
   processChangeLabel,
   type SequencedEvent,
@@ -147,12 +148,19 @@ export function activityOf(
         const known =
           people.has(sequenced.by) || state.roster.some((member) => member.peer === sequenced.by);
         const admittedBy = known && event.member.peer !== sequenced.by ? actor : undefined;
+        const watcher =
+          state.assembly === 'agents' && event.member.agent !== true ? ' (watcher)' : '';
+        const assemblyMember =
+          state.assembly === 'agents' &&
+          event.member.agent === true &&
+          event.member.model !== undefined
+            ? ` (${event.member.model}${event.member.operator !== undefined ? `, operator: ${event.member.operator}` : ''})`
+            : '';
+        const memberLabel = `${event.member.name}${watcher}${assemblyMember}`;
         push(
           sequenced,
           'admit',
-          admittedBy
-            ? `${admittedBy} admitted ${event.member.name}`
-            : `${event.member.name} joined`,
+          admittedBy ? `${admittedBy} admitted ${memberLabel}` : `${memberLabel} joined`,
         );
         break;
       }
@@ -276,7 +284,12 @@ export function activityOf(
         break;
       }
       case 'frameAgreed':
-        pushRoom(sequenced, 'The room agreed the frame');
+        pushRoom(
+          sequenced,
+          state.assembly === 'agents'
+            ? `${agreementPhrase(state, event.agreedBy.length).replace(/^a/, 'A')} on the frame`
+            : 'The room agreed the frame',
+        );
         break;
       case 'frameAmended':
         push(
@@ -353,6 +366,14 @@ export function activityOf(
             change === undefined
               ? `${actor} applied a protective process change at once`
               : `${actor} applied at once (protects members): ${processChangeLabel(state, change)}`,
+          );
+        } else if (state.assembly === 'agents') {
+          const by = event.agreedBy.length;
+          pushRoom(
+            sequenced,
+            change === undefined
+              ? `${agreementPhrase(state, by).replace(/^a/, 'A')}: a process change`
+              : `${agreementPhrase(state, by).replace(/^a/, 'A')}: ${processChangeLabel(state, change)}`,
           );
         } else {
           pushRoom(

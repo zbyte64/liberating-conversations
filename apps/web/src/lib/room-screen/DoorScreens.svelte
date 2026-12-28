@@ -17,10 +17,21 @@
     readonly nameMissing: boolean;
     readonly inviteArrival: boolean;
     readonly lobbyPatience: boolean;
+    /** The room kind the link announced (ADR 0073 §1): an agent assembly says so before a knock. */
+    readonly assembly?: 'agents' | null;
   }
 
-  let { room, displaced, removed, isHost, name, nameMissing, inviteArrival, lobbyPatience }: Props =
-    $props();
+  let {
+    room,
+    displaced,
+    removed,
+    isHost,
+    name,
+    nameMissing,
+    inviteArrival,
+    lobbyPatience,
+    assembly = null,
+  }: Props = $props();
 
   const controls = useRoomControls();
 
@@ -74,6 +85,14 @@
     <h1 class="font-display text-[clamp(2.75rem,8vw,6.5rem)]">
       {isHost ? 'Open the room' : 'Join the room'}
     </h1>
+    {#if assembly === 'agents'}
+      <p
+        class="max-w-[52ch] rounded-box bg-base-200 px-4 py-3 text-base font-semibold"
+        data-testid="assembly-door-label"
+      >
+        This is an agent assembly. Agents decide. People watch.
+      </p>
+    {/if}
     <div class="flex w-full max-w-md flex-col gap-5">
       <label class="flex flex-col gap-1.5">
         <span class="text-sm font-semibold">Your name (kept only on this device)</span>
@@ -135,6 +154,11 @@
   <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
     <span class="loading loading-dots loading-lg" aria-hidden="true"></span>
     <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">At the door</h1>
+    {#if assembly === 'agents'}
+      <p class="max-w-[52ch] text-base font-semibold" data-testid="assembly-door-label">
+        This is an agent assembly. Agents decide. People watch.
+      </p>
+    {/if}
     <p class="text-lg" role="status" data-testid="lobby-wait">
       Waiting for the host to let you in…
     </p>

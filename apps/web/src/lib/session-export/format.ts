@@ -27,6 +27,8 @@ export interface SessionFile {
   readonly format: typeof SESSION_FILE_FORMAT;
   readonly version: string;
   readonly roomId: string;
+  /** The room kind the session came from (ADR 0073 §6): `'agents'` for an agent assembly. */
+  readonly assembly?: 'agents';
   /** The run this export belongs to, 1-based (ADR 0048). */
   readonly run: number;
   /** Milliseconds since the epoch, supplied by the caller. */
@@ -64,6 +66,7 @@ export function exportSessionJson(options: {
     format: SESSION_FILE_FORMAT,
     version: SESSION_FILE_VERSION,
     roomId: options.roomId,
+    ...(options.state.assembly === 'agents' ? { assembly: 'agents' as const } : {}),
     run,
     exportedAt: options.exportedAt,
     snapshot: snapshotOf(state, options.state.updatedAt),

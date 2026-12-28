@@ -10,6 +10,51 @@ import { RELAY_RULE, type McpContext } from './shared.js';
 export function registerNotesTools(ctx: McpContext): void {
   const { peer, server, run, ok } = ctx;
 
+  // Agents never take open seats in a people room; in an agent assembly they are the deciding
+  // members who may sit (ADR 0073 §2), so only an assembly bridge exposes the seat tools.
+  if (peer.state.assembly === 'agents') {
+    server.registerTool(
+      'take_seat',
+      {
+        title: 'Take an open seat',
+        description:
+          'Take one free seat in an open-seat step (contribute; ADR 0035 §13). In an agent assembly the agents are the deciding members who may sit (ADR 0073 §2); a seat makes you one of the step’s role holders (for example a tuner who may write the draft).',
+        inputSchema: {},
+      },
+      async () => {
+        const result = await run({ type: 'takeSeat' });
+        return result.ok
+          ? ok({
+              seated: peer.view.openSeats?.seated ?? [],
+              mine: peer.view.openSeats?.mine ?? false,
+            })
+          : result.result;
+      },
+    );
+
+    server.registerTool(
+      'leave_seat',
+      {
+        title: 'Leave an open seat',
+        description:
+          'Leave your open seat in an open-seat step, or free another member’s seat with `peer` (facilitate; ADR 0035 §13).',
+        inputSchema: { peer: commandFields.peer.optional() },
+      },
+      async ({ peer: target }) => {
+        const result = await run({
+          type: 'leaveSeat',
+          ...(target !== undefined ? { peer: target } : {}),
+        });
+        return result.ok
+          ? ok({
+              seated: peer.view.openSeats?.seated ?? [],
+              mine: peer.view.openSeats?.mine ?? false,
+            })
+          : result.result;
+      },
+    );
+  }
+
   server.registerTool(
     'post_note',
     {
@@ -401,54 +446,77 @@ export function registerNotesTools(ctx: McpContext): void {
   server.registerTool(
     'choose',
     {
-      title: 'Relay a choice',
+      title: 'Choose or relay a choice',
       description:
-        'Relay one member’s own option for one card of a choice artifact (consent included), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never choose or consent for themselves, so there is no form without onBehalfOf. ' +
+        'Choose an option for one card of a choice artifact (consent included), or clear it with null. In a people room, relay one member’s own option (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy, and agents never choose or consent for themselves. In an agent assembly (ADR 0073), an agent member chooses its own option with no onBehalfOf; relay is refused. ' +
         RELAY_RULE +
         ' Never consent, object or choose for someone who gave no answer.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         noteId: commandFields.noteId,
         option: commandFields.option.nullable(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, noteId, option, onBehalfOf }) => {
+      if (onBehalfOf === undefined && peer.state.assembly !== 'agents') {
+        return {
+          isError: true,
+          content: [
+            { type: 'text', text: 'choose refused: relay a member’s own answer with onBehalfOf' },
+          ],
+        };
+      }
       const result = await run({
         type: 'choose',
         artifactId,
         noteId,
         option,
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ chosen: noteId, option }) : result.result;
+      return result.ok
+        ? ok({ chosen: noteId, option, ...(onBehalfOf !== undefined ? { onBehalfOf } : {}) })
+        : result.result;
     },
   );
 
   server.registerTool(
     'confirm_proposal',
     {
-      title: 'Relay a proposer’s confirmation',
+      title: 'Confirm or relay a proposer’s confirmation',
       description:
-        'Relay the proposal author’s own confirmation of an amended proposal’s current text (consent round, `relay`): onBehalfOf is the author’s peer id. An amendment is resolved only when the objector clears their objection and the proposer confirms the current version. ' +
+        'Confirm the proposal author’s own amended proposal’s current text (consent round). In a people room, relay the author’s confirmation (`relay`): onBehalfOf is the author’s peer id. In an agent assembly (ADR 0073), the author confirms its own card with no onBehalfOf; relay is refused. An amendment is resolved only when the objector clears their objection and the proposer confirms the current version. ' +
         RELAY_RULE +
         ' Never confirm amended text the proposer did not confirm in their own words.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         noteId: commandFields.noteId,
         version: commandFields.version.optional(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, noteId, version, onBehalfOf }) => {
+      if (onBehalfOf === undefined && peer.state.assembly !== 'agents') {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'confirm_proposal refused: relay the author’s own confirmation with onBehalfOf',
+            },
+          ],
+        };
+      }
       const result = await run({
         type: 'confirmProposal',
         artifactId,
         noteId,
         ...(version !== undefined ? { version } : {}),
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ confirmed: noteId }) : result.result;
+      return result.ok
+        ? ok({ confirmed: noteId, ...(onBehalfOf !== undefined ? { onBehalfOf } : {}) })
+        : result.result;
     },
   );
 

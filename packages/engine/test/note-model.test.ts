@@ -16,7 +16,8 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
-import { agreeFrame,
+import {
+  agreeFrame,
   ATTACH_FIXTURE,
   GROUPED_ZONES_FIXTURE,
   HELD_ZONES_FIXTURE,

@@ -19,6 +19,7 @@ import type {
   StepPlan,
   StructurePlan,
 } from '../model.js';
+import { artifactHeldIn, artifactRevealIn, isAssemblyMember } from '../assembly.js';
 import { isGuestMember, memberOf } from '../state/index.js';
 
 // ------------------------------------------------------------------ cohort spans
@@ -52,9 +53,11 @@ function buildCohortSpan(
   previousGroups: readonly Group[],
   openedAt: number,
 ): CohortSpan {
+  // Participation (ADR 0073 §2): cohort grouping follows the predicate; watchers/guests
+  // are not in the span's deciding groups.
   const agents = new Set(
     state.roster
-      .filter((member) => member.agent || isGuestMember(member))
+      .filter((member) => !isAssemblyMember(state, member) || isGuestMember(member))
       .map((member) => member.peer),
   );
   let runEnd = firstStep;
@@ -70,21 +73,49 @@ function buildCohortSpan(
   const nodes: CohortNode[] = [];
   for (let stepIndex = firstStep; stepIndex <= runEnd; stepIndex += 1) {
     const step = structure.steps[stepIndex] as StepPlan;
-    const groups = groupsForStep(step, state.roster, previous, stepIndex);
+    const groups = groupsForStep(
+      step,
+      state.roster,
+      previous,
+      stepIndex,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      state.assembly,
+    );
     let skip = false;
     if (
       step.skipWhenWhole === true &&
       step.rounds === 1 &&
       step.roles === undefined &&
       step.routing === undefined &&
-      wholeRoom(groups, state.roster)
+      wholeRoom(groups, state.roster, state.assembly)
     ) {
       const following = structure.steps[stepIndex + 1];
       if (
         following !== undefined &&
         following.roles === undefined &&
         following.grouping.kind !== 'stations' &&
-        wholeRoom(groupsForStep(following, state.roster, groups, stepIndex + 1), state.roster)
+        wholeRoom(
+          groupsForStep(
+            following,
+            state.roster,
+            groups,
+            stepIndex + 1,
+            null,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            state.assembly,
+          ),
+          state.roster,
+          state.assembly,
+        )
       ) {
         skip = true;
       }
@@ -145,7 +176,10 @@ function nodeEligiblePeers(state: SessionState, node: CohortNode): string[] {
   return node.members.filter((peer) => {
     const member = memberOf(state, peer);
     if (member === undefined) return true;
-    return !state.banned.includes(peer) && holds(member, 'contribute');
+    // Participation (ADR 0073 §2): quorum and all-done counts follow the predicate.
+    return (
+      isAssemblyMember(state, member) && !state.banned.includes(peer) && holds(member, 'contribute')
+    );
   });
 }
 
@@ -219,7 +253,8 @@ function nodeReleaseEvents(state: SessionState, span: CohortSpan, node: CohortNo
   if (!step) return [];
   const releases: Event[] = [];
   for (const artifact of step.artifacts) {
-    if (artifact.held !== true || (artifact.reveal !== 'step-end' && artifact.reveal !== 'gate')) {
+    const reveal = artifactRevealIn(state, artifact);
+    if (!artifactHeldIn(state, artifact) || (reveal !== 'step-end' && reveal !== 'gate')) {
       continue;
     }
     const held = state.artifacts.filter(

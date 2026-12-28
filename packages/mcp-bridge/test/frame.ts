@@ -2,13 +2,16 @@ import type { Command } from '@libcon/engine';
 import type { FlowSession } from '@libcon/agent-peer';
 import type { BridgePeer } from '../src/peer.js';
 
-function isEligible(member: {
-  readonly agent: boolean;
-  readonly kind?: string;
-  readonly guest?: unknown;
-  readonly peer: string;
-  readonly capabilities: readonly string[];
-}, banned: readonly string[]): boolean {
+function isEligible(
+  member: {
+    readonly agent: boolean;
+    readonly kind?: string;
+    readonly guest?: unknown;
+    readonly peer: string;
+    readonly capabilities: readonly string[];
+  },
+  banned: readonly string[],
+): boolean {
   return (
     !member.agent &&
     !(member.kind === 'guest' && member.guest !== undefined) &&

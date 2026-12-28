@@ -5,6 +5,7 @@
 import { applyEvents } from './gates.js';
 import { type CommandContext, reject } from './shared.js';
 import { firstEntryEvents } from './string-flow.js';
+import { isAssemblyMember } from '../assembly.js';
 import { consentEligiblePeers } from '../consent.js';
 import { FRAME_STEP_ID } from '../model.js';
 import type {
@@ -52,9 +53,9 @@ export function frameRuleFrom(command: {
 }
 
 /**
- * Answer the open frame (agree / not-yet / object; null clears). Only eligible human members
- * answer; agents never answer, not even for themselves. When every eligible human agrees, the
- * frame is marked agreed and entry 0 starts in the same command.
+ * Answer the open frame (agree / not-yet / object; null clears). Only eligible deciding
+ * members answer (ADR 0073 §2: agents in an assembly, people otherwise); a watcher never
+ * answers. When every eligible member agrees, the frame is marked agreed and entry 0 starts.
  */
 export function answerFrame(
   state: SessionState,
@@ -69,11 +70,13 @@ export function answerFrame(
   }
   if (frame.status !== 'open') return reject('invalid', 'the frame is already agreed');
   const sender = memberOf(state, from);
-  if (sender === undefined || sender.agent === true) {
-    return reject('invalid', 'agents do not answer the frame');
+  // Participation (ADR 0073 §2): the frame follows the predicate — agents answer in an
+  // assembly, people in a people room; a watcher never answers.
+  if (sender === undefined || !isAssemblyMember(state, sender)) {
+    return reject('invalid', 'only a deciding member answers the frame');
   }
   if (!consentEligiblePeers(state).includes(from)) {
-    return reject('invalid', 'only an eligible human member can answer the frame');
+    return reject('invalid', 'only an eligible member can answer the frame');
   }
   if (
     command.option !== null &&

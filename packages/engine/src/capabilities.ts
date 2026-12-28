@@ -77,6 +77,26 @@ export const AGENT_CAPABILITIES: readonly CapabilityName[] = [
 /** What a host grants an agent knock that requests no scope: read, and contribute. */
 export const DEFAULT_AGENT_CAPABILITIES: readonly CapabilityName[] = ['observe', 'contribute'];
 
+/**
+ * What a person admitted to an agent assembly holds at admission (ADR 0073 §3): a watcher
+ * sees the room and nothing else until the host grants more (`contribute` marks their notes
+ * "watcher"; `facilitate` lets them run the process).
+ */
+export const WATCHER_CAPABILITIES: readonly CapabilityName[] = ['observe'];
+
+/**
+ * The capabilities a knock that requests none gets (ADR 0073 §2): in an assembly an agent is
+ * a deciding member and gets the member defaults, while a person is a watcher; in a people
+ * room an agent gets the agent defaults and a person the member defaults.
+ */
+export function defaultCapabilitiesFor(
+  assembly: 'agents' | undefined,
+  agent: boolean,
+): readonly CapabilityName[] {
+  if (assembly === 'agents') return agent ? DEFAULT_MEMBER_CAPABILITIES : WATCHER_CAPABILITIES;
+  return agent ? DEFAULT_AGENT_CAPABILITIES : DEFAULT_MEMBER_CAPABILITIES;
+}
+
 /** True when `value` is one of {@link CAPABILITIES}. */
 export function isCapability(value: string): value is CapabilityName {
   return (CAPABILITIES as readonly string[]).includes(value);
@@ -95,6 +115,7 @@ export function rolesOf(
   const roles: Array<'host' | 'facilitator' | 'agent' | 'participant' | 'guest'> = [];
   if (holds(member, 'host:settings')) roles.push('host');
   if (holds(member, 'facilitate')) roles.push('facilitator');
+  // Label (ADR 0073 §2): the derived role keeps the agent flag; no participation rule follows it.
   if (member.agent) roles.push('agent');
   if (roles.length === 0) roles.push('participant');
   return roles;

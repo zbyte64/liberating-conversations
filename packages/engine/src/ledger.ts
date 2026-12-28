@@ -102,6 +102,9 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
   if (!isRecord(value)) return 'a ledger is a JSON object';
   if (value['format'] !== 'libcon.ledger') return 'format must be libcon.ledger';
   if (value['version'] !== '0.1') return 'version must be 0.1';
+  if (value['assembly'] !== undefined && value['assembly'] !== 'agents') {
+    return 'assembly is agents or absent';
+  }
   if (!isText(value['roomId'], LEDGER_MAX_PEER)) return 'roomId is required';
   const title = value['title'];
   if (title !== undefined && !isText(title, LEDGER_MAX_TITLE)) {
@@ -207,6 +210,14 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       if (rule !== undefined && rule !== 'lazy-consent') {
         return `${entryWhere}.rule is lazy-consent or absent`;
       }
+      const provenance = entry['provenance'];
+      if (
+        provenance !== undefined &&
+        provenance !== 'agreed by an agent assembly' &&
+        provenance !== 'agreed by people'
+      ) {
+        return `${entryWhere}.provenance is an agent assembly or people`;
+      }
     }
   }
   const removals = value['removals'];
@@ -246,6 +257,14 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
     }
     const personIssue = personIssueOf(commitment['by'], `${where}.by`);
     if (personIssue !== undefined) return personIssue;
+    const provenance = commitment['provenance'];
+    if (
+      provenance !== undefined &&
+      provenance !== 'agreed by an agent assembly' &&
+      provenance !== 'agreed by people'
+    ) {
+      return `${where}.provenance is an agent assembly or people`;
+    }
     const due = commitment['due'];
     if (due !== undefined && (typeof due !== 'string' || !isCalendarDate(due))) {
       return `${where}.due is a date in YYYY-MM-DD`;
@@ -373,6 +392,8 @@ export interface AgreedDecisionInput {
   readonly rule?: 'lazy-consent';
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
   readonly retires?: readonly RetireTarget[];
+  /** The deciding members whose agreement recorded this decision (ADR 0073 §6). */
+  readonly agreedBy?: readonly string[];
 }
 
 /** One earlier entry a consent decision retires (ADR 0051). */
@@ -503,6 +524,7 @@ export function recordAgreedDecision(
     ...(board.keep === true ? { kept: true } : {}),
     ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
     ...(input.rule !== undefined ? { rule: input.rule } : {}),
+    ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };
   events.push({ type: 'artifactPosted', artifact });
@@ -627,6 +649,7 @@ export function ledgerOf(
         (card.decision !== undefined || card.ledger?.kind === 'board')
           ? { rule: card.rule }
           : {}),
+        ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
       });
     }
     boards.push({
@@ -655,6 +678,7 @@ export function ledgerOf(
         ...(card.due !== undefined ? { due: card.due } : {}),
         helpers: [...(card.ledger.helpers ?? [])],
         at: card.ledger.at,
+        ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
       });
     }
   }
@@ -693,6 +717,7 @@ export function ledgerOf(
     version: '0.1',
     roomId: state.sessionId,
     ...(title !== '' ? { title } : {}),
+    ...(state.assembly === 'agents' ? { assembly: 'agents' as const } : {}),
     exportedAt,
     boards,
     commitments,
@@ -816,10 +841,19 @@ export function seedLedger(
     return person.name;
   };
 
+  // ADR 0073 §6: an entry imported across room kinds carries its provenance and its rules
+  // never become active; the room's frame offers them and its own consent may adopt them.
+  const crossKind = (ledger.assembly === 'agents' ? 'agents' : undefined) !== state.assembly;
+  const crossKindProvenance = crossKind
+    ? ledger.assembly === 'agents'
+      ? ('agreed by an agent assembly' as const)
+      : ('agreed by people' as const)
+    : undefined;
   const artifacts: Artifact[] = [];
   let note = 0;
   for (const board of ledgerBoards) {
     for (const entry of board.entries) {
+      const provenance = crossKindProvenance !== undefined ? crossKindProvenance : entry.provenance;
       artifacts.push({
         stepId: BOARD_STEP_ID,
         artifactId: board.id,
@@ -840,6 +874,7 @@ export function seedLedger(
           : {}),
         ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
         ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
+        ...(provenance !== undefined ? { provenance } : {}),
         ledger: { kind: 'board', by: clonePerson(entry.by), at: entry.at },
         updatedAt: now,
       });
@@ -847,6 +882,8 @@ export function seedLedger(
     }
   }
   for (const [index, commitment] of ledger.commitments.entries()) {
+    const provenance =
+      crossKindProvenance !== undefined ? crossKindProvenance : commitment.provenance;
     artifacts.push({
       stepId: BOARD_STEP_ID,
       artifactId: `${LEDGER_COMMITMENT_PREFIX}${index + 1}`,
@@ -854,6 +891,7 @@ export function seedLedger(
       scope: 'participant',
       text: commitment.text,
       ...(commitment.due !== undefined ? { due: commitment.due } : {}),
+      ...(provenance !== undefined ? { provenance } : {}),
       ledger: {
         kind: 'commitment',
         by: clonePerson(commitment.by),

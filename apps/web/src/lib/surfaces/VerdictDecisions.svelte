@@ -105,7 +105,14 @@
                 {:else}
                   <p class="verdict-outcome" data-testid="decision-recorded">
                     <strong>Recorded</strong>
-                    <span class="opacity-75"> · agreed by consent.</span>
+                    {#if view.assembly === 'agents' && decision.agreedBy !== undefined}
+                      <span class="opacity-75" data-testid="decision-agreed-by">
+                        · agreed by {decision.agreedBy.length}
+                        {decision.agreedBy.length === 1 ? 'agent' : 'agents'}.
+                      </span>
+                    {:else}
+                      <span class="opacity-75"> · agreed by consent.</span>
+                    {/if}
                   </p>
                 {/if}
               </div>

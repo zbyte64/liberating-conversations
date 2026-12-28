@@ -189,7 +189,13 @@ export class RoomController implements RoomControls {
         const view = viewOf();
         if (view === null) return EMPTY_TALLY;
         const entry = view.promptAnswers.find((candidate) => candidate.target === target);
-        return entry === undefined ? EMPTY_TALLY : { counts: entry.counts, mine: entry.mine };
+        return entry === undefined
+          ? EMPTY_TALLY
+          : {
+              counts: entry.counts,
+              ...(entry.watcherCounts !== undefined ? { watcherCounts: entry.watcherCounts } : {}),
+              mine: entry.mine,
+            };
       },
       answer: (target, answer) => {
         flowOf()?.command(buildCommand.answerPrompt(target, answer));
@@ -425,6 +431,7 @@ export class RoomController implements RoomControls {
       stores: { localStorage: env.localStorage, sessionStorage: env.sessionStorage },
       ownerStore: env.ownerStore,
       ...(env.roomKey !== null ? { roomKey: env.roomKey } : {}),
+      ...(env.assembly !== null ? { options: { assembly: env.assembly } } : {}),
     } satisfies AttachOptions);
     const created = attached.flow;
     this.#flow = created;
@@ -609,7 +616,7 @@ export class RoomController implements RoomControls {
     const roomKey = this.environment.roomKey;
     if (trimmed === '' || roomKey === null || roomKey === '') return;
     const env = this.environment;
-    const url = buildPersonalInviteUrl(env.origin, env.roomId, roomKey, secret);
+    const url = buildPersonalInviteUrl(env.origin, env.roomId, roomKey, secret, env.assembly);
     this.#personalLinkSeq += 1;
     this.personalLinks = [{ id: this.#personalLinkSeq, name: trimmed, url }, ...this.personalLinks];
     this.#flow?.command({ type: 'inviteMember', name: trimmed, seat: seatHash(secret) });
@@ -625,7 +632,7 @@ export class RoomController implements RoomControls {
     if (trimmed === '' || roomKey === null || roomKey === '' || !flow || !step) return;
     const env = this.environment;
     const secret = newSeatSecret();
-    const url = buildGuestInviteUrl(env.origin, env.roomId, roomKey, secret);
+    const url = buildGuestInviteUrl(env.origin, env.roomId, roomKey, secret, env.assembly);
     const label =
       step.artifacts.find((artifact) => artifact.id === artifactId)?.label ?? artifactId;
     this.#guestLinkSeq += 1;

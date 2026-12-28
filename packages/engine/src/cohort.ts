@@ -114,5 +114,6 @@ export function carryIntoNode(state: SessionState, span: CohortSpan, node: Cohor
     true,
     groupOwners,
     structure.steps,
+    state.assembly,
   );
 }

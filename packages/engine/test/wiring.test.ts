@@ -144,11 +144,7 @@ const stateOf = (peer: FlowPeer | undefined): SessionState => {
 };
 
 /** Every eligible human agrees to the open frame, broadcasting each answer in order. */
-function agreeFrameAll(
-  host: FlowHost,
-  peers: Map<string, FlowPeer>,
-  flush: () => void,
-): void {
+function agreeFrameAll(host: FlowHost, peers: Map<string, FlowPeer>, flush: () => void): void {
   for (let guard = 0; guard < 50; guard += 1) {
     const state = host.state;
     if (state.frame?.status !== 'open') return;

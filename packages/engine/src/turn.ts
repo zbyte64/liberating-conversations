@@ -7,16 +7,22 @@
  * direction. Agents, guests and invited-but-not-yet-joined members never speak in it. The
  * companion records the order and turn-taking only — never what anyone says.
  */
+import { isAssemblyMember } from './assembly.js';
+import type { AssemblyKind } from './assembly.js';
 import type { SessionMember, TurnRecord } from './model.js';
 
 /** Bounds on a per-speaker timer, in seconds. */
 export const TURN_SECONDS_MIN = 5;
 export const TURN_SECONDS_MAX = 3600;
 
-/** A human member present in the room: not an agent, not a guest, not merely invited. */
-export function isSpeakingMember(member: SessionMember): boolean {
+/**
+ * A deciding member present in the room (ADR 0073 §2: agents in an assembly, people
+ * otherwise), not a guest and not merely invited.
+ */
+export function isSpeakingMember(member: SessionMember, assembly?: AssemblyKind): boolean {
+  // Participation (ADR 0073 §2): speaking order follows the predicate.
   return (
-    !member.agent &&
+    isAssemblyMember({ assembly }, member) &&
     member.kind !== 'guest' &&
     member.guest === undefined &&
     member.invited !== true
@@ -27,14 +33,14 @@ export function isSpeakingMember(member: SessionMember): boolean {
  * Human members present, in stable admission order (joinedAt, then roster position), so a
  * rejoin that moves an entry changes no order.
  */
-export function speakersOf(roster: readonly SessionMember[]): string[] {
+export function speakersOf(roster: readonly SessionMember[], assembly?: AssemblyKind): string[] {
   return roster
     .map((member, index) => ({ member, index }))
     .sort(
       (first, second) =>
         first.member.joinedAt - second.member.joinedAt || first.index - second.index,
     )
-    .filter((entry) => isSpeakingMember(entry.member))
+    .filter((entry) => isSpeakingMember(entry.member, assembly))
     .map((entry) => entry.member.peer);
 }
 
@@ -46,10 +52,11 @@ export function speakersOf(roster: readonly SessionMember[]): string[] {
 export function nextTurnOrder(
   roster: readonly SessionMember[],
   previous?: Pick<TurnRecord, 'starter' | 'direction'>,
+  assembly?: AssemblyKind,
 ):
   | { readonly order: readonly string[]; readonly starter: string; readonly direction: 1 | -1 }
   | undefined {
-  const humans = speakersOf(roster);
+  const humans = speakersOf(roster, assembly);
   if (humans.length === 0) return undefined;
   const count = humans.length;
   const previousIndex = previous === undefined ? -1 : humans.indexOf(previous.starter);

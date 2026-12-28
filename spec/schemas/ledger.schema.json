@@ -25,6 +25,10 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "assembly": {
+          "type": "string",
+          "const": "agents"
+        },
         "exportedAt": {
           "type": "number",
           "minimum": 0,
@@ -168,6 +172,13 @@
         "rule": {
           "type": "string",
           "const": "lazy-consent"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "agreed by an agent assembly",
+            "agreed by people"
+          ]
         }
       },
       "required": [
@@ -221,6 +232,13 @@
         "at": {
           "type": "number",
           "minimum": 0
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "agreed by an agent assembly",
+            "agreed by people"
+          ]
         }
       },
       "required": [

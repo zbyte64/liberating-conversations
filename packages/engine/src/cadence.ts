@@ -9,6 +9,8 @@ import type {
   SessionMember,
   SessionState,
 } from './model.js';
+import { isAssemblyMember } from './assembly.js';
+import type { AssemblyKind } from './assembly.js';
 import { isGuestMember } from './state/index.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -96,13 +98,21 @@ export function cadenceStatusOf(state: SessionState): CadenceStatus | null {
 }
 
 /**
- * The human members who may be named asker, in roster join order: not agents and not guests,
- * including people invited but not yet joined. Later roster entries break a joinedAt tie.
+ * The deciding members who may be named asker (ADR 0073 §2: agents in an assembly, people
+ * otherwise), in roster join order, not guests, including members invited but not yet joined.
+ * Later roster entries break a joinedAt tie.
  */
-export function askerCandidates(roster: readonly SessionMember[]): string[] {
+export function askerCandidates(
+  roster: readonly SessionMember[],
+  assembly?: AssemblyKind,
+): string[] {
   return roster
     .map((member, index) => ({ member, index }))
-    .filter(({ member }) => !member.agent && !isGuestMember(member) && member.kind !== 'guest')
+    .filter(
+      ({ member }) =>
+        // Participation (ADR 0073 §2): the cadence asker follows the predicate.
+        isAssemblyMember({ assembly }, member) && !isGuestMember(member) && member.kind !== 'guest',
+    )
     .sort(
       (first, second) =>
         first.member.joinedAt - second.member.joinedAt || first.index - second.index,
@@ -114,8 +124,12 @@ export function askerCandidates(roster: readonly SessionMember[]): string[] {
  * The next asker in join order after `previous`, wrapping round; the first member when no
  * previous asker is named or the previous one has left the candidate list.
  */
-export function nextAsker(roster: readonly SessionMember[], previous?: string): string | undefined {
-  const candidates = askerCandidates(roster);
+export function nextAsker(
+  roster: readonly SessionMember[],
+  previous?: string,
+  assembly?: AssemblyKind,
+): string | undefined {
+  const candidates = askerCandidates(roster, assembly);
   if (candidates.length === 0) return undefined;
   if (previous === undefined) return candidates[0];
   const at = candidates.indexOf(previous);
@@ -123,6 +137,9 @@ export function nextAsker(roster: readonly SessionMember[], previous?: string): 
 }
 
 /** The first asker of a rotating cadence. */
-export function firstAsker(roster: readonly SessionMember[]): string | undefined {
-  return nextAsker(roster);
+export function firstAsker(
+  roster: readonly SessionMember[],
+  assembly?: AssemblyKind,
+): string | undefined {
+  return nextAsker(roster, undefined, assembly);
 }

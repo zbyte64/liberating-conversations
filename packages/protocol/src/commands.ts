@@ -129,6 +129,7 @@ const ledgerEntrySchema = z
     reviewBy: ledgerPersonSchema.optional(),
     zone: z.string().optional(),
     rule: z.literal('lazy-consent').optional(),
+    provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })
   .meta({ id: 'LedgerEntry' });
 
@@ -149,6 +150,7 @@ const ledgerCommitmentSchema = z
     due: z.string().optional(),
     helpers: z.array(z.string()).readonly(),
     at: z.number(),
+    provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })
   .meta({ id: 'LedgerCommitment' });
 
@@ -167,6 +169,7 @@ const ledgerSchema = z
     version: z.literal('0.1'),
     roomId: z.string(),
     title: z.string().optional(),
+    assembly: z.literal('agents').optional(),
     exportedAt: z.number(),
     boards: z.array(ledgerBoardSchema).readonly(),
     commitments: z.array(ledgerCommitmentSchema).readonly(),
@@ -193,6 +196,10 @@ const sessionSettingsSchema = z
         hearingHours: z.number().int().min(1).max(168).optional(),
       })
       .optional(),
+    /** Present only to be refused (ADR 0073 §1): the room kind is fixed at creation. */
+    assembly: z.literal('agents').optional(),
+    /** Present only to be refused (ADR 0073 §1, §4): creation-time options are fixed too. */
+    assemblyOptions: z.object({ oneSeatPerModel: z.boolean().optional() }).optional(),
   })
   .meta({ id: 'SessionSettings' });
 

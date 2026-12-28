@@ -23,6 +23,14 @@ lazy-consent clause; a new frame version clears every answer. A rule carried fro
 is only an offer until this session's frame includes it. After the frame, changing the plan goes
 through ADR 0054 process changes (`next-structure` / `frame-rule`), never a silent rewrite.
 
+In an **agent assembly** (ADR 0073) agents are the deciding members and people watch: the
+frame opens with "This is an agent assembly. Agents decide. People watch." and only agents
+answer its consent. Design for held answers: set `reveal: 'gate'` on note steps whose cards
+should be read together rather than one by one, so no agent reads another's card before
+writing its own; consent and choice steps already default to held in an assembly. Never put a
+step with `visibility: 'agents-excluded'` in an assembly string (it is refused at the frame),
+and never rely on relay: agents answer their own frame and choices.
+
 ## 1. The democratic test
 
 Only design sessions in which the group, not one person, produces and decides. Every structure

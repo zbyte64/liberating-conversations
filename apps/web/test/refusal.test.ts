@@ -37,6 +37,8 @@ const CODES = [
   'turn-untimed',
   'turn-not-silent',
   'turn-no-pass',
+  'assembly-excluded-step',
+  'seat-taken',
 ];
 
 describe('refusal sentences', () => {

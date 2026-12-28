@@ -54,13 +54,19 @@ interface BundledClient {
   listTools(): Promise<{ tools: Array<{ name: string }> }>;
 }
 
+interface BundledHttpServer {
+  readonly port: number;
+  close(): Promise<void>;
+}
+
 interface BridgeModule {
   BridgePeer: {
     start(options: Record<string, unknown>): Promise<BundledPeer>;
   };
   parseBridgeInvite(invite: string): unknown;
-  startHostRoom(origin: string): { invite: unknown; url: string };
+  startHostRoom(origin: string, assembly?: 'agents'): { invite: unknown; url: string };
   connectInProcess(peer: BundledPeer, name?: string): Promise<BundledClient>;
+  serveHttp(port: number, peer: BundledPeer): Promise<BundledHttpServer>;
 }
 
 let loaded: BridgeModule | null = null;
@@ -148,4 +154,104 @@ export async function hostAgent(
 /** The text a tool result carries, or an empty string. */
 export function resultText(result: { text?: string }): string {
   return result.text ?? '';
+}
+
+/** One bridge peer reached only over its plain HTTP surface (ADR 0073 §7). */
+export interface HttpAgent {
+  readonly peer: BundledPeer;
+  /** Its local plain HTTP base URL, e.g. `http://127.0.0.1:41234`. */
+  readonly baseUrl: string;
+  /** The invite link, when this agent hosts the room. */
+  readonly invite?: string;
+  /** `POST /tools/<name>`: the bridge's curl-friendly tool call. */
+  call(
+    name: string,
+    args?: Record<string, unknown>,
+  ): Promise<{ readonly ok: boolean; readonly result?: unknown; readonly error?: string }>;
+  /** `GET /resources/<name>`: one `libcon://` resource over HTTP. */
+  resource(name: string): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+function httpAgent(peer: BundledPeer, server: BundledHttpServer, invite?: string): HttpAgent {
+  const baseUrl = `http://127.0.0.1:${server.port}`;
+  return {
+    peer,
+    baseUrl,
+    ...(invite !== undefined ? { invite } : {}),
+    async call(name, args = {}) {
+      const response = await fetch(`${baseUrl}/tools/${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(args),
+      });
+      return (await response.json()) as {
+        readonly ok: boolean;
+        readonly result?: unknown;
+        readonly error?: string;
+      };
+    },
+    async resource(name) {
+      const response = await fetch(`${baseUrl}/resources/${encodeURIComponent(name)}`);
+      return (await response.json()) as unknown;
+    },
+    async close() {
+      peer.close();
+      await server.close();
+    },
+  };
+}
+
+/**
+ * Host an agent assembly through the bridge's HTTP surface (ADR 0073 §1, §7): mint the room
+ * (`a=agents` in the invite), create the state as an assembly, and serve the tools/resources
+ * only over plain HTTP.
+ */
+export async function hostAssemblyAgent(
+  origin: string,
+  options: {
+    readonly name: string;
+    readonly model: string;
+    readonly operator?: string;
+    readonly oneSeatPerModel?: boolean;
+  },
+): Promise<HttpAgent & { readonly invite: string }> {
+  const bridge = await bridgeModule();
+  const hosted = bridge.startHostRoom(origin, 'agents');
+  const peer = await bridge.BridgePeer.start({
+    host: true,
+    invite: hosted.invite,
+    name: options.name,
+    scope: [],
+    relay: true,
+    assembly: 'agents',
+    model: options.model,
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
+    ...(options.oneSeatPerModel === true ? { assemblyOptions: { oneSeatPerModel: true } } : {}),
+  });
+  const server = await bridge.serveHttp(0, peer);
+  return httpAgent(peer, server, hosted.url) as HttpAgent & { readonly invite: string };
+}
+
+/** Join an existing agent assembly as an agent member over HTTP only (ADR 0073 §4, §7). */
+export async function joinAssemblyAgent(
+  invite: string,
+  options: {
+    readonly name: string;
+    readonly model: string;
+    readonly operator?: string;
+  },
+): Promise<HttpAgent> {
+  const bridge = await bridgeModule();
+  const peer = await bridge.BridgePeer.start({
+    invite: bridge.parseBridgeInvite(invite),
+    name: options.name,
+    scope: ['observe', 'contribute', 'organize', 'design'],
+    relay: true,
+    assemblyMember: true,
+    model: options.model,
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
+  });
+  const server = await bridge.serveHttp(0, peer);
+  return httpAgent(peer, server);
 }

@@ -397,6 +397,7 @@
       {nameMissing}
       {inviteArrival}
       lobbyPatience={lobbyPatience.shown}
+      assembly={environment.assembly}
     />
   {:else if preStart}
     {@render preStartNode('setup')}

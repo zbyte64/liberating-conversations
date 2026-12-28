@@ -5,6 +5,7 @@ import { indexedDbSessionStore } from '#lib/rejoin';
 import { resolveRoomKey, stripKeyFromAddress } from '#lib/room-client';
 import {
   buildInviteUrl,
+  readAssemblyFromHash,
   readGuestSecretFromHash,
   readMemberSecretFromHash,
   recallGuestSecret,
@@ -33,6 +34,7 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
       : null;
   const createdHere = consumeRoomCreated(roomId, sessionStorage);
   const hostedHere = loadHostedRooms(localStorage).includes(roomId);
+  const assembly = readAssemblyFromHash(hash);
   return {
     roomId,
     origin,
@@ -48,7 +50,8 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
     guestSecret,
     createdHere,
     hostedHere,
-    inviteUrl: secure && roomKey !== null ? buildInviteUrl(origin, roomId, roomKey) : '',
+    assembly,
+    inviteUrl: secure && roomKey !== null ? buildInviteUrl(origin, roomId, roomKey, assembly) : '',
     signalingUrl: toRoomWebSocketUrl(origin, roomId),
     stripSecrets(): void {
       stripKeyFromAddress(hash);

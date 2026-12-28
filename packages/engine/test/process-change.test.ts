@@ -14,7 +14,8 @@ import {
   type Command,
   type LsStringPlan,
 } from '../src/index.js';
-import { agreeFrame,
+import {
+  agreeFrame,
   FIXTURE,
   FIFTEEN_PERCENT_SOLUTIONS,
   ONE_TWO_FOUR_ALL,

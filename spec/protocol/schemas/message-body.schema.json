@@ -2447,6 +2447,18 @@
           "required": [
             "mode"
           ]
+        },
+        "assembly": {
+          "type": "string",
+          "const": "agents"
+        },
+        "assemblyOptions": {
+          "type": "object",
+          "properties": {
+            "oneSeatPerModel": {
+              "type": "boolean"
+            }
+          }
         }
       }
     },
@@ -3957,6 +3969,10 @@
         "title": {
           "type": "string"
         },
+        "assembly": {
+          "type": "string",
+          "const": "agents"
+        },
         "exportedAt": {
           "type": "number"
         },
@@ -4053,6 +4069,13 @@
         "rule": {
           "type": "string",
           "const": "lazy-consent"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "agreed by an agent assembly",
+            "agreed by people"
+          ]
         }
       },
       "required": [
@@ -4095,6 +4118,13 @@
         },
         "at": {
           "type": "number"
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "agreed by an agent assembly",
+            "agreed by people"
+          ]
         }
       },
       "required": [
@@ -4518,6 +4548,14 @@
         "seat": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "operator": {
+          "type": "string",
+          "maxLength": 120
         }
       },
       "required": [

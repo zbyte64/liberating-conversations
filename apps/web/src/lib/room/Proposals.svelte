@@ -15,9 +15,11 @@
     readonly onDecide: (type: 'acceptProposal' | 'rejectProposal', proposalId: string) => void;
     /** Answer an agenda expansion proposal (ADR 0053); null clears this person's answer. */
     readonly onAnswer?: (proposalId: string, option: 'agree' | 'not-yet' | 'object' | null) => void;
+    /** The room kind fixed at creation (ADR 0073 §1): nouns follow the deciding members. */
+    readonly assembly?: 'agents' | null;
   }
 
-  let { proposals, current, canDecide, onDecide, onAnswer }: Props = $props();
+  let { proposals, current, canDecide, onDecide, onAnswer, assembly = null }: Props = $props();
 
   function consentSummary(consent: NonNullable<FlowView['proposals'][number]['consent']>): string {
     const parts = [
@@ -26,7 +28,15 @@
       `${consent.objects} object`,
       `${consent.noAnswer} no answer`,
     ];
-    return `${parts.join(' · ')} of ${consent.eligible} ${consent.eligible === 1 ? 'person' : 'people'}`;
+    const noun =
+      assembly === 'agents'
+        ? consent.eligible === 1
+          ? 'agent'
+          : 'agents'
+        : consent.eligible === 1
+          ? 'person'
+          : 'people';
+    return `${parts.join(' · ')} of ${consent.eligible} ${noun}`;
   }
 
   const expansion = $derived(
@@ -59,8 +69,8 @@
   <p class="text-xs leading-relaxed opacity-75" data-testid="proposal-help">
     {#if expansion}
       The agreed agenda expands into one structure per topic, in the order the topics were written.
-      Every eligible person answers Agree, Not yet or Object; it runs only once the room agrees.
-      Return to agenda leaves the string as it was and no item runs.
+      Every eligible {assembly === 'agents' ? 'agent' : 'person'} answers Agree, Not yet or Object; it
+      runs only once the room agrees. Return to agenda leaves the string as it was and no item runs.
     {:else}
       Accept makes this string the draft the session will start; Reject keeps the draft you have.
     {/if}

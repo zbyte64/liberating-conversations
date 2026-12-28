@@ -37,6 +37,13 @@ import type {
   SummaryState,
 } from '../model.js';
 import { clientOfGroup, roleHoldersOf, spotlightOfStep } from '../roles.js';
+import {
+  artifactHeldIn,
+  artifactRevealIn,
+  assemblyStringIssue,
+  isAssemblyMember,
+} from '../assembly.js';
+import type { AssemblyKind } from '../assembly.js';
 import { BOARD_STEP_ID, isGuestMember, seatsOf } from '../state/index.js';
 
 // ------------------------------------------------------------------ the string
@@ -51,7 +58,7 @@ export function firstEntryEvents(state: SessionState, context: CommandContext): 
   if (!entry) return reject('invalid', 'the string has no structure');
   const structure = structureOfPlan(state, entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const landing = firstStep(entry, structure, state.roster);
+  const landing = firstStep(entry, structure, state.roster, state.assembly);
   const stepIndex = landing.index;
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
@@ -109,20 +116,29 @@ export function firstStep(
   entry: StringEntry,
   structure: StructurePlan,
   roster: readonly SessionMember[],
+  assembly?: AssemblyKind,
 ): Landing {
   return entry.run === 'next-step'
     ? { index: structure.steps.length - 1, skipped: [] }
-    : runnableFrom(structure, 0, roster, [], 0);
+    : runnableFrom(structure, 0, roster, [], 0, assembly);
 }
 
-/** Whether `groups` seat every human present together, in one group (agents sit apart). */
-export function wholeRoom(groups: readonly Group[], roster: readonly SessionMember[]): boolean {
-  const humans = roster
-    .filter((member) => !member.agent && !isGuestMember(member))
+/**
+ * Whether `groups` seat every deciding member present together, in one group (ADR 0073 §2:
+ * agents in an assembly, people otherwise; the others sit apart).
+ */
+export function wholeRoom(
+  groups: readonly Group[],
+  roster: readonly SessionMember[],
+  assembly?: AssemblyKind,
+): boolean {
+  // Participation (ADR 0073 §2): "the whole room" is the deciding members.
+  const members = roster
+    .filter((member) => isAssemblyMember({ assembly }, member) && !isGuestMember(member))
     .map((member) => member.peer);
-  if (humans.length === 0) return false;
-  // An `all` step seats the agents with the humans; only the humans decide "the whole room".
-  return groups.some((group) => humans.every((peer) => group.members.includes(peer)));
+  if (members.length === 0) return false;
+  // An `all` step seats the others with the members; only the members decide "the whole room".
+  return groups.some((group) => members.every((peer) => group.members.includes(peer)));
 }
 
 /** Where a transition lands, and the widening steps it went past to get there. */
@@ -149,6 +165,7 @@ function runnableFrom(
   roster: readonly SessionMember[],
   previous: readonly Group[],
   seats: number,
+  assembly?: AssemblyKind,
 ): Landing {
   const passed: { stepIndex: number; round?: number; stations?: number }[] = [];
   let at = index;
@@ -162,7 +179,19 @@ function runnableFrom(
       continue;
     }
     if (step.roles?.pick === 'rotate') {
-      const groups = groupsForStep(step, roster, before, at);
+      const groups = groupsForStep(
+        step,
+        roster,
+        before,
+        at,
+        null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        assembly,
+      );
       if (!groups.some((group) => clientOfGroup(step, group.members) !== undefined)) {
         passed.push({ stepIndex: at, round: step.roles.round });
         before = groups;
@@ -178,16 +207,51 @@ function runnableFrom(
     ) {
       break;
     }
-    const groups = groupsForStep(step, roster, before, at);
-    if (!wholeRoom(groups, roster)) break;
+    const groups = groupsForStep(
+      step,
+      roster,
+      before,
+      at,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      assembly,
+    );
+    if (!wholeRoom(groups, roster, assembly)) break;
     const following = structure.steps[at + 1] as StepPlan;
     if (following.roles !== undefined || following.grouping.kind === 'stations') break;
-    if (!wholeRoom(groupsForStep(following, roster, groups, at + 1), roster)) break;
+    if (
+      !wholeRoom(
+        groupsForStep(
+          following,
+          roster,
+          groups,
+          at + 1,
+          null,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          assembly,
+        ),
+        roster,
+        assembly,
+      )
+    ) {
+      break;
+    }
     before = groups;
     passed.push({ stepIndex: at });
     at += 1;
   }
-  const people = roster.filter((member) => !member.agent && !isGuestMember(member)).length;
+  // Participation (ADR 0073 §2): the skipped-step note counts the deciding members.
+  const people = roster.filter(
+    (member) => isAssemblyMember({ assembly }, member) && !isGuestMember(member),
+  ).length;
   return {
     index: at,
     skipped: passed.map((skip) => ({ ...skip, people, landedOn: at })),
@@ -209,7 +273,7 @@ function landingFrom(state: SessionState, structure: StructurePlan, following: n
         ? state.stationWalk.stations.length
         : (stationsOf(state, next, step)?.length ?? 0)
       : 0;
-  return runnableFrom(structure, following, state.roster, state.groups, seats);
+  return runnableFrom(structure, following, state.roster, state.groups, seats, state.assembly);
 }
 
 /** The round the running step is on (1-based), from the state that keeps it across the clock. */
@@ -388,11 +452,13 @@ function stepEndReleases(
   if (step.tempo?.kind === 'cohort') return [];
   const async = step.tempo?.kind === 'async';
   return step.artifacts
-    .filter(
-      (artifact) =>
-        artifact.held === true &&
-        (artifact.reveal === 'step-end' || (artifact.reveal === 'gate' && !async)),
-    )
+    .filter((artifact) => {
+      // ADR 0073 §5: an assembly's choice steps default to held answers revealed at the gate.
+      const reveal = artifactRevealIn(state, artifact);
+      return (
+        artifactHeldIn(state, artifact) && (reveal === 'step-end' || (reveal === 'gate' && !async))
+      );
+    })
     .filter((artifact) =>
       state.artifacts.some(
         (value) =>
@@ -506,6 +572,7 @@ export function transitionFromStep(
               true,
               remapGroupOwners(state.groups, seats.groups),
               structure.steps,
+              state.assembly,
             ),
             ...boardNotes(state),
           ],
@@ -582,6 +649,7 @@ export function transitionFromStep(
     true,
     remapGroupOwners(state.groups, groups),
     structure.steps,
+    state.assembly,
   );
   const loopProposals = next.loop;
   const filtered =
@@ -795,7 +863,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
   if (!entry) return reject('invalid', 'the string has no structure after this one');
   const structure = structureOfPlan(state, entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const landing = firstStep(entry, structure, state.roster);
+  const landing = firstStep(entry, structure, state.roster, state.assembly);
   const stepIndex = landing.index;
   const step = structure.steps[stepIndex] as StepPlan;
   const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
@@ -831,6 +899,8 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
             stepIdsOf(structure),
             false,
             remapGroupOwners(state.groups, groups),
+            undefined,
+            state.assembly,
           ),
           ...boardNotes(state),
         ],
@@ -876,6 +946,8 @@ export function changeNext(
   const structure = carried ?? sent;
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
   if (structure.steps.length === 0) return reject('invalid', 'a structure needs one step');
+  const assemblyIssue = assemblyStringIssue(state, [structure]);
+  if (assemblyIssue !== undefined) return reject('assembly-excluded-step', assemblyIssue);
   const unknownTempo = Object.keys(entry.tempo ?? {}).find(
     (stepId) => !structure.steps.some((step) => step.id === stepId),
   );

@@ -68,6 +68,8 @@ export const ledgerEntrySchema = z
       .optional(),
     /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
     rule: z.literal('lazy-consent').optional(),
+    /** Cross-kind provenance (ADR 0073 §6): "agreed by an agent assembly" or "agreed by people". */
+    provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })
   .meta({ id: 'LedgerEntry' });
 
@@ -111,6 +113,7 @@ export const ledgerCommitmentSchema = z
       .optional(),
     helpers: z.array(z.string().min(1).max(80)).max(LEDGER_MAX_HELPERS),
     at: z.number().finite().nonnegative(),
+    provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })
   .meta({ id: 'LedgerCommitment' });
 
@@ -137,6 +140,8 @@ export const ledgerSchema = z
     version: z.literal(LEDGER_VERSION),
     roomId: z.string().min(1).max(120),
     title: z.string().min(1).max(80).optional(),
+    /** The room kind the ledger came from (ADR 0073 §6); absent means people. */
+    assembly: z.literal('agents').optional(),
     exportedAt: z.number().finite().nonnegative().max(LEDGER_MAX_TIME),
     boards: z
       .array(ledgerBoardSchema)

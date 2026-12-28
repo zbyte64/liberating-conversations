@@ -67,6 +67,16 @@ interface CliOptions {
   readonly keyFile?: string;
   /** A plain JSON room ledger file: seeded when it exists and rewritten while hosting. */
   readonly ledger?: string;
+  /** Create an agent assembly (ADR 0073 §1): `--assembly agents`. */
+  readonly assembly?: 'agents';
+  /** Aggregate `model` uniqueness at creation: `--one-seat-per-model` (ADR 0073 §4). */
+  readonly oneSeatPerModel: boolean;
+  /** Join an existing assembly as an agent member (ADR 0073 §7). */
+  readonly assemblyMember: boolean;
+  /** The declared model id for an assembly member (ADR 0073 §4). */
+  readonly model?: string;
+  /** The declared operator for an assembly member (ADR 0073 §4). */
+  readonly operator?: string;
 }
 
 /** The command line usage names: the downloaded single-file bundle names itself. */
@@ -91,6 +101,11 @@ function usage(): string {
     '  --state <path>       keep the host state in a sealed file and resume it on restart',
     '  --key-file <path>    room key file for --state (default: <state>.key, mode 0600)',
     '  --ledger <path>      plain JSON room ledger: seeds a new session, rewritten as it changes',
+    '  --assembly <kind>    create an agent assembly (only `agents`) with --host/--headless',
+    '  --one-seat-per-model refuse a second assembly member declaring the same model',
+    '  --assembly-member    join an agent assembly as an agent member (needs --model)',
+    '  --model <id>         the declared model id of this agent (assembly member, max 120)',
+    '  --operator <name>    the declared operator of this agent (optional)',
     '  --verbose, -v        print the session trace to stderr as it happens',
   ].join('\n');
 }
@@ -110,6 +125,11 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let state: string | undefined;
   let keyFile: string | undefined;
   let ledger: string | undefined;
+  let assembly: 'agents' | undefined;
+  let oneSeatPerModel = false;
+  let assemblyMember = false;
+  let model: string | undefined;
+  let operator: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     switch (arg) {
@@ -159,6 +179,35 @@ function parseArgs(argv: readonly string[]): CliOptions {
           process.exit(2);
         }
         break;
+      case '--assembly': {
+        const value = argv[++index];
+        if (value !== 'agents') {
+          process.stderr.write('bridge: --assembly takes only `agents`\n');
+          process.exit(2);
+        }
+        assembly = 'agents';
+        break;
+      }
+      case '--one-seat-per-model':
+        oneSeatPerModel = true;
+        break;
+      case '--assembly-member':
+        assemblyMember = true;
+        break;
+      case '--model':
+        model = argv[++index];
+        if (model === undefined || model.trim() === '' || model.length > 120) {
+          process.stderr.write('bridge: --model needs 1 to 120 characters\n');
+          process.exit(2);
+        }
+        break;
+      case '--operator':
+        operator = argv[++index];
+        if (operator === undefined || operator.length > 120) {
+          process.stderr.write('bridge: --operator needs at most 120 characters\n');
+          process.exit(2);
+        }
+        break;
       case '--stdio':
         break;
       case '--http':
@@ -203,6 +252,24 @@ function parseArgs(argv: readonly string[]): CliOptions {
     process.stderr.write('bridge: --key-file requires --state\n');
     process.exit(2);
   }
+  if (assembly !== undefined && !host) {
+    process.stderr.write('bridge: --assembly creates a room and needs --host or --headless\n');
+    process.exit(2);
+  }
+  if (assemblyMember && host) {
+    process.stderr.write(
+      'bridge: --assembly-member joins a room and cannot be combined with --host\n',
+    );
+    process.exit(2);
+  }
+  if (assemblyMember && model === undefined) {
+    process.stderr.write('bridge: --assembly-member needs --model <id>\n');
+    process.exit(2);
+  }
+  if (oneSeatPerModel && assembly !== 'agents') {
+    process.stderr.write('bridge: --one-seat-per-model needs --assembly agents\n');
+    process.exit(2);
+  }
   if (state !== undefined && (!host || invite !== undefined)) {
     process.stderr.write('bridge: --state works only with --host or --headless, not an invite\n');
     process.exit(2);
@@ -225,6 +292,11 @@ function parseArgs(argv: readonly string[]): CliOptions {
     ...(state !== undefined ? { state } : {}),
     ...(keyFile !== undefined ? { keyFile } : {}),
     ...(ledger !== undefined ? { ledger } : {}),
+    ...(assembly !== undefined ? { assembly } : {}),
+    oneSeatPerModel,
+    assemblyMember,
+    ...(model !== undefined ? { model } : {}),
+    ...(operator !== undefined ? { operator } : {}),
   };
 }
 
@@ -254,7 +326,7 @@ function announceHosted(invite: BridgeInvite, url: string, options: CliOptions):
 /** The room this process joins: parsed from the argument, or minted in host mode. */
 function roomFor(options: CliOptions): BridgeInvite {
   if (!options.host) return parseBridgeInvite(options.invite as string);
-  const hosted: HostedRoom = startHostRoom(options.origin);
+  const hosted: HostedRoom = startHostRoom(options.origin, options.assembly);
   announceHosted(hosted.invite, hosted.url, options);
   return hosted.invite;
 }
@@ -271,20 +343,25 @@ async function durableRoom(options: CliOptions): Promise<{
   let invite: BridgeInvite;
   let saved: BridgePersistence['saved'];
   if (existing === null) {
-    const hosted = startHostRoom(options.origin);
+    const hosted = startHostRoom(options.origin, options.assembly);
     await writeKeyFile(keyPath, hosted.invite.roomKey);
     announceHosted(hosted.invite, hosted.url, options);
     invite = hosted.invite;
   } else {
     const roomKey = await readKeyFile(keyPath);
     const loaded = await openBridgeState(existing, roomKey);
-    invite = hostInviteFor(options.origin, loaded.roomId, roomKey);
+    invite = hostInviteFor(
+      options.origin,
+      loaded.roomId,
+      roomKey,
+      loaded.state.assembly ?? options.assembly,
+    );
     if (options.headless) {
       process.stderr.write(`bridge: headless room ${invite.roomId} (resumed)\n`);
     } else {
       process.stderr.write(
         `bridge: resuming room ${invite.roomId}\n` +
-          `bridge: invite link ${bridgeInviteUrl(options.origin, loaded.roomId, roomKey)}\n`,
+          `bridge: invite link ${bridgeInviteUrl(options.origin, loaded.roomId, roomKey, loaded.state.assembly ?? options.assembly)}\n`,
       );
     }
     saved = { state: loaded.state, log: loaded.log };
@@ -341,6 +418,17 @@ async function run(): Promise<void> {
     ...(options.stunUrls !== undefined ? { stunUrls: options.stunUrls } : {}),
     ...(durable !== undefined ? { persistence: durable.persistence } : {}),
     ...(ledger !== undefined ? { ledger } : {}),
+    ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
+    ...(options.assembly !== undefined || options.oneSeatPerModel
+      ? {
+          assemblyOptions: {
+            ...(options.oneSeatPerModel ? { oneSeatPerModel: true } : {}),
+          },
+        }
+      : {}),
+    ...(options.assemblyMember ? { assemblyMember: true } : {}),
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
   });
   process.stderr.write(
     `bridge: joined ${invite.roomId} as ${peer.peerId}${peer.isHost ? ' (state host)' : ''}\n`,

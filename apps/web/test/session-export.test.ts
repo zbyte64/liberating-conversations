@@ -46,10 +46,7 @@ const JSON_GOLDEN = new URL('./fixtures/session-export.json', import.meta.url);
 const UPDATE = process.env['UPDATE_GOLDEN'] !== undefined;
 
 /** Every eligible human agrees to the open frame through `act`, keeping the event log whole. */
-function agreeAll(
-  host: SessionHost,
-  act: (from: string, command: Command) => void,
-): void {
+function agreeAll(host: SessionHost, act: (from: string, command: Command) => void): void {
   for (let guard = 0; guard < 100; guard += 1) {
     const state = host.state;
     if (state.frame?.status !== 'open') return;

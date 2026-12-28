@@ -2,6 +2,7 @@
  * Creating a session and reading the plain selectors reducers and commands ask about it.
  */
 import type { Draft } from './shared.js';
+import { isAssemblyMember } from '../assembly.js';
 import { holds } from '../capabilities.js';
 import {
   type Artifact,
@@ -44,6 +45,10 @@ export function createSession(options: {
   readonly stateHost: string;
   /** The person the host duties were delegated from; defaults to the state host. */
   readonly roomHost?: string;
+  /** The room kind fixed at creation (ADR 0073 §1): `'agents'` is an agent assembly. */
+  readonly assembly?: 'agents';
+  /** Creation-time assembly options (ADR 0073 §4). */
+  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
 }): SessionState {
   return {
     sessionId: options.sessionId,
@@ -78,6 +83,10 @@ export function createSession(options: {
     banned: [],
     removals: [],
     settings: {},
+    ...(options.assembly === 'agents' ? { assembly: 'agents' as const } : {}),
+    ...(options.assemblyOptions !== undefined
+      ? { assemblyOptions: { ...options.assemblyOptions } }
+      : {}),
     clusters: [],
     tags: [],
     entryTags: [],
@@ -201,13 +210,17 @@ export function memberOf(state: SessionState, peer: string): SessionMember | und
 }
 
 /**
- * Who takes part in an async step's gate: admitted, not banned, holding `contribute`. Agents
- * that contribute count like anybody else.
+ * Who takes part in an async step's gate: a deciding member (ADR 0073 §2) who is admitted,
+ * not banned and holding `contribute`. In an assembly that is the agents; watchers never
+ * count in a quorum or an "all done" count, even when granted `contribute`.
  */
 export function gateEligible(state: SessionState): SessionMember[] {
   return state.roster.filter(
     (member) =>
-      !isGuestMember(member) && !state.banned.includes(member.peer) && holds(member, 'contribute'),
+      isAssemblyMember(state, member) &&
+      !isGuestMember(member) &&
+      !state.banned.includes(member.peer) &&
+      holds(member, 'contribute'),
   );
 }
 

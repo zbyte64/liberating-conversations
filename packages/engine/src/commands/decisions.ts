@@ -46,6 +46,7 @@ export function confirmProposal(
     return reject('unknown-artifact', `this step collects no proposal under ${command.artifactId}`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -166,6 +167,7 @@ export function decisionEventsFor(
         ...(card.review !== undefined ? { review: card.review } : {}),
         ...(card.rule !== undefined ? { rule: card.rule } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
+        agreedBy: [...card.agree],
       });
       if (!outcome.ok) {
         if (outcome.reason === 'ledger-board-full') return outcome;
@@ -178,7 +180,11 @@ export function decisionEventsFor(
                 ...event,
                 artifact: {
                   ...event.artifact,
-                  decision: { proposal: card.noteId, version: card.version },
+                  decision: {
+                    proposal: card.noteId,
+                    version: card.version,
+                    agreedBy: [...card.agree],
+                  },
                 },
               }
             : event,
@@ -197,7 +203,11 @@ export function decisionEventsFor(
           noteId,
           ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
           ...(card.rule !== undefined ? { rule: card.rule } : {}),
-          decision: { proposal: card.noteId, version: card.version },
+          agreedBy: [...card.agree],
+          decision: {
+            proposal: card.noteId,
+            version: card.version,
+          },
           updatedAt: context.now,
         },
       });

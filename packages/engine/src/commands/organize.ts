@@ -4,6 +4,7 @@
 import { listOf, ownerOf, writeStep } from './artifacts.js';
 import { groupsForStep } from './groups.js';
 import { currentStep, currentStructure, reject } from './shared.js';
+import { artifactHeldIn, artifactRevealIn, isAssemblyMember, isWatcher } from '../assembly.js';
 import { holds } from '../capabilities.js';
 import type {
   ArtifactPlan,
@@ -149,17 +150,19 @@ export function release(
   const step = targetedStep(state, command.stepId);
   if (!step) return reject('unknown-artifact', `no step ${command.stepId ?? ''} to release`);
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
-  if (!declared || declared.held !== true) {
+  // ADR 0073 §5: an assembly's choice steps default to held answers revealed at the gate.
+  if (!declared || !artifactHeldIn(state, declared)) {
     return reject('unknown-artifact', `${step.id} holds no artifact ${command.artifactId}`);
   }
-  if (declared.reveal === 'never') {
+  const reveal = artifactRevealIn(state, declared);
+  if (reveal === 'never') {
     return reject('invalid', `${declared.id} is private to its author and cannot be released`);
   }
   if (step === currentStep(state)) {
-    if (declared.reveal === 'step-end') {
+    if (reveal === 'step-end') {
       return reject('invalid', `${declared.id} opens when its step ends, not mid-step`);
     }
-    if (declared.reveal === 'gate') {
+    if (reveal === 'gate') {
       const gate = state.gate;
       if (gate === null || gate.closed === null) {
         return reject('invalid', `${declared.id} opens when its gate closes, not mid-step`);
@@ -170,6 +173,15 @@ export function release(
     ok: true,
     events: [{ type: 'released', stepId: step.id, artifactId: command.artifactId }],
   };
+}
+
+/** Mark a watcher's note in an assembly (ADR 0073 §3), whatever route wrote it. */
+export function watcherFlag(
+  state: SessionState,
+  owner: string,
+): { readonly watcher: true } | Record<string, never> {
+  const member = memberOf(state, owner);
+  return member !== undefined && isWatcher(state, member) ? { watcher: true } : {};
 }
 
 /** Mark a guest respondent's value as external (ADR 0047), whatever route wrote it. */
@@ -192,8 +204,8 @@ export function heldFlag(
   declared: ArtifactPlan,
   owner: string,
 ): { readonly held: true } | Record<string, never> {
-  if (declared.held !== true) return {};
-  if (declared.reveal === 'never') return { held: true };
+  if (!artifactHeldIn(state, declared)) return {};
+  if (artifactRevealIn(state, declared) === 'never') return { held: true };
   return releasedAt(state, stepId, declared.id, owner) ? {} : { held: true };
 }
 
@@ -239,6 +251,7 @@ export function spotlight(
     return reject('invalid', 'a spotlight names a client, consultants, or both');
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -258,7 +271,11 @@ export function spotlight(
     } else {
       const chosen = memberOf(state, command.client);
       if (!chosen) return reject('unknown-peer', `${command.client} is not in the room`);
-      if (chosen.agent) return reject('invalid', 'a client is a person, not an agent');
+      // Participation (ADR 0073 §2): a spotlight client is a deciding member (agent in an
+      // assembly, person otherwise), not a watcher or an agent in a people room.
+      if (!isAssemblyMember(state, chosen)) {
+        return reject('invalid', 'a client is a deciding member, not a watcher');
+      }
       if (isGuestMember(chosen)) return reject('invalid', 'a guest cannot be the client');
       if (command.client !== client) consultants = [];
       client = command.client;
@@ -285,7 +302,10 @@ export function spotlight(
     for (const peer of picked) {
       const member = memberOf(state, peer);
       if (!member) return reject('unknown-peer', `${peer} is not in the room`);
-      if (member.agent) return reject('invalid', 'a consultant is a person, not an agent');
+      // Participation (ADR 0073 §2): a consultant is a deciding member.
+      if (!isAssemblyMember(state, member)) {
+        return reject('invalid', 'a consultant is a deciding member, not a watcher');
+      }
       if (isGuestMember(member)) return reject('invalid', 'a guest cannot be a consultant');
     }
     consultants = [...picked];
@@ -301,7 +321,19 @@ export function spotlight(
     const stepIndex = state.current?.stepIndex ?? 0;
     events.push({
       type: 'groupingChanged',
-      groups: groupsForStep(step, state.roster, state.groups, stepIndex, null, undefined, record),
+      groups: groupsForStep(
+        step,
+        state.roster,
+        state.groups,
+        stepIndex,
+        null,
+        undefined,
+        record,
+        undefined,
+        undefined,
+        undefined,
+        state.assembly,
+      ),
     });
   }
   return { ok: true, events };
@@ -332,6 +364,7 @@ export function flagEntry(
     return reject('invalid', `the artifact ${declared.id} is not a list or a notes board`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }

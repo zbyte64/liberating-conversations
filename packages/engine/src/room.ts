@@ -23,10 +23,12 @@
  */
 import { commandSchema } from '@libcon/protocol';
 
+import { assemblyAdmissionIssue } from './assembly.js';
+
 import {
   COMMAND_CAPABILITY,
-  DEFAULT_AGENT_CAPABILITIES,
   DEFAULT_MEMBER_CAPABILITIES,
+  defaultCapabilitiesFor,
   fixedClock,
   HOST_CAPABILITIES,
   isCapability,
@@ -189,6 +191,14 @@ export class FlowHost {
     readonly roomHost?: string;
     /** True when the state host is an agent (an agent-run room): badges and exclusions apply. */
     readonly stateHostAgent?: boolean;
+    /** The state host's declared model when it is an assembly member (ADR 0073 §4). */
+    readonly stateHostModel?: string;
+    /** The state host's declared operator when it is an assembly member (ADR 0073 §4). */
+    readonly stateHostOperator?: string;
+    /** The room kind fixed at creation (ADR 0073 §1): `'agents'` is an agent assembly. */
+    readonly assembly?: 'agents';
+    /** Creation-time assembly options (ADR 0073 §4). */
+    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     /** Commands one peer may send; forwarded to the engine's host. */
     readonly rateLimit?: RateLimit;
     /** Host-runtime validation before the engine's own command check. */
@@ -203,6 +213,10 @@ export class FlowHost {
       sessionId: options.sessionId,
       stateHost: options.stateHost,
       ...(options.roomHost !== undefined ? { roomHost: options.roomHost } : {}),
+      ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
+      ...(options.assemblyOptions !== undefined
+        ? { assemblyOptions: { ...options.assemblyOptions } }
+        : {}),
       clock: options.clock ?? fixedClock(0),
       ...(options.rateLimit !== undefined ? { rateLimit: options.rateLimit } : {}),
       ...(options.checkCommand !== undefined ? { checkCommand: options.checkCommand } : {}),
@@ -220,6 +234,8 @@ export class FlowHost {
       capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
       agent: options.stateHostAgent ?? false,
       joinedAt: 0,
+      ...(options.stateHostModel !== undefined ? { model: options.stateHostModel } : {}),
+      ...(options.stateHostOperator !== undefined ? { operator: options.stateHostOperator } : {}),
     });
     // The host's own admission is an event like any other: it belongs in the log, so the
     // deputy that is elected later is owed it (ADR 0026). Appending it explicitly keeps the
@@ -332,6 +348,8 @@ export class FlowHost {
     readonly agent: boolean;
     readonly kind?: string;
     readonly seat?: string;
+    readonly model?: string;
+    readonly operator?: string;
   }): void {
     const joined = this.#host.admitMember({
       ...member,
@@ -376,6 +394,8 @@ export class FlowHost {
       readonly agent?: boolean;
       /** The seat hash (see `seatHash`) that later proves this seat on a rejoin. */
       readonly seat?: string;
+      readonly model?: string;
+      readonly operator?: string;
     } = {},
   ): void {
     // `undefined` means "the engine decides by knock kind"; an explicit list (even `[]`) is
@@ -408,16 +428,38 @@ export class FlowHost {
       return;
     }
     const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
+    // Assembly admission is the vouch (ADR 0073 §4): validate the declared model and the
+    // oneSeatPerModel rule even on the room's own direct admission path.
+    const admissionIssue = assemblyAdmissionIssue(this.#host.state, {
+      peer,
+      agent: options.agent ?? knock?.agent ?? false,
+      ...(options.model !== undefined
+        ? { model: options.model }
+        : knock?.model !== undefined
+          ? { model: knock.model }
+          : {}),
+    });
+    if (admissionIssue !== undefined) return;
     if (!knock) {
       // No knock on file (the room's own admission path, a browser that never knocked): the
       // member is admitted directly, numbered like any event so no seq is skipped. A direct
-      // admission has no knock to read the kind from, so it gets the member scopes.
+      // admission has no knock to read the kind from, so it takes the room's default scopes
+      // (in an assembly an agent member gets the member scopes and a person observes only).
+      const agent = options.agent ?? false;
       this.admitMember({
         peer,
         name,
-        capabilities: given ? [...given] : [...DEFAULT_MEMBER_CAPABILITIES],
-        agent: options.agent ?? false,
+        capabilities: given
+          ? [...given]
+          : [
+              ...(this.#host.state.assembly === 'agents'
+                ? defaultCapabilitiesFor('agents', agent)
+                : DEFAULT_MEMBER_CAPABILITIES),
+            ],
+        agent,
         ...(options.seat !== undefined ? { seat: options.seat } : {}),
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        ...(options.operator !== undefined ? { operator: options.operator } : {}),
       });
       return;
     }
@@ -430,9 +472,7 @@ export class FlowHost {
         ? [...given]
         : knock.requested.length > 0
           ? [...knock.requested]
-          : knock.agent === true
-            ? [...DEFAULT_AGENT_CAPABILITIES]
-            : [...DEFAULT_MEMBER_CAPABILITIES];
+          : [...defaultCapabilitiesFor(this.#host.state.assembly, knock.agent)];
     this.admitMember({
       peer,
       name: knock.name,
@@ -440,6 +480,8 @@ export class FlowHost {
       agent: knock.agent,
       ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
       ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+      ...(knock.model !== undefined ? { model: knock.model } : {}),
+      ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
     });
   }
 
@@ -555,6 +597,7 @@ export class FlowHost {
     this.#appendToLog(events, { repair: true });
     if (this.#commit !== null) void Promise.resolve(this.#commit(events)).catch(() => undefined);
     for (const member of this.#host.state.roster) {
+      // Safety boundary (ADR 0073 §2): lobby events stay off agents' wires, in any room kind.
       if (member.agent || isGuestMember(member) || member.peer === this.#self) continue;
       if (!isReachableMember(member)) continue;
       this.sendTo(member.peer, { type: 'flow-event', events });
@@ -572,7 +615,11 @@ export class FlowHost {
 
   /** What a non-guest member may read: raw for the host and standby, redacted otherwise. */
   #stateFor(peer: string, member: SessionMember): SessionState {
-    if (member.agent === true) return redactForAgent(this.#host.state, peer);
+    // Safety boundary (ADR 0073 §2): in a people room an agent gets the redacted snapshot;
+    // in an agent assembly the agents are the members and no `agents-excluded` step exists.
+    if (this.#host.state.assembly !== 'agents' && member.agent === true) {
+      return redactForAgent(this.#host.state, peer);
+    }
     if (!hasAnonymousScore(this.#host.state) || this.#rawFor(peer)) return this.#host.state;
     return redactStateForViewer(this.#host.state, peer);
   }
@@ -827,6 +874,8 @@ export class FlowHost {
         const kind = body['kind'];
         const name = body['name'];
         const seat = body['seat'];
+        const model = body['model'];
+        const operator = body['operator'];
         // A knock carrying a removed or suspended seat is dropped before it reaches the
         // lobby (ADR 0065 §2, §3).
         if (typeof seat === 'string' && seatBarredAt(this.#host.state, seat, this.#host.now())) {
@@ -861,7 +910,11 @@ export class FlowHost {
             this.admitMember({
               peer: from,
               name: invited.name,
-              capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+              capabilities: [
+                ...(this.#host.state.assembly === 'agents'
+                  ? defaultCapabilitiesFor('agents', false)
+                  : DEFAULT_MEMBER_CAPABILITIES),
+              ],
               agent: false,
               ...(typeof kind === 'string' ? { kind } : {}),
               seat,
@@ -876,6 +929,8 @@ export class FlowHost {
           agent: body['agent'] === true,
           ...(typeof kind === 'string' ? { kind } : {}),
           ...(typeof seat === 'string' ? { seat } : {}),
+          ...(typeof model === 'string' ? { model } : {}),
+          ...(typeof operator === 'string' ? { operator } : {}),
         });
         this.#publishToPeople([knocked]);
         return;
@@ -1045,6 +1100,10 @@ export class FlowPeer {
     readonly stateHost: string;
     readonly transport: FlowTransport;
     readonly initial?: SessionState;
+    /** The room kind fixed at creation for the placeholder state (ADR 0073 §1). */
+    readonly assembly?: 'agents';
+    /** Creation-time assembly options for the placeholder state (ADR 0073 §4). */
+    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     /** The opaque id of this peer's own socket (a participant). */
     readonly selfPeerId?: string;
     /**
@@ -1063,6 +1122,10 @@ export class FlowPeer {
         createSession({
           sessionId: options.sessionId,
           stateHost: options.stateHost,
+          ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
+          ...(options.assemblyOptions !== undefined
+            ? { assemblyOptions: { ...options.assemblyOptions } }
+            : {}),
         }),
     );
   }
@@ -1104,6 +1167,8 @@ export class FlowPeer {
     agent = false,
     name?: string,
     seat?: string,
+    model?: string,
+    operator?: string,
   ): void {
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-knock',
@@ -1112,6 +1177,8 @@ export class FlowPeer {
       ...(kind !== undefined ? { kind } : {}),
       ...(name !== undefined ? { name } : {}),
       ...(seat !== undefined ? { seat } : {}),
+      ...(model !== undefined ? { model } : {}),
+      ...(operator !== undefined ? { operator } : {}),
     });
   }
 

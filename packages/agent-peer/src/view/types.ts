@@ -52,6 +52,12 @@ export interface RosterView {
   readonly invited?: boolean;
   /** True for a guest respondent (ADR 0047): outside the room, never counted as a member. */
   readonly guest?: true;
+  /** True for a watcher in an agent assembly (ADR 0073 §3): a person who watches and never counts. */
+  readonly watcher?: true;
+  /** An assembly member's declared model id (ADR 0073 §4). */
+  readonly model?: string;
+  /** An assembly member's declared operator (ADR 0073 §4). */
+  readonly operator?: string;
 }
 
 /** One group of the current step, by name. */
@@ -238,6 +244,8 @@ export interface ArtifactView {
   readonly version?: number;
   /** The version the proposer confirmed (ADR 0049). */
   readonly confirmedVersion?: number;
+  /** The members whose agreement recorded a decision (ADR 0073 §6). */
+  readonly agreedBy?: readonly string[];
   /** Declaration flags for proposal cards (ADR 0049). */
   readonly versioned?: boolean;
   readonly reviewable?: boolean;
@@ -520,12 +528,25 @@ export interface FrameView {
   /** True when nothing differs from the previous run's frame ("Same as last time"). */
   readonly sameAsLastTime: boolean;
   readonly agreedBy: readonly string[];
+  /**
+   * Each roster member's last activity in an assembly (ADR 0073 §5): the time of their last
+   * command, never content; null before any. Watchers are listed apart.
+   */
+  readonly members: readonly {
+    readonly peer: string;
+    readonly name: string;
+    readonly agent: boolean;
+    readonly watcher: boolean;
+    readonly lastActiveAt: number | null;
+  }[];
 }
 
 /** What the page binds to. */
 export interface FlowView {
   /** True once the state host has started the structure. */
   readonly started: boolean;
+  /** The room kind fixed at creation (ADR 0073 §1): `'agents'` for an agent assembly, else null. */
+  readonly assembly: 'agents' | null;
   /** True once the whole string is over (the closing summary is up). */
   readonly stopped: boolean;
   /**
@@ -627,6 +648,8 @@ export interface FlowView {
   readonly promptAnswers: readonly {
     readonly target: string;
     readonly counts: Readonly<Record<PromptAnswer, number>>;
+    /** Assembly watchers' advisory counts (ADR 0073 §3); absent otherwise. */
+    readonly watcherCounts?: Readonly<Record<PromptAnswer, number>>;
     readonly mine: PromptAnswer | null;
   }[];
   /** The dots this person has cast in the running step, as (target owner, artifact, card). */

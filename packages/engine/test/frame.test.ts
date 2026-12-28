@@ -23,7 +23,14 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame, FIFTEEN_PERCENT_SOLUTIONS, lookup, ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
+import {
+  agreeFrame,
+  FIFTEEN_PERCENT_SOLUTIONS,
+  lookup,
+  ONE_TWO_FOUR_ALL,
+  oneStep,
+  startOf,
+} from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 
@@ -53,18 +60,24 @@ function ledgerWith(text: string): Ledger {
   };
 }
 
-function room(options: {
-  readonly ledger?: Ledger;
-  readonly agent?: boolean;
-  readonly relay?: boolean;
-} = {}): SessionHost {
+function room(
+  options: {
+    readonly ledger?: Ledger;
+    readonly agent?: boolean;
+    readonly relay?: boolean;
+  } = {},
+): SessionHost {
   const host = new SessionHost({
     sessionId: 'frame-room',
     stateHost: 'host',
     clock: fixedClock(10_000),
     rateLimit: { burst: 1000, perSecond: 1000 },
   });
-  const member = (peer: string, name: string, extra: Partial<SessionMember> = {}): SessionMember => ({
+  const member = (
+    peer: string,
+    name: string,
+    extra: Partial<SessionMember> = {},
+  ): SessionMember => ({
     peer,
     name,
     capabilities: HOST_SCOPES,
@@ -86,10 +99,7 @@ function room(options: {
     const admitted = host.run('host', {
       type: 'admit',
       peer: 'claude',
-      capabilities: [
-        ...DEFAULT_MEMBER_CAPABILITIES,
-        ...(options.relay === true ? ['relay'] : []),
-      ],
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES, ...(options.relay === true ? ['relay'] : [])],
     });
     if (!admitted.accepted) throw new Error(`claude: ${admitted.reason}`);
   }
@@ -101,14 +111,18 @@ function room(options: {
   return host;
 }
 
-function stringOf(options: { readonly cadence?: boolean; readonly plan?: StructurePlan } = {}): LsStringPlan {
+function stringOf(
+  options: { readonly cadence?: boolean; readonly plan?: StructurePlan } = {},
+): LsStringPlan {
   const plan = options.plan ?? (lookup(ONE_TWO_FOUR_ALL) as StructurePlan);
   return {
     id: 'frame-string',
     title: 'Frame fixture',
     summary: plan.summary,
     invitation: plan.invitation,
-    ...(options.cadence === true ? { cadence: { every: 'week' as const, start: 'hand' as const } } : {}),
+    ...(options.cadence === true
+      ? { cadence: { every: 'week' as const, start: 'hand' as const } }
+      : {}),
     steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
     structures: [plan],
   };
@@ -204,9 +218,9 @@ describe('the frame step at session start (ADR 0058)', () => {
   it('relays a member’s own answer, records relayedBy, and refuses an agent target or missing relay', () => {
     const host = room({ relay: true });
     // Relay needs the relay capability: Ada does not hold it.
-    expect(
-      refusal(host, 'ada', { type: 'answerFrame', option: 'agree', relayFor: 'host' }),
-    ).toBe('missing-capability');
+    expect(refusal(host, 'ada', { type: 'answerFrame', option: 'agree', relayFor: 'host' })).toBe(
+      'missing-capability',
+    );
     // An agent can relay a person's own answer from their channel…
     const relayed = host.run('claude', {
       type: 'answerFrame',
@@ -310,7 +324,11 @@ describe('the frame step at session start (ADR 0058)', () => {
     expect(lazyConsentRuleOf(host.state)?.text).toBe(LEDGER_RULE);
 
     // Dropping (narrowing) applies immediately on any member's request, without consent.
-    const dropped = host.run('ada', { type: 'proposeProcessChange', kind: 'frame-rule', rule: null });
+    const dropped = host.run('ada', {
+      type: 'proposeProcessChange',
+      kind: 'frame-rule',
+      rule: null,
+    });
     expect(dropped.accepted).toBe(true);
     expect(host.state.frame?.lazyConsent).toBeUndefined();
     expect(lazyConsentRuleOf(host.state)).toBeUndefined();

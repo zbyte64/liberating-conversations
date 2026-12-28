@@ -47,6 +47,7 @@ export interface MemoryEnvironmentOptions {
   readonly hostedHere?: boolean;
   readonly inviteUrl?: string;
   readonly signalingUrl?: string;
+  readonly assembly?: 'agents' | null;
 }
 
 /** The in-memory room environment (the gallery and unit tests): no browser, no network. */
@@ -72,9 +73,12 @@ export function memoryRoomEnvironment(options: MemoryEnvironmentOptions): RoomEn
     guestSecret: options.guestSecret ?? null,
     createdHere: options.createdHere ?? false,
     hostedHere: options.hostedHere ?? false,
+    assembly: options.assembly ?? null,
     inviteUrl:
       options.inviteUrl ??
-      (secure && roomKey !== null ? buildInviteUrl(origin, roomId, roomKey) : ''),
+      (secure && roomKey !== null
+        ? buildInviteUrl(origin, roomId, roomKey, options.assembly ?? null)
+        : ''),
     signalingUrl: options.signalingUrl ?? toRoomWebSocketUrl(origin, roomId),
     stripSecrets(): void {
       // Nothing in the address bar in a preview.

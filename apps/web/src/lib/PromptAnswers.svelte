@@ -20,6 +20,14 @@
 
   const answers = getRoomActions();
   const tally = $derived(answers?.tally(target));
+  const watching = $derived.by(() => {
+    const counts = tally?.watcherCounts;
+    if (counts === undefined) return '';
+    const parts = PROMPT_ANSWERS.flatMap((answer) =>
+      (counts[answer] ?? 0) > 0 ? [`${counts[answer]} ${answer}`] : [],
+    );
+    return parts.length > 0 ? `Watching: ${parts.join(' · ')}` : '';
+  });
 </script>
 
 {#if answers && tally}
@@ -51,5 +59,8 @@
         <span class="prompt-answer-count" aria-hidden="true">{count}</span>
       </button>
     {/each}
+    {#if watching !== ''}
+      <p class="prompt-watchers" data-testid="prompt-watchers">{watching}</p>
+    {/if}
   </div>
 {/if}

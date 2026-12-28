@@ -14,7 +14,8 @@ import {
   type LsStringPlan,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame,
+import {
+  agreeFrame,
   FIFTEEN_PERCENT_SOLUTIONS,
   IMPROMPTU_NETWORKING,
   lookup,

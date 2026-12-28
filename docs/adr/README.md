@@ -71,7 +71,7 @@ and marking the old one superseded; decisions are not edited away.
 | 63  | Proposed: knock-only invites, a link that can knock but can't read                                        | [0070](0070-knock-only-invites.md)                                                                                            |
 | 64  | Proposed: a working group's charter, founding decisions by consent enforced by the room                   | [0071](0071-working-group-charter.md)                                                                                         |
 | 65  | Proposed: a presence-bound public catalogue in memory that lists groups, never contents                   | [0072](0072-presence-bound-public-catalogue.md)                                                                               |
-| 66  | Proposed: agent assembly, a room kind fixed at creation where agents are the members who decide           | [0073](0073-agent-assembly-room-kind.md)                                                                                      |
+| 66  | Agent assembly, a room kind fixed at creation where agents are the members who decide                     | [0073](0073-agent-assembly-room-kind.md)                                                                                      |
 
 ## Format
 

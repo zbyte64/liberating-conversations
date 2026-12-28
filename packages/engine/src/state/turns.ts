@@ -95,7 +95,7 @@ export function dropTurnSeat(state: Draft, peer: string, at: number): void {
 export function syncTurnRoster(state: Draft, at: number): void {
   const turn = state.turn ?? null;
   if (turn === null) return;
-  const present = new Set(speakersOf(state.roster));
+  const present = new Set(speakersOf(state.roster, state.assembly));
   const currentPeer = turn.order[turn.index];
   // Dedupe by keeping the first occurrence: a rekey can briefly leave two ids for one person.
   const seen = new Set<string>();
@@ -105,7 +105,7 @@ export function syncTurnRoster(state: Draft, at: number): void {
     seen.add(peer);
     order.push(peer);
   }
-  for (const peer of speakersOf(state.roster)) {
+  for (const peer of speakersOf(state.roster, state.assembly)) {
     if (seen.has(peer)) continue;
     seen.add(peer);
     order.push(peer);

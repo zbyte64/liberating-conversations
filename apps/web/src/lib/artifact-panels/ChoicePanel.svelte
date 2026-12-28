@@ -175,7 +175,9 @@
               {#if choice.consent && card.outcome !== undefined}
                 <p class="choice-outcome" data-testid="consent-outcome">
                   {card.outcome === 'agreed'
-                    ? 'Agreed'
+                    ? card.agreedLabel !== undefined
+                      ? card.agreedLabel.charAt(0).toUpperCase() + card.agreedLabel.slice(1)
+                      : 'Agreed'
                     : card.outcome === 'objected'
                       ? 'Objected'
                       : card.outcome === 'unanswered'

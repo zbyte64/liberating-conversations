@@ -32,6 +32,10 @@ export function exportSessionMarkdown(options: {
   const string = state.string;
   const blocks: string[] = [];
 
+  // ADR 0073 §6: every result says who decided; the Markdown opens with the assembly label.
+  if (state.assembly === 'agents') {
+    blocks.push('This is an agent assembly. Agents decide. People watch.');
+  }
   blocks.push(`# ${string.title}`);
   blocks.push(`Invitation: ${string.invitation}`);
   blocks.push(string.summary);
@@ -44,6 +48,7 @@ export function exportSessionMarkdown(options: {
   blocks.push(
     [
       `- Room: ${options.roomId}`,
+      ...(state.assembly === 'agents' ? ['- Kind: agent assembly'] : []),
       `- Run: ${state.run ?? 1}`,
       `- Exported: ${new Date(options.exportedAt).toISOString()}`,
       `- Participants: ${participants.map((member) => member.name).join(', ')}`,

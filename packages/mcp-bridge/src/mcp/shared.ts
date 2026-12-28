@@ -89,6 +89,14 @@ export function createMcpContext(peer: BridgePeer, server: McpServer): McpContex
    * the redacted view (ADR 0028), never the unredacted state.
    */
   function servedState(): SessionState {
+    // Safety boundary (ADR 0073 §2): in a people room an agent gets the redacted state; in
+    // an agent assembly the agents are the members and no `agents-excluded` step exists.
+    if (
+      peer.state.assembly === 'agents' &&
+      peer.state.roster.some((member) => member.peer === peer.peerId)
+    ) {
+      return peer.state;
+    }
     return redactForAgent(peer.state, peer.peerId);
   }
 

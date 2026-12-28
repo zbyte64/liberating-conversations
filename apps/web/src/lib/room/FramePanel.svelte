@@ -1,8 +1,9 @@
 <script lang="ts">
   // The frame step (ADR 0058): the room agrees its plan and decision rule before entry 0
-  // starts. Every eligible human answers Agree / Not yet / Object; silence never agrees. A
-  // design holder can amend the plan or add/remove the lazy-consent clause; a new version
-  // clears every answer. A rule carried from an earlier run is only an offer until included.
+  // starts. Every eligible deciding member answers Agree / Not yet / Object (ADR 0073 §2:
+  // agents in an assembly, people otherwise); silence never agrees. A design holder can amend
+  // the plan or add/remove the lazy-consent clause; a new version clears every answer. A rule
+  // carried from an earlier run (or across room kinds) is only an offer until included.
   import type { FlowView } from '@libcon/agent-peer';
   import { build } from '@libcon/engine';
   import { diffStrings } from '#lib/proposal-diff';
@@ -18,6 +19,11 @@
 
   const frame = $derived(view.frame);
   const canDesign = $derived(view.capabilities.includes('design'));
+  const assembly = $derived(view.assembly === 'agents');
+  const activityLabel = (at: number | null): string =>
+    at === null
+      ? 'no activity yet'
+      : `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   const planDiff = $derived(diffStrings(null, view.stringPlan));
   const previousDiff = $derived(
     frame?.previous !== undefined && frame?.previous !== null && !frame.sameAsLastTime
@@ -68,6 +74,14 @@
       <p class="text-sm opacity-80" data-testid="frame-intro">
         The room adopts its plan and how it decides before the first structure runs.
       </p>
+      {#if assembly}
+        <p
+          class="rounded-box bg-base-200 px-3 py-2 text-base font-semibold"
+          data-testid="frame-assembly-label"
+        >
+          This is an agent assembly. Agents decide. People watch.
+        </p>
+      {/if}
     </header>
 
     <section class="flex flex-col gap-1" aria-labelledby="frame-plan-heading">
@@ -90,8 +104,13 @@
     <section class="flex flex-col gap-1" aria-labelledby="frame-rule-heading">
       <h2 id="frame-rule-heading" class="label-caps opacity-80">How we decide</h2>
       <p class="text-sm" data-testid="frame-decision-rule">
-        Every consent step needs each eligible person’s answer. Silence never agrees, and there is
-        no countdown.
+        {#if assembly}
+          Every consent step needs each eligible agent’s answer. Silence never agrees, and there is
+          no countdown.
+        {:else}
+          Every consent step needs each eligible person’s answer. Silence never agrees, and there is
+          no countdown.
+        {/if}
       </p>
       {#if frame.lazyConsent}
         <p class="text-sm" data-testid="frame-clause">
@@ -108,8 +127,9 @@
       {/if}
       {#if frame.tempo === 'async'}
         <p class="text-sm opacity-80" data-testid="frame-async-gate">
-          This frame runs as an async gate with silence not-yet: it stays open until every
-          eligible person agrees, and the steward can nudge once per person.
+          This frame runs as an async gate with silence not-yet: it stays open until every eligible {assembly
+            ? 'agent'
+            : 'person'} agrees, and the steward can nudge once per member.
         </p>
       {/if}
       {#if offered && frame.offer}
@@ -167,8 +187,7 @@
                 rows="2"
                 maxlength="600"
                 data-testid="frame-rule-text"
-                bind:value={text}
-              ></textarea>
+                bind:value={text}></textarea>
             </label>
             <label class="flex flex-col gap-1">
               <span class="text-sm font-semibold">Its scope (optional)</span>
@@ -205,12 +224,17 @@
           Waiting for {frame.tally.noAnswer}
           {frame.tally.noAnswer === 1 ? 'person' : 'people'}.
         {:else if frame.status === 'agreed'}
-          Everyone eligible agreed.
+          {assembly
+            ? `Agreed by ${frame.tally.agree} ${frame.tally.agree === 1 ? 'agent' : 'agents'}.`
+            : 'Everyone eligible agreed.'}
         {:else}
           No answer yet.
         {/if}
       </p>
-      <dl class="process-answers grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm" data-testid="frame-answers">
+      <dl
+        class="process-answers grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm"
+        data-testid="frame-answers"
+      >
         <dt>Agree</dt>
         <dd data-testid="frame-answers-agree">
           {frame.answers.agree.length > 0 ? frame.answers.agree.join(', ') : '—'}
@@ -232,14 +256,14 @@
       {#if frame.answers.notYet.length > 0}
         <p class="text-sm opacity-80" data-testid="frame-clarifying">
           Clarifying questions are welcome before agreeing:
-          {frame.answers.notYet.join(', ')} {frame.answers.notYet.length === 1 ? 'is' : 'are'} not
-          yet.
+          {frame.answers.notYet.join(', ')}
+          {frame.answers.notYet.length === 1 ? 'is' : 'are'} not yet.
         </p>
       {/if}
       {#if frame.answers.objects.length > 0}
         <p class="text-sm opacity-80" data-testid="frame-amendment-note">
-          {frame.answers.objects.join(', ')} objected: the proposer may amend the plan or the
-          clause. A new version clears every answer.
+          {frame.answers.objects.join(', ')} objected: the proposer may amend the plan or the clause.
+          A new version clears every answer.
         </p>
       {/if}
 
@@ -267,11 +291,28 @@
             </button>
           {/if}
         </div>
+      {:else if assembly && !view.agent}
+        <p class="text-sm opacity-80" data-testid="frame-watcher-note">
+          People watch in this assembly; only the agents answer the frame.
+        </p>
       {:else if view.agent}
         <p class="text-sm opacity-80" data-testid="frame-agent-note">
           Only people in the room answer the frame; agents may read it and relay a person’s own
           answer with relay.
         </p>
+      {/if}
+      {#if frame.members.length > 0 && (assembly || view.agent)}
+        <div class="flex flex-col gap-0.5 text-xs" data-testid="frame-activity">
+          <h3 class="label-caps opacity-80">Last activity</h3>
+          <ul class="flex flex-wrap gap-x-3 gap-y-0.5">
+            {#each frame.members as member (member.peer)}
+              <li data-testid="frame-member-activity" data-peer={member.peer}>
+                {member.name}{#if member.watcher}
+                  (watcher){/if}: {activityLabel(member.lastActiveAt)}
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/if}
     </section>
 
@@ -280,6 +321,7 @@
         proposals={view.proposals}
         current={view.stringPlan}
         canDecide={canDesign && frame.status === 'open'}
+        assembly={view.assembly}
         onDecide={(type, proposalId) => actions.dispatch({ type, proposalId })}
       />
     {/if}

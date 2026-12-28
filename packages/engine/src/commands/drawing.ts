@@ -13,6 +13,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
+import { isAssemblyMember } from '../assembly.js';
 import { isGuestMember, memberOf } from '../state/index.js';
 
 /** Number of distinct drawing artifacts the current structure declares (the ink share's divisor). */
@@ -47,6 +48,7 @@ function drawingWrite(
     };
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return {
       ok: false,
@@ -81,7 +83,10 @@ export function draw(
   const held = decodeMarks(text) ?? [];
   if (capacityRefusal(held, mark) !== null) return reject('invalid', 'the page is full');
   const value = text === '' ? command.mark : `${text};${command.mark}`;
-  const humans = state.roster.filter((member) => !member.agent && !isGuestMember(member)).length;
+  // Participation (ADR 0073 §2): the ink budget counts the room's deciding members.
+  const humans = state.roster.filter(
+    (member) => isAssemblyMember(state, member) && !isGuestMember(member),
+  ).length;
   if (value.length > inkAllowance(humans, drawingCount(state))) {
     return reject('invalid', 'out of ink');
   }

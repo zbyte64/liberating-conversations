@@ -18,7 +18,13 @@ import {
   type SequencedEvent,
   type SessionMember,
 } from '../src/index.js';
-import { agreeFrame, HELD_CARRY_FIXTURE, HELD_FIXTURE, HELD_OPEN_CARRY_FIXTURE, startOf } from './fixtures.js';
+import {
+  agreeFrame,
+  HELD_CARRY_FIXTURE,
+  HELD_FIXTURE,
+  HELD_OPEN_CARRY_FIXTURE,
+  startOf,
+} from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',

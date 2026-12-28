@@ -7,13 +7,16 @@
  * group-only card never leaks through a tally or a spread before it is visible.
  */
 import {
+  agreementPhrase,
   ANONYMOUS_SURVEY_MIN_RESPONSES,
+  artifactHeldIn,
   BOARD_STEP_ID,
   boardNotesOf,
   cellsOf,
   choicesOf,
   closedSeatsOf,
   consentStateOf,
+  isAssemblyMember,
   isGuestMember,
   lazyConsentRuleOf,
   parseChoiceValue,
@@ -140,6 +143,8 @@ export interface ChoiceCardView {
   }[];
   /** Consent only: the proposer confirmed this version. */
   readonly confirmed?: boolean;
+  /** Consent only, in an assembly: the agreed phrase ("agreed by 3 agents", ADR 0073 §6). */
+  readonly agreedLabel?: string;
 }
 
 /** One `choice` artifact of the current step, as surfaces need it. */
@@ -297,8 +302,12 @@ export function isBallotPlan(artifact: Pick<ArtifactPlan, 'kind' | 'scope'>): bo
 /** The reveal timing a held artifact resolves to when the plan leaves it implicit. */
 export function resolvedRevealOf(
   artifact: Pick<ArtifactPlan, 'kind' | 'scope' | 'reveal'>,
+  assembly?: 'agents',
 ): 'release' | 'step-end' | 'gate' | 'never' {
-  return artifact.reveal ?? (isBallotPlan(artifact) ? 'step-end' : 'release');
+  if (artifact.reveal !== undefined) return artifact.reveal;
+  // ADR 0073 §5: an assembly's choice steps default to held answers revealed at the gate.
+  if (assembly === 'agents' && artifact.kind === 'choice') return 'gate';
+  return isBallotPlan(artifact) ? 'step-end' : 'release';
 }
 
 /** When a sealed ballot opens, as people are told: a `'gate'` reveal in a sync step is step end. */
@@ -340,9 +349,13 @@ function isMine(ctx: PrimitiveContext, value: Artifact, groupScoped: boolean): b
 }
 
 /** Whether a held artifact has been released for this view. */
-function revealedOf(artifact: ArtifactPlan, values: readonly Artifact[]): boolean {
-  if (artifact.held !== true) return true;
-  if (artifact.reveal === 'never') return false;
+function revealedOf(
+  ctx: PrimitiveContext,
+  artifact: ArtifactPlan,
+  values: readonly Artifact[],
+): boolean {
+  if (!artifactHeldIn(ctx.state, artifact)) return true;
+  if (resolvedRevealOf(artifact, ctx.state.assembly) === 'never') return false;
   // A release flips every held copy of the artifact; any unheld copy means the gate is open.
   return values.some((value) => value.held !== true);
 }
@@ -369,7 +382,7 @@ export function placementViews(ctx: PrimitiveContext): PlacementView[] {
         artifactId: artifact.id,
         of: artifact.of ?? '',
         axes: [...axes],
-        revealed: revealedOf(artifact, values),
+        revealed: revealedOf(ctx, artifact, values),
         mine,
         cards: cards.map((card) => {
           const noteId = card.noteId as string;
@@ -449,7 +462,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
       }));
       const values = stepValues(ctx, artifact.id);
       const visibleValues = values.filter(ctx.visible);
-      const revealed = revealedOf(artifact, values);
+      const revealed = revealedOf(ctx, artifact, values);
       const consent = artifact.consent === true;
       const structure = ctx.structure;
       const consentState =
@@ -518,6 +531,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         let lazyConsent: readonly string[] | undefined;
         let superseded: ChoiceCardView['superseded'];
         let confirmed: boolean | undefined;
+        let agreedLabel: string | undefined;
         if (consent) {
           const base =
             cardState === undefined
@@ -551,6 +565,11 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
               }));
               confirmed = cardState.confirmed;
             }
+            if (outcome === 'agreed' && ctx.state.assembly === 'agents') {
+              const agreeCount = tallies.find((tally) => tally.option === 'agree')?.count ?? 0;
+              const lazyCount = lazyConsent?.length ?? 0;
+              agreedLabel = agreementPhrase(ctx.state, agreeCount + lazyCount);
+            }
           }
         }
         return {
@@ -566,6 +585,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
           ...(lazyConsent !== undefined ? { lazyConsent } : {}),
           ...(superseded !== undefined ? { superseded } : {}),
           ...(confirmed !== undefined ? { confirmed } : {}),
+          ...(agreedLabel !== undefined ? { agreedLabel } : {}),
         };
       });
       const rule = consent ? lazyConsentRuleOf(ctx.state) : undefined;
@@ -655,7 +675,7 @@ export function scoreViews(ctx: PrimitiveContext): ScoreView[] {
     const declared = { ...artifact, scale };
     const values = stepValues(ctx, artifact.id);
     const visibleValues = values.filter(ctx.visible);
-    const revealed = revealedOf(artifact, values);
+    const revealed = revealedOf(ctx, artifact, values);
     const summary = summarizeScores(declared, visibleValues);
     const ownValue = visibleValues.find((value) => isMine(ctx, value, artifact.scope === 'group'));
     const parsedOwn = ownValue === undefined ? null : parseScoreText(ownValue.text);
@@ -837,14 +857,15 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
   const ownMember = ctx.state.roster.find((member) => member.peer === ctx.ownPeerId);
   const canFacilitate = ownMember?.capabilities.includes('facilitate') ?? false;
   const roleHolders = roleHoldersOf(ctx.state, ctx.step);
+  // Participation (ADR 0073 §2): person cells pick and list the deciding members.
   const people = ctx.state.roster
-    .filter((member) => !member.agent && !isGuestMember(member))
+    .filter((member) => isAssemblyMember(ctx.state, member) && !isGuestMember(member))
     .map((member) => ({ id: member.peer, name: member.name }));
   return ctx.step.artifacts.flatMap((artifact) => {
     const grid = artifact.grid;
     if (artifact.kind !== 'grid' || grid === undefined) return [];
     const values = stepValues(ctx, artifact.id);
-    const revealed = revealedOf(artifact, values);
+    const revealed = revealedOf(ctx, artifact, values);
     const visibleValues = values.filter(
       (value) => ctx.visible(value) && (revealed || value.owner === ctx.ownPeerId),
     );
@@ -853,6 +874,7 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
       !(artifact.writer === 'facilitator' && !canFacilitate) &&
       !(artifact.writer === 'role' && !roleHolders.includes(ctx.ownPeerId)) &&
       !(artifact.hiddenFrom === 'role' && roleHolders.includes(ctx.ownPeerId)) &&
+      // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the bounded agent flag.
       !(ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) === 'agents-excluded');
     const rowWritable = (rowOwner: string | undefined): boolean => {
       if (!baseWritable) return false;
@@ -863,10 +885,12 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
     };
     const rows: GridRowView[] = [];
     if (grid.rows.kind === 'people') {
-      for (const member of [...ctx.state.roster].sort(
-        (first, second) =>
-          first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
-      )) {
+      for (const member of [...ctx.state.roster]
+        .filter((candidate) => isAssemblyMember(ctx.state, candidate) && !isGuestMember(candidate))
+        .sort(
+          (first, second) =>
+            first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
+        )) {
         rows.push({
           id: member.peer,
           label: member.name,
@@ -954,7 +978,7 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
       cells[row] = Object.fromEntries(byColumn);
     }
     const held = artifact.held === true;
-    const reveal = held ? resolvedRevealOf(artifact) : undefined;
+    const reveal = held ? resolvedRevealOf(artifact, ctx.state.assembly) : undefined;
     const showCast =
       held && !revealed && !(ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) !== 'all');
     const cast = showCast
@@ -1025,11 +1049,13 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
   return ctx.step.artifacts
     .filter(
       (artifact) =>
-        artifact.held === true && isBallotPlan(artifact) && resolvedRevealOf(artifact) !== 'never',
+        artifactHeldIn(ctx.state, artifact) &&
+        isBallotPlan(artifact) &&
+        resolvedRevealOf(artifact, ctx.state.assembly) !== 'never',
     )
     .flatMap((artifact) => {
       const values = stepValues(ctx, artifact.id);
-      if (revealedOf(artifact, values)) return [];
+      if (revealedOf(ctx, artifact, values)) return [];
       // An agent excluded from the step's content must not learn who submitted something,
       // so only a room-shared ballot gives an agent the cast count at all.
       if (ctx.agent && ctx.visibilityOf(ctx.step.id, artifact.id) !== 'all') return [];
@@ -1049,7 +1075,7 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
           artifactId: artifact.id,
           kind: artifact.kind,
           cast: owners.size + aggregateRespondents,
-          reveal: sealedRevealOf(ctx.step, resolvedRevealOf(artifact)),
+          reveal: sealedRevealOf(ctx.step, resolvedRevealOf(artifact, ctx.state.assembly)),
         },
       ];
     });
@@ -1063,7 +1089,7 @@ export function sealedViews(ctx: PrimitiveContext): SealedView[] {
 export function heldCountsOf(ctx: PrimitiveContext): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const artifact of ctx.step.artifacts) {
-    if (artifact.held !== true) continue;
+    if (!artifactHeldIn(ctx.state, artifact)) continue;
     let count = 0;
     for (const value of stepValues(ctx, artifact.id)) {
       if (value.held !== true || !hasSubmission(artifact.kind, value)) continue;

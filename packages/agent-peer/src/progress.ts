@@ -6,7 +6,7 @@
  * room-wide), and nothing a value holds leaves this projection: no text, ids, options or
  * tallies.
  */
-import { currentStep, isGuestMember, type SessionState } from '@libcon/engine';
+import { currentStep, isAssemblyMember, isGuestMember, type SessionState } from '@libcon/engine';
 
 import type { FlowView, GateView } from './view/types.js';
 
@@ -117,7 +117,10 @@ export function progressOf(
         );
   const gateState =
     step !== undefined && state.gate !== null && state.gate.stepId === step.id ? state.gate : null;
-  const humans = state.roster.filter((member) => !member.agent && !isGuestMember(member));
+  // Participation (ADR 0073 §2): progress counts the room's deciding members.
+  const humans = state.roster.filter(
+    (member) => isAssemblyMember(state, member) && !isGuestMember(member),
+  );
   const listed =
     viewerNode === undefined
       ? humans

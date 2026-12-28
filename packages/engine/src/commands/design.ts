@@ -20,6 +20,8 @@ import type {
   SessionState,
   StringProposal,
 } from '../model.js';
+import { isAssemblyMember, isWatcher } from '../assembly.js';
+import { assemblyStringIssue } from '../assembly.js';
 import { memberOf } from '../state/index.js';
 
 /**
@@ -51,6 +53,8 @@ export function proposeString(
     (entry) => !command.string.structures.some((structure) => structure.id === entry.structureId),
   );
   if (missing) return reject('unknown-structure', `no structure ${missing.structureId}`);
+  const assemblyIssue = assemblyStringIssue(state, command.string);
+  if (assemblyIssue !== undefined) return reject('assembly-excluded-step', assemblyIssue);
   return {
     ok: true,
     events: [
@@ -77,8 +81,9 @@ export function acceptProposal(
   if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
   if (proposal.kind === 'agenda-expansion') {
     const sender = memberOf(state, from);
-    if (sender?.agent === true) {
-      return reject('invalid', 'agents do not consent to an expansion proposal');
+    // Participation (ADR 0073 §2): expansion consent follows the predicate.
+    if (sender === undefined || !isAssemblyMember(state, sender)) {
+      return reject('invalid', 'only a deciding member consents to an expansion proposal');
     }
     if (state.current !== null || state.summary === null || state.stringIndex === null) {
       return reject('invalid', 'an expansion proposal is accepted on its summary screen');
@@ -130,6 +135,8 @@ export function acceptProposal(
   }
   const closed = designClosed(state);
   if (closed) return closed;
+  const assemblyIssue = assemblyStringIssue(state, proposal.string);
+  if (assemblyIssue !== undefined) return reject('assembly-excluded-step', assemblyIssue);
   const events: Event[] = [
     { type: 'proposalAccepted', proposalId: proposal.id, string: proposal.string },
   ];
@@ -155,7 +162,19 @@ function reopenExpansionSourceEvents(
   const structure = structureOfPlan(state, entry.structureId);
   const step = structure?.steps[0];
   if (structure === undefined || step === undefined) return [];
-  const groups = groupsForStep(step, state.roster, [], 0);
+  const groups = groupsForStep(
+    step,
+    state.roster,
+    [],
+    0,
+    null,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    state.assembly,
+  );
   const topicsId = structure.expands?.topics;
   const artifacts =
     topicsId === undefined
@@ -196,8 +215,9 @@ export function rejectProposal(
   if (!proposal) return reject('unknown-proposal', `no proposal ${command.proposalId}`);
   if (proposal.kind === 'agenda-expansion') {
     const sender = memberOf(state, from);
-    if (sender?.agent === true) {
-      return reject('invalid', 'agents do not object to an expansion proposal');
+    // Participation (ADR 0073 §2): objecting to an expansion follows the predicate.
+    if (sender === undefined || !isAssemblyMember(state, sender)) {
+      return reject('invalid', 'only a deciding member objects to an expansion proposal');
     }
     if (
       state.current !== null ||
@@ -248,11 +268,32 @@ function promptTargetExists(state: SessionState, target: PromptTarget): boolean 
 }
 
 function promptCountsOf(
+  state: SessionState,
   answers: Readonly<Record<string, PromptAnswer>>,
-): Record<PromptAnswer, number> {
+): {
+  readonly counts: Record<PromptAnswer, number>;
+  readonly watcherCounts?: Record<PromptAnswer, number>;
+} {
   const counts: Record<PromptAnswer, number> = { agree: 0, unsure: 0, disagree: 0, heart: 0 };
-  for (const answer of Object.values(answers)) counts[answer] += 1;
-  return counts;
+  if (state.assembly !== 'agents') {
+    for (const answer of Object.values(answers)) counts[answer] += 1;
+    return { counts };
+  }
+  // ADR 0073 §3: in an assembly the watchers' answers are advisory and never feed the room's
+  // tally. The deciding members (agents) count in `counts`; people count in `watcherCounts`.
+  const watcherCounts: Record<PromptAnswer, number> = {
+    agree: 0,
+    unsure: 0,
+    disagree: 0,
+    heart: 0,
+  };
+  for (const [peer, answer] of Object.entries(answers)) {
+    const member = memberOf(state, peer);
+    if (member !== undefined && !isWatcher(state, member)) counts[answer] += 1;
+    else watcherCounts[answer] += 1;
+  }
+  const watchers = Object.values(watcherCounts).reduce((sum, count) => sum + count, 0);
+  return { counts, ...(watchers > 0 ? { watcherCounts } : {}) };
 }
 
 /**
@@ -291,6 +332,7 @@ export function answerPrompt(
   const closed = gateClosedRefusal(state, step.id, from);
   if (closed) return closed;
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -315,7 +357,7 @@ export function answerPrompt(
   const answers: Record<string, PromptAnswer> = { ...(existing?.answers ?? {}) };
   if (command.answer === null) delete answers[from];
   else answers[from] = command.answer;
-  const counts = promptCountsOf(answers);
+  const { counts, watcherCounts } = promptCountsOf(state, answers);
   const event: Extract<Event, { type: 'promptAnswered' }> = {
     type: 'promptAnswered',
     entry,
@@ -326,6 +368,7 @@ export function answerPrompt(
     peer: from,
     answer: command.answer,
     counts,
+    ...(watcherCounts !== undefined ? { watcherCounts } : {}),
     at: context.now,
   };
   return { ok: true, events: [event] };
@@ -344,11 +387,12 @@ export function answerExpansion(
     return reject('invalid', 'only an expansion proposal takes expansion answers');
   }
   const sender = memberOf(state, from);
-  if (sender === undefined || sender.agent === true) {
-    return reject('invalid', 'agents do not answer an expansion proposal');
+  // Participation (ADR 0073 §2): expansion answers follow the predicate.
+  if (sender === undefined || !isAssemblyMember(state, sender)) {
+    return reject('invalid', 'only a deciding member can answer an expansion proposal');
   }
   if (!consentEligiblePeers(state).includes(from)) {
-    return reject('invalid', 'only an eligible human member can answer the expansion proposal');
+    return reject('invalid', 'only an eligible member can answer the expansion proposal');
   }
   if (
     command.option !== null &&

@@ -110,9 +110,16 @@ export function verdictCardModel(options: {
   readonly stepId?: string;
   /** Agenda defaults for a topic card's effective outcome/time-box meta. */
   readonly topicDefaults?: FlowView['topicDefaults'];
+  /** The room kind (ADR 0073 §6): an assembly's agreed phrase names the agents. */
+  readonly assembly?: 'agents' | null;
 }): VerdictCardModel {
   const { card, revealed, reveal, roster, artifacts, proposalArtifactId } = options;
-  const verdict = verdictOf(card, revealed, reveal);
+  const verdict = verdictOf(
+    card,
+    revealed,
+    reveal,
+    options.assembly === 'agents' ? 'agent' : 'person',
+  );
   const meta = proposalMeta(artifacts, proposalArtifactId, card.noteId, options.topicDefaults);
   const label = options.optionLabels ?? ((id: string) => id);
   const superseded = (card.superseded ?? []).map((old) => ({
@@ -151,7 +158,7 @@ export function verdictCardModel(options: {
 export function verdictBoardModel(
   choice: ChoiceView,
   view: Pick<FlowView, 'sealed' | 'roster' | 'artifacts' | 'surface'> &
-    Partial<Pick<FlowView, 'stepId' | 'topicDefaults'>>,
+    Partial<Pick<FlowView, 'stepId' | 'topicDefaults' | 'assembly'>>,
   optionLabels: (optionId: string, fallback: string) => string,
   ariaLabel = 'Consent',
 ): VerdictBoardModel {
@@ -175,6 +182,7 @@ export function verdictBoardModel(
         optionLabels,
         ...(view.stepId !== undefined ? { stepId: view.stepId } : {}),
         ...(view.topicDefaults !== undefined ? { topicDefaults: view.topicDefaults } : {}),
+        ...(view.assembly !== undefined ? { assembly: view.assembly } : {}),
       }),
     ),
   };

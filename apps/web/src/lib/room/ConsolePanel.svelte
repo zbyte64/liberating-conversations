@@ -157,7 +157,7 @@
     </section>
   {/if}
 
-  <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} />
+  <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} assembly={view.assembly} />
 
   <section class="flex flex-col gap-3" aria-labelledby="groups-heading">
     <h3 id="groups-heading" class="label-caps opacity-75">Groups</h3>

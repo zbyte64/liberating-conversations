@@ -176,6 +176,8 @@ function reduceIdentityChanged(
     joinedAt: previous.joinedAt,
     ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
     ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
+    ...(previous.model !== undefined ? { model: previous.model } : {}),
+    ...(previous.operator !== undefined ? { operator: previous.operator } : {}),
     ...(previous.guest !== undefined
       ? {
           guest: {

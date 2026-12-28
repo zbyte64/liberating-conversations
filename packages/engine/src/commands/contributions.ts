@@ -19,6 +19,7 @@ import { encodeChoiceValue, proposalVersionOf, recordChoice } from '../consent.j
 import { cellsOf, type GridCellValue } from '../grid.js';
 import type { Artifact, Command, CommandResult, SessionMember, SessionState } from '../model.js';
 import { isScoreValue, parseScoreText, type ScoreValue } from '../score.js';
+import { isAssemblyMember } from '../assembly.js';
 import { isGuestMember, memberOf, releasedAt } from '../state/index.js';
 
 /**
@@ -38,6 +39,7 @@ export function setPosition(
     return reject('unknown-artifact', `this step collects no position under ${command.artifactId}`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -90,6 +92,7 @@ export function choose(
     return reject('unknown-artifact', `this step collects no choice under ${command.artifactId}`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -182,6 +185,7 @@ export function score(
     return reject('anonymous-closed', 'an anonymous survey stops taking answers once it is open');
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -281,6 +285,7 @@ export function placeCard(
     );
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -360,6 +365,7 @@ export function setCell(
     return reject('unknown-artifact', `this step collects no grid under ${command.artifactId}`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -407,14 +413,21 @@ export function setCell(
     }
     value = text;
   } else if (column.cell === 'person') {
-    if (sender.agent) return reject('agents-excluded', 'agents never nominate a person');
+    // Participation (ADR 0073 §2): person cells follow the predicate (agents in an assembly,
+    // people otherwise); the cell picks one of the room's deciding members.
+    if (!isAssemblyMember(state, sender)) {
+      return reject('agents-excluded', 'only a deciding member nominates a member');
+    }
     if (typeof command.value !== 'string') {
       return reject('invalid', `${column.id} holds a person from the roster`);
     }
     const picked = memberOf(state, command.value);
     if (!picked) return reject('unknown-peer', `${command.value} is not in the room`);
-    if (picked.agent) return reject('invalid', 'a person cell picks a human, not an agent');
-    if (isGuestMember(picked)) return reject('invalid', 'a person cell picks a human, not a guest');
+    if (!isAssemblyMember(state, picked)) {
+      return reject('invalid', 'a person cell picks a deciding member, not a watcher');
+    }
+    if (isGuestMember(picked))
+      return reject('invalid', 'a person cell picks a member, not a guest');
     value = command.value;
   } else {
     if (typeof command.value !== 'number' || !Number.isInteger(command.value)) {
@@ -501,6 +514,7 @@ export function vote(
   }
   if (command.side !== 'yes' && command.side !== 'no') return reject('invalid', 'unknown side');
   const voter = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (voter.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -642,6 +656,7 @@ export function rate(
     return reject('invalid', 'a rating is a whole number from 1 to 5');
   }
   const rater = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (rater.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }

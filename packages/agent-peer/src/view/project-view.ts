@@ -18,6 +18,7 @@ import {
   gateEligible,
   helpersOf,
   holds,
+  isAssemblyMember,
   lazyConsentOfferOf,
   loopPassCountOf,
   ownerLabel,
@@ -96,12 +97,22 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   const { peer: ownPeer, now, hostOffset, log } = viewer;
   const refusal = viewer.refusal ?? { reason: '', id: 0, command: null };
   const me = state.roster.find((member) => member.peer === ownPeer);
-  // An agent's view is filtered; a person's is not. The event stream itself stays whole
-  // (the room key is the trust boundary, see ADR 0028): this is where an agent's reading
-  // of the room is bounded, together with the snapshot it is served and the MCP resources.
-  // A peer with no roster entry (removed, kicked, or a removed agent's bridge) is treated as
-  // an agent: losing membership must never widen what it can read.
+  const isAssembly = state.assembly === 'agents';
+  // An agent's view is filtered in a people room; a person's is not. The event stream itself
+  // stays whole (the room key is the trust boundary, see ADR 0028): this is where an agent's
+  // reading of the room is bounded, together with the snapshot it is served and the MCP
+  // resources. In an agent assembly the agents are the members (ADR 0073 §2), so the agent
+  // exclusion boundary does not apply; a peer with no roster entry is still treated as bounded
+  // so losing membership never widens what it can read.
   const meAgent = me === undefined || me.agent === true;
+  const agentBounded = !isAssembly && meAgent;
+  const iAmDeciding = me !== undefined && isAssemblyMember(state, me);
+  /** Each member's last command time (never content), for an assembly's frame (ADR 0073 §5). */
+  const lastActiveAt = new Map<string, number>();
+  for (const entry of log) {
+    const prior = lastActiveAt.get(entry.by);
+    if (prior === undefined || entry.at > prior) lastActiveAt.set(entry.by, entry.at);
+  }
   // Step ids repeat across structures of a string (seven structures open with `solo`), so a
   // value is read only for the running entry. Values written in this very run before entries
   // were recorded (and step-local copies) carry no entry and stay readable.
@@ -125,7 +136,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     declaringStep(stepId, artifactId)?.visibility ?? 'group';
   // A cohort span gives each person their own node and step; an agent, a late joiner or
   // anyone outside every node sees the span overview instead.
-  const { span, viewerNode, overview } = cohortPositionOf(state, ownPeer, meAgent);
+  const { span, viewerNode, overview } = cohortPositionOf(state, ownPeer, agentBounded);
   const structure = state.current
     ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
     : undefined;
@@ -168,6 +179,16 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
           disagree: card.counts.disagree ?? 0,
           heart: card.counts.heart ?? 0,
         },
+        ...(card.watcherCounts !== undefined
+          ? {
+              watcherCounts: {
+                agree: card.watcherCounts.agree ?? 0,
+                unsure: card.watcherCounts.unsure ?? 0,
+                disagree: card.watcherCounts.disagree ?? 0,
+                heart: card.watcherCounts.heart ?? 0,
+              },
+            }
+          : {}),
         mine: card.answers[ownPeer] ?? null,
       }));
   })();
@@ -176,7 +197,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   // A derived tally names people and counts; an agent on an agents-excluded step sees neither
   // the grid's values nor the holder the tally would expose.
   const hideSelectionFromAgent =
-    meAgent &&
+    agentBounded &&
     step !== undefined &&
     derivedSelection !== null &&
     visibilityOf(step.id, derivedSelection.artifact) === 'agents-excluded';
@@ -212,7 +233,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       .map((value) => value.noteId),
   );
   const outsideMyGroup = (value: Artifact): boolean =>
-    !meAgent &&
+    !agentBounded &&
     !canOversee &&
     value.stepId === step?.id &&
     !(value.attachedTo !== undefined && myCardIds.has(value.attachedTo)) &&
@@ -247,7 +268,9 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
           'role' &&
           roleHolders.includes(ownPeer)))
     ) &&
-    (!meAgent || visibilityOf(value.stepId, value.artifactId) === 'all' || value.owner === ownPeer);
+    (!agentBounded ||
+      visibilityOf(value.stepId, value.artifactId) === 'all' ||
+      value.owner === ownPeer);
   // The entry a note card was first written in, from its unique id: the structure that
   // carried it in is named on the board's provenance chip when it is not the running one.
   const originEntries = new Map<string, number>();
@@ -472,7 +495,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     });
   const summaryContent = projectSummaryOutputs(state, {
     peer: ownPeer,
-    meAgent,
+    meAgent: agentBounded,
     visibilityOf,
     nameOfOwner,
   });
@@ -591,7 +614,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         ...(artifact.sentence !== undefined ? { sentence: artifact.sentence } : {}),
         ...(artifact.depth !== undefined ? { depth: artifact.depth } : {}),
         ...(artifact.held === true
-          ? { reveal: resolvedRevealOf(artifact) }
+          ? { reveal: resolvedRevealOf(artifact, state.assembly) }
           : artifact.reveal !== undefined
             ? { reveal: artifact.reveal }
             : {}),
@@ -682,7 +705,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
           ownGroupId: ownGroup?.id,
           nameOfOwner,
           visible,
-          agent: meAgent,
+          agent: agentBounded,
           visibilityOf,
         };
   const placements = primitiveContext === null ? [] : placementViews(primitiveContext);
@@ -991,8 +1014,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     const answers = frameAnswerNames(state);
     const offer = lazyConsentOfferOf(state);
     const mine = frameState.answers.find((answer) => answer.peer === ownPeer)?.option ?? null;
-    const eligible =
-      !meAgent && me !== undefined && tally.eligible.includes(ownPeer) && holds(me, 'contribute');
+    const eligible = iAmDeciding && tally.eligible.includes(ownPeer) && holds(me, 'contribute');
     const previous =
       frameState.previous === undefined
         ? null
@@ -1035,10 +1057,19 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       previous,
       sameAsLastTime,
       agreedBy: frameState.agreedBy ?? [],
+      members: state.roster.map((member) => ({
+        peer: member.peer,
+        name: member.name,
+        agent: member.agent,
+        // Participation (ADR 0073 §2): a person in an assembly is a watcher.
+        watcher: isAssembly && member.agent !== true && member.kind !== 'guest',
+        lastActiveAt: lastActiveAt.get(member.peer) ?? null,
+      })),
     };
   })();
   return {
     started: state.current !== null || frameOpen,
+    assembly: state.assembly ?? null,
     stopped: state.stopped,
     stringPlan: state.string,
     run: state.run ?? 1,
@@ -1090,6 +1121,11 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       joinedAt: member.joinedAt,
       ...(member.invited === true ? { invited: true } : {}),
       ...(member.kind === 'guest' && member.guest !== undefined ? { guest: true } : {}),
+      ...(isAssembly && member.agent !== true && member.kind !== 'guest'
+        ? { watcher: true as const }
+        : {}),
+      ...(member.model !== undefined ? { model: member.model } : {}),
+      ...(member.operator !== undefined ? { operator: member.operator } : {}),
     })),
     roomHost: state.roomHost,
     acting: state.acting?.peer ?? null,
@@ -1203,6 +1239,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     refusal: refusal.reason,
     refusalId: refusal.id,
     refusedCommand: refusal.command,
+    // Label (ADR 0073 §2): the peer's own agent flag stays a badge/identity fact.
     agent: meAgent,
     capabilities: me ? [...me.capabilities] : [],
     visibility: step?.visibility ?? 'group',
@@ -1215,8 +1252,8 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         [...change.answers].reverse().find((answer) => answer.peer === ownPeer)?.option ?? null;
       const mineMember = state.roster.find((member) => member.peer === ownPeer);
       const eligible =
-        !meAgent &&
         mineMember !== undefined &&
+        isAssemblyMember(state, mineMember) &&
         tally.eligible.includes(ownPeer) &&
         holds(mineMember, 'contribute');
       const target = removalTargetOf(state, change);
@@ -1248,7 +1285,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         ...(change.response !== undefined ? { response: { ...change.response } } : {}),
         ...(hearingEndsAt !== undefined ? { hearingEndsAt } : {}),
         ...(waitingForHearing !== undefined ? { waitingForHearing } : {}),
-        canRespond: change.member === ownPeer && needsHearing && !meAgent,
+        canRespond: change.member === ownPeer && needsHearing && iAmDeciding,
         ...(change.blocked !== undefined ? { blockedReason: change.blocked.detail } : {}),
         status: 'open' as const,
         answers,
@@ -1340,7 +1377,10 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     heldArtifacts: overview
       ? []
       : declared
-          .filter((artifact) => artifact.held === true && resolvedRevealOf(artifact) === 'release')
+          .filter(
+            (artifact) =>
+              artifact.held === true && resolvedRevealOf(artifact, state.assembly) === 'release',
+          )
           .map((artifact) => artifact.id),
     heldCounts: overview ? {} : heldCounts,
     trail: overview ? [] : trail,

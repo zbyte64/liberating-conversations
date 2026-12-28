@@ -258,6 +258,16 @@ export interface BridgePeerOptions {
   readonly persistence?: BridgePersistence;
   /** A plain JSON room ledger file (ADR 0046): seed a new session and rewrite as it changes. */
   readonly ledger?: BridgeLedger;
+  /** The room kind to create when hosting (ADR 0073 §1): `'agents'` for an agent assembly. */
+  readonly assembly?: 'agents';
+  /** Creation-time assembly options (ADR 0073 §4). */
+  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
+  /** Join an existing assembly as an agent member (ADR 0073 §7), declaring its `model`. */
+  readonly assemblyMember?: boolean;
+  /** The declared model id of this agent member (ADR 0073 §4), 1–120 characters. */
+  readonly model?: string;
+  /** The declared operator of this agent member (ADR 0073 §4). */
+  readonly operator?: string;
 }
 
 /**
@@ -317,6 +327,8 @@ export class BridgePeer {
   readonly #headless: boolean;
   readonly #name: string;
   readonly #scope: readonly string[];
+  readonly #model: string | undefined;
+  readonly #operator: string | undefined;
   readonly #inbox: InstructionQueue;
   readonly #ping?: ReturnType<typeof setInterval>;
   readonly #metrics: BridgeMetrics;
@@ -343,6 +355,8 @@ export class BridgePeer {
     readonly headless?: boolean;
     readonly name: string;
     readonly scope: readonly string[];
+    readonly model?: string;
+    readonly operator?: string;
     readonly inbox: InstructionQueue;
     readonly ping?: ReturnType<typeof setInterval>;
     readonly metrics: BridgeMetrics;
@@ -356,6 +370,8 @@ export class BridgePeer {
     this.#headless = options.headless === true;
     this.#name = options.name;
     this.#scope = options.scope;
+    this.#model = options.model;
+    this.#operator = options.operator;
     this.#inbox = options.inbox;
     this.#ping = options.ping;
     this.#metrics = options.metrics;
@@ -482,6 +498,13 @@ export class BridgePeer {
 
   /** The ledger for the file: the agent's redacted view of the room (ADR 0046, ADR 0028). */
   #ledgerForState(state: SessionState): Ledger {
+    // Safety boundary (ADR 0073 §2): in an assembly the agent member reads the room's ledger.
+    if (
+      state.assembly === 'agents' &&
+      state.roster.some((member) => member.peer === this.session.ownPeerId)
+    ) {
+      return ledgerOf(state);
+    }
     return ledgerOf(redactForAgent(state, this.session.ownPeerId));
   }
 
@@ -590,7 +613,7 @@ export class BridgePeer {
     // Before the first heartbeat the host has no address: a knock sent now would be addressed
     // to the `'host'` label, which the relay does not know. The same knock goes out when the
     // host's first body has named its socket (`bridgeKnock` is idempotent at the host).
-    bridgeKnock(this.session, this.#name, scope);
+    bridgeKnock(this.session, this.#name, scope, this.#model, this.#operator);
   }
 
   /**
@@ -828,13 +851,30 @@ function flowLink(connection: {
 }
 
 /** Ask the host for scopes, once its socket is known (before that a knock has no address). */
-function bridgeKnock(session: FlowSession, name: string, scope: readonly string[]): void {
+function bridgeKnock(
+  session: FlowSession,
+  name: string,
+  scope: readonly string[],
+  model?: string,
+  operator?: string,
+): void {
   if (session.hostPeerId === '') {
     trace('bridge-knock', 'held: host address unknown');
     return;
   }
-  trace('bridge-knock', { host: session.hostPeerId, scope: scope.join(',') });
-  session.knock(scope, { kind: 'bridge', agent: true, name });
+  trace('bridge-knock', {
+    host: session.hostPeerId,
+    scope: scope.join(','),
+    ...(model !== undefined ? { model } : {}),
+    ...(operator !== undefined ? { operator } : {}),
+  });
+  session.knock(scope, {
+    kind: 'bridge',
+    agent: true,
+    name,
+    ...(model !== undefined ? { model } : {}),
+    ...(operator !== undefined ? { operator } : {}),
+  });
 }
 
 /** The guest path: relay in, knock, replica, and a rebind on reconnect. */
@@ -883,7 +923,8 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         // socket is known (the first heartbeat names it; a knock before that has no address).
         // The flow session may not exist yet (admission can beat `connect()` resolving), so
         // this is a no-op until `buildSession` has run; the knock retry loop covers it then.
-        if (session !== null) bridgeKnock(session, options.name, options.scope);
+        if (session !== null)
+          bridgeKnock(session, options.name, options.scope, options.model, options.operator);
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
@@ -908,7 +949,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         const now = Date.now();
         if (now - lastKnockAt < KNOCK_INTERVAL_MS) return;
         lastKnockAt = now;
-        bridgeKnock(current, options.name, options.scope);
+        bridgeKnock(current, options.name, options.scope, options.model, options.operator);
       },
       onReconnected: (info) => {
         metrics.recordReconnect();
@@ -922,7 +963,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         session.rebind(info.peerId);
         rejoinFrom = heldPeerId;
         heldPeerId = info.peerId;
-        bridgeKnock(session, options.name, options.scope);
+        bridgeKnock(session, options.name, options.scope, options.model, options.operator);
       },
       onError: (code, message) => {
         trace('bridge-error', `${code}: ${message}`);
@@ -945,6 +986,12 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       sessionId: options.invite.roomId,
       transport: link,
       ownName: options.name,
+      ...(options.assembly !== undefined || options.invite.assembly !== undefined
+        ? { assembly: options.assembly ?? options.invite.assembly }
+        : {}),
+      ...(options.assemblyOptions !== undefined
+        ? { assemblyOptions: { ...options.assemblyOptions } }
+        : {}),
       presence: () =>
         presence.map((peer) => ({
           peer,
@@ -980,6 +1027,8 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     invite: options.invite,
     name: options.name,
     scope: options.scope,
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
     ping,
     metrics,
@@ -1092,6 +1141,14 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       ownName: options.name,
       // The bridge is an agent that happens to hold the room's state: badge it and exclude it.
       stateHostAgent: true,
+      ...(options.model !== undefined ? { stateHostModel: options.model } : {}),
+      ...(options.operator !== undefined ? { stateHostOperator: options.operator } : {}),
+      ...(options.assembly !== undefined || options.invite.assembly !== undefined
+        ? { assembly: options.assembly ?? options.invite.assembly }
+        : {}),
+      ...(options.assemblyOptions !== undefined
+        ? { assemblyOptions: { ...options.assemblyOptions } }
+        : {}),
       presence: () =>
         hub.roster.map((entry) => ({
           peer: entry.peerId,
@@ -1136,6 +1193,8 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     invite: options.invite,
     name: options.name,
     scope: options.scope,
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
@@ -1166,6 +1225,14 @@ async function openHeadless(
     ownName: options.name,
     // The bridge is an agent that holds the room's state: badge it and apply exclusions.
     stateHostAgent: true,
+    ...(options.model !== undefined ? { stateHostModel: options.model } : {}),
+    ...(options.operator !== undefined ? { stateHostOperator: options.operator } : {}),
+    ...(options.assembly !== undefined || options.invite.assembly !== undefined
+      ? { assembly: options.assembly ?? options.invite.assembly }
+      : {}),
+    ...(options.assemblyOptions !== undefined
+      ? { assemblyOptions: { ...options.assemblyOptions } }
+      : {}),
     presence: () => [],
     present: (peer) => peer === ownPeerId,
     ...(options.now ? { now: options.now } : {}),
@@ -1189,6 +1256,8 @@ async function openHeadless(
     headless: true,
     name: options.name,
     scope: options.scope,
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
@@ -1197,10 +1266,18 @@ async function openHeadless(
 }
 
 /** The scopes a host grants a knock, by kind (a pure decision, tested on its own). */
-export function hostAdmissionFor(kind: string): {
+export function hostAdmissionFor(
+  kind: string,
+  assembly?: 'agents',
+): {
   readonly agent: boolean;
   readonly capabilities?: readonly string[];
 } {
+  // In an agent assembly (ADR 0073 §2, §3) an agent is a deciding member and gets the member
+  // defaults (an omitted list); a person is a watcher and gets observe only (also by omitting
+  // the list, which the engine resolves from the room kind). In a people room a second agent
+  // observes; a person gets the member defaults.
+  if (assembly === 'agents') return { agent: kind === 'bridge' };
   // A second agent observes: an agent-run room does not hand another machine the controls
   // unless the operator's own agent grants them. A person gets the member defaults (an
   // omitted list), because the operator invited them.
@@ -1218,12 +1295,24 @@ function admitFlowKnock(
   payload: Record<string, unknown>,
 ): void {
   const agent = payload['agent'] === true;
-  const admission = hostAdmissionFor(agent ? 'bridge' : 'browser');
-  trace('bridge-admit-engine', { peer: from, name: payload['name'], agent });
+  const admission = hostAdmissionFor(agent ? 'bridge' : 'browser', session.state.assembly);
+  const model = typeof payload['model'] === 'string' ? payload['model'] : undefined;
+  const operator = typeof payload['operator'] === 'string' ? payload['operator'] : undefined;
+  trace('bridge-admit-engine', {
+    peer: from,
+    name: payload['name'],
+    agent,
+    ...(model !== undefined ? { model } : {}),
+    ...(operator !== undefined ? { operator } : {}),
+  });
   session.admitPeer(
     from,
     typeof payload['name'] === 'string' && payload['name'] !== '' ? payload['name'] : from,
     admission.capabilities,
-    { agent: admission.agent },
+    {
+      agent: admission.agent,
+      ...(model !== undefined ? { model } : {}),
+      ...(operator !== undefined ? { operator } : {}),
+    },
   );
 }

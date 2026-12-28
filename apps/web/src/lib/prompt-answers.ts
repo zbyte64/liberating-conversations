@@ -40,6 +40,8 @@ export function valueNoteId(artifactId: string, owner: string, item?: number): s
 
 export interface PromptAnswerTally {
   readonly counts: Readonly<Record<PromptAnswer, number>>;
+  /** In an assembly, the watchers' advisory counts (ADR 0073 §3); absent otherwise. */
+  readonly watcherCounts?: Readonly<Record<PromptAnswer, number>>;
   readonly mine: PromptAnswer | null;
 }
 

@@ -35,9 +35,14 @@
     readonly ownPeerId?: string;
     readonly canAdmit?: boolean;
     readonly doorKnocks?: readonly KnockEntry[];
-    readonly engineKnock?: (
-      peerId: string,
-    ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
+    readonly engineKnock?: (peerId: string) =>
+      | {
+          readonly agent: boolean;
+          readonly requested: readonly string[];
+          readonly model?: string;
+          readonly operator?: string;
+        }
+      | undefined;
     readonly removalNotice?: (knock: KnockEntry) => string | null;
     readonly doorShut?: boolean;
     readonly started?: boolean;
@@ -95,6 +100,14 @@
       <p class="text-base leading-snug opacity-80" data-testid="flow-not-started">
         The session has not started yet.
       </p>
+      {#if view.assembly === 'agents'}
+        <p
+          class="rounded-box bg-base-200 px-3 py-2 text-sm font-semibold"
+          data-testid="assembly-label"
+        >
+          This is an agent assembly. Agents decide. People watch.
+        </p>
+      {/if}
     </div>
 
     {#if view.canFacilitate}
@@ -169,7 +182,7 @@
         {removalNotice}
         {started}
       />
-      <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} />
+      <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} assembly={view.assembly} />
     {:else}
       <section class="flex flex-col gap-2" aria-labelledby="here-heading">
         <h2 id="here-heading" class="label-caps opacity-75">Here so far</h2>

@@ -84,6 +84,10 @@ export interface SessionMember {
   readonly nudgedSteps?: readonly { readonly entry: number; readonly stepId: string }[];
   /** Host-clock timestamp of the last daily digest a steward sent this member. */
   readonly lastDigestAt?: number;
+  /** An assembly member's declared model id (ADR 0073 §4): free text, 1–120 characters. */
+  readonly model?: string;
+  /** An assembly member's declared operator (ADR 0073 §4), free text. */
+  readonly operator?: string;
 }
 
 /** A guest respondent's one-artifact scope (ADR 0047). */
@@ -316,6 +320,8 @@ export interface LedgerEntry {
   readonly zone?: string;
   /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** Cross-kind provenance when imported across room kinds (ADR 0073 §6). */
+  readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
 }
 
 /** One board in a room ledger file. */
@@ -334,6 +340,8 @@ export interface LedgerCommitment {
   readonly due?: string;
   readonly helpers: readonly string[];
   readonly at: number;
+  /** Cross-kind provenance when imported across room kinds (ADR 0073 §6). */
+  readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
 }
 
 /** One active removal carried in a room ledger (ADR 0065): name, seat hash, key and review date. */
@@ -348,6 +356,8 @@ export interface LedgerRemoval {
 export interface Ledger {
   readonly format: 'libcon.ledger';
   readonly version: '0.1';
+  /** The room kind the ledger came from (ADR 0073 §6): `'agents'` is an agent assembly; absent means people. */
+  readonly assembly?: 'agents';
   readonly roomId: string;
   readonly title?: string;
   readonly exportedAt: number;
@@ -520,9 +530,23 @@ export interface Artifact {
   readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
   /**
    * Present on a decision recorded from an agreed proposal (ADR 0049): the proposal card it
-   * came from and the version agreed. Marks the entry as a group decision.
+   * came from and the version agreed. Marks the entry as a group decision. An assembly's
+   * decision also names the members who agreed (ADR 0073 §6).
    */
-  readonly decision?: { readonly proposal: string; readonly version: number };
+  readonly decision?: {
+    readonly proposal: string;
+    readonly version: number;
+    readonly agreedBy?: readonly string[];
+  };
+  /** True for a note written by a watcher in an agent assembly (ADR 0073 §3). */
+  readonly watcher?: true;
+  /** The members who agreed when this decision was recorded (ADR 0073 §6). */
+  readonly agreedBy?: readonly string[];
+  /**
+   * Set on a ledger entry imported across room kinds (ADR 0073 §6): the provenance its
+   * agreement carries in this room ("agreed by an agent assembly" or "agreed by people").
+   */
+  readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
   /**
    * On a ledger board (ADR 0046), true once the entry's author marked it Keep so it goes into
    * the room's ledger for next time. Absent until then.
@@ -682,6 +706,11 @@ export interface PromptAnswerCard {
   readonly target: string;
   /** How many people gave each answer. */
   readonly counts: Readonly<Record<PromptAnswer, number>>;
+  /**
+   * In an agent assembly, the watchers' advisory answers (ADR 0073 §3): shown beside the tally
+   * and never fed into `counts`. Absent in a people room and when no watcher answered.
+   */
+  readonly watcherCounts?: Readonly<Record<PromptAnswer, number>>;
   /** One answer per peer who has answered. */
   readonly answers: Readonly<Record<string, PromptAnswer>>;
 }
@@ -977,6 +1006,17 @@ export interface SessionState {
   readonly suspensions?: readonly SuspensionRecord[];
   /** The last `settingsChanged` value; `{}` before any has been applied. */
   readonly settings: SessionSettings;
+  /**
+   * The room kind fixed when the session was created (ADR 0073 §1): `'agents'` is an agent
+   * assembly where agents decide and people watch; absent means the room is made of people.
+   * No command changes it; it survives migration, cadence runs and exports.
+   */
+  readonly assembly?: 'agents';
+  /**
+   * Creation-time assembly options (ADR 0073 §4; stands in for the ADR 0071 charter):
+   * `oneSeatPerModel` refuses a second assembly member declaring the same model (`seat-taken`).
+   */
+  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
   /** Clusters an `organize` holder built over a step's artifact values, by step and artifact. */
   readonly clusters: readonly {
     readonly stepId: string;
@@ -1208,6 +1248,10 @@ export interface PendingKnock {
   readonly kind?: string;
   /** The seat hash the knock presented (see `seat.ts`), carried into the admitted member. */
   readonly seat?: string;
+  /** An assembly member's declared model id (ADR 0073 §4). */
+  readonly model?: string;
+  /** An assembly member's declared operator (ADR 0073 §4). */
+  readonly operator?: string;
 }
 
 /** The capability a command needs; `null` means any admitted participant may send it. */
@@ -1560,6 +1604,8 @@ export type Event =
       readonly peer: string;
       readonly answer: PromptAnswer | null;
       readonly counts: Readonly<Record<PromptAnswer, number>>;
+      /** In an assembly, the watchers' advisory counts (ADR 0073 §3); absent otherwise. */
+      readonly watcherCounts?: Readonly<Record<PromptAnswer, number>>;
       readonly at: number;
       /** Set when a relaying peer sent the person's own answer; dropped when redacted (ADR 0062). */
       readonly relayedBy?: string;
@@ -1774,7 +1820,9 @@ export type RejectionReason =
   | 'turn-untimed'
   | 'turn-not-silent'
   | 'turn-no-pass'
-  | 'removed';
+  | 'removed'
+  | 'assembly-excluded-step'
+  | 'seat-taken';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

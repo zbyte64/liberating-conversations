@@ -172,136 +172,141 @@
       </div>
     </div>
   {:else}
-  <div class="flex items-center gap-4">
-    <p
-      class="font-display hidden max-w-[16rem] shrink-0 items-center gap-2 leading-tight text-xl sm:flex md:max-w-[22rem] md:text-2xl"
-      aria-hidden="true"
-      data-category={titleCategory.id}
-    >
-      <!-- Glyph only: the prompt card (or the summary's header) writes the category's name. -->
-      <span
-        class="category-label tip"
-        data-tip={titleCategory.name}
-        data-tip-side="bottom"
-        {@attach longPressTip}
+    <div class="flex items-center gap-4">
+      <p
+        class="font-display hidden max-w-[16rem] shrink-0 items-center gap-2 leading-tight text-xl sm:flex md:max-w-[22rem] md:text-2xl"
+        aria-hidden="true"
+        data-category={titleCategory.id}
       >
-        <CategoryGlyph id={titleCategory.id} size={18} />
-      </span>
-      <span class="line-clamp-2">{structureTitleText}</span>
-    </p>
-
-    <ol
-      bind:this={lineEl}
-      data-label-mode={labelMode}
-      class="flex min-w-0 flex-1 items-start gap-x-2"
-      aria-label="Where the room is in the string"
-    >
-      {#each structures as structure (structure)}
-        {@const active = structure === view.structureIndex}
-        {@const current = active && !summaryUp}
-        {@const done = summaryUp
-          ? active || structure < view.structureIndex
-          : structure < view.structureIndex}
-        {@const title = structureTitles[structure] ?? ''}
-        {@const category = categories[structure] ?? categoryOf('')}
-        <li
-          class="flex min-w-0 flex-col gap-1"
-          style:flex-grow={active && !summaryUp ? Math.max(2, view.stepCount) : 1}
-          aria-current={current ? 'step' : undefined}
-          {title}
+        <!-- Glyph only: the prompt card (or the summary's header) writes the category's name. -->
+        <span
+          class="category-label tip"
+          data-tip={titleCategory.name}
+          data-tip-side="bottom"
+          {@attach longPressTip}
         >
-          <span class="segments">
-            {#if active && !summaryUp}
-              {#each steps as step (step)}
-                {@const stepTitle = view.structureSteps[step]?.title ?? ''}
-                {@const skipped = isSkipped(step)}
-                <span class="seg-track" class:skipped data-category={category.id} title={stepTitle}>
-                  {#if !skipped}
-                    <span class="seg-fill" style:width={stepFill(step)}></span>
-                  {/if}
-                  <span class="sr-only">
-                    {stepTitle}{skipped
-                      ? ', skipped'
-                      : summaryUp || step < view.stepIndex
-                        ? ', done'
-                        : step === view.stepIndex
-                          ? ', now'
-                          : ''}
-                  </span>
-                </span>
-              {/each}
-            {:else}
-              <span class="seg-track" data-category={category.id} {title}>
-                <span class="seg-fill" style:width={done ? '100%' : '0%'}></span>
-              </span>
-            {/if}
-          </span>
+          <CategoryGlyph id={titleCategory.id} size={18} />
+        </span>
+        <span class="line-clamp-2">{structureTitleText}</span>
+      </p>
 
-          <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
-
-          {#if actions}
-            <span aria-hidden="true" class="label-row">
-              {#if active}
+      <ol
+        bind:this={lineEl}
+        data-label-mode={labelMode}
+        class="flex min-w-0 flex-1 items-start gap-x-2"
+        aria-label="Where the room is in the string"
+      >
+        {#each structures as structure (structure)}
+          {@const active = structure === view.structureIndex}
+          {@const current = active && !summaryUp}
+          {@const done = summaryUp
+            ? active || structure < view.structureIndex
+            : structure < view.structureIndex}
+          {@const title = structureTitles[structure] ?? ''}
+          {@const category = categories[structure] ?? categoryOf('')}
+          <li
+            class="flex min-w-0 flex-col gap-1"
+            style:flex-grow={active && !summaryUp ? Math.max(2, view.stepCount) : 1}
+            aria-current={current ? 'step' : undefined}
+            {title}
+          >
+            <span class="segments">
+              {#if active && !summaryUp}
                 {#each steps as step (step)}
                   {@const stepTitle = view.structureSteps[step]?.title ?? ''}
-                  {@const near = summaryUp
-                    ? step === view.stepIndex
-                    : step === view.stepIndex || step === view.stepIndex + 1}
+                  {@const skipped = isSkipped(step)}
                   <span
-                    class="step-label"
-                    data-step-label
-                    data-priority={near ? 'near' : 'far'}
-                    data-state={step === view.stepIndex && !summaryUp
-                      ? 'current'
-                      : summaryUp || step < view.stepIndex
-                        ? 'done'
-                        : 'upcoming'}
+                    class="seg-track"
+                    class:skipped
+                    data-category={category.id}
                     title={stepTitle}
                   >
-                    {stepTitle}
+                    {#if !skipped}
+                      <span class="seg-fill" style:width={stepFill(step)}></span>
+                    {/if}
+                    <span class="sr-only">
+                      {stepTitle}{skipped
+                        ? ', skipped'
+                        : summaryUp || step < view.stepIndex
+                          ? ', done'
+                          : step === view.stepIndex
+                            ? ', now'
+                            : ''}
+                    </span>
                   </span>
                 {/each}
               {:else}
-                <span
-                  class="step-label"
-                  data-step-label
-                  data-priority={structure === view.structureIndex + 1 ? 'near' : 'far'}
-                  data-state={done ? 'done' : 'upcoming'}
-                  {title}
-                >
-                  {title}
+                <span class="seg-track" data-category={category.id} {title}>
+                  <span class="seg-fill" style:width={done ? '100%' : '0%'}></span>
                 </span>
               {/if}
             </span>
-          {/if}
-        </li>
-      {/each}
-    </ol>
 
-    <div class="flex shrink-0 items-center gap-2">
-      {#if !summaryUp && view.tempo !== 'async'}
-        <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
-      {/if}
-      {#if identity}{@render identity()}{/if}
+            <span class="sr-only">{title}{current ? ', current' : done ? ', done' : ''}</span>
+
+            {#if actions}
+              <span aria-hidden="true" class="label-row">
+                {#if active}
+                  {#each steps as step (step)}
+                    {@const stepTitle = view.structureSteps[step]?.title ?? ''}
+                    {@const near = summaryUp
+                      ? step === view.stepIndex
+                      : step === view.stepIndex || step === view.stepIndex + 1}
+                    <span
+                      class="step-label"
+                      data-step-label
+                      data-priority={near ? 'near' : 'far'}
+                      data-state={step === view.stepIndex && !summaryUp
+                        ? 'current'
+                        : summaryUp || step < view.stepIndex
+                          ? 'done'
+                          : 'upcoming'}
+                      title={stepTitle}
+                    >
+                      {stepTitle}
+                    </span>
+                  {/each}
+                {:else}
+                  <span
+                    class="step-label"
+                    data-step-label
+                    data-priority={structure === view.structureIndex + 1 ? 'near' : 'far'}
+                    data-state={done ? 'done' : 'upcoming'}
+                    {title}
+                  >
+                    {title}
+                  </span>
+                {/if}
+              </span>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+
+      <div class="flex shrink-0 items-center gap-2">
+        {#if !summaryUp && view.tempo !== 'async'}
+          <TimerControl {view} {timeLeft} {liveMs} {timeUp} {timeTestId} {actions} />
+        {/if}
+        {#if identity}{@render identity()}{/if}
+      </div>
     </div>
-  </div>
 
-  {#if view.cadence}
-    <p class="label-caps opacity-75" data-testid="run-cadence-label">
-      Run {view.cadence.run} · {cadenceEveryPhrase(view.cadence.every)}
-    </p>
-  {/if}
+    {#if view.cadence}
+      <p class="label-caps opacity-75" data-testid="run-cadence-label">
+        Run {view.cadence.run} · {cadenceEveryPhrase(view.cadence.every)}
+      </p>
+    {/if}
 
-  {#if !summaryUp && view.tempo === 'async' && view.gate}
-    <GatePanel {view} {roomId} {measuredAt} {storage} />
-  {/if}
+    {#if !summaryUp && view.tempo === 'async' && view.gate}
+      <GatePanel {view} {roomId} {measuredAt} {storage} />
+    {/if}
 
-  {#if !summaryUp}
-    <!-- One line, cut to fit: the step's own card carries the whole title. -->
-    <p class="truncate text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
-      {view.structureTitle} · {view.stepTitle}
-    </p>
-  {/if}
+    {#if !summaryUp}
+      <!-- One line, cut to fit: the step's own card carries the whole title. -->
+      <p class="truncate text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
+        {view.structureTitle} · {view.stepTitle}
+      </p>
+    {/if}
   {/if}
 </div>
 

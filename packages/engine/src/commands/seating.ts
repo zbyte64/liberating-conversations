@@ -14,6 +14,7 @@ import type {
   StepPlan,
 } from '../model.js';
 import { type RoutedCard, routedTo, routingOrder } from '../routing.js';
+import { isAssemblyMember } from '../assembly.js';
 import { BOARD_STEP_ID, closedSeatsOf, memberOf, seatsOf } from '../state/index.js';
 
 /**
@@ -70,6 +71,7 @@ export function joinCommitment(
     return reject('invalid', 'you cannot join your own commitment');
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -101,13 +103,15 @@ export function joinCommitment(
   };
 }
 
-/** Take a free seat in an open-seat step (ADR 0035 §13); agents never sit. */
+/** Take a free seat in an open-seat step (ADR 0035 §13); only a deciding member sits. */
 export function takeSeat(state: SessionState, from: string): CommandResult {
   const step = currentStep(state);
   if (!step) return reject('no-session', 'the session has not started');
   if (step.roles?.pick !== 'open') return reject('invalid', 'this step has no open seats');
   const sender = memberOf(state, from) as SessionMember;
-  if (sender.agent) return reject('invalid', 'agents never sit');
+  // Participation (ADR 0073 §2): open seats follow the predicate (agents in an assembly,
+  // people otherwise).
+  if (!isAssemblyMember(state, sender)) return reject('invalid', 'only a deciding member sits');
   const seats = step.roles.seats ?? 0;
   if (seats <= 0) return reject('invalid', 'this step declares no seats');
   const stringIndex = state.stringIndex ?? 0;

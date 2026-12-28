@@ -84,6 +84,9 @@ export function cloneState(state: SessionState): SessionState {
       ...state.settings,
       ...(state.settings.removal !== undefined ? { removal: { ...state.settings.removal } } : {}),
     },
+    ...(state.assemblyOptions !== undefined
+      ? { assemblyOptions: { ...state.assemblyOptions } }
+      : {}),
     clusters: state.clusters.map((entry) => ({
       stepId: entry.stepId,
       artifactId: entry.artifactId,
@@ -126,6 +129,9 @@ export function cloneState(state: SessionState): SessionState {
           promptAnswers: state.promptAnswers.map((card) => ({
             ...card,
             counts: { ...card.counts },
+            ...(card.watcherCounts !== undefined
+              ? { watcherCounts: { ...card.watcherCounts } }
+              : {}),
             answers: { ...card.answers },
           })),
         }

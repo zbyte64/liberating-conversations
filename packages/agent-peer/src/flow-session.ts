@@ -446,6 +446,14 @@ export interface FlowSessionOptions {
   readonly ownName?: string;
   /** True when this browser is an agent state host (an agent-run room). */
   readonly stateHostAgent?: boolean;
+  /** The state host's declared model when it is an assembly member (ADR 0073 §4). */
+  readonly stateHostModel?: string;
+  /** The state host's declared operator when it is an assembly member (ADR 0073 §4). */
+  readonly stateHostOperator?: string;
+  /** The room kind fixed at creation (ADR 0073 §1): `'agents'` for an agent assembly. */
+  readonly assembly?: 'agents';
+  /** Creation-time assembly options (ADR 0073 §4). */
+  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
   /** The person the room belongs to, when a participant knows the elected host's socket. */
   readonly roomHostPeer?: string;
   /**
@@ -507,6 +515,10 @@ export class FlowSession {
   readonly #hostNow: () => number;
   readonly #hostOffset: () => number;
   readonly #stateHostAgent: boolean;
+  readonly #stateHostModel: string | undefined;
+  readonly #stateHostOperator: string | undefined;
+  readonly #assembly: 'agents' | undefined;
+  readonly #assemblyOptions: { readonly oneSeatPerModel?: boolean } | undefined;
   readonly #roomHostPeer: string | undefined;
   readonly #presence: (() => readonly PresenceView[]) | undefined;
   readonly #present: (peer: string) => boolean;
@@ -552,6 +564,10 @@ export class FlowSession {
     this.#hostNow = options.hostNow ?? options.now ?? Date.now;
     this.#hostOffset = options.hostOffset ?? (() => 0);
     this.#stateHostAgent = options.stateHostAgent ?? false;
+    this.#stateHostModel = options.stateHostModel;
+    this.#stateHostOperator = options.stateHostOperator;
+    this.#assembly = options.assembly;
+    this.#assemblyOptions = options.assemblyOptions;
     this.#roomHostPeer = options.roomHostPeer;
     this.#presence = options.presence;
     this.#present = options.present ?? (() => true);
@@ -600,6 +616,14 @@ export class FlowSession {
       // delegated from (a guest running the engine on the elected host's behalf).
       roomHost: this.#roomHostPeer ?? stateHost,
       stateHostAgent: this.#stateHostAgent,
+      ...(this.#stateHostModel !== undefined ? { stateHostModel: this.#stateHostModel } : {}),
+      ...(this.#stateHostOperator !== undefined
+        ? { stateHostOperator: this.#stateHostOperator }
+        : {}),
+      ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
+      ...(this.#assemblyOptions !== undefined
+        ? { assemblyOptions: { ...this.#assemblyOptions } }
+        : {}),
       selfPeerId: stateHost,
       addressTo: (peer) => peer,
       checkCommand: checkCommandPlans,
@@ -614,6 +638,10 @@ export class FlowSession {
       stateHost: hostPeerId ?? 'host',
       transport: this.#transport,
       selfPeerId: ownPeerId,
+      ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
+      ...(this.#assemblyOptions !== undefined
+        ? { assemblyOptions: { ...this.#assemblyOptions } }
+        : {}),
       addressHost: () => this.#peer?.peerId ?? 'host',
     });
   }
@@ -893,6 +921,10 @@ export class FlowSession {
       clock: { now: this.#now },
       stateHostName: this.#ownName,
       selfPeerId: this.#ownPeerId,
+      ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
+      ...(this.#assemblyOptions !== undefined
+        ? { assemblyOptions: { ...this.#assemblyOptions } }
+        : {}),
       addressTo: (candidate) => candidate,
       checkCommand: checkCommandPlans,
     });
@@ -1021,7 +1053,13 @@ export class FlowSession {
   /** Tell the host this person is waiting, with a scope request (participants only). */
   knock(
     requested: readonly string[] = [],
-    options: { readonly kind?: string; readonly agent?: boolean; readonly name?: string } = {},
+    options: {
+      readonly kind?: string;
+      readonly agent?: boolean;
+      readonly name?: string;
+      readonly model?: string;
+      readonly operator?: string;
+    } = {},
   ): void {
     if (this.#host) return;
     this.#peer?.knock(
@@ -1030,6 +1068,8 @@ export class FlowSession {
       options.agent ?? false,
       options.name ?? this.#ownName,
       seatHash(this.#seat),
+      options.model,
+      options.operator,
     );
   }
 
@@ -1038,7 +1078,12 @@ export class FlowSession {
     peer: string,
     name: string,
     capabilities?: readonly string[],
-    options: { readonly agent?: boolean; readonly seat?: string } = {},
+    options: {
+      readonly agent?: boolean;
+      readonly seat?: string;
+      readonly model?: string;
+      readonly operator?: string;
+    } = {},
   ): void {
     // `capabilities` undefined lets the engine apply the knock-based defaults (an agent's
     // scopes differ from a person's); an explicit list, even empty, is used verbatim.
@@ -1046,6 +1091,8 @@ export class FlowSession {
       ...(capabilities !== undefined ? { capabilities: [...capabilities] } : {}),
       ...(options.agent !== undefined ? { agent: options.agent } : {}),
       ...(options.seat !== undefined ? { seat: options.seat } : {}),
+      ...(options.model !== undefined ? { model: options.model } : {}),
+      ...(options.operator !== undefined ? { operator: options.operator } : {}),
     });
     this.#announce();
     this.#failover.electDeputy();

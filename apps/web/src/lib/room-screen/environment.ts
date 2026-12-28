@@ -40,6 +40,8 @@ export interface RoomEnvironment {
   readonly createdHere: boolean;
   /** True when this browser has hosted this room before. */
   readonly hostedHere: boolean;
+  /** The room kind the invite announces (ADR 0073 §1): `'agents'` or null when people. */
+  readonly assembly: 'agents' | null;
   /** The invite link for this room, when a key is known. */
   readonly inviteUrl: string;
   /** The relay socket address shown in connection details. */

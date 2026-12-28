@@ -8,6 +8,7 @@ import { type CommandContext, currentStep, reject } from './shared.js';
 import { transitionFromStep } from './string-flow.js';
 import { nextRunAtOf } from '../cadence.js';
 import { deadlineAt, nodeStep, openNodeOf } from '../cohort.js';
+import { artifactHeldIn, artifactRevealIn, isAssemblyMember } from '../assembly.js';
 import {
   consentChoiceOf,
   consentEligiblePeers,
@@ -16,7 +17,19 @@ import {
   proposalVersionOf,
 } from '../consent.js';
 import { cellsOf } from '../grid.js';
-import { FRAME_STEP_ID, type Artifact, type ArtifactPlan, type Command, type CommandResult, type Event, type Gate, type GateCloseReason, type SessionMember, type SessionState, type StepPlan } from '../model.js';
+import {
+  FRAME_STEP_ID,
+  type Artifact,
+  type ArtifactPlan,
+  type Command,
+  type CommandResult,
+  type Event,
+  type Gate,
+  type GateCloseReason,
+  type SessionMember,
+  type SessionState,
+  type StepPlan,
+} from '../model.js';
 import { roleHoldersOf } from '../roles.js';
 import { parseScoreText } from '../score.js';
 import { applyEvent, gateEligible, isGuestMember, memberOf } from '../state/index.js';
@@ -171,19 +184,25 @@ function gateReleaseEvents(
   state: SessionState,
   step: StepPlan,
 ): Array<Extract<Event, { readonly type: 'released' }>> {
-  return step.artifacts
-    .filter((artifact) => artifact.held === true && artifact.reveal === 'gate')
-    .filter((artifact) =>
-      state.artifacts.some(
-        (value) =>
-          value.stepId === step.id && value.artifactId === artifact.id && value.held === true,
-      ),
-    )
-    .map((artifact) => ({
-      type: 'released' as const,
-      stepId: step.id,
-      artifactId: artifact.id,
-    }));
+  return (
+    step.artifacts
+      // ADR 0073 §5: in an assembly, a choice step defaults to held answers revealed at the gate.
+      .filter(
+        (artifact) =>
+          artifactHeldIn(state, artifact) && artifactRevealIn(state, artifact) === 'gate',
+      )
+      .filter((artifact) =>
+        state.artifacts.some(
+          (value) =>
+            value.stepId === step.id && value.artifactId === artifact.id && value.held === true,
+        ),
+      )
+      .map((artifact) => ({
+        type: 'released' as const,
+        stepId: step.id,
+        artifactId: artifact.id,
+      }))
+  );
 }
 
 /** The lazy-consent event for a gate closing at its deadline on a consent step, if it applies. */
@@ -423,8 +442,9 @@ export function recordReach(
   context: CommandContext,
 ): CommandResult {
   const target = memberOf(state, command.peer);
-  if (!target || target.agent || isGuestMember(target)) {
-    return reject('invalid', `${command.peer} is not a human member`);
+  // Participation (ADR 0073 §2): reach nudges follow the predicate (agents in an assembly).
+  if (!target || !isAssemblyMember(state, target) || isGuestMember(target)) {
+    return reject('invalid', `${command.peer} is not a deciding member`);
   }
   const step = currentStep(state);
   const frameOpen = state.current === null && state.frame?.status === 'open';

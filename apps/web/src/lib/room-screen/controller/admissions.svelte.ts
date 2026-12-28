@@ -85,7 +85,12 @@ export class RoomAdmissions {
       if (room.roster.some((entry) => entry.peerId === knock.peer)) {
         const capabilities = this.#admissionScopes[knock.peer];
         trace('admit-engine', { peer: knock.peer, name: knock.name, agent: knock.agent });
-        flow.admitPeer(knock.peer, knock.name, capabilities);
+        flow.admitPeer(knock.peer, knock.name, capabilities, {
+          agent: knock.agent,
+          seat: knock.seat,
+          model: knock.model,
+          operator: knock.operator,
+        });
         if (capabilities !== undefined) delete this.#admissionScopes[knock.peer];
       }
     }

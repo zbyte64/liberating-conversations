@@ -176,6 +176,7 @@ export function redactPromptAnswers(
     return {
       ...card,
       counts: { ...card.counts },
+      ...(card.watcherCounts !== undefined ? { watcherCounts: { ...card.watcherCounts } } : {}),
       answers: own === undefined ? {} : { [viewer as string]: own },
     };
   });

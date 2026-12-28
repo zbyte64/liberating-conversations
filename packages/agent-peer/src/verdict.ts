@@ -124,6 +124,7 @@ export function verdictOf(
   card: ConsentCardLike,
   revealed: boolean,
   reveal: 'release' | 'step-end' | 'gate' = 'step-end',
+  noun: 'person' | 'agent' = 'person',
 ): ConsentVerdict {
   if (!revealed) {
     return {
@@ -213,6 +214,23 @@ export function verdictOf(
       };
     case 'agreed': {
       const parts: string[] = [];
+      if (noun === 'agent') {
+        // ADR 0073 §6: every consent tally says who decided ("agreed by 22 agents").
+        const total = agree + lazy;
+        const unit = total === 1 ? 'agent' : 'agents';
+        if (lazy > 0) parts.push(`${lazy} counted by the room’s lazy-consent rule`);
+        return {
+          outcome: 'agreed',
+          label: 'Agreed',
+          detail:
+            version +
+            (total > 0
+              ? `Agreed by ${total} ${unit}${parts.length > 0 ? ` (${parts.join(', ')})` : ''}.`
+              : 'Agreed by the assembly.'),
+          rework: false,
+          route: 'record',
+        };
+      }
       if (agree > 0) parts.push(`${agree} agreed`);
       if (lazy > 0) parts.push(`${lazy} counted by the room’s lazy-consent rule`);
       return {

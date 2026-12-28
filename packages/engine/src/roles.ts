@@ -23,6 +23,7 @@
  * spotlight, so the engine (refusing a client's write), the view (filtering what the client
  * sees) and the facilitator's console all derive the same answer without storing it.
  */
+import { isAssemblyMember } from './assembly.js';
 import { cellsOf } from './grid.js';
 import type { Artifact, GridPlan, SessionState, Spotlight, StepPlan } from './model.js';
 import { sha256 } from './seat.js';
@@ -99,11 +100,15 @@ export interface PersonTally {
 export const SELECTION_RULE =
   'Most nominations; a tie goes to a self-nominee among the tied; still tied: drawn by lot, and the screen says so.';
 
-/** Whether `peer` is an active human who may hold a role (not an agent, guest or banned). */
+/**
+ * Whether `peer` is an active deciding member who may hold a role (ADR 0073 §2): a person in
+ * a people room, an agent in an assembly; never a guest or banned member.
+ */
 export function isRoleCandidate(state: SessionState, peer: string): boolean {
   const member = state.roster.find((candidate) => candidate.peer === peer);
   if (member === undefined) return false;
-  if (member.agent) return false;
+  // Participation (ADR 0073 §2): role candidates follow the predicate.
+  if (!isAssemblyMember(state, member)) return false;
   if (member.kind === 'guest') return false;
   if (state.banned.includes(peer)) return false;
   return true;
@@ -212,7 +217,7 @@ export interface DerivedSelection {
 export interface DerivedSelectionContext {
   readonly sessionId: string;
   readonly stringIndex: number;
-  /** True when `peer` may hold a role (a human on the roster, not an agent, guest or banned). */
+  /** True when `peer` may hold a role (a deciding member, not a guest or banned). */
   readonly isCandidate: (peer: string) => boolean;
 }
 

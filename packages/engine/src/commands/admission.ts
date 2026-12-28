@@ -4,12 +4,8 @@
 import { kickSuspensionEvents } from './process.js';
 import { extendedRotation } from './rotation.js';
 import { type CommandContext, currentStep, GUEST_WRITE_COMMANDS, reject } from './shared.js';
-import {
-  DEFAULT_AGENT_CAPABILITIES,
-  DEFAULT_MEMBER_CAPABILITIES,
-  holds,
-  isCapability,
-} from '../capabilities.js';
+import { assemblyAdmissionIssue } from '../assembly.js';
+import { defaultCapabilitiesFor, holds, isCapability } from '../capabilities.js';
 import type {
   ArtifactPlan,
   Command,
@@ -243,10 +239,18 @@ export function admit(
 ): CommandResult {
   const knock = state.lobby.find((entry) => entry.peer === command.peer);
   if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
+  // Assembly admission is the vouch (ADR 0073 §4): a knock must declare a model, and when
+  // oneSeatPerModel is set a second member with the same model is refused.
+  const model = knock.model?.trim();
+  const operator = knock.operator?.trim();
+  const assemblyIssue = assemblyAdmissionIssue(state, knock);
+  if (assemblyIssue !== undefined) return reject(assemblyIssue.reason, assemblyIssue.detail);
   // An explicit list (even an empty one) is used verbatim: the host decided. Without one the
-  // knock decides: an agent gets the agent defaults, a person the member scopes.
+  // knock decides: in an assembly an agent gets the member scopes and a person observes only
+  // (ADR 0073 §2, §3); in a people room an agent gets the agent defaults and a person the
+  // member scopes.
   const requested = command.capabilities ?? [
-    ...(knock.agent ? DEFAULT_AGENT_CAPABILITIES : DEFAULT_MEMBER_CAPABILITIES),
+    ...defaultCapabilitiesFor(state.assembly, knock.agent),
   ];
   const invalid = requested.filter((capability) => !isCapability(capability));
   if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
@@ -262,9 +266,11 @@ export function admit(
     joinedAt: state.roster.reduce((next, entry) => Math.max(next, entry.joinedAt + 1), 0),
     ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
     ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+    ...(model !== undefined && model !== '' ? { model } : {}),
+    ...(operator !== undefined && operator !== '' ? { operator } : {}),
   };
   // A late joiner is appended to a running rotation's seats (see `extendedRotation`).
-  const rotation = extendedRotation(state.rotation, [...state.roster, member]);
+  const rotation = extendedRotation(state.rotation, [...state.roster, member], state.assembly);
   const event: Event =
     rotation === state.rotation
       ? { type: 'memberJoined', member }
@@ -367,6 +373,7 @@ export function kick(
   const rotation = extendedRotation(
     state.rotation,
     state.roster.filter((member) => member.peer !== target.peer),
+    state.assembly,
   );
   const kicked: Event = { type: 'kicked', peer: target.peer, rotation, name: target.name };
   // Where the room removes by consent (ADR 0065 §3), a kick is a suspension while the group
@@ -381,6 +388,11 @@ export function kick(
 }
 
 export function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {
+  // The room kind and its creation options are fixed at creation (ADR 0073 §1): no command
+  // changes them, and a settings command that names them is refused.
+  if ('assembly' in command.settings || 'assemblyOptions' in command.settings) {
+    return reject('invalid', 'the room kind is fixed when the room is created');
+  }
   const removal = command.settings.removal;
   if (removal !== undefined) {
     if (removal.mode !== 'by-consent') {
@@ -395,8 +407,10 @@ export function settings(command: Extract<Command, { type: 'settings' }>): Comma
       return reject('invalid', 'hearingHours is a whole number from 1 to 168');
     }
   }
+  // The room kind fields were refused above; never carry them into the session settings.
+  const { assembly: _assembly, assemblyOptions: _assemblyOptions, ...settings } = command.settings;
   return {
     ok: true,
-    events: [{ type: 'settingsChanged', settings: { ...command.settings } }],
+    events: [{ type: 'settingsChanged', settings: { ...settings } }],
   };
 }

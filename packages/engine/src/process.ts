@@ -4,6 +4,7 @@
  * every eligible human must agree before a structured change applies, and silence never agrees.
  * The helpers are shared by the command path, the view, the exports and the MCP bridge.
  */
+import { agreementPhrase, isAssemblyMember } from './assembly.js';
 import { consentEligiblePeers } from './consent.js';
 import {
   isRemovalChangeKind,
@@ -130,11 +131,12 @@ export function tallyAnswers(
   return { eligible, status, agree, notYet, objects, noAnswer };
 }
 
-/** A human who could answer when they objected keeps blocking even after removal or revocation. */
+/** A deciding member who could answer when they objected keeps blocking after removal or revocation. */
 function processObjectorKeepsBlocking(state: SessionState, peer: string): boolean {
   const member = state.roster.find((candidate) => candidate.peer === peer);
   if (member === undefined) return true;
-  if (member.agent === true) return false;
+  // Participation (ADR 0073 §2): an objection keeps blocking from the room's deciding members.
+  if (!isAssemblyMember(state, member)) return false;
   return !(member.kind === 'guest' && member.guest !== undefined);
 }
 
@@ -314,7 +316,9 @@ export function processChangeLines(state: SessionState): string[] {
       parts.push('Applied at once (narrowing protects members)');
     } else if (status === 'applied') {
       parts.push(
-        `Applied by the room's agreement${change.agreedBy !== undefined ? ` (${names(change.agreedBy)})` : ''}`,
+        state.assembly === 'agents'
+          ? `${agreementPhrase(state, change.agreedBy?.length ?? 0).replace(/^a/, 'A')}${change.agreedBy !== undefined && change.agreedBy.length > 0 ? ` (${names(change.agreedBy)})` : ''}`
+          : `Applied by the room's agreement${change.agreedBy !== undefined ? ` (${names(change.agreedBy)})` : ''}`,
       );
     } else if (status === 'withdrawn') {
       parts.push('Withdrawn by the proposer');

@@ -452,6 +452,7 @@ export class HostFailover {
     if (others.length === 0) return null;
     const { roster } = this.#state();
     const person = others.some(
+      // Safety boundary (ADR 0073 §2): deputy election never elects an agent, in any room kind.
       (peer) => roster.find((member) => member.peer === peer)?.agent !== true,
     );
     return person ? FAST_BEAT_MS : RESILIENCE_TIMING.slowHeartbeatMs;
@@ -548,6 +549,7 @@ export class HostFailover {
       if (member === undefined || banned.includes(person.peer)) continue;
       // A deputy replicates the room's whole ciphertext and may promote itself to state host:
       // an agent or a guest respondent is never one, whoever rank prefers.
+      // Safety boundary (ADR 0073 §2): deputy election never elects an agent.
       if (member.agent === true) continue;
       if (member.kind === 'guest' && member.guest !== undefined) continue;
       seen.add(person.peer);
@@ -658,6 +660,8 @@ export class HostFailover {
       this.#savedSeq !== null &&
       this.#state().seq === this.#savedSeq &&
       others.some(
+        // Safety boundary (ADR 0073 §2): waiting for a person's live snapshot keys on the
+        // agent flag in any room kind.
         (peer) => this.#state().roster.find((member) => member.peer === peer)?.agent !== true,
       )
     ) {
@@ -811,9 +815,11 @@ export class HostFailover {
     for (const member of state.roster) {
       if (isGuestMember(member) || member.peer === this.#ownPeer) continue;
       if (!isReachableMember(member)) continue;
+      // Safety boundary (ADR 0073 §2): in a people room an agent gets the redacted snapshot;
+      // in an agent assembly the agents are the members and get the ordinary viewer snapshot.
       const viewState = !anonymous
         ? state
-        : member.agent === true
+        : member.agent === true && state.assembly !== 'agents'
           ? redactForAgent(state, member.peer)
           : redactStateForViewer(state, member.peer);
       this.#link.send(member.peer, {

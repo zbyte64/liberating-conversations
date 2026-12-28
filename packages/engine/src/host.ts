@@ -37,6 +37,7 @@ export function actingCandidateOf(
   state: Pick<SessionState, 'roster' | 'roomHost'>,
   present: (peer: string) => boolean,
 ): string | null {
+  // Safety boundary (ADR 0073 §2): host handover never passes to an agent, in any room kind.
   const people = state.roster
     .filter(
       (member) =>
@@ -119,6 +120,10 @@ export class SessionHost {
     readonly sessionId: string;
     readonly stateHost: string;
     readonly roomHost?: string;
+    /** The room kind fixed at creation (ADR 0073 §1). */
+    readonly assembly?: 'agents';
+    /** Creation-time assembly options (ADR 0073 §4). */
+    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     readonly clock: Clock;
     /** Called once per numbered event, in seq order (see above). */
     readonly onNumbered?: (event: SequencedEvent) => void;
@@ -262,7 +267,11 @@ export class SessionHost {
     }
     // A late joiner is appended to a running rotation's seats, exactly as the lobby's `admit`
     // command does: a direct admission must not leave the newcomer out of the circle.
-    const rotation = extendedRotation(this.#state.rotation, [...this.#state.roster, member]);
+    const rotation = extendedRotation(
+      this.#state.rotation,
+      [...this.#state.roster, member],
+      this.#state.assembly,
+    );
     return this.#append(
       rotation === this.#state.rotation
         ? { type: 'memberJoined', member }
@@ -294,6 +303,8 @@ export class SessionHost {
     readonly requested?: readonly string[];
     readonly kind?: string;
     readonly seat?: string;
+    readonly model?: string;
+    readonly operator?: string;
   }): SequencedEvent {
     return this.#append(
       {
@@ -306,6 +317,8 @@ export class SessionHost {
           at: this.#clock.now(),
           ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
           ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+          ...(knock.model !== undefined ? { model: knock.model } : {}),
+          ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
         },
       },
       knock.peer,
@@ -351,6 +364,7 @@ export class SessionHost {
    */
   actingFor(acting: string): SequencedEvent | null {
     const member = this.#state.roster.find((candidate) => candidate.peer === acting);
+    // Safety boundary (ADR 0073 §2): an agent is never an acting host.
     if (!member || member.agent === true || acting === this.#state.roomHost) return null;
     if (this.#state.acting?.peer === acting) return null;
     return this.#append(

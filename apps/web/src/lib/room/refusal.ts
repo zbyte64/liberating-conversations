@@ -49,6 +49,9 @@ const SENTENCES: Record<RejectionReason, string> = {
   'turn-not-silent': 'The current speaker still has time on their turn.',
   'turn-no-pass': 'This round does not allow passing.',
   removed: 'That seat was removed from the room until its review date.',
+  'assembly-excluded-step':
+    'An agent assembly cannot run an agents-excluded step. Use a group-visible assembly variant.',
+  'seat-taken': 'Someone with that model already has a seat in this assembly.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

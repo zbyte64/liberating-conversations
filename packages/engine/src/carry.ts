@@ -2,6 +2,7 @@
  * Carrying artifact values from one step (or cohort node) into the next. Pure: everything it
  * reads is passed in, so both the command path and the reducer can use it.
  */
+import { artifactHeldIn } from './assembly.js';
 import type { Artifact, ArtifactPlan, CarryOver, StepPlan } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 
@@ -40,6 +41,8 @@ export function carryArtifacts(
   groupOwners?: ReadonlyMap<string, string>,
   /** The steps of the running structure, so a `reveal: 'never'` declaration travels with its value. */
   sourceSteps?: readonly StepPlan[],
+  /** The room kind (ADR 0073 §2): an assembly's choice steps default to held. */
+  assembly?: 'agents',
 ): Artifact[] {
   const carried: Artifact[] = [];
   const own = previousIsThisStructure ? previous : [];
@@ -121,6 +124,7 @@ export function carryArtifacts(
         ? { retires: source.retires.map((target) => ({ ...target })) }
         : {}),
       ...(source.decision !== undefined ? { decision: { ...source.decision } } : {}),
+      ...(source.agreedBy !== undefined ? { agreedBy: [...source.agreedBy] } : {}),
       // A card brought up from an earlier rung still says where it came from.
       ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
       // Proxy authorship travels with the value: the card is still the person's, relayed by the same peer.
@@ -129,6 +133,10 @@ export function carryArtifacts(
       ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
       // A card's zone travels with it, like its place on the board (ADR 0040 §7).
       ...(source.zone !== undefined ? { zone: source.zone } : {}),
+      // A watcher's note keeps its watcher mark across rungs (ADR 0073 §3).
+      ...(source.watcher === true ? { watcher: true as const } : {}),
+      // Cross-kind ledger provenance travels with an imported card (ADR 0073 §6).
+      ...(source.provenance !== undefined ? { provenance: source.provenance } : {}),
       // A card's status, and the reason it carries, travel with it.
       ...(source.status !== undefined ? { status: source.status } : {}),
       ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),
@@ -137,7 +145,9 @@ export function carryArtifacts(
       // that is the step the facilitator releases in. Carried into a step that does not hold
       // it, the value is shared (nothing there could release it). An author-only artifact
       // (`reveal: 'never'`) is always private to its author, wherever it travels.
-      ...(source.held === true && (alwaysPrivate || declared.held === true) ? { held: true } : {}),
+      ...(source.held === true && (alwaysPrivate || artifactHeldIn({ assembly }, declared))
+        ? { held: true }
+        : {}),
       updatedAt: source.updatedAt,
     });
   };

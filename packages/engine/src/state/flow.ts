@@ -614,7 +614,17 @@ function reducePromptAnswered(
     else answers[event.peer] = event.answer;
   }
   const counts = { ...event.counts };
-  const total = counts.agree + counts.unsure + counts.disagree + counts.heart;
+  const total =
+    counts.agree +
+    counts.unsure +
+    counts.disagree +
+    counts.heart +
+    (event.watcherCounts !== undefined
+      ? event.watcherCounts.agree +
+        event.watcherCounts.unsure +
+        event.watcherCounts.disagree +
+        event.watcherCounts.heart
+      : 0);
   const card = {
     entry: event.entry,
     stepId: event.stepId,
@@ -622,6 +632,7 @@ function reducePromptAnswered(
     ...(event.nodeId !== undefined ? { nodeId: event.nodeId } : {}),
     target: event.target,
     counts,
+    ...(event.watcherCounts !== undefined ? { watcherCounts: { ...event.watcherCounts } } : {}),
     answers,
   };
   const others = (next.promptAnswers ?? []).filter((candidate) => !same(candidate));

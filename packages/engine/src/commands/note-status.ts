@@ -50,6 +50,7 @@ export function markNote(
     return reject('unknown-artifact', `this step marks no statuses on ${command.artifactId}`);
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): `agents-excluded` stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }

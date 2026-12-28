@@ -63,10 +63,12 @@ export function valuesAt(
  */
 export function ownerLabel(state: SessionState, owner: string): string {
   const member = state.roster.find((candidate) => candidate.peer === owner);
-  if (member)
-    return member.kind === 'guest' && member.guest !== undefined
-      ? `${member.name} (guest)`
-      : member.name;
+  if (member) {
+    if (member.kind === 'guest' && member.guest !== undefined) return `${member.name} (guest)`;
+    // Watchers in an assembly are marked wherever their notes appear (ADR 0073 §3).
+    if (state.assembly === 'agents' && member.agent !== true) return `${member.name} (watcher)`;
+    return member.name;
+  }
   const node = state.cohorts?.nodes.find((candidate) => candidate.id === owner);
   if (node) return joinNames(node.members.map((peer) => nameOf(state, peer)));
   const group = state.groups.find((candidate) => candidate.id === owner);
@@ -465,7 +467,14 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   if (note.review !== undefined) tags.push(`review ${note.review}`);
   if (note.reviewBy !== undefined) tags.push(`review set by ${attribution(note.reviewBy)}`);
   if (note.zone !== undefined) tags.push(`zone ${note.zone}`);
-  const who = note.ledger !== undefined ? note.ledger.by.name : ownerLabel(state, note.owner);
+  if (note.provenance !== undefined) tags.push(note.provenance);
+  if (note.agreedBy !== undefined && state.assembly === 'agents') {
+    tags.push(`agreed by ${note.agreedBy.length} agents`);
+  }
+  const who =
+    note.ledger !== undefined
+      ? `${note.ledger.by.name}${note.provenance !== undefined ? ` (${note.provenance})` : ''}`
+      : ownerLabel(state, note.owner);
   const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
   return `${who}${mark}: ${note.text}`;
 }

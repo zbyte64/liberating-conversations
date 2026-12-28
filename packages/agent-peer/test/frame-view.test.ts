@@ -51,9 +51,7 @@ function ledgerWith(text: string): Ledger {
       {
         id: 'decisions',
         label: 'Decisions',
-        entries: [
-          { text, by: { name: 'Ada', peer: 'p0' }, at: 10_000, rule: 'lazy-consent' },
-        ],
+        entries: [{ text, by: { name: 'Ada', peer: 'p0' }, at: 10_000, rule: 'lazy-consent' }],
       },
     ],
     commitments: [],
@@ -127,7 +125,9 @@ describe('the frame step in the flow view (ADR 0058)', () => {
       }),
     );
     host.command(build.startString(plan));
-    host.command(build.setFrameRule({ rule: 'lazy-consent', text: 'Silence at a deadline counts' }));
+    host.command(
+      build.setFrameRule({ rule: 'lazy-consent', text: 'Silence at a deadline counts' }),
+    );
     host.command(build.answerFrame('agree'));
     host.command(build.finishStructure());
     host.command(build.startNextRun());

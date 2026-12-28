@@ -119,6 +119,10 @@ export const flowKnockMessageSchema = z
      * when the seat is first taken, so a later rejoin can prove it is the same person.
      */
     seat: z.string().regex(SEAT_VALUE).optional(),
+    /** An assembly member's declared model id (ADR 0073 §4), 1–120 characters. */
+    model: z.string().max(120).optional(),
+    /** An assembly member's declared operator (ADR 0073 §4). */
+    operator: z.string().max(120).optional(),
   })
   .meta({ id: 'FlowKnockBody' });
 

@@ -18,9 +18,14 @@
    */
   interface Props {
     readonly knocks: RoomState['knocks'];
-    readonly engineKnock: (
-      peerId: string,
-    ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
+    readonly engineKnock: (peerId: string) =>
+      | {
+          readonly agent: boolean;
+          readonly requested: readonly string[];
+          readonly model?: string;
+          readonly operator?: string;
+        }
+      | undefined;
     /** Why no one can be let in right now, or null when the door works (ADR 0033 gap). */
     readonly paused?: string | null;
     /** A refusal of the last admission attempt (a knock whose socket had already left). */
@@ -141,6 +146,12 @@
           <span class="font-semibold" data-testid="knock">{knock.name}</span>
           {#if agent}
             <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
+          {/if}
+          {#if detail?.model !== undefined}
+            <span class="w-full text-xs opacity-75" data-testid="knock-model">
+              model: {detail.model}{#if detail.operator !== undefined}
+                · operator: {detail.operator}{/if}
+            </span>
           {/if}
           {#if removalNote !== null}
             <span class="w-full text-xs opacity-75" data-testid="knock-removal">

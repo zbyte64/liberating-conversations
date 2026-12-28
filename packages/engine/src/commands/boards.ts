@@ -2,6 +2,7 @@
  * String-level side boards: writing, editing, deleting, marking, reviewing, moving and keeping board notes.
  */
 import { type CommandContext, reject } from './shared.js';
+import { watcherFlag } from './organize.js';
 import { holds } from '../capabilities.js';
 import {
   isCalendarDate,
@@ -63,6 +64,7 @@ export function postBoardNote(
     text,
     noteId: `n${state.seq + 1}`,
     ...(command.review !== undefined ? { review: command.review, reviewBy: from } : {}),
+    ...watcherFlag(state, from),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -143,6 +145,8 @@ export function markBoardNote(
     return reject('invalid', 'a consented rule is changed only by a consent decision');
   }
   const sender = memberOf(state, from);
+  // Safety boundary (ADR 0073 §2): an agent may retire/restore a board note only for a named
+  // person, in any room kind (the record's accountability is keyed on the agent flag).
   if (sender?.agent === true && (command.status === 'retired' || card.status === 'retired')) {
     return reject(
       'not-owner',
@@ -192,6 +196,7 @@ export function setBoardReview(
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
   const sender = memberOf(state, from);
+  // Safety boundary (ADR 0073 §2): an agent may set a board review date only for a named person.
   if (sender?.agent === true) {
     return reject('not-owner', 'an agent may set a board review date only for a named person');
   }

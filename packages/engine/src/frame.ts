@@ -4,6 +4,7 @@
  * agrees, no countdown runs, and an objection cast while its author was eligible keeps blocking.
  * The helpers here are shared by the command path, the view, the exports and the MCP bridge.
  */
+import { agreementPhrase, isAgentAssembly } from './assembly.js';
 import { processChangeNameOf, tallyAnswers, type ProcessChangeTally } from './process.js';
 import type { FrameOption, SessionState } from './model.js';
 
@@ -43,11 +44,16 @@ export function frameLines(state: SessionState): string[] {
   const tally = frameTallyOf(state);
   const lines: string[] = [];
   const entries = state.string.steps.length;
+  if (isAgentAssembly(state)) {
+    lines.push('- This is an agent assembly. Agents decide. People watch.');
+  }
   lines.push(
     `- Plan: ${state.string.title} (${entries} ${entries === 1 ? 'entry' : 'entries'}, version ${frame.version}).`,
   );
   lines.push(
-    '- Decision rule: every consent step needs each eligible human’s answer; silence never agrees.',
+    isAgentAssembly(state)
+      ? '- Decision rule: every consent step needs each eligible agent’s answer; silence never agrees.'
+      : '- Decision rule: every consent step needs each eligible human’s answer; silence never agrees.',
   );
   if (frame.lazyConsent !== undefined) {
     const scope =
@@ -87,8 +93,15 @@ export function frameLines(state: SessionState): string[] {
   }
   if (parts.length > 0) lines.push(`- Answers: ${parts.join('; ')}.`);
   if (frame.status === 'agreed') {
+    const by =
+      frame.agreedBy !== undefined && frame.agreedBy.length > 0
+        ? ` (${names(frame.agreedBy)})`
+        : '';
+    const phrase = agreementPhrase(state, frame.agreedBy?.length ?? 0);
     lines.push(
-      `- Agreed by the room${frame.agreedBy !== undefined && frame.agreedBy.length > 0 ? ` (${names(frame.agreedBy)})` : ''}.`,
+      isAgentAssembly(state)
+        ? `- ${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}${by}.`
+        : `- Agreed by the room${by}.`,
     );
   } else {
     lines.push('- Open: the first entry does not start until the frame is agreed.');

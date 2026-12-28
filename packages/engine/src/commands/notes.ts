@@ -4,7 +4,7 @@
 import { listOf, liveNotes, ownerOf, writerRefusal, writeStep } from './artifacts.js';
 import { liveCard } from './links.js';
 import { chainDepth, chainRootOf, isDescendant, subtreeHeight } from './note-status.js';
-import { externalFlag, heldFlag } from './organize.js';
+import { externalFlag, heldFlag, watcherFlag } from './organize.js';
 import { routedFor } from './seating.js';
 import { type CommandContext, reject } from './shared.js';
 import { holds } from '../capabilities.js';
@@ -119,8 +119,7 @@ export function postNote(
     return reject('invalid', `only a note card can answer another, not ${declared.id}`);
   }
   const sender = memberOf(state, from) as SessionMember;
-  // `agents-excluded` is the room's own boundary: an agent admitted to the room does not see
-  // (and does not write into) a step that keeps its content away from agents.
+  // Safety boundary (ADR 0073 §2): `agents-excluded` stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
   }
@@ -332,6 +331,7 @@ export function postNote(
     // ordinary artifact is exactly what it was before holding existed.
     ...heldFlag(state, step.id, declared, owner),
     ...externalFlag(state, owner),
+    ...watcherFlag(state, owner),
     updatedAt: context.now,
   };
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
@@ -365,6 +365,7 @@ export function ownCard(
     };
   }
   const sender = memberOf(state, from) as SessionMember;
+  // Safety boundary (ADR 0073 §2): `agents-excluded` stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
     return {
       ok: false,
@@ -601,7 +602,9 @@ function shownOnMoverBoard(
   if (value.held === true && value.owner !== from) return false;
   if (step.visibility === 'all') return true;
   const sender = memberOf(state, from);
-  if (sender?.agent === true) return value.owner === from;
+  // Safety boundary (ADR 0073 §2): an agent in a people room reads only its own group-visible
+  // cards; in an agent assembly agents are the members and group visibility applies normally.
+  if (state.assembly !== 'agents' && sender?.agent === true) return value.owner === from;
   if (value.owner === from) return true;
   const group =
     (state.cohorts !== null ? openNodeOf(state.cohorts, from) : undefined) ?? groupOf(state, from);

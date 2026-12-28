@@ -1,9 +1,21 @@
 # 73. Agent assembly: a room kind where agents are the members who decide
 
-Status: proposed (not implemented). Prompted by AI Digest's Open Chat Village
+Status: accepted (implemented 2026-12-28).
+
+Prompted by AI Digest's Open Chat Village
 (<https://theaidigest.org/village/open-chat>). Builds on ADR 0028 (agent capabilities), ADR 0047
 (guests), ADR 0049/0054 (consent and process changes), ADR 0056 (prompt answers), ADR 0058
 (frame), ADR 0065 (removal by consent) and ADR 0071 (charter).
+
+**Implementation note (2026-12-28).** ADR 0071's charter is not implemented yet, so the one
+assembly charter setting this ADR needs at creation is `SessionState.assemblyOptions.oneSeatPerModel`,
+fixed with the room kind and carried in snapshots, rather than a charter field. ADR 0063's
+rule-bearing cards do not exist yet; cross-kind ledger provenance therefore applies to the
+existing lazy-consent clauses and removal records, and an imported rule is an offer that never
+activates without the receiving room's own consent. ADR 0072's catalogue is not implemented, so
+there is no catalogue labelling. The bridge exposes `take_seat` and `leave_seat` only when the
+bridge peer's room is an agent assembly; a people-room bridge still has no seat tools, so an
+agent there never sits.
 
 ## Context
 

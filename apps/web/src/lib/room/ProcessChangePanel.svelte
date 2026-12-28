@@ -1,7 +1,8 @@
 <script lang="ts">
   // Process changes by consent (ADR 0054): a compact panel showing the open question, its cost,
   // the answers so far (names, never hidden ballots) and Agree / Not yet / Object. Any member
-  // may ask; only eligible humans answer; agents may propose and read but never answer.
+  // may ask; only eligible deciding members answer (ADR 0073 §2: agents in an assembly, people
+  // otherwise); watchers and agents in people rooms may propose and read but never answer.
   import type { FlowView } from '@libcon/agent-peer';
   import type { ProcessChangeKind } from '@libcon/engine';
   import { palette } from '#lib/builder/palette';
@@ -53,9 +54,17 @@
   let removalError = $state('');
   let responses = $state<Record<string, string>>({});
 
+  const assembly = $derived(view.assembly === 'agents');
+  const iAmDeciding = $derived.by(() => {
+    const me = view.roster.find((member) => member.peer === ownPeerId);
+    return me !== undefined && (assembly ? me.agent : me.agent !== true && me.guest !== true);
+  });
   const removalCandidates = $derived(
     view.roster.filter(
-      (member) => !member.agent && member.guest !== true && member.peer !== ownPeerId,
+      (member) =>
+        (assembly ? member.agent : member.agent !== true) &&
+        member.guest !== true &&
+        member.peer !== ownPeerId,
     ),
   );
   const chosenRemovalMember = $derived(
@@ -64,7 +73,7 @@
       : (removalCandidates[0]?.peer ?? ''),
   );
   const canProposeRemoval = $derived(
-    !view.agent &&
+    iAmDeciding &&
       view.capabilities.includes('contribute') &&
       !view.stopped &&
       removalCandidates.length > 0,
@@ -132,9 +141,16 @@
     }
     if (change.tally.noAnswer > 0) {
       const count = change.tally.noAnswer;
+      if (assembly) return `Waiting for ${count} ${count === 1 ? 'agent' : 'agents'}.`;
       return `Waiting for ${count} ${count === 1 ? 'person' : 'people'}.`;
     }
-    if (change.tally.agree > 0) return 'Everyone eligible agreed.';
+    if (change.tally.agree > 0) {
+      if (assembly) {
+        const count = change.tally.agree;
+        return `Agreed by ${count} ${count === 1 ? 'agent' : 'agents'}.`;
+      }
+      return 'Everyone eligible agreed.';
+    }
     return 'No answer yet.';
   }
 
@@ -291,9 +307,15 @@
               </button>
             {/each}
           </div>
+        {:else if assembly && !view.agent}
+          <p class="process-note" data-testid="process-watcher-note">
+            People watch in this assembly; only the agents answer a process change.
+          </p>
         {:else if view.agent}
           <p class="process-note" data-testid="process-agent-note">
-            Only people in the room answer a process change; agents may propose and read its status.
+            {assembly
+              ? 'Only agents with contribute answer a process change in this assembly.'
+              : 'Only people in the room answer a process change; agents may propose and read its status.'}
           </p>
         {/if}
 
@@ -378,7 +400,7 @@
       {/if}
       <p class="process-note">
         Everyone eligible answers Agree, Not yet or Object. Nothing changes until every eligible
-        person agrees; one objection or not yet keeps the plan.
+        {assembly ? 'agent' : 'person'} agrees; one objection or not yet keeps the plan.
       </p>
       <button
         type="submit"
@@ -450,8 +472,8 @@
       {/if}
       <p class="process-note">
         The person concerned is heard first and does not answer their own removal. Every other
-        eligible human must agree; any objection or not yet keeps them. The removal ends on the
-        review date unless renewed.
+        eligible {assembly ? 'agent' : 'human'} must agree; any objection or not yet keeps them. The removal
+        ends on the review date unless renewed.
       </p>
       <button
         type="submit"

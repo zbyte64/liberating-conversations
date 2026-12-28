@@ -35,6 +35,7 @@ export function registerResources(ctx: McpContext): void {
         roomId: peer.state.sessionId,
         peerId: peer.peerId,
         isHost: peer.isHost,
+        assembly: peer.state.assembly ?? null,
         cadence: cadenceStatusOf(peer.state),
         state: servedState(),
       }),

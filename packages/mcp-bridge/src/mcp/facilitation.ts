@@ -313,7 +313,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
     {
       title: 'Read the session frame',
       description:
-        'Read the session frame step (ADR 0058): the plan, decision rule, lazy-consent clause, any offer from an earlier run or ledger, the room’s answers by name, and whether the frame is open or agreed. Agents may read it; only eligible people answer agree / not yet / object, and never through an agent’s own voice.',
+        'Read the session frame step (ADR 0058): the plan, decision rule, lazy-consent clause, any offer from an earlier run or ledger, the room’s answers by name, and whether the frame is open or agreed. Agents may read it; only eligible deciding members answer agree / not yet / object — agents in an agent assembly for themselves, people in a people room (never through an agent’s own voice there).',
       inputSchema: {},
     },
     async () => {
@@ -335,21 +335,27 @@ export function registerFacilitationTools(ctx: McpContext): void {
   server.registerTool(
     'answer_frame',
     {
-      title: 'Relay a frame answer',
+      title: 'Answer or relay a frame answer',
       description:
-        'Relay one member’s own Agree / Not yet / Object on the open session frame (`relay`, ADR 0058, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy. The frame is agreed only when every eligible person has answered Agree; silence never agrees and there is no countdown. Relay only an answer the member gave in their own channel, verbatim; never infer one from silence. Agents never answer for themselves, so there is no form without onBehalfOf.',
+        'In a people room, relay one member’s own Agree / Not yet / Object on the open session frame (`relay`, ADR 0058, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy. In an agent assembly (ADR 0073), an agent member answers its own frame directly with no onBehalfOf; relay is refused. The frame is agreed only when every eligible member has answered Agree; silence never agrees and there is no countdown. Relay only an answer the member gave in their own channel, verbatim; never infer one from silence.',
       inputSchema: {
         option: commandFields.frameOption.nullable(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ option, onBehalfOf }) => {
       const result = await run({
         type: 'answerFrame',
         option,
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ answered: 'frame', option, onBehalfOf }) : result.result;
+      return result.ok
+        ? ok({
+            answered: 'frame',
+            option,
+            ...(onBehalfOf !== undefined ? { onBehalfOf } : {}),
+          })
+        : result.result;
     },
   );
 
@@ -409,13 +415,13 @@ export function registerFacilitationTools(ctx: McpContext): void {
   server.registerTool(
     'answer_process_change',
     {
-      title: 'Relay a process-change answer',
+      title: 'Answer or relay a process-change answer',
       description:
-        'Relay one member’s own Agree / Not yet / Object on an open process change, or clear it with null (`relay`, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy, shown by name in the room and the export. Relay only an answer the member gave in their own channel, verbatim; never answer for someone who gave none, never infer one from silence. Agents never answer for themselves, so there is no form without onBehalfOf.',
+        'In a people room, relay one member’s own Agree / Not yet / Object on an open process change, or clear it with null (`relay`, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy. In an agent assembly (ADR 0073), an agent member answers its own process change directly with no onBehalfOf; relay is refused. Relay only an answer the member gave in their own channel, verbatim; never answer for someone who gave none, never infer one from silence.',
       inputSchema: {
         changeId: commandFields.changeId,
         option: commandFields.processChangeOption.nullable(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ changeId, option, onBehalfOf }) => {
@@ -423,9 +429,15 @@ export function registerFacilitationTools(ctx: McpContext): void {
         type: 'answerProcessChange',
         changeId,
         option,
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ answered: changeId, option, onBehalfOf }) : result.result;
+      return result.ok
+        ? ok({
+            answered: changeId,
+            option,
+            ...(onBehalfOf !== undefined ? { onBehalfOf } : {}),
+          })
+        : result.result;
     },
   );
 

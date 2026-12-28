@@ -3,6 +3,7 @@
  */
 import { carriedStructure, type CommandContext, reject } from './shared.js';
 import { boardNotes, firstStep, stringFor } from './string-flow.js';
+import { isAssemblyMember, assemblyStringIssue } from '../assembly.js';
 import { firstAsker, nextAsker } from '../cadence.js';
 import { ledgerOf, seedLedger } from '../ledger.js';
 import type {
@@ -83,10 +84,13 @@ export function start(
     seededArtifacts = seeded.artifacts;
     seededRemovals = seeded.removals;
   }
+  const assemblyIssue = assemblyStringIssue(state, plan);
+  if (assemblyIssue !== undefined) return reject('assembly-excluded-step', assemblyIssue);
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const asker = plan.cadence?.asker === 'rotate' ? firstAsker(state.roster) : undefined;
+  const asker =
+    plan.cadence?.asker === 'rotate' ? firstAsker(state.roster, state.assembly) : undefined;
   const tempo = frameTempoOf(plan, state);
   return {
     ok: true,
@@ -134,7 +138,8 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
   const run = (state.run ?? 1) + 1;
-  const asker = cadence.asker === 'rotate' ? nextAsker(state.roster, state.asker) : undefined;
+  const asker =
+    cadence.asker === 'rotate' ? nextAsker(state.roster, state.asker, state.assembly) : undefined;
   const previousFrame = state.frame;
   const tempo = frameTempoOf(plan, state);
   const prefill =
@@ -192,8 +197,9 @@ export function setAsker(
   }
   const target = memberOf(state, command.peer);
   if (!target) return reject('unknown-peer', `${command.peer} is not on the roster`);
-  if (target.agent || isGuestMember(target) || target.kind === 'guest') {
-    return reject('invalid', 'only a human member can be the asker');
+  // Participation (ADR 0073 §2): the cadence asker follows the predicate.
+  if (!isAssemblyMember(state, target) || isGuestMember(target) || target.kind === 'guest') {
+    return reject('invalid', 'only a deciding member can be the asker');
   }
   if (state.asker === target.peer) return { ok: true, events: [] };
   return { ok: true, events: [{ type: 'askerSet', peer: target.peer }] };

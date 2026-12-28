@@ -20,6 +20,7 @@
  *   and the proposer confirmed the current text (`confirmedVersion >= v`) — the two-sided
  *   check. A confirmed `defer` strategy settles an objection by deferring the proposal.
  */
+import { isAssemblyMember } from './assembly.js';
 import { holds } from './capabilities.js';
 import type {
   Artifact,
@@ -163,21 +164,26 @@ export function recordChoice(
   return { current, history };
 }
 
-/** Whether a roster member is an eligible consenting human: not an agent, guest or banned. */
+/**
+ * Whether a roster member is an eligible consenting member: a deciding member of this room
+ * kind (ADR 0073 §2: agents in an assembly, people otherwise), not a guest or banned, and
+ * holding `contribute`. Watchers in an assembly never count, whatever they hold.
+ */
 export function isConsentEligible(
+  state: Pick<SessionState, 'assembly' | 'banned'>,
   member: SessionState['roster'][number],
-  banned: readonly string[],
 ): boolean {
-  if (member.agent) return false;
+  // Participation (ADR 0073 §2): follows isAssemblyMember.
+  if (!isAssemblyMember(state, member)) return false;
   if (member.kind === 'guest' && member.guest !== undefined) return false;
-  if (banned.includes(member.peer)) return false;
+  if (state.banned.includes(member.peer)) return false;
   return holds(member, 'contribute');
 }
 
-/** The eligible consenting humans in this room, in roster order. */
+/** The eligible consenting members in this room, in roster order. */
 export function consentEligiblePeers(state: SessionState): string[] {
   return state.roster
-    .filter((member) => isConsentEligible(member, state.banned))
+    .filter((member) => isConsentEligible(state, member))
     .map((member) => member.peer);
 }
 
@@ -249,9 +255,11 @@ export interface LazyConsentRule {
   readonly review?: string;
   readonly noteId?: string;
   readonly boardId?: string;
+  /** Cross-kind ledger provenance (ADR 0073 §6): shown as an offer, never active. */
+  readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
 }
 
-function ruleCardActive(card: Artifact): boolean {
+function ruleCardIsRule(card: Artifact): boolean {
   if (card.deleted === true) return false;
   if (card.status === 'retired') return false;
   if (card.rule !== 'lazy-consent') return false;
@@ -260,10 +268,27 @@ function ruleCardActive(card: Artifact): boolean {
   return card.decision !== undefined || card.ledger?.kind === 'board';
 }
 
+/**
+ * Whether a rule card may be active in this room: a rule card imported across room kinds
+ * (ADR 0073 §6) arrives as an offer only and never becomes active; the room may adopt its
+ * clause through its own consent.
+ */
+function ruleCardActive(card: Artifact): boolean {
+  if (card.provenance !== undefined) return false;
+  return ruleCardIsRule(card);
+}
+
 /** The newest active rule card a decision or ledger entry carries, regardless of the frame. */
 function ruleCardOf(state: SessionState): Artifact | undefined {
   return [...state.outputs, ...state.artifacts]
     .filter(ruleCardActive)
+    .sort((first, second) => second.updatedAt - first.updatedAt)[0];
+}
+
+/** The newest rule card of any provenance, for the frame's offer (ADR 0073 §6). */
+function ruleCardOfferOf(state: SessionState): Artifact | undefined {
+  return [...state.outputs, ...state.artifacts]
+    .filter(ruleCardIsRule)
     .sort((first, second) => second.updatedAt - first.updatedAt)[0];
 }
 
@@ -280,6 +305,7 @@ function lazyRuleOfCard(state: SessionState, card: Artifact): LazyConsentRule {
     ...(card.review !== undefined ? { review: card.review } : {}),
     ...(card.noteId !== undefined ? { noteId: card.noteId } : {}),
     ...(card.stepId === BOARD_STEP_ID ? { boardId: card.artifactId } : {}),
+    ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
   };
 }
 
@@ -299,7 +325,7 @@ export function frameIncludesClause(frame: FrameState | null, text: string): boo
  * until the session's agreed frame includes the clause (ADR 0058 §3). Undefined when none.
  */
 export function lazyConsentOfferOf(state: SessionState): LazyConsentRule | undefined {
-  const card = ruleCardOf(state);
+  const card = ruleCardOfferOf(state);
   return card === undefined ? undefined : lazyRuleOfCard(state, card);
 }
 
@@ -517,7 +543,8 @@ export function consentStateOf(
   const objectorWasEligible = (owner: string): boolean => {
     const member = state.roster.find((candidate) => candidate.peer === owner);
     if (member === undefined) return true;
-    if (member.agent) return false;
+    // Participation (ADR 0073 §2): a deciding member's objection stands in either room kind.
+    if (!isAssemblyMember(state, member)) return false;
     if (member.kind === 'guest' && member.guest !== undefined) return false;
     return true;
   };

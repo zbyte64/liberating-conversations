@@ -12,6 +12,9 @@ export const MEMBER_FRAGMENT_PARAM = 'm';
 /** A guest respondent link's secret also travels in the fragment, beside the room key. */
 export const GUEST_FRAGMENT_PARAM = 'g';
 
+/** The room-kind hint an invite link carries for the knocker (ADR 0073 §1). */
+export const ASSEMBLY_FRAGMENT_PARAM = 'a';
+
 export interface Invite {
   /** Absolute invite URL, e.g. `${origin}/r/<roomId>#k=<key>`. */
   readonly url: string;
@@ -52,10 +55,22 @@ export function resolvePublicOrigin(configured: string | undefined, requestUrl: 
 }
 
 /** Build an invite link for a room from this instance's origin. */
-export function buildInviteUrl(origin: string, roomId: string, key: string): string {
+export function buildInviteUrl(
+  origin: string,
+  roomId: string,
+  key: string,
+  assembly?: 'agents' | null,
+): string {
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
-  url.hash = `${KEY_FRAGMENT_PARAM}=${key}`;
+  url.hash = `${KEY_FRAGMENT_PARAM}=${key}${assembly === 'agents' ? `&${ASSEMBLY_FRAGMENT_PARAM}=agents` : ''}`;
   return url.toString();
+}
+
+/** Read the assembly hint out of a URL fragment (`a=agents`), null otherwise. */
+export function readAssemblyFromHash(hash: string): 'agents' | null {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return null;
+  return new URLSearchParams(text).get(ASSEMBLY_FRAGMENT_PARAM) === 'agents' ? 'agents' : null;
 }
 
 /** Read a room ID back out of an invite URL (used by the bridge and tests). */
@@ -74,9 +89,10 @@ export function buildPersonalInviteUrl(
   roomId: string,
   key: string,
   memberSecret: string,
+  assembly?: 'agents' | null,
 ): string {
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
-  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${MEMBER_FRAGMENT_PARAM}=${memberSecret}`;
+  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${MEMBER_FRAGMENT_PARAM}=${memberSecret}${assembly === 'agents' ? `&${ASSEMBLY_FRAGMENT_PARAM}=agents` : ''}`;
   return url.toString();
 }
 
@@ -98,9 +114,10 @@ export function buildGuestInviteUrl(
   roomId: string,
   key: string,
   guestSecret: string,
+  assembly?: 'agents' | null,
 ): string {
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
-  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${GUEST_FRAGMENT_PARAM}=${guestSecret}`;
+  url.hash = `${KEY_FRAGMENT_PARAM}=${key}&${GUEST_FRAGMENT_PARAM}=${guestSecret}${assembly === 'agents' ? `&${ASSEMBLY_FRAGMENT_PARAM}=agents` : ''}`;
   return url.toString();
 }
 

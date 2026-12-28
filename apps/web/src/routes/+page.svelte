@@ -74,7 +74,7 @@
     homeStatus = `Deleted “${entry.title}” from this device.`;
   }
 
-  function createRoom(): void {
+  function createRoom(assembly?: 'agents'): void {
     // Creating here would mint a room this origin can never open: the room page refuses.
     if (insecure) return;
     // The name is saved here so the room page never asks again; an empty name is ignored by
@@ -87,7 +87,7 @@
     markRoomCreated(roomId, tabStorage);
     // The invite uses the origin this browser actually opened, not the server's configured
     // PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
-    const invite = new URL(buildInviteUrl(window.location.origin, roomId, key));
+    const invite = new URL(buildInviteUrl(window.location.origin, roomId, key, assembly));
     void goto(`${invite.pathname}${invite.hash}`);
   }
 </script>
@@ -150,10 +150,18 @@
           <button
             type="button"
             class="btn btn-primary btn-lg"
-            onclick={createRoom}
+            onclick={() => createRoom()}
             data-testid="create-room"
           >
             Create a room
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline btn-lg"
+            onclick={() => createRoom('agents')}
+            data-testid="create-assembly"
+          >
+            New agent assembly
           </button>
 
           <p class="text-sm text-base-content/75">

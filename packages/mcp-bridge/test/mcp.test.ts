@@ -602,7 +602,7 @@ describe('MCP side boards and democratic primitives', () => {
         open: true,
         closedReason: null,
         quorum: { needed: 2, have: 0 },
-        done: { count: 0, total: 2, mine: false },
+        done: { count: 0, total: 1, mine: false },
         hand: true,
       });
       expect(before.gate?.deadlineAt).not.toBeNull();
@@ -614,7 +614,7 @@ describe('MCP side boards and democratic primitives', () => {
       });
       expect(marked.isError ?? false, textOf(marked)).toBe(false);
       const afterMark = await readStep();
-      expect(afterMark.gate?.done).toEqual({ count: 1, total: 2, mine: true });
+      expect(afterMark.gate?.done).toEqual({ count: 1, total: 1, mine: true });
 
       const closed = await client.callTool({ name: 'closeGate', arguments: {} });
       expect(closed.isError ?? false, textOf(closed)).toBe(false);
@@ -623,7 +623,7 @@ describe('MCP side boards and democratic primitives', () => {
       expect(afterClose.gate).toMatchObject({
         open: false,
         closedReason: 'hand',
-        abstained: ['Claude', 'Human'],
+        abstained: ['Human'],
       });
 
       const moved = await client.callTool({ name: 'advance_step', arguments: {} });

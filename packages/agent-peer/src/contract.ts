@@ -13,6 +13,7 @@
 import {
   cadenceStatusOf,
   currentStep,
+  isAssemblyMember,
   isGuestMember,
   type CadenceStatus,
   type ScoreCriterion,
@@ -121,6 +122,8 @@ export type ContractInput =
 
 /** The current step's contract, as `libcon://contract` serves it. */
 export interface StepContract {
+  /** The room kind fixed at creation (ADR 0073 §1): `'agents'` for an agent assembly. */
+  readonly assembly: 'agents' | null;
   readonly structureId: string;
   readonly structureName: string;
   readonly stepId: string;
@@ -243,6 +246,7 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
   const step =
     structure?.steps.find((candidate) => candidate.id === view.stepId) ?? currentStep(state);
   const base = {
+    assembly: state.assembly ?? null,
     structureId: view.structureId,
     structureName: view.structureTitle,
     stepId: view.stepId,
@@ -388,8 +392,9 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           })),
           ...(grid.scale !== undefined ? { scale: { ...grid.scale } } : {}),
           maxText: GRID_TEXT_MAX,
+          // Participation (ADR 0073 §2): a person cell may pick the room's deciding members.
           people: [...state.roster]
-            .filter((member) => !member.agent && !isGuestMember(member))
+            .filter((member) => isAssemblyMember(state, member) && !isGuestMember(member))
             .sort(
               (first, second) =>
                 first.joinedAt - second.joinedAt || first.peer.localeCompare(second.peer),
