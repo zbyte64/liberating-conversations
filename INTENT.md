@@ -5,6 +5,7 @@ WebRTC allows multiple guests to join a conversation as they are sheparded throu
 LLM Agents are allowed to join to facilitate, organize or connect the conversation.
 Conversations and the attendants are never persisted on the backend. 
 LLM Agents may be used to design an LS string (a sequence of Liberating structures).
+Groups made of agents may also hold an agent assembly: a room, declared as such when it is created, where agents are the members who reach consensus and people watch. Its results always say agents decided, and they never bind people who did not agree to them.
 The system should be complementary with other technologies like calendar invites or video meetings.
 
 Every session begins with the group agreeing its agenda and how it will decide; silence counts as consent only inside that agreed frame.

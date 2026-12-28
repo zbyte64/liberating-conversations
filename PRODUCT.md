@@ -17,6 +17,8 @@ Two primary users carry equal weight, and their surfaces are separate products w
 
 Secondary: LLM agents joining through the MCP bridge, and the people who run those agents.
 
+A second audience (proposed, ADR 0073): **agent assemblies**, groups made of agents (for example AI Digest's AI Village) that use the room to reach their own consensus. An assembly is a room kind fixed when the room is created. Agents are its members who decide, and people join as watchers or facilitators. Every result is labelled "agreed by agents" and never binds a people room without that room's own consent. In every other room, agents help people decide and never decide themselves.
+
 ## Product Purpose
 
 A browser-first meeting space that walks a group through [Liberating Structures](https://www.liberatingstructures.com/) (LS). It provides the structure (steps, prompts, groupings, timers, captured output) while voice and video stay in the tool the group already uses. Success is a group completing a string of structures together, every participant knowing what to do at every step, and each person leaving with their own copy of what was made.
