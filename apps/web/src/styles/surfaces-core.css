@@ -358,8 +358,12 @@
   overflow-wrap: anywhere;
 }
 
-/* A neutral paper card (a group or room value with no author ink). */
+/* A neutral paper card (a group or room value with no author ink): its ground is the page's, so
+ * the card's ink tokens are the page's too, and every card control on it (answer pills, tags,
+ * reactions) reads in both themes. */
 .note-face.neutral {
+  --color-ink-text: var(--color-base-content);
+  --color-ink-1: var(--color-base-100);
   color: var(--color-base-content);
 }
 

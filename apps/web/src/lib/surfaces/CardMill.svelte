@@ -45,6 +45,8 @@
 
   /** The artifact the ideas are written to; every card-mill step declares it. */
   const IDEAS = 'ideas';
+  /** My idea cards: my notes board also holds the challenge the facilitator pinned (its banner). */
+  const myIdeas = $derived(view.myNotesBoard.filter((card) => card.artifactId === IDEAS));
   const ratingId = $derived(view.structureSteps[view.stepIndex]?.rated?.[0]);
   const top = $derived((view.ratings ?? []).filter((card) => card.rank <= TOP));
   const cutoff = $derived(top.length === 0 ? 0 : Math.min(...top.map((card) => card.total)));
@@ -291,7 +293,7 @@
     <!-- One idea per person (the ideas artifact takes one card): the composer writes it, then
          the card itself is where it is edited (click its text) or set aside (its ×). -->
     <div class="mill-compose">
-      {#if view.myNotesBoard.length === 0}
+      {#if myIdeas.length === 0}
         <form class="mill-idea" onsubmit={addIdea}>
           <textarea
             class="textarea textarea-lg"
@@ -313,7 +315,7 @@
         </form>
       {/if}
       <div class="mill-ideas">
-        {#each view.myNotesBoard as card (card.noteId)}
+        {#each myIdeas as card (card.noteId)}
           <article
             class="mill-note note-face"
             data-testid="mill-idea"
@@ -346,9 +348,9 @@
       </div>
     </div>
   {/if}
-  {#if (view.routing || view.countdown) && view.myNotesBoard.length > 0}
+  {#if (view.routing || view.countdown) && myIdeas.length > 0}
     <div class="mill-ideas mill-own" data-testid="mill-own-ideas" aria-label="Your idea">
-      {#each view.myNotesBoard as card (card.noteId)}
+      {#each myIdeas as card (card.noteId)}
         <article
           class="mill-note note-face"
           data-testid="mill-own-idea"

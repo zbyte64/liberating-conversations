@@ -545,15 +545,11 @@
     padding: 0;
     list-style: none;
   }
-  /* The card's ink, softened; a neutral card's ground is the page's raised surface in either
-     theme, so its label takes the page's ink (the answer row would hand it the card ink). */
+  /* The card's ink, softened (a neutral card's ink is the page's). */
   .summary-label {
     color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.35;
-  }
-  .summary-card.neutral .summary-label {
-    color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
 </style>
