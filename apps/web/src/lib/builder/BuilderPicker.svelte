@@ -178,7 +178,8 @@
     data-testid="builder-categories"
   >
     <span class="text-sm font-semibold">Category</span>
-    <div class="flex flex-wrap gap-1.5">
+    <!-- One swiped row on a phone; wrapped from sm up. -->
+    <div class="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 sm:pb-0">
       <button
         type="button"
         class="builder-cat-chip rounded-field border px-2.5 py-1.5 text-sm transition-colors focus-visible:border-base-content"
@@ -227,8 +228,10 @@
               data-structure={choice.id}
               data-category={choiceCategory.id}
             >
+              <!-- The description keeps at least 18rem: on a phone the buttons wrap under it
+                   instead of squeezing it into a sliver beside them. -->
               <div class="flex flex-wrap items-start gap-3">
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                <div class="flex min-w-[min(100%,18rem)] flex-1 flex-col gap-1">
                   <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold">
                     <span class="inline-flex items-center gap-2">
                       <StructureGlyph structureId={choice.id} size={18} />
@@ -341,8 +344,10 @@
   .builder-cat-chip {
     display: inline-flex;
     align-items: center;
+    flex-shrink: 0;
     gap: 0.375rem;
     min-height: 2.25rem;
+    white-space: nowrap;
     border-color: transparent;
     background: transparent;
     font-weight: 600;

@@ -7,7 +7,7 @@
   import type { ExampleVariant } from '@libcon/examples';
 
   import { categoryOf } from '#lib/categories';
-  import { BUILDER_SCENARIOS, builderScenario } from '#lib/gallery/builder-scenarios';
+  import { BUILDER_PAGES, builderPage, builderPageOf } from '#lib/gallery/builder-scenarios';
   import { galleryCatalog, stepTitleOf } from '#lib/gallery/catalog';
   import { exampleFor, viewerLabel, viewerOptions, viewerPersona } from '#lib/gallery/frames';
   import {
@@ -62,7 +62,7 @@
     group.structures.map((structure) => structure.id),
   );
   const firstStructureId = allStructureIds[0] ?? '';
-  /** The sidebar selection prefix for a builder scenario, reserving the `builder/` kind. */
+  /** The sidebar selection prefix for a builder page, reserving the `builder/` kind. */
   const BUILDER_PREFIX = 'builder/';
 
   function defaultViewersFor(valid: readonly ViewerId[]): ViewerId[] {
@@ -96,7 +96,7 @@
     const requested = params.get('s');
     const structureId =
       requested !== null && requested.startsWith(BUILDER_PREFIX)
-        ? builderScenario(requested.slice(BUILDER_PREFIX.length)) !== undefined
+        ? builderPage(requested.slice(BUILDER_PREFIX.length)) !== undefined
           ? requested
           : firstStructureId
         : requested !== null && allStructureIds.includes(requested)
@@ -134,7 +134,7 @@
   const structure = $derived(findStructure(structureId));
   const builder = $derived(
     structureId.startsWith(BUILDER_PREFIX)
-      ? builderScenario(structureId.slice(BUILDER_PREFIX.length))
+      ? builderPage(structureId.slice(BUILDER_PREFIX.length))
       : undefined,
   );
   const personas = $derived(example?.example.personas ?? []);
@@ -147,15 +147,27 @@
 
   interface RowModel {
     readonly key: string;
+    /** The row's address line: `step.round` for a room frame, the scenario id for a builder one. */
+    readonly code: string;
     readonly stepIndex: number;
     readonly round: number;
     readonly title: string;
+    /** What a builder frame shows; room frames have none. */
+    readonly summary: string;
     readonly multiRound: boolean;
   }
 
   const rows = $derived.by<readonly RowModel[]>(() => {
     if (builder !== undefined) {
-      return [{ key: 'builder', stepIndex: 0, round: 1, title: builder.label, multiRound: false }];
+      return builder.scenarios.map((scenario, index) => ({
+        key: scenario.id,
+        code: builder.scenarios.length > 1 ? `${index + 1} · ${scenario.id}` : scenario.id,
+        stepIndex: index,
+        round: 1,
+        title: scenario.label,
+        summary: scenario.summary,
+        multiRound: false,
+      }));
     }
     const list = frames;
     return list.map((frame) => {
@@ -163,9 +175,11 @@
       const framesForStep = list.filter((candidate) => candidate.stepIndex === frame.stepIndex);
       return {
         key: `${frame.stepIndex}.${frame.round}`,
+        code: `${frame.stepIndex}.${frame.round}`,
         stepIndex: frame.stepIndex,
         round: frame.round,
         title: stepTitleOf(structureId, frame.stepIndex) || `Step ${frame.stepIndex + 1}`,
+        summary: '',
         multiRound: framesForStep.length > 1 || stepRounds > 1 || frame.round > 1,
       };
     });
@@ -225,7 +239,7 @@
               }
             : {
                 kind: 'builder',
-                scenario: builder.id,
+                scenario: row.key,
                 viewer: column.viewer,
                 device: column.device,
                 theme: column.theme,
@@ -258,14 +272,17 @@
       .filter((group) => group.structures.length > 0);
   });
 
-  const filteredBuilderScenarios = $derived.by(() => {
+  const filteredBuilderPages = $derived.by(() => {
     const needle = query.trim().toLowerCase();
-    return BUILDER_SCENARIOS.filter(
-      (scenario) =>
+    return BUILDER_PAGES.filter(
+      (shelf) =>
         needle === '' ||
-        scenario.label.toLowerCase().includes(needle) ||
-        scenario.id.toLowerCase().includes(needle) ||
-        scenario.summary.toLowerCase().includes(needle),
+        [shelf, ...shelf.scenarios].some(
+          (entry) =>
+            entry.label.toLowerCase().includes(needle) ||
+            entry.id.toLowerCase().includes(needle) ||
+            entry.summary.toLowerCase().includes(needle),
+        ),
     );
   });
 
@@ -435,8 +452,9 @@
     const screen = parseScreenId(pin.screenId);
     if (screen === null) return;
     if (screen.kind === 'builder') {
-      if (builderScenario(screen.scenario) === undefined) return;
-      structureId = `${BUILDER_PREFIX}${screen.scenario}`;
+      const scenarioPage = builderPageOf(screen.scenario);
+      if (scenarioPage === undefined) return;
+      structureId = `${BUILDER_PREFIX}${scenarioPage.id}`;
       if (!devices.includes(screen.device)) {
         devices = DEVICE_IDS.filter((id) => devices.includes(id) || id === screen.device);
       }
@@ -645,12 +663,12 @@
       </label>
 
       <nav aria-label="Structures" class="flex flex-col gap-3" data-testid="structure-list">
-        {#if filteredBuilderScenarios.length > 0}
+        {#if filteredBuilderPages.length > 0}
           <section data-testid="builder-list">
             <h2 class="label-caps mb-1 opacity-70">Builder</h2>
             <ul class="flex flex-col gap-0.5">
-              {#each filteredBuilderScenarios as scenario (scenario.id)}
-                {@const selection = `${BUILDER_PREFIX}${scenario.id}`}
+              {#each filteredBuilderPages as shelf (shelf.id)}
+                {@const selection = `${BUILDER_PREFIX}${shelf.id}`}
                 <li>
                   <button
                     type="button"
@@ -660,11 +678,13 @@
                       : 'hover:bg-base-300'}"
                     aria-current={structureId === selection ? 'true' : undefined}
                     onclick={() => selectStructure(selection)}
-                    data-testid={`builder-${scenario.id}`}
+                    data-testid={`builder-${shelf.id}`}
                   >
-                    {scenario.label}
+                    {shelf.label}
                     <span class="block font-mono text-[10px] opacity-60">
-                      builder/{scenario.id}
+                      builder/{shelf.id}{shelf.scenarios.length > 1
+                        ? ` · ${shelf.scenarios.length} frames`
+                        : ''}
                     </span>
                   </button>
                 </li>
@@ -696,7 +716,7 @@
             </ul>
           </section>
         {/each}
-        {#if filteredCatalog.length === 0 && filteredBuilderScenarios.length === 0}
+        {#if filteredCatalog.length === 0 && filteredBuilderPages.length === 0}
           <p class="text-sm opacity-70">No structures match “{query}”.</p>
         {/if}
       </nav>
@@ -800,10 +820,13 @@
                       scope="row"
                       class="sticky left-0 z-10 min-w-36 bg-base-100 text-left align-top"
                     >
-                      <span class="block font-mono text-xs opacity-60">
-                        {line.row.stepIndex}.{line.row.round}
-                      </span>
+                      <span class="block font-mono text-xs opacity-60">{line.row.code}</span>
                       <span class="block text-sm font-semibold">{line.row.title}</span>
+                      {#if line.row.summary !== ''}
+                        <span class="block max-w-48 text-xs font-normal opacity-70">
+                          {line.row.summary}
+                        </span>
+                      {/if}
                       {#if line.row.multiRound}
                         <span class="block text-xs opacity-60">Round {line.row.round}</span>
                       {/if}

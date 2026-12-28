@@ -2,7 +2,11 @@
   import { onMount, tick } from 'svelte';
 
   import LsBuilder from '#lib/LsBuilder.svelte';
-  import { builderScenario, memoryBuilderStorage } from '#lib/gallery/builder-scenarios';
+  import {
+    builderScenario,
+    memoryBuilderStorage,
+    type BuilderScenario,
+  } from '#lib/gallery/builder-scenarios';
   import { resolveScreenFrame } from '#lib/gallery/frames';
   import {
     createGalleryRuntime,
@@ -20,7 +24,9 @@
    * dispatches commands as the screen ID's persona. Reloading resets to the authored frame.
    *
    * A builder screen renders the real LsBuilder on its scenario's draft, with in-memory storage
-   * so the gallery never touches the reviewer's own builder draft.
+   * so the gallery never touches the reviewer's own builder draft. A walk scenario then replays
+   * its taps on the real controls and scrolls its focus to the top, so a phone frame opens on
+   * the move it shows rather than on the top of the builder.
    */
   let { data }: { data: PageData } = $props();
 
@@ -76,9 +82,27 @@
     };
   });
 
+  /**
+   * Replay a builder scenario's taps (each flushed before the next), then scroll to its focus.
+   * A selector that finds nothing throws, so the frame never reports ready on the wrong screen.
+   */
+  async function replay(shown: BuilderScenario): Promise<void> {
+    const find = (selector: string): HTMLElement => {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element === null) throw new Error(`Builder scenario ${shown.id}: nothing at ${selector}`);
+      return element;
+    };
+    for (const tap of shown.taps ?? []) {
+      find(tap).click();
+      await tick();
+    }
+    if (shown.focus === undefined) return;
+    window.scrollTo(0, find(shown.focus).getBoundingClientRect().top + window.scrollY - 12);
+  }
+
   // Screenshot clients wait for this attribute: set once the room screen (or the builder
-  // scenario) has painted with its fonts loaded, rather than on iframe `load` when the first
-  // paint may still be settling.
+  // scenario, replayed) has painted with its fonts loaded, rather than on iframe `load` when
+  // the first paint may still be settling.
   let readyMarked = false;
   $effect(() => {
     const ready = data.screen.kind === 'builder' ? scenario !== undefined : snapshot !== null;
@@ -86,9 +110,12 @@
     readyMarked = true;
     const root = document.documentElement;
     const fonts = document.fonts?.ready ?? Promise.resolve();
-    void Promise.all([tick(), fonts]).then(() => {
-      requestAnimationFrame(() => root.setAttribute('data-gallery-ready', ''));
-    });
+    const shown = scenario;
+    void Promise.all([tick(), fonts])
+      .then(() => (shown === undefined ? undefined : replay(shown)))
+      .then(() => {
+        requestAnimationFrame(() => root.setAttribute('data-gallery-ready', ''));
+      });
   });
 </script>
 

@@ -96,6 +96,46 @@ test.describe('design review gallery', () => {
     await expect(preview.getByTestId('builder-title')).toHaveValue('One structure');
     await expect(preview.getByTestId('builder-entry')).toHaveCount(1);
   });
+
+  test('walks through building a string, each phone frame opened on its move', async ({ page }) => {
+    await page.goto('/gallery?s=builder%2Fbuilding&d=phone&t=light');
+    await expect(page.getByTestId('builder-building')).toHaveAttribute('aria-current', 'true');
+    await expect(page.locator('tbody tr')).toHaveCount(9);
+
+    const frame = async (scenario: string) => {
+      const screenId = `builder/${scenario}/facilitator-phone-light`;
+      const cell = page.locator(`[data-screen-id="${screenId}"]`);
+      await cell.scrollIntoViewIfNeeded();
+      const preview = page.frameLocator(`iframe[title="${screenId} preview"]`);
+      await expect(preview.locator('html')).toHaveAttribute('data-gallery-ready', '', {
+        timeout: 30_000,
+      });
+      return preview;
+    };
+
+    // The picker frames replay the taps: the picker is open, on the rung, and in view.
+    const stuck = await frame('build-stuck');
+    await expect(stuck.getByTestId('builder-picker')).toBeVisible();
+    await expect(stuck.locator('[data-testid="builder-rung"][data-rung="ideas"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(stuck.getByTestId('builder-rung-count')).toBeInViewport();
+
+    // The tempo frame opens on the tuned card with its tempo fold open.
+    const tempo = await frame('build-tempo');
+    const tuned = tempo.locator('[data-testid="builder-entry"][data-structure="1-2-4-all"]');
+    await expect(tuned.getByTestId('builder-tempo')).toHaveAttribute('open', '');
+    await expect(tuned.getByTestId('builder-entry-title')).toBeInViewport();
+
+    // The finished string reads at a glance, warm-up first.
+    const ready = await frame('build-opener');
+    await expect(ready.getByTestId('builder-strip-stop')).toHaveText([
+      /Impromptu Networking/,
+      /1-2-4-All/,
+      /15% Solutions/,
+    ]);
+  });
 });
 
 /**

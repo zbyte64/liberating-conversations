@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { TeamCondition } from '@libcon/protocol';
   import type { StuckRung } from '@libcon/structures';
+  import { ArrowRight } from '@lucide/svelte';
 
+  import StructureGlyph from '#lib/StructureGlyph.svelte';
   import BuilderEntry from '#lib/builder/BuilderEntry.svelte';
   import BuilderPicker from '#lib/builder/BuilderPicker.svelte';
   import { artifactsOf, newMapping, noCarryTargetsReason } from '#lib/builder/carry-over';
@@ -24,6 +26,12 @@
   let teamCondition = $state<TeamCondition | null>(null);
   let categoryFilter = $state<CategoryId | null>(null);
   let expandedChoice = $state<string | null>(null);
+  let entryList = $state<HTMLOListElement | null>(null);
+
+  /** Bring one entry card to the top of the view (the strip's jump, no URL hash: a room link keeps its own). */
+  function showEntry(index: number): void {
+    entryList?.children[index]?.scrollIntoView({ block: 'start' });
+  }
 
   const draft = $derived(builder.draft);
   /** The string names each category on its first entry only. */
@@ -52,7 +60,35 @@
       </button>
     </div>
   </div>
+  <!-- The string at a glance: the order in one line, so a phone that stacks the cards still
+       reads the whole sequence; each stop jumps to its card. -->
+  {#if draft.entries.length > 1}
+    <ol
+      class="flex flex-wrap items-center gap-x-1 gap-y-1.5"
+      aria-label="The string at a glance"
+      data-testid="builder-strip"
+    >
+      {#each draft.entries as entry, index (entry.key)}
+        <li class="flex items-center gap-1">
+          {#if index > 0}
+            <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" class="icon-describe" />
+          {/if}
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-field border border-base-content/20 px-2 py-1 text-sm transition-colors hover:border-base-content focus-visible:border-base-content"
+            data-testid="builder-strip-stop"
+            onclick={() => showEntry(index)}
+          >
+            <span class="tabular font-semibold opacity-70">{index + 1}</span>
+            <StructureGlyph structureId={entry.structureId} size={14} />
+            <span>{structureOf(entry.structureId, draft)?.title ?? entry.structureId}</span>
+          </button>
+        </li>
+      {/each}
+    </ol>
+  {/if}
   <ol
+    bind:this={entryList}
     class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-3"
     data-testid="builder-entries"
   >
