@@ -24,6 +24,7 @@ import {
   PAGE,
   SessionHost,
   build,
+  consentEligiblePeers,
   currentStep,
   encodeMark,
   fixedClock,
@@ -702,6 +703,20 @@ function runSeed(seed: number): SeedResult {
   let accepted = 0;
   let refused = 0;
   let states = 1;
+  for (let guard = 0; guard < 200 && host.state.frame?.status === 'open'; guard += 1) {
+    const next = consentEligiblePeers(host.state).find(
+      (peer) =>
+        host.state.frame?.answers.find((answer) => answer.peer === peer)?.option !== 'agree',
+    );
+    if (next === undefined) break;
+    const result = host.run(next, { type: 'answerFrame', option: 'agree' });
+    if (!result.accepted) {
+      fail(seed, `could not agree the frame as ${next}: ${result.reason} ${result.detail}`);
+    }
+    accepted += 1;
+    states += 1;
+  }
+  if (host.state.frame?.status !== 'agreed') fail(seed, 'the frame was not agreed');
   checkState(seed, host.state, ignoreText);
 
   const advance = (): void => {

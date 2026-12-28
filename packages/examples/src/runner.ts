@@ -11,6 +11,7 @@ import {
   HOST_CAPABILITIES,
   cloneState,
   closedSeatsOf,
+  consentEligiblePeers,
   currentStep,
   fixedClock,
   roleHoldersOf,
@@ -142,6 +143,26 @@ function runBase(example: StructureExample): readonly Frame[] {
     throw new Error(
       `${example.structureId}: could not start: ${started.reason} — ${started.detail}`,
     );
+  }
+
+  // The frame opens before entry 0 (ADR 0058): the scripted room agrees it as every
+  // eligible member so the first entry can start.
+  for (let guard = 0; guard < 200; guard += 1) {
+    if (host.state.frame?.status !== 'open') break;
+    const next = consentEligiblePeers(host.state).find(
+      (peer) =>
+        host.state.frame?.answers.find((answer) => answer.peer === peer)?.option !== 'agree',
+    );
+    if (next === undefined) break;
+    const answered = host.run(next, { type: 'answerFrame', option: 'agree' });
+    if (!answered.accepted) {
+      throw new Error(
+        `${example.structureId}: could not agree the frame for ${next}: ${answered.reason} — ${answered.detail}`,
+      );
+    }
+  }
+  if (host.state.frame?.status !== 'agreed') {
+    throw new Error(`${example.structureId}: the frame was not agreed after every answer`);
   }
 
   const frames: Frame[] = [];

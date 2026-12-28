@@ -200,6 +200,50 @@ async function room(count: number): Promise<Room> {
   };
 }
 
+/**
+ * Agree the open frame as every eligible member: the state host directly, each participant
+ * through its own FlowPeer over the transport.
+ */
+async function agreeFrame(room: Room): Promise<void> {
+  await waitFor(() => room.host.state.frame?.status === 'open', 'the open frame');
+  for (let guard = 0; guard < 200; guard += 1) {
+    const state = room.host.state;
+    if (state.frame?.status !== 'open') return;
+    const next = state.roster.find(
+      (member) =>
+        !member.agent &&
+        !(member.kind === 'guest' && member.guest !== undefined) &&
+        !state.banned.includes(member.peer) &&
+        member.capabilities.includes('contribute') &&
+        state.frame?.answers.find((answer) => answer.peer === member.peer)?.option !== 'agree',
+    );
+    if (next === undefined) return;
+    if (next.peer === state.stateHost) {
+      const result = room.host.run(next.peer, { type: 'answerFrame', option: 'agree' });
+      if (!result.accepted) {
+        throw new Error(`answerFrame ${next.peer}: ${result.reason} — ${result.detail}`);
+      }
+    } else {
+      const entry = [...room.participants.entries()].find(
+        ([, participant]) => participant.peerId === next.peer,
+      );
+      const peer = entry === undefined ? undefined : room.peers.get(entry[0]);
+      if (peer === undefined) throw new Error(`no peer for ${next.peer}`);
+      peer.command({ type: 'answerFrame', option: 'agree' });
+    }
+    await waitFor(
+      () =>
+        room.host.state.frame?.answers.some(
+          (answer) => answer.peer === next.peer && answer.option === 'agree',
+        ) ?? false,
+      `the frame answer from ${next.peer}`,
+    );
+  }
+  if (room.host.state.frame?.status !== 'agreed') {
+    throw new Error('the frame was not agreed after every answer');
+  }
+}
+
 describe('1-2-4-All over the real transport (hub and participants)', () => {
   it('runs every step with seven participants and carries a note to the harvest', async () => {
     // Seven people, so pairs and foursomes really split the room: a room the foursome would
@@ -228,6 +272,7 @@ describe('1-2-4-All over the real transport (hub and participants)', () => {
       );
 
       facilitatorPeer.command(startCommand());
+      await agreeFrame(room1);
       await waitFor(
         () => [...room1.peers.values()].every((peer) => peer.state.current?.stepIndex === 0),
         'the solo step on every peer',
@@ -280,6 +325,7 @@ describe('1-2-4-All over the real transport (hub and participants)', () => {
         'the facilitator grant',
       );
       facilitator.command(startCommand());
+      await agreeFrame(wired);
       await waitFor(() => other.state.current?.stepIndex === 0, 'the start on both peers');
 
       // The other participant misses the next step change entirely.
