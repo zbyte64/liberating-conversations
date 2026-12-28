@@ -545,8 +545,10 @@
     padding: 0;
     list-style: none;
   }
+  /* The card's own text colour, softened: the ink on a coloured card, the page's ink on a
+     neutral one (whose ground is the page's raised surface in either theme). */
   .summary-label {
-    color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
+    color: color-mix(in oklab, currentColor 75%, transparent);
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.35;

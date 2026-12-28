@@ -94,9 +94,15 @@ export function checkContainment(
     const clipped = ctx.clipToAncestors(note, rect);
     const { visibleHeight, chrome } = noteVisibility(note, rect, clipped);
     // A note taller than its scrollport cannot show itself at once; it is fully legible when
-    // the scrollport is filled. Measure against the smaller of the note and the scrollport.
+    // the scrollport's unobstructed part is filled (the docked composer covers the same band
+    // whichever part of a tall note scrolls under it). Measure against the smaller of the
+    // note and that part.
     const scrollport = ctx.clipToScrollport(note);
-    const visibleSpan = Math.max(1, Math.min(height, scrollport.b - scrollport.t));
+    let portIntervals: [number, number][] = [[scrollport.t, scrollport.b]];
+    for (const entry of chrome) {
+      portIntervals = subtractSpan(portIntervals, [entry.rect.t, entry.rect.b]);
+    }
+    const visibleSpan = Math.max(1, Math.min(height, totalSpanLength(portIntervals)));
     const fraction = visibleHeight / visibleSpan;
     const text = note.innerText ?? note.textContent ?? '';
     const topBar = chrome.find(

@@ -375,7 +375,9 @@
    * surface does not already draw. A card is shown once per page: every note card a surface
    * renders carries `data-note`, so the surface itself tells us what it already shows (the
    * current step's artifacts included). Card-mill draws the whole myNotesBoard without
-   * `data-note` markers, so its extra area stays skipped.
+   * `data-note` markers, so its extra area stays skipped. A card's place belongs to the board
+   * it was dragged on, not to this recap, which gathers cards from several boards: the recap
+   * flows them (a carried place would stack cards dragged near each other on one another).
    */
   const earlierNotes = $derived.by(() => {
     if (view.summary || view.stopped || view.stepId === '') return [];
@@ -386,7 +388,9 @@
         shown.push(artifact.noteId);
       }
     }
-    return view.myNotesBoard.filter((card) => !shown.includes(card.noteId));
+    return view.myNotesBoard
+      .filter((card) => !shown.includes(card.noteId))
+      .map((card) => (card.pos === undefined ? card : { ...card, pos: undefined }));
   });
 </script>
 

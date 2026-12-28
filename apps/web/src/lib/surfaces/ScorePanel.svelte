@@ -540,6 +540,13 @@
     gap: 0.3rem;
     min-width: 0;
   }
+  /* A question's levels sit on the page's ground, not on a card: the answer pills there take
+     the page's ink (`.note-choice` is a card's dark ink otherwise, unreadable in the night
+     theme). */
+  .score-question-card .score-levels {
+    --color-ink-text: var(--color-base-content);
+    --color-ink-1: var(--color-base-100);
+  }
   /* A level is a pill in the `.note-choice` family; its glyph and word never swap, so its width
      stays the same chosen or not. */
   .score-level {
@@ -564,8 +571,10 @@
     background: color-mix(in oklab, var(--tone) 14%, transparent);
     color: var(--tone);
   }
+  /* Hover firms the ring and keeps the resting wash: a deeper wash under the hue's own text
+     drops below AA (and a tap leaves a touch screen's hover behind). */
   .score-level[data-tone]:hover {
-    background: color-mix(in oklab, var(--tone) 24%, transparent);
+    border-color: var(--tone);
   }
   .score-level[data-tone]:is([aria-pressed='true'], [aria-pressed='true']:hover) {
     background: var(--tone);
