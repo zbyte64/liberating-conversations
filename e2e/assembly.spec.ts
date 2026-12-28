@@ -201,19 +201,19 @@ test('an agent assembly runs Proposal Forming into Consent Round over HTTP only'
     // Everyone can live with the second. On the first, a3 objects (a1 and a2 agree).
     for (const agent of [host, a1, a2, a3]) {
       await callOk(agent, 'choose', {
-        artifactId: 'consent',
+        artifactId: 'verdict',
         noteId: secondNote,
         option: 'agree',
       });
     }
     for (const agent of [host, a1, a2]) {
       await callOk(agent, 'choose', {
-        artifactId: 'consent',
+        artifactId: 'verdict',
         noteId: firstNote,
         option: 'agree',
       });
     }
-    await callOk(a3, 'choose', { artifactId: 'consent', noteId: firstNote, option: 'object' });
+    await callOk(a3, 'choose', { artifactId: 'verdict', noteId: firstNote, option: 'object' });
     await callOk(host, 'advance_step', { action: 'advance' });
     await waitForStep(host, 'consent-round', 'resolve');
 
@@ -251,13 +251,16 @@ test('an agent assembly runs Proposal Forming into Consent Round over HTTP only'
     }
     await callOk(host, 'advance_step', { action: 'advance' });
     await waitForStep(host, 'consent-round', 'decide');
-    const ledger = (await host.resource('ledger')) as {
-      assembly?: string;
-      boards: readonly { entries: readonly { text: string }[] }[];
-    };
+    const ledger = (await host.resource('ledger')) as { assembly?: string };
     expect(ledger.assembly).toBe('agents');
-    const decided = ledger.boards.flatMap((board) => board.entries).map((entry) => entry.text);
-    expect(decided.some((text) => text.includes(AMENDMENT))).toBe(true);
+    // This string has no Decisions side board, so the decision is recorded in the step's
+    // decisions list, not on a ledger board.
+    await waitForNote(
+      host,
+      'decisions',
+      (entry) => entry.text?.includes(AMENDMENT) === true,
+      'amended decision',
+    );
   } finally {
     for (const agent of everyone) await agent.close();
   }
