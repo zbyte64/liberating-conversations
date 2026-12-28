@@ -107,6 +107,19 @@ export async function setSimpleView(page: Page, choice: 'on' | 'off'): Promise<v
   await closeSheet(page);
 }
 
+/**
+ * Every eligible person agrees the frame (ADR 0058), so the session's first structure starts.
+ * Agents in a people room never answer it; pass only the people's pages.
+ */
+export async function agreeFrame(pages: readonly Page[]): Promise<void> {
+  for (const page of pages) {
+    await page.getByTestId('frame-answer-agree').click({ timeout: 30_000 });
+  }
+  for (const page of pages) {
+    await expect(page.getByTestId('frame-panel')).toHaveCount(0, { timeout: 30_000 });
+  }
+}
+
 /** A host's room, created from the home page, with the LS builder on its board before Start. */
 export async function openHostRoom(page: Page): Promise<void> {
   await page.goto('/');

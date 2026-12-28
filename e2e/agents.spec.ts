@@ -9,7 +9,7 @@
  * scripts in `packages/mcp-bridge/README.md`; these prove the same paths locally.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { admit, consoleClick, hostRoom, openSheet, type Host } from './helpers';
+import { admit, agreeFrame, consoleClick, hostRoom, openSheet, type Host } from './helpers';
 
 import { joinAgent, hostAgent, type ScriptedAgent } from './support/agent.js';
 import { traceOnFailure, watch } from './support/trace.js';
@@ -211,6 +211,7 @@ test.describe('Phase 6 agents', () => {
       }
 
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       // Three humans (the host and two guests): the pairs and foursome steps are skipped, so one
       // advance reaches the harvest.
@@ -282,6 +283,8 @@ test.describe('Phase 6 agents', () => {
 
       const started = await host.tool('start_session', { structureId: '1-2-4-all' });
       expect(started.isError, started.text).toBe(false);
+      // The agent host never answers the frame: the four people agree it (ADR 0058).
+      await agreeFrame(guests.map((guest) => guest.page));
       for (const guest of guests) {
         await expect(guest.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
           timeout: 30_000,
@@ -356,6 +359,7 @@ test.describe('Phase 6 agents', () => {
       );
       await expect(room.page.getByTestId('builder-entry')).toHaveCount(2);
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page]);
       await expect(room.page.getByTestId('flow-structure')).toHaveText('1-2-4-All', {
         timeout: 30_000,
       });
@@ -579,6 +583,7 @@ test.describe('Phase 6 agents', () => {
       await expect(room.page.getByTestId('knock')).toContainText('Claude');
       await admit(room.page, 'Claude');
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
       const refused = await agent.tool('advance_step', {});
