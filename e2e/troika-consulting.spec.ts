@@ -7,6 +7,7 @@ import {
 } from '@playwright/test';
 import {
   advanceTo,
+  agreeFrame,
   consoleClick,
   finishStructure,
   newRoom,
@@ -60,6 +61,7 @@ async function startGroup(
 ): Promise<Room> {
   const room = await newRoom(browser, 'troika-consulting', names, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText(REFLECT);
   for (const seat of seated(room, names)) {
     await seat.page.getByTestId('artifact-input').fill(challengeOf(seat.name));

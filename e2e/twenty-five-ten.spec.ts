@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContextOptions, type Page } from '@playwright/test';
-import { advanceTo, newRoom, scrollWidth, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, scrollWidth, type Room } from './helpers';
 
 /**
  * 25/10 Crowdsourcing, end to end (catalog Phase 8): the challenge is pinned, ideas are written
@@ -47,6 +47,7 @@ function seatsOf(room: Room): Seat[] {
 /** Start the session, pin the challenge, and have every seat write one idea in private. */
 async function ideate(room: Room, seats: readonly Seat[]): Promise<void> {
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText('Challenge');
   await room.page.getByTestId('mill-challenge-input').fill(CHALLENGE);
   await room.page.getByTestId('mill-challenge-save').click();

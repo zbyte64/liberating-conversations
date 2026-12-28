@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, scrollWidth, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, scrollWidth, type Room } from './helpers';
 
 /**
  * Wise Crowds, end to end (Phase 8; contract §4): volunteers' challenges reach the select step,
@@ -58,6 +58,7 @@ async function startWise(
 ): Promise<Room> {
   const room = await newRoom(browser, 'wise-crowds', NAMES, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText(REFLECT);
   for (const seat of seated(room)) {
     await seat.page.getByTestId('spotlight-challenge-input').fill(challengeOf(seat.name));
@@ -244,6 +245,7 @@ test.describe('Wise Crowds in the browser (Phase 8)', () => {
     });
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText(REFLECT);
       for (const seat of seated(room)) {
         await seat.page.getByTestId('spotlight-challenge-input').fill(challengeOf(seat.name));
