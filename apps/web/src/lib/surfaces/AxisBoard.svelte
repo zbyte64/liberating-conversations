@@ -328,12 +328,17 @@
   let crowded = $state<ReadonlySet<string>>(new Set());
   /**
    * Everything that moves a dot or its name, or prints the names at all (a reveal turns the
-   * visibility to everyone's): a change re-measures where the names land.
+   * visibility to everyone's): a change re-measures where the names land. The seat is part of
+   * it: a person who rejoins on a new seat prints a new name element with the same name.
    */
   const nameLayoutKey = $derived(
     JSON.stringify([
       view.visibility,
-      others.map((person) => [person.ownerName, axes.map((axis) => valueOf(person, axis))]),
+      others.map((person) => [
+        person.owner,
+        person.ownerName,
+        axes.map((axis) => valueOf(person, axis)),
+      ]),
       axes.map((axis) => myValue(axis)),
       zoomed,
       boardApi.epoch,
