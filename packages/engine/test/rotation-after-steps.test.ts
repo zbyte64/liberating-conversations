@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { structureDefinitionSchema } from '@libcon/structures';
 
 import { fixedClock, SessionHost, type StepPlan } from '../src/index.js';
-import { planOf } from './fixtures.js';
+import { agreeFrame, planOf } from './fixtures.js';
 import { isPartition, keysOf } from './helpers.js';
 
 const HOST_CAPS = [
@@ -100,6 +100,7 @@ function session(size: number, rounds: number): { host: SessionHost; peers: stri
       structures: [structure],
     },
   });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   return { host, peers };
 }
@@ -234,6 +235,7 @@ describe('a rotation after other steps', () => {
         structures: [rotationOnly],
       },
     });
+    agreeFrame(host);
     expect(started.accepted).toBe(true);
     expect(host.state.rotation?.stepIndex).toBe(0);
     expect(host.state.rotation?.round).toBe(0);

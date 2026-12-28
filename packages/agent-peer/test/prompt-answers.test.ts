@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { build } from '@libcon/engine';
 
 import { FlowSession } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 function hub(peers: readonly string[]): Map<string, FlowSession> {
   const sessions = new Map<string, FlowSession>();
@@ -56,6 +57,7 @@ describe('FlowView.promptAnswers', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('1-2-4-all');
+    agreeFrame(host);
     expect(host.view().promptAnswers).toEqual([]);
 
     p1.command(build.answerPrompt('step', 'agree'));
@@ -94,6 +96,7 @@ describe('FlowView.promptAnswers', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('1-2-4-all');
+    agreeFrame(host);
     p1.saveNote('notes', 'one idea');
     const noteId = p1.view().myNotesBoard[0]?.noteId;
     if (noteId === undefined) throw new Error('the note is on the board');

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { fixedClock, restore, SessionHost, snapshotOf } from '../src/index.js';
-import { CHOSEN_FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, CHOSEN_FIXTURE, startOf } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -40,6 +40,7 @@ function spotlightRoom(options: { advance: boolean }): SessionHost {
     if (!admitted.accepted) throw new Error(`admit ${peer}: ${admitted.reason}`);
   }
   const started = host.run('p0', startOf(CHOSEN_FIXTURE));
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   if (options.advance) {
     const advanced = host.run('p0', { type: 'advanceStep' });

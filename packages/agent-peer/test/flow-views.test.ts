@@ -10,6 +10,7 @@ import { structureDefinitionSchema, summarizeStructure } from '@libcon/structure
 
 import { FlowSession, planForStructure } from '../src/flow-session.js';
 import type { FlowView } from '../src/view/types.js';
+import { agreeFrame } from './frame.js';
 
 /** One session per peer; the host is the state host, the rest are participants. */
 function hub(peers: readonly string[]): Map<string, FlowSession> {
@@ -60,6 +61,7 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
     const sessions = roomOf(7);
     const host = session(sessions, 'host');
     host.start('what-so-what-now-what');
+    agreeFrame(host);
     host.command(build.advance());
     session(sessions, 'p1').saveNote('what-list', 'fear');
     session(sessions, 'p2').saveNote('what-list', 'gap');
@@ -113,6 +115,7 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
         structures: [...one.structures, ...fifteen.structures],
       }),
     );
+    agreeFrame(host);
     session(sessions, 'p1').saveNote('notes', 'mine');
     host.command(build.advance());
     host.command(build.finishStructure());
@@ -150,6 +153,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.command(build.startString(fifteenString()));
+    agreeFrame(host);
     p1.saveNote('notes', 'carried in');
     host.command(build.advance());
     host.command(build.finishStructure());
@@ -167,6 +171,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     p1.saveNote('solo-notes', 'ADA KEPT');
     p2.saveNote('solo-notes', 'BO KEPT');
     host.command(build.finishStructure());
@@ -183,6 +188,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     p1.saveNote('solo-notes', 'ADA KEPT');
     advanceTo(sessions, 'consultation');
     advanceTo(sessions, 'share');
@@ -199,6 +205,7 @@ describe('15% Solutions keeps every card its author wrote and carries', () => {
     const ada = session(sessions, 'p1');
     const bo = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     ada.saveNote('solo-notes', 'ADA KEPT');
     const kept = ada.view().myNotesBoard.find((card) => card.text === 'ADA KEPT');
     if (kept === undefined) throw new Error('the kept card is on Ada’s board');
@@ -242,6 +249,7 @@ describe('carried cards keep their words in summaries', () => {
         structures: [...brainwriting.structures, ...map.structures],
       }),
     );
+    agreeFrame(host);
     p1.saveNote('ideas', 'Carried idea');
     const carried = p1.view().myNotesBoard.find((card) => card.text === 'Carried idea');
     if (carried === undefined) throw new Error('the idea is on the board');
@@ -282,6 +290,7 @@ describe('what a person wrote alone stays theirs (15% Solutions)', () => {
     const ada = session(sessions, 'p1');
     const bo = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     ada.saveNote('solo-notes', 'kept back');
     ada.saveNote('solo-notes', 'brought');
     const brought = ada.view().myNotesBoard.find((card) => card.text === 'brought')?.noteId;
@@ -321,6 +330,7 @@ describe('skipped steps in the agent-peer view', () => {
     // roomOf counts the host too: two participants make a room of three.
     const host = session(roomOf(2), 'host');
     host.start('what-so-what-now-what');
+    agreeFrame(host);
     const skip = {
       stepId: 'what-group',
       title: 'What — in small groups',
@@ -338,6 +348,7 @@ describe('skipped steps in the agent-peer view', () => {
   it('names the Troika rounds a three-person room skips, with their round numbers', () => {
     const host = session(roomOf(2), 'host');
     host.start('troika-consulting');
+    agreeFrame(host);
     for (let advances = 0; advances < 20 && host.view().stepId !== 'r3-takeaways'; advances += 1) {
       host.command(build.advance());
     }
@@ -371,6 +382,7 @@ describe('the summary is the room’s harvest', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     p1.saveNote('solo-notes', 'ADA KEPT');
     host.command(build.finishStructure());
     const mine = p1.view().summary;
@@ -389,6 +401,7 @@ describe('the summary is the room’s harvest', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('1-2-4-all');
+    agreeFrame(host);
     p1.saveNote('notes', 'one idea');
     for (let guard = 0; guard < 10 && host.view().stepId !== 'all'; guard += 1)
       host.command(build.advance());
@@ -419,6 +432,7 @@ describe('structure summaries show their own outputs', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('25-10-crowdsourcing');
+    agreeFrame(host);
     host.saveNote('challenge', 'Make our meetings matter');
     advanceTo(sessions, 'ideas');
     p1.saveNote('ideas', 'Idea A');
@@ -474,6 +488,7 @@ describe('structure summaries show their own outputs', () => {
         structures: [...one.structures, ...min.structures],
       }),
     );
+    agreeFrame(host);
     p1.saveNote('notes', 'leaked note from the first structure');
     host.command(build.finishStructure());
     host.command(build.nextStructure());
@@ -541,6 +556,7 @@ describe('structure summaries show their own outputs', () => {
         structures: [...one.structures, ...triz.structures],
       }),
     );
+    agreeFrame(host);
     p1.saveNote('notes', 'an earlier note, not the worst result');
     host.command(build.finishStructure());
     host.command(build.nextStructure());
@@ -584,6 +600,7 @@ describe('structure summaries show their own outputs', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     p1.saveNote('solo-notes', 'kept back');
     p1.saveNote('solo-notes', 'brought card');
     const brought = p1.view().myNotesBoard.find((card) => card.text === 'brought card');
@@ -636,6 +653,7 @@ describe('carry-over defaults and transition screens', () => {
         structures: [...one.structures, ...fifteen.structures],
       }),
     );
+    agreeFrame(host);
     p1.saveNote('notes', 'old raw note p1');
     host.saveNote('notes', 'old raw note host');
     advanceTo(sessions, 'all');
@@ -683,6 +701,7 @@ describe('carry-over defaults and transition screens', () => {
         structures: [...impromptu.structures, ...one.structures],
       }),
     );
+    agreeFrame(host);
     p1.saveNote('notes', 'ADA IMPROMPTU ANSWER');
     for (let guard = 0; guard < 30 && host.view().summary === null; guard += 1) {
       const view = host.view();
@@ -709,6 +728,7 @@ describe('carry-over defaults and transition screens', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('folding-spectrogram');
+    agreeFrame(host);
     host.saveNote('statement-1', 'FIRST STATEMENT');
     host.command(build.advance());
     expect(
@@ -732,6 +752,7 @@ describe('carry-over defaults and transition screens', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('impromptu-networking');
+    agreeFrame(host);
     p1.saveNote('notes', 'solo answer');
     advanceTo(sessions, 'rounds');
     p1.saveNote('notes', 'heard in the rounds');
@@ -927,6 +948,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     p1.saveNote('ideas', 'First idea');
     p2.saveNote('ideas', 'Second idea');
     host.saveNote('ideas', 'Third idea');
@@ -991,6 +1013,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     p1.saveNote('ideas', 'Place me');
     const noteId = p1.view().artifacts.find((artifact) => artifact.text === 'Place me')?.noteId;
     if (noteId === undefined) throw new Error('the card to place is visible');
@@ -1058,6 +1081,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     advanceTo(sessions, 'assemble');
 
     const partsDecl = p1.view().artifacts.find((artifact) => artifact.artifactId === 'parts');
@@ -1176,6 +1200,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p2 = session(sessions, 'p2');
     const p3 = session(sessions, 'p3');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     expect(p1.view().openSeats).toBeUndefined();
     advanceTo(sessions, 'seats');
     expect(p1.view().openSeats).toEqual({ seats: 3, seated: [], mine: false });
@@ -1209,6 +1234,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const bot = session(sessions, 'bot');
     bot.resync();
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     const p1 = session(sessions, 'p1');
     expect(p1.view().boards).toEqual([
       { id: 'parking', label: 'Parking lot', prompt: 'Leave it for later.', notes: [] },
@@ -1257,6 +1283,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     advanceTo(sessions, 'commit');
     expect(
       p1.view().artifacts.find((artifact) => artifact.artifactId === 'promises'),
@@ -1316,6 +1343,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     p1.saveNote('ideas', 'First idea');
     p2.saveNote('ideas', 'Second idea');
     host.saveNote('ideas', 'Third idea');
@@ -1438,6 +1466,7 @@ describe('democratic primitives in the agent-peer view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
     advanceTo(sessions, 'build');
     p1.saveNote('pieces', 'Piece one');
     p2.saveNote('pieces', 'Piece two');
@@ -1488,6 +1517,7 @@ describe('changing the next structure on the summary', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.command(build.startString(twoStructures()));
+    agreeFrame(host);
     advanceTo(sessions, 'all');
     p1.saveNote('ideas', 'our idea');
     host.command(build.release('ideas', 'all'));
@@ -1508,6 +1538,7 @@ describe('changing the next structure on the summary', () => {
     const sessions = roomOf(1);
     const host = session(sessions, 'host');
     host.command(build.startString(twoStructures()));
+    agreeFrame(host);
     host.command(build.finishStructure());
     session(sessions, 'p1').changeNext('fifteen-percent-solutions');
     expect(host.view().summary?.next?.structureId).toBe('impromptu-networking');
@@ -1520,6 +1551,7 @@ describe('proposal-forming driver sentence: statement surface beside the compose
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('proposal-forming');
+    agreeFrame(host);
     p1.saveNote('driver-pieces', 'Meetings drift past the hour', undefined, undefined, {
       slot: 'conditions',
     });
@@ -1561,6 +1593,7 @@ describe('focus-review bound sum-up seat view', () => {
     const p1 = session(sessions, 'p1');
     const p2 = session(sessions, 'p2');
     host.start('focus-review');
+    agreeFrame(host);
     expect(host.view().openSeats).toEqual({ seats: 1, seated: [], mine: false });
     p1.command(build.takeSeat());
     p1.saveNote('self-feedback', 'I kept meetings clear.');
@@ -1582,6 +1615,7 @@ describe('composer attachments and accurate summaries', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('picture-forming');
+    agreeFrame(host);
     p1.saveNote('dimensions', 'budget?');
     const dimension = p1.view().artifacts.find((artifact) => artifact.artifactId === 'dimensions');
     if (dimension?.noteId === undefined) throw new Error('the dimension card is on the board');
@@ -1607,6 +1641,7 @@ describe('composer attachments and accurate summaries', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('creative-destruction');
+    agreeFrame(host);
     advanceTo(sessions, 'list');
     p1.saveNote('ways', 'Skip the review');
     p1.saveNote('ways', 'Ignore the logs');
@@ -1639,6 +1674,7 @@ describe('composer attachments and accurate summaries', () => {
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
     host.start('statement-builder');
+    agreeFrame(host);
     p1.saveNote('pieces', 'Ada', undefined, undefined, { slot: 'who' });
     advanceTo(sessions, 'choose');
     advanceTo(sessions, 'assemble');

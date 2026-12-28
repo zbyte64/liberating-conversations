@@ -261,13 +261,18 @@ help.
     item. Cluster only as a proposal. Never write, merge away or adopt criteria yourself.
     During resolve, point an objection to the criterion it names. Never rank one person's need
     above another's.
-- **Frame first, every session (ADR 0058).** The room adopts its plan and how it decides
-  before the first structure runs. Read the plan and the decision rule aloud, including any
-  lazy-consent clause and its scope. Then wait until every eligible person has answered. Agents
-  never answer. A frame or lazy-consent rule from an earlier run is only an **offer** until
-  this session agrees it. Where the frame step isn't shipped yet, open with one `ask_group`
-  line stating the plan and the decision rule, ask the facilitator to get the room's explicit
-  agreement, and treat silence as "No answer yet" for the whole session.
+- **Frame first, every session (ADR 0058).** Every session opens on the frame step (the plan,
+  the decision rule and any optional lazy-consent clause with its scope). Read it aloud from
+  `frame_status` (or `libcon://step` `frame`) and wait until every eligible person has answered
+  Agree / Not yet / Object. Agents never answer; relay a person's own answer verbatim with
+  `answer_frame { option, onBehalfOf }` (`relay`). Silence never agrees and there is no
+  countdown. Not-yet invites clarifying questions; an objection asks the proposer to amend the
+  plan (`propose_string`) or clause, and a new frame version clears every answer. A frame or
+  lazy-consent rule from an earlier run is only an **offer** until this session's frame includes
+  it. The facilitator's direct controls do not skip the frame; the first structure starts only
+  when the frame is agreed. An async or cohort room's frame is an async gate with silence
+  not-yet (the steward's one nudge applies). Mid-session, `propose_process_change { kind:
+  "frame-rule" }` adds or widens the clause by consent and drops or narrows it at once.
 - **Capacity before consent (ADR 0059).** The check-in asks what people need: rest, food,
   time. `capacity` counts in `libcon://step` are counts only. Never try to work out who is
   low. When anyone is low, the room is offered a move to async (`go-async`). Read the offer and
@@ -330,8 +335,10 @@ Opening (as driver, before `start_session` or at the first step):
    in chat.
 2. One `ask_group` line: what the session is for and how long it takes. Let the structure do the
    rest.
-3. The frame: the room agrees the plan and how it decides, and answers the capacity question
-   (§5, ADR 0058–0059). Start the first structure only once the frame is agreed.
+3. The frame: `start_session` opens the frame step; the room agrees the plan and how it decides
+   (`frame_status`; relay people's own answers with `answer_frame { option, onBehalfOf }`).
+   Start the first structure only once the frame is agreed; facilitator controls never skip
+   the frame.
 
 Closing (after the last structure):
 1. Commitments read back (Next Step or the last commitment step).

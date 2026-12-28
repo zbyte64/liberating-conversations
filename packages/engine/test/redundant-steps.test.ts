@@ -13,7 +13,7 @@ import {
   type Command,
   type SessionMember,
 } from '../src/index.js';
-import { lookupAll, startOf } from './fixtures.js';
+import { agreeFrame, lookupAll, startOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -61,6 +61,7 @@ describe('redundant small-group steps', () => {
   it('two humans in What-So-What-Now-What go from what-solo straight to what-all', () => {
     const host = roomOf(2);
     run(host, startOf('what-so-what-now-what'));
+    agreeFrame(host);
     expect(host.state.current?.stepIndex).toBe(0);
     run(host, { type: 'advanceStep' });
     expect(host.state.current?.stepIndex).toBe(2);
@@ -69,6 +70,7 @@ describe('redundant small-group steps', () => {
   it('a group step that is not marked runs even when it seats the whole room (15% consultation)', () => {
     const host = roomOf(3);
     run(host, startOf('fifteen-percent-solutions'));
+    agreeFrame(host);
     run(host, { type: 'advanceStep' });
     expect(host.state.current?.stepIndex).toBe(1);
   });
@@ -76,6 +78,7 @@ describe('redundant small-group steps', () => {
   it('four humans in 1-2-4-All skip the foursome step but keep the pairs', () => {
     const host = roomOf(4);
     run(host, startOf('1-2-4-all'));
+    agreeFrame(host);
     run(host, { type: 'advanceStep' });
     expect(host.state.current?.stepIndex).toBe(1);
     run(host, { type: 'advanceStep' });
@@ -85,6 +88,7 @@ describe('redundant small-group steps', () => {
   it('eight humans in 1-2-4-All skip nothing', () => {
     const host = roomOf(8);
     run(host, startOf('1-2-4-all'));
+    agreeFrame(host);
     run(host, { type: 'advanceStep' });
     expect(host.state.current?.stepIndex).toBe(1);
     run(host, { type: 'advanceStep' });
@@ -96,6 +100,7 @@ describe('redundant small-group steps', () => {
   it('an agent does not count as a human: two humans and an agent still skip', () => {
     const host = roomOf(2, 1);
     run(host, startOf('1-2-4-all'));
+    agreeFrame(host);
     run(host, { type: 'advanceStep' });
     expect(host.state.current?.stepIndex).toBe(3);
   });
@@ -111,12 +116,14 @@ describe('redundant small-group steps', () => {
         steps: start.string.steps.map((step) => ({ ...step, run: 'next-step' as const })),
       },
     });
+    agreeFrame(host);
     expect(host.state.current?.stepIndex).toBe((structure?.steps.length ?? 0) - 1);
   });
 
   it('names the steps a three-human What-So-What-Now-What skips, before and after the advance', () => {
     const host = roomOf(3);
     run(host, startOf('what-so-what-now-what'));
+    agreeFrame(host);
     const skip = { stepIndex: 1, people: 3, landedOn: 2 };
     expect(skippedOnAdvance(host.state)).toEqual([skip]);
     run(host, { type: 'advanceStep' });
@@ -126,6 +133,7 @@ describe('redundant small-group steps', () => {
   it('names the steps a four-human What-So-What-Now-What skips', () => {
     const host = roomOf(4);
     run(host, startOf('what-so-what-now-what'));
+    agreeFrame(host);
     const skip = { stepIndex: 1, people: 4, landedOn: 2 };
     expect(skippedOnAdvance(host.state)).toEqual([skip]);
     run(host, { type: 'advanceStep' });
@@ -135,6 +143,7 @@ describe('redundant small-group steps', () => {
   it('three humans in 1-2-4-All skip both group steps from Think alone to All', () => {
     const host = roomOf(3);
     run(host, startOf('1-2-4-all'));
+    agreeFrame(host);
     const skips = [
       { stepIndex: 1, people: 3, landedOn: 3 },
       { stepIndex: 2, people: 3, landedOn: 3 },
@@ -147,6 +156,7 @@ describe('redundant small-group steps', () => {
   it('four humans in 1-2-4-All skip the foursome step only, when leaving Pair up', () => {
     const host = roomOf(4);
     run(host, startOf('1-2-4-all'));
+    agreeFrame(host);
     expect(skippedOnAdvance(host.state)).toEqual([]);
     run(host, { type: 'advanceStep' });
     const skip = { stepIndex: 2, people: 4, landedOn: 3 };
@@ -161,6 +171,7 @@ describe('Troika rounds past the largest group', () => {
   function walk(humans: number): { host: SessionHost; rounds: number[]; plenary: number } {
     const host = roomOf(humans);
     run(host, startOf('troika-consulting'));
+    agreeFrame(host);
     const steps = lookupAll('troika-consulting')?.steps ?? [];
     const plenary = steps.findIndex((step) => step.id === 'plenary');
     const rounds: number[] = [];

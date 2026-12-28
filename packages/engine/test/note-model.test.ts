@@ -16,7 +16,7 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import type { LsStringPlan, StructurePlan } from '../src/index.js';
-import {
+import { agreeFrame,
   ATTACH_FIXTURE,
   GROUPED_ZONES_FIXTURE,
   HELD_ZONES_FIXTURE,
@@ -81,6 +81,7 @@ describe('a notes artifact is a board of cards', () => {
   it('appends: three writes are three cards, none overwritten', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     for (const text of ['first idea', 'second idea', 'third idea']) {
       const result = host.run('ada', { type: 'postNote', artifactId: 'notes', text });
       expect(result.accepted).toBe(true);
@@ -93,6 +94,7 @@ describe('a notes artifact is a board of cards', () => {
   it('editing one card never touches another; identity and provenance stay', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'keep me' });
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'change me' });
     const [first, second] = cardsOf(host, 'ada') as [Artifact, Artifact];
@@ -112,6 +114,7 @@ describe('a notes artifact is a board of cards', () => {
   it('moving one card stores a shared position; out-of-board positions are refused', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'place me' });
     const card = cardsOf(host, 'ada')[0] as Artifact;
     const moved = host.run('ada', {
@@ -143,6 +146,7 @@ describe('a notes artifact is a board of cards', () => {
   it('stores a declared zone, keeps pos on a zone-only move, keeps zone on a position-only move', () => {
     const { host } = newHost();
     host.run('host', startOf(ZONED_FIXTURE));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'in a zone' });
     const noteId = cardsOf(host, 'ada')[0]?.noteId as string;
 
@@ -197,6 +201,7 @@ describe('a notes artifact is a board of cards', () => {
   it('refuses a move into a full zone, allows moves within capacity, and frees a spot when a card leaves', () => {
     const { host } = newHost();
     host.run('host', startOf(ZONED_FIXTURE));
+    agreeFrame(host);
     for (const text of ['one', 'two', 'three']) {
       host.run('ada', { type: 'postNote', artifactId: 'notes', text });
     }
@@ -245,6 +250,7 @@ describe('a notes artifact is a board of cards', () => {
       expect(admitted.accepted).toBe(true);
     }
     host.run('host', startOf(GROUPED_ZONES_FIXTURE));
+    agreeFrame(host);
     expect(host.state.groups).toHaveLength(2);
     const [groupA, groupB] = host.state.groups;
     if (groupA === undefined || groupB === undefined) throw new Error('two groups are seated');
@@ -287,6 +293,7 @@ describe('a notes artifact is a board of cards', () => {
   it('counts a held card only on its author’s board', () => {
     const { host } = newHost();
     host.run('host', startOf(HELD_ZONES_FIXTURE));
+    agreeFrame(host);
     const post = (peer: string, text: string): string => {
       expect(host.run(peer, { type: 'postNote', artifactId: 'notes', text }).accepted).toBe(true);
       const card = cardsOf(host, peer).find((value) => value.text === text);
@@ -314,6 +321,7 @@ describe('a notes artifact is a board of cards', () => {
   it('tearing a card off removes it from the board, keeps it in the record, and the event carries it', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'stay' });
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'tear me' });
     const torn = cardsOf(host, 'ada')[1] as Artifact;
@@ -339,6 +347,7 @@ describe('a notes artifact is a board of cards', () => {
   it('the gestures are the author’s: another peer cannot edit, move or tear off a card', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'mine' });
     const card = cardsOf(host, 'ada')[0] as Artifact;
     const noteId = card.noteId as string;
@@ -358,6 +367,7 @@ describe('a notes artifact is a board of cards', () => {
     const { host } = newHost();
     admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     for (const text of ['one', 'two', 'three']) {
       host.run('ada', { type: 'postNote', artifactId: 'notes', text });
     }
@@ -381,6 +391,7 @@ describe('a notes artifact is a board of cards', () => {
     const { host } = newHost();
     admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'draft' });
     host.run('host', { type: 'advanceStep' });
     const atPairs = cardsOf(host, 'ada', 'pairs')[0] as Artifact;
@@ -400,6 +411,7 @@ describe('a notes artifact is a board of cards', () => {
     const { host } = newHost();
     admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'seen' });
     const origin = {
       noteId: cardsOf(host, 'ada')[0]?.noteId as string,
@@ -442,6 +454,7 @@ describe('a notes artifact is a board of cards', () => {
       ],
     };
     host.run('host', { type: 'start', string: renamed });
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'first run' });
     for (let index = 0; index < 3; index += 1) host.run('host', { type: 'advanceStep' });
     host.run('host', { type: 'finishStructure' });
@@ -454,6 +467,7 @@ describe('a notes artifact is a board of cards', () => {
   it('a torn-off card does not come back at the next rung', () => {
     const { host } = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'keep' });
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'drop' });
     const dropped = cardsOf(host, 'ada')[1] as Artifact;
@@ -470,6 +484,7 @@ describe('a notes artifact is a board of cards', () => {
     const { host } = newHost();
     admitMore(host);
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'first card' });
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'second card' });
     host.run('host', { type: 'advanceStep' });
@@ -509,6 +524,7 @@ describe('notes that hang on another artifact', () => {
   it('a reply attaches to a live card and keeps the link through a move and a carry', () => {
     const { host } = newHost();
     host.run('host', startWith([ATTACH_FIXTURE]));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'ideas', text: 'idea' });
     const idea = noteOf(host, 'ideas') as Artifact;
     const reply = host.run('ada', {
@@ -535,6 +551,7 @@ describe('notes that hang on another artifact', () => {
   it('a reply must name a live card of the artifact it hangs on', () => {
     const { host } = newHost();
     host.run('host', startWith([ATTACH_FIXTURE]));
+    agreeFrame(host);
     const missing = host.run('ada', { type: 'postNote', artifactId: 'replies', text: 'x' });
     expect(missing.accepted).toBe(false);
     if (!missing.accepted) expect(missing.reason).toBe('invalid');
@@ -566,6 +583,7 @@ describe('notes that hang on another artifact', () => {
   it('a plain notes artifact refuses an attachment', () => {
     const { host } = newHost();
     host.run('host', startWith([ATTACH_FIXTURE]));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'ideas', text: 'idea' });
     const idea = noteOf(host, 'ideas') as Artifact;
     const refused = host.run('ada', {

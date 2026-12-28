@@ -19,7 +19,7 @@ import {
   type ResilienceLink,
   type SequencedEvent,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
+import { agreeFrame, ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 /** A link whose bodies the test delivers by hand. */
 interface Body {
@@ -72,6 +72,7 @@ function startedHost(): FlowHost {
     clock: fixedClock(1_000),
   });
   host.run('host', startOf(ONE_TWO_FOUR_ALL));
+  agreeFrame(host);
   return host;
 }
 
@@ -100,6 +101,7 @@ describe('the host log is the single ordered source', () => {
       clock: fixedClock(1_000),
     });
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const before = broadcasts.length;
     host.run('host', { type: 'advanceStep' });
     const sent = broadcasts.slice(before);
@@ -252,6 +254,7 @@ describe('a host named by its own socket id', () => {
   it('runs a command that arrives under its own address (the page’s channel does not exclude it)', async () => {
     const { host } = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     expect(host.state.current?.stepIndex).toBe(0);
     host.receive({ from: 'p1', body: { type: 'flow-command', payload: { type: 'advanceStep' } } });
     // The commit rule answers the sender through a promise: the command is numbered, logged and
@@ -266,6 +269,7 @@ describe('a host named by its own socket id', () => {
   it('ignores its own event broadcast coming back (a duplicate, not a command)', () => {
     const { host } = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const before = host.state.seq;
     // The two events the start produced, replayed as if the relay echoed them.
     const events = host.log.filter((event) => event.seq > 1);
@@ -293,6 +297,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('rekeys the member in place: one member, the same group, the notes still theirs', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     // p2 and p3 are in the room; p2 writes a note in the first step.
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.admitPeer('p3', 'Bo');
@@ -327,6 +332,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('a claim without the seat secret does not take the seat of another socket', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.receive({ from: 'p9', body: { type: 'flow-identity', previous: 'p2', peer: 'p9' } });
     host.receive({
@@ -340,6 +346,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('a claim from a socket that was admitted first moves the person, not a name', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'early note' });
     // The host let the returning socket in first (a knock from the reloaded tab). Admission is
@@ -372,6 +379,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('believes the seat secret when the claimed previous socket is stale', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'Ada’s first note' });
     host.run('p2', { type: 'postNote', artifactId: 'notes', text: 'Ada’s second note' });
@@ -393,6 +401,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('moves the seat holder into the claimant even when the hint names the claimant', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     // Another socket was admitted with the same seat hash (the reload knocked before its claim).
     host.admitPeer('p2', 'Hosty', { capabilities: ['host:settings'], seat: seatHash(SEAT) });
     host.admitPeer('p9', 'Hosty');
@@ -425,6 +434,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
       clock: fixedClock(1_000),
     });
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     // The early snapshot request arrives before the claim moved the seat: refused (K1).
     host.receive({ from: 'p9', body: { type: 'flow-snapshot-request', afterSeq: 0 } });
@@ -448,6 +458,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('does not give a removed seat to a new socket that knows its old id', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada', { seat: seatHash(SEAT) });
     host.run('p1', { type: 'kick', peer: 'p2' });
     host.receive({
@@ -460,6 +471,7 @@ describe('a rejoin claim (flow-identity) moves the person, not a second copy', (
   it('two people with the same display name keep their own members and notes', () => {
     const host = hostWithId();
     host.run('p1', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.admitPeer('p2', 'Ada');
     host.admitPeer('p3', 'Ada');
     // Same name is not the same person: neither admission retires the other's socket.

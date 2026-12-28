@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Command, fixedClock, fold, SessionHost, type SessionMember } from '../src/index.js';
-import {
+import { agreeFrame,
   FACILITATOR_FIXTURE,
   POSITION_CARRY_FIXTURE,
   POSITION_FIXTURE,
@@ -45,6 +45,7 @@ function sessionRunning(id: string): SessionHost {
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['contribute'] });
   const start: Extract<Command, { type: 'start' }> = startOf(id);
   host.run('alice', start);
+  agreeFrame(host);
   return host;
 }
 

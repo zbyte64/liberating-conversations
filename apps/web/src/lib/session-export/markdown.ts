@@ -5,6 +5,7 @@ import {
   BOARD_STEP_ID,
   boardNoteLine,
   commitmentLine,
+  frameLines,
   isVisibleTo,
   ownerLabel,
   processChangeLines,
@@ -55,6 +56,12 @@ export function exportSessionMarkdown(options: {
 
   // The agenda is the whole string, reached or not: a mid-session export still says what the
   // string was going to do.
+  const frame = frameLines(state);
+  if (frame.length > 0) {
+    blocks.push('## Frame');
+    blocks.push(frame.join('\n'));
+  }
+
   blocks.push('## Agenda');
   blocks.push(
     entriesOf(string)

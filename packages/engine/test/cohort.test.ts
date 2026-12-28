@@ -15,7 +15,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { agreeFrame, lookup, ONE_TWO_FOUR_ALL } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -81,6 +81,7 @@ function startPlan(
     structures: [plan],
   };
   const started = host.run('alice', { type: 'start', string });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(`${started.reason}: ${started.detail}`);
   return { host, peers, clock };
 }

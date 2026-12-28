@@ -24,6 +24,7 @@ import { holds } from './capabilities.js';
 import type {
   Artifact,
   ArtifactPlan,
+  FrameState,
   LazyConsentRecord,
   SessionState,
   StepPlan,
@@ -259,17 +260,14 @@ function ruleCardActive(card: Artifact): boolean {
   return card.decision !== undefined || card.ledger?.kind === 'board';
 }
 
-/**
- * The room's active lazy-consent rule, newest first: an agreed decision (recorded by the
- * consent round or carried from the room ledger) flagged `rule: 'lazy-consent'` and not
- * retired. Undefined when the group never consented to one.
- */
-export function lazyConsentRuleOf(state: SessionState): LazyConsentRule | undefined {
-  const cards = [...state.outputs, ...state.artifacts]
+/** The newest active rule card a decision or ledger entry carries, regardless of the frame. */
+function ruleCardOf(state: SessionState): Artifact | undefined {
+  return [...state.outputs, ...state.artifacts]
     .filter(ruleCardActive)
-    .sort((first, second) => second.updatedAt - first.updatedAt);
-  const card = cards[0];
-  if (card === undefined) return undefined;
+    .sort((first, second) => second.updatedAt - first.updatedAt)[0];
+}
+
+function lazyRuleOfCard(state: SessionState, card: Artifact): LazyConsentRule {
   const by =
     card.ledger?.by.name ??
     (card.owner !== undefined
@@ -278,11 +276,44 @@ export function lazyConsentRuleOf(state: SessionState): LazyConsentRule | undefi
   return {
     text: card.text,
     ...(by !== undefined ? { by } : {}),
-    at: card.owner === undefined ? card.updatedAt : card.updatedAt,
+    at: card.updatedAt,
     ...(card.review !== undefined ? { review: card.review } : {}),
     ...(card.noteId !== undefined ? { noteId: card.noteId } : {}),
     ...(card.stepId === BOARD_STEP_ID ? { boardId: card.artifactId } : {}),
   };
+}
+
+/** Normalise a lazy-consent clause for comparison (case and whitespace only). */
+function normalizedClause(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** Whether an agreed frame includes this lazy-consent clause (ADR 0058 §3). */
+export function frameIncludesClause(frame: FrameState | null, text: string): boolean {
+  if (frame === null || frame.status !== 'agreed' || frame.lazyConsent === undefined) return false;
+  return normalizedClause(frame.lazyConsent.text) === normalizedClause(text);
+}
+
+/**
+ * The rule a decision or ledger entry carries, shown on the frame as an offer and not active
+ * until the session's agreed frame includes the clause (ADR 0058 §3). Undefined when none.
+ */
+export function lazyConsentOfferOf(state: SessionState): LazyConsentRule | undefined {
+  const card = ruleCardOf(state);
+  return card === undefined ? undefined : lazyRuleOfCard(state, card);
+}
+
+/**
+ * The room's active lazy-consent rule: an agreed decision or ledger entry flagged
+ * `rule: 'lazy-consent'` and not retired, **and** an agreed frame of this session that includes
+ * that clause. Undefined when the group never consented to one, or when the clause came from an
+ * earlier run and this session's frame does not carry it.
+ */
+export function lazyConsentRuleOf(state: SessionState): LazyConsentRule | undefined {
+  const card = ruleCardOf(state);
+  if (card === undefined) return undefined;
+  if (!frameIncludesClause(state.frame ?? null, card.text)) return undefined;
+  return lazyRuleOfCard(state, card);
 }
 
 /** The published consent status of one proposal card at its current version. */

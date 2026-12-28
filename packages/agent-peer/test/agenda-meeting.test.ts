@@ -4,6 +4,7 @@ import { build } from '@libcon/engine';
 import { buildTemplate, findTemplate, lsStringSchema } from '@libcon/structures';
 
 import { FlowSession, planForString } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 function hub(names: readonly string[], now: () => number): Map<string, FlowSession> {
   const sessions = new Map<string, FlowSession>();
@@ -51,6 +52,7 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     const host = sessions.get('host');
     if (!host) throw new Error('host missing');
     host.command(build.startString(agendaPlan()));
+    agreeFrame(host);
     host.saveNote('topics', 'Budget for the offsite');
     const noteId =
       host.state.artifacts.find(
@@ -79,6 +81,7 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     const template = findTemplate('circle-meeting');
     if (!template) throw new Error('circle-meeting template missing');
     host.command(build.startString(planForString(buildTemplate(template))));
+    agreeFrame(host);
     host.command(build.finishStructure()); // check-in summary
     host.command(build.nextStructure()); // admin
     host.command(build.finishStructure()); // admin summary
@@ -120,6 +123,7 @@ describe('agenda expansion in the flow view (ADR 0053)', () => {
     // A stale pre-start design proposal stays in state; a summary must not show it.
     host.command({ type: 'proposeString', string: plan });
     host.command(build.startString(plan));
+    agreeFrame(host);
     host.saveNote('topics', 'Hiring plan');
     const card = host.state.artifacts.find(
       (value) => value.artifactId === 'topics' && value.text === 'Hiring plan',

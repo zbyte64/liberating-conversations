@@ -1,25 +1,58 @@
 /**
  * Starting a session (first run or the next in a cadence) and naming who asks.
  */
-import { spanStartFor } from './cohort.js';
-import { gateOpenEvents } from './gates.js';
-import { seatStep } from './groups.js';
-import { rotationAtStart } from './rotation.js';
 import { carriedStructure, type CommandContext, reject } from './shared.js';
 import { boardNotes, firstStep, stringFor } from './string-flow.js';
-import { entryStepDurationMs, runningTimer } from './timers.js';
 import { firstAsker, nextAsker } from '../cadence.js';
 import { ledgerOf, seedLedger } from '../ledger.js';
 import type {
   Artifact,
   Command,
   CommandResult,
+  FrameLazyConsent,
+  FrameSnapshot,
+  FrameState,
   LsStringPlan,
   SessionState,
-  StepPlan,
   StringEntry,
 } from '../model.js';
+import { FRAME_STEP_ID } from '../model.js';
 import { isGuestMember, memberOf, plannedStringOf } from '../state/index.js';
+
+/**
+ * Whether the room opens in an async or cohort tempo: the first step entry 0 would land on
+ * runs async or cohort (ADR 0058 §2), so the frame itself runs as an async gate.
+ */
+function frameTempoOf(plan: LsStringPlan, state: SessionState): 'sync' | 'async' {
+  const entry = plan.steps[0];
+  if (entry === undefined) return 'sync';
+  const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
+  if (structure === undefined) return 'sync';
+  const landing = firstStep(entry, structure, state.roster);
+  const step = structure.steps[landing.index];
+  if (step === undefined) return 'sync';
+  const tempo = entry.tempo?.[step.id] ?? step.tempo;
+  return tempo?.kind === 'async' || tempo?.kind === 'cohort' ? 'async' : 'sync';
+}
+
+/** A frame opening for this start, with the cadence prefill/previous snapshot when one applies. */
+function openingFrame(options: {
+  readonly at: number;
+  readonly tempo: 'sync' | 'async';
+  readonly lazyConsent?: FrameLazyConsent;
+  readonly previous?: FrameSnapshot;
+}): FrameState {
+  return {
+    version: 1,
+    openedAt: options.at,
+    answers: [],
+    status: 'open',
+    decisionRule: 'each-eligible-human',
+    tempo: options.tempo,
+    ...(options.lazyConsent !== undefined ? { lazyConsent: { ...options.lazyConsent } } : {}),
+    ...(options.previous !== undefined ? { previous: options.previous } : {}),
+  };
+}
 
 export function start(
   state: SessionState,
@@ -50,22 +83,8 @@ export function start(
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const landing = firstStep(entry, structure, state.roster);
-  const stepIndex = landing.index;
-  const step = structure.steps[stepIndex] as StepPlan;
-  const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
-  const seats = seatStep({
-    state,
-    step,
-    stepIndex,
-    stringIndex: 0,
-    structureId: structure.id,
-    previousGroups: [],
-    rotation,
-  });
-  const spanStart = spanStartFor(state, structure, 0, stepIndex, [], context.now);
-  const groups = spanStart?.groups ?? seats.groups;
   const asker = plan.cadence?.asker === 'rotate' ? firstAsker(state.roster) : undefined;
+  const tempo = frameTempoOf(plan, state);
   return {
     ok: true,
     events: [
@@ -73,20 +92,21 @@ export function start(
         type: 'sessionStarted',
         string: plan,
         stringIndex: 0,
-        structureId: structure.id,
-        stepIndex,
-        groups,
         artifacts: [...boardNotes(state), ...seededArtifacts],
-        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
-        rotation,
-        roleRound: seats.roleRound,
-        stationWalk: seats.stationWalk,
-        skipped: landing.skipped,
+        frame: openingFrame({ at: context.now, tempo }),
         run: 1,
         ...(asker !== undefined ? { asker } : {}),
-        ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
-      ...(spanStart ? spanStart.opens : gateOpenEvents(step, 0, context.now)),
+      ...(tempo === 'async'
+        ? [
+            {
+              type: 'gateOpened' as const,
+              stepId: FRAME_STEP_ID,
+              entry: 0,
+              deadlineAt: null,
+            },
+          ]
+        : []),
     ],
   };
 }
@@ -109,23 +129,23 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
   if (!entry) return reject('invalid', 'the string has no structure');
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
   if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
-  const landing = firstStep(entry, structure, state.roster);
-  const stepIndex = landing.index;
-  const step = structure.steps[stepIndex] as StepPlan;
-  const rotation = rotationAtStart(step, state, 0, structure.id, stepIndex);
-  const seats = seatStep({
-    state,
-    step,
-    stepIndex,
-    stringIndex: 0,
-    structureId: structure.id,
-    previousGroups: [],
-    rotation,
-  });
-  const spanStart = spanStartFor(state, structure, 0, stepIndex, [], context.now);
-  const groups = spanStart?.groups ?? seats.groups;
   const run = (state.run ?? 1) + 1;
   const asker = cadence.asker === 'rotate' ? nextAsker(state.roster, state.asker) : undefined;
+  const previousFrame = state.frame;
+  const tempo = frameTempoOf(plan, state);
+  const prefill =
+    previousFrame?.lazyConsent !== undefined
+      ? { ...previousFrame.lazyConsent }
+      : undefined;
+  const previous: FrameSnapshot | undefined =
+    previousFrame !== undefined && previousFrame !== null
+      ? {
+          string: state.string,
+          ...(previousFrame.lazyConsent !== undefined
+            ? { lazyConsent: { ...previousFrame.lazyConsent } }
+            : {}),
+        }
+      : undefined;
   return {
     ok: true,
     events: [
@@ -133,20 +153,26 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
         type: 'sessionStarted',
         string: plan,
         stringIndex: 0,
-        structureId: structure.id,
-        stepIndex,
-        groups,
         artifacts: [...seeded.artifacts],
-        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
-        rotation,
-        roleRound: seats.roleRound,
-        stationWalk: seats.stationWalk,
-        skipped: landing.skipped,
+        frame: openingFrame({
+          at: context.now,
+          tempo,
+          ...(prefill !== undefined ? { lazyConsent: prefill } : {}),
+          ...(previous !== undefined ? { previous } : {}),
+        }),
         run,
         ...(asker !== undefined ? { asker } : {}),
-        ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
-      ...(spanStart ? spanStart.opens : gateOpenEvents(step, 0, context.now)),
+      ...(tempo === 'async'
+        ? [
+            {
+              type: 'gateOpened' as const,
+              stepId: FRAME_STEP_ID,
+              entry: 0,
+              deadlineAt: null,
+            },
+          ]
+        : []),
     ],
   };
 }

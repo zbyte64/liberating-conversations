@@ -10,6 +10,7 @@ import { FlowSession } from '@libcon/agent-peer';
 import { redactStateForViewer, type FlowTransport, type SessionState } from '@libcon/engine';
 
 import { exportSessionJson, importSessionJson } from '#lib/session-export';
+import { agreeFrame } from './frame.js';
 
 function starRoom(participants: readonly string[]): {
   host: FlowSession;
@@ -59,6 +60,7 @@ describe('the score panel on a redacted anonymous survey', () => {
   it('renders the hidden notice below three answers and totals at the floor', () => {
     const { host, peers } = starRoom(['p1', 'p2', 'p3']);
     host.start('team-pulse');
+    agreeFrame(host);
     const p2 = peers.get('p2')!;
 
     // Two answers: the panel must keep the question hidden (below the floor).
@@ -79,6 +81,7 @@ describe('the score panel on a redacted anonymous survey', () => {
     // A fresh room with three answers shows the totals on the member's redacted state.
     const full = starRoom(['p1', 'p2', 'p3']);
     full.host.start('team-pulse');
+    agreeFrame(full.host);
     const member = full.peers.get('p2')!;
     full.peers
       .get('p1')!
@@ -117,6 +120,7 @@ describe('the score panel on a redacted anonymous survey', () => {
   it('exports the member their own answers and the aggregate, never another person’s record', () => {
     const { host, peers } = starRoom(['p1', 'p2', 'p3']);
     host.start('team-pulse');
+    agreeFrame(host);
     const p2 = peers.get('p2')!;
     peers
       .get('p1')!

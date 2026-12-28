@@ -12,6 +12,7 @@ import {
   dueForReviewOf,
   fixedClock,
   HOST_CAPABILITIES,
+  lazyConsentOfferOf,
   lazyConsentRuleOf,
   ledgerOf,
   recordAgreedDecision,
@@ -25,7 +26,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [
   ['ada', 'Ada'],
@@ -120,6 +121,7 @@ function start(
     string: stringOf(boards),
     ...(ledger !== undefined ? { ledger } : {}),
   });
+  agreeFrame(host);
 }
 
 function boardCard(host: SessionHost, text: string): Artifact {
@@ -507,6 +509,7 @@ describe('seeding a ledger on start', () => {
       structures: [hidden],
     };
     accepted(host, 'host', { type: 'start', string });
+    agreeFrame(host);
     accepted(host, 'ada', { type: 'postNote', artifactId: 'promises', text: 'Private promise' });
     expect(host.state.outputs.some((value) => value.text === 'Private promise')).toBe(true);
     expect(ledgerOf(host.state).commitments).toEqual([]);
@@ -633,6 +636,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('sets a review date, retires and restores an entry, and round-trips both through the ledger', () => {
     const first = hostAt(day, 'gov-roundtrip');
     accepted(first, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(first);
     accepted(first, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -695,6 +699,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
 
     const second = hostAt(day, 'gov-roundtrip');
     accepted(second, 'host', { type: 'start', string: stringOf(), ledger });
+    agreeFrame(second);
     const seeded = boardCard(second, 'Adopt Mondays');
     expect(seeded).toMatchObject({
       owner: 'ada',
@@ -723,6 +728,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('computes due-for-review entries from kept, active notes at or past their review date', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     const post = (text: string, review?: string): string => {
       accepted(host, 'ada', {
         type: 'postBoardNote',
@@ -812,6 +818,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
       commitments: [],
     };
     const started = host.run('host', { type: 'start', string: stringOf(), ledger });
+    agreeFrame(host);
     expect(started.accepted).toBe(true);
     const events = started.accepted ? started.events : [];
     expect(events.map((item) => item.event.type)).toContain('reviewsDue');
@@ -824,6 +831,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('surfaces due entries on the host tick once the date arrives', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -854,6 +862,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
       joinedAt: 0,
     });
     accepted(delayed, 'ada', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(delayed);
     accepted(delayed, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -879,6 +888,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('refuses zone moves into undeclared or full zones and accepts any contributor moving a shared card', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', { type: 'postBoardNote', boardId: 'decisions', text: 'Driver item' });
     accepted(host, 'bo', { type: 'postBoardNote', boardId: 'decisions', text: 'Second item' });
     const driver = boardCard(host, 'Driver item');
@@ -961,6 +971,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
       cadence: { every: 'week', start: 'hand' },
     };
     accepted(host, 'host', { type: 'start', string });
+    agreeFrame(host);
     accepted(host, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -1002,6 +1013,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     accepted(host, 'host', { type: 'finishStructure' });
     clock.advance(2 * 24 * 60 * 60 * 1000);
     const nextRun = host.run('host', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(nextRun.accepted).toBe(true);
     const startedEvents = nextRun.accepted ? nextRun.events : [];
     expect(startedEvents.map((item) => item.event.type)).toContain('sessionStarted');
@@ -1031,6 +1043,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('compares review dates in the UTC calendar date, even on the previous local day', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -1055,6 +1068,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('refuses to restore a retired note when its zone is already full', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     const post = (text: string): string => {
       accepted(host, 'ada', { type: 'postBoardNote', boardId: 'decisions', text });
       return boardCard(host, text).noteId as string;
@@ -1113,6 +1127,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('refuses a zone move on a board that declares no zones', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', { type: 'postBoardNote', boardId: 'agreements', text: 'Plain note' });
     const card = boardCard(host, 'Plain note');
     expect(
@@ -1128,6 +1143,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('refuses plain rule notes, exports rule only for consent decisions, and refuses markBoardNote on rule cards', () => {
     const host = hostAt(day, 'gov-rule');
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     expect(
       refused(host, 'ada', {
         type: 'postBoardNote',
@@ -1191,6 +1207,15 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     );
     if (seeded?.noteId === undefined) throw new Error('seeded rule card missing');
     expect(seeded.rule).toBe('lazy-consent');
+    // Carried from the ledger: offered on the frame, inactive until this frame includes it.
+    expect(lazyConsentOfferOf(second.state)?.text).toBe('Use lazy consent for async steps');
+    expect(lazyConsentRuleOf(second.state)).toBeUndefined();
+    accepted(second, 'host', {
+      type: 'setFrameRule',
+      rule: 'lazy-consent',
+      text: 'Use lazy consent for async steps',
+    });
+    agreeFrame(second);
     expect(lazyConsentRuleOf(second.state)?.text).toBe('Use lazy consent for async steps');
     expect(
       ledgerOf(second.state).boards[0]?.entries.find(
@@ -1252,12 +1277,14 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     };
     const capped = hostAt(day, 'gov-cap');
     accepted(capped, 'host', { type: 'start', string: stringOf(), ledger: full });
+    agreeFrame(capped);
     expect(
       recordAgreedDecision(capped.state, { text: 'Past the cap', by: 'ada', at: day }),
     ).toMatchObject({ ok: false, reason: 'ledger-board-full' });
 
     const host = hostAt(day, 'gov-removed');
     accepted(host, 'host', { type: 'start', string: stringOf() });
+    agreeFrame(host);
     accepted(host, 'ada', { type: 'postBoardNote', boardId: 'decisions', text: 'Ada note' });
     accepted(host, 'host', { type: 'kick', peer: 'ada' });
     const removed = recordAgreedDecision(host.state, {
@@ -1272,6 +1299,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
       type: 'start',
       string: stringOf([{ id: 'decisions', label: 'Decisions' }]),
     });
+    agreeFrame(unkept);
     const plain = recordAgreedDecision(unkept.state, {
       text: 'Recorded, not a ledger entry',
       by: 'ada',
@@ -1282,6 +1310,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
 
     const group = hostAt(day, 'gov-group');
     accepted(group, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(group);
     const decisionState = applyEvent(
       group.state,
       {
@@ -1326,6 +1355,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     };
     host.addMember(bot);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', {
       type: 'postBoardNote',
       boardId: 'decisions',
@@ -1427,6 +1457,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
   it('records an agreed decision on the Decisions board with a review date and retires superseded entries', () => {
     const host = hostAt(day);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
     accepted(host, 'ada', { type: 'postBoardNote', boardId: 'decisions', text: 'Old policy' });
     const old = boardCard(host, 'Old policy');
     accepted(host, 'ada', {

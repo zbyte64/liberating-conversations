@@ -41,6 +41,54 @@ import { BOARD_STEP_ID, isGuestMember, seatsOf } from '../state/index.js';
 
 // ------------------------------------------------------------------ the string
 
+/**
+ * Start entry 0 after the room agrees its frame (ADR 0058): a `stepStarted` from `start`,
+ * plus the gates/cohort span that opening the step produces.
+ */
+export function firstEntryEvents(state: SessionState, context: CommandContext): CommandResult {
+  const index = state.stringIndex ?? 0;
+  const entry = state.string.steps[index];
+  if (!entry) return reject('invalid', 'the string has no structure');
+  const structure = structureOfPlan(state, entry.structureId);
+  if (!structure) return reject('unknown-structure', `no structure ${entry.structureId}`);
+  const landing = firstStep(entry, structure, state.roster);
+  const stepIndex = landing.index;
+  const step = structure.steps[stepIndex] as StepPlan;
+  const rotation = rotationAtStart(step, state, index, structure.id, stepIndex);
+  const seats = seatStep({
+    state,
+    step,
+    stepIndex,
+    stringIndex: index,
+    structureId: structure.id,
+    previousGroups: [],
+    rotation,
+  });
+  const spanStart = spanStartFor(state, structure, index, stepIndex, [], context.now);
+  const groups = spanStart?.groups ?? seats.groups;
+  return {
+    ok: true,
+    events: [
+      {
+        type: 'stepStarted',
+        structureId: structure.id,
+        stepIndex,
+        stringIndex: index,
+        from: 'start',
+        skipped: landing.skipped,
+        groups,
+        artifacts: boardNotes(state),
+        timer: runningTimer(step, 1, context, entryStepDurationMs(entry, structure, step)),
+        rotation,
+        roleRound: seats.roleRound,
+        stationWalk: seats.stationWalk,
+        ...(spanStart ? { cohorts: spanStart.span } : {}),
+      },
+      ...(spanStart ? spanStart.opens : gateOpenEvents(step, index, context.now)),
+    ],
+  };
+}
+
 /** A string of one structure, built from the plan the caller supplied. */
 export function stringFor(structure: StructurePlan): LsStringPlan {
   return {
@@ -587,7 +635,12 @@ export function advanceStep(
   command: Extract<Command, { type: 'advanceStep' }>,
   context: CommandContext,
 ): CommandResult {
-  if (!state.current) return reject('no-session', 'the session has not started');
+  if (!state.current) {
+    if (state.frame?.status === 'open') {
+      return reject('invalid', 'the room has not agreed its frame yet');
+    }
+    return reject('no-session', 'the session has not started');
+  }
   if (state.summary) return reject('invalid', 'the structure is finished; leave the summary first');
   const index = state.stringIndex ?? 0;
   const entry = state.string.steps[index];
@@ -630,7 +683,12 @@ export function finishStructure(
   state: SessionState,
   context: CommandContext = { now: state.updatedAt },
 ): CommandResult {
-  if (!state.current) return reject('no-session', 'the session has not started');
+  if (!state.current) {
+    if (state.frame?.status === 'open') {
+      return reject('invalid', 'the room has not agreed its frame yet');
+    }
+    return reject('no-session', 'the session has not started');
+  }
   if (state.summary) return reject('invalid', 'the summary is already showing');
   const index = state.stringIndex ?? 0;
   const structure = currentStructure(state);

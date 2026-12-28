@@ -8,6 +8,7 @@
  */
 import type {
   Command,
+  FrameOption,
   Ledger,
   LsStringPlan,
   ProcessChangeOption,
@@ -95,6 +96,25 @@ export const build = {
   /** Answer an open process change; `null` clears this person's answer. */
   answerProcessChange(changeId: string, option: ProcessChangeOption | null): Command {
     return { type: 'answerProcessChange', changeId, option };
+  },
+
+  /** Answer the open frame (ADR 0058); `null` clears this person's answer. */
+  answerFrame(option: FrameOption | null): Command {
+    return { type: 'answerFrame', option };
+  },
+
+  /** Set or clear the open frame's lazy-consent clause (design, ADR 0058). */
+  setFrameRule(options: {
+    readonly rule?: 'lazy-consent' | null;
+    readonly text?: string;
+    readonly scope?: string;
+  }): Command {
+    return {
+      type: 'setFrameRule',
+      ...(options.rule !== undefined ? { rule: options.rule } : {}),
+      ...(options.text !== undefined ? { text: options.text } : {}),
+      ...(options.scope !== undefined ? { scope: options.scope } : {}),
+    };
   },
 
   /** Withdraw one's own open process change. */

@@ -15,6 +15,7 @@ import {
 import { FlowSession, planForStructure } from '../src/flow-session.js';
 import { projectView } from '../src/view/project-view.js';
 import type { ViewInput } from '../src/view/types.js';
+import { agreeFrame } from './frame.js';
 
 function hostOf(): SessionHost {
   const host = new SessionHost({
@@ -30,6 +31,7 @@ function hostOf(): SessionHost {
     joinedAt: 0,
   });
   const started = host.run('host', { type: 'start', string: planForStructure('1-2-4-all') });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   const state = host.state;
   const structure = state.string.structures.find(
@@ -116,6 +118,7 @@ describe('projectView', () => {
     participantSession = participant;
     host.admitPeer('p1', 'Ada', ['facilitate', 'contribute']);
     host.command({ type: 'start', string: planForStructure('1-2-4-all') });
+    agreeFrame(host);
     const before = participant.view().stepIndex;
     participant.command({
       type: 'placeCard',

@@ -14,10 +14,9 @@ import {
   redactStateForViewer,
   seatHash,
   SessionHost,
-  type Command,
   type StructurePlan,
 } from '../src/index.js';
-import { ballotFixture, engineFixture, oneStep } from './fixtures.js';
+import { agreeFrame, ballotFixture, engineFixture, oneStep } from './fixtures.js';
 
 const HOST_CAPABILITIES_ALL: readonly string[] = [
   ...HOST_CAPABILITIES,
@@ -52,11 +51,7 @@ function newSession(plan?: StructurePlan): SessionHost {
   return host;
 }
 
-type Runner = {
-  run(from: string, command: Command): { readonly accepted: boolean; readonly reason?: string };
-};
-
-function startPlan(host: Runner, plan: StructurePlan): void {
+function startPlan(host: SessionHost, plan: StructurePlan): void {
   const result = host.run('host', {
     type: 'start',
     structureId: plan.id,
@@ -69,6 +64,7 @@ function startPlan(host: Runner, plan: StructurePlan): void {
       structures: [plan],
     },
   });
+  agreeFrame(host);
   if (!result.accepted) throw new Error(`start refused: ${result.reason ?? 'invalid'}`);
 }
 

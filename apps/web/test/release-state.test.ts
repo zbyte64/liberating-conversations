@@ -11,6 +11,7 @@ import { FlowSession } from '@libcon/agent-peer';
 import type { FlowTransport } from '@libcon/engine';
 
 import { releaseState } from '#lib/room/release-state';
+import { agreeFrame } from './frame.js';
 
 function room(): { host: FlowSession; participant: FlowSession } {
   let host: FlowSession | null = null;
@@ -44,6 +45,7 @@ function room(): { host: FlowSession; participant: FlowSession } {
 function harvest(): { host: FlowSession; participant: FlowSession } {
   const sessions = room();
   sessions.host.start('1-2-4-all');
+  agreeFrame(sessions.host);
   // Two people: pairs and foursomes seat the whole room, so Next reaches the harvest.
   sessions.host.command(build.advance());
   expect(sessions.host.view().stepId).toBe('all');
@@ -111,6 +113,7 @@ describe('the console release state (FlowContent C1)', () => {
   it('leaves author-only and running step-end artifacts out of heldArtifacts', () => {
     const troika = room();
     troika.host.start('troika-consulting');
+    agreeFrame(troika.host);
     troika.host.command(build.advance());
     troika.host.command(build.advance());
     troika.host.command(build.advance());
@@ -121,6 +124,7 @@ describe('the console release state (FlowContent C1)', () => {
 
     const lean = room();
     lean.host.start('lean-coffee');
+    agreeFrame(lean.host);
     lean.host.command(build.advance());
     lean.host.command(build.advance());
     const view = lean.host.view();

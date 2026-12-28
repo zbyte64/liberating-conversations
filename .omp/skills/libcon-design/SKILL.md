@@ -15,6 +15,14 @@ an instruction as `draft`. Read `libcon://catalog` (structures and their steps/a
 `libcon://schema` (the JSON Schemas), then `propose_string { string }`. The facilitator accepts
 or rejects it on the room board. Details: `<origin>/agent.md`.
 
+Every session then opens with the **frame step** (ADR 0058): the room agrees the plan, the
+decision rule (every consent step needs each eligible person's answer; silence never agrees) and
+any optional lazy-consent clause before the first structure runs. While the frame is open a
+`propose_string` still amends the plan, and the proposer/design holder can add or remove the
+lazy-consent clause; a new frame version clears every answer. A rule carried from an earlier run
+is only an offer until this session's frame includes it. After the frame, changing the plan goes
+through ADR 0054 process changes (`next-structure` / `frame-rule`), never a silent rewrite.
+
 ## 1. The democratic test
 
 Only design sessions in which the group, not one person, produces and decides. Every structure

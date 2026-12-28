@@ -292,7 +292,10 @@ export function registerSessionTools(ctx: McpContext): void {
       if (peer.lastRefusal !== '') {
         return failure({ accepted: false, reason: peer.lastRefusal }, 'start');
       }
-      return ok({ started: peer.view.structureTitle });
+      return ok({
+        started: peer.view.stringPlan.title,
+        ...(peer.view.frame?.status === 'open' ? { frame: 'open' } : {}),
+      });
     },
   );
 

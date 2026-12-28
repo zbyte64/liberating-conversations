@@ -14,7 +14,7 @@ import {
   type Command,
   type LsStringPlan,
 } from '../src/index.js';
-import {
+import { agreeFrame,
   FIXTURE,
   FIFTEEN_PERCENT_SOLUTIONS,
   ONE_TWO_FOUR_ALL,
@@ -79,6 +79,7 @@ function room(): SessionHost {
   must(host, 'host', { type: 'admit', peer: 'ada' });
   must(host, 'host', { type: 'admit', peer: 'bo' });
   must(host, 'host', { type: 'start', string: STRING });
+  agreeFrame(host);
   return host;
 }
 
@@ -106,6 +107,7 @@ function twoRoom(string: LsStringPlan): SessionHost {
   host.knock({ peer: 'ada', name: 'Ada' });
   must(host, 'host', { type: 'admit', peer: 'ada' });
   must(host, 'host', { type: 'start', string });
+  agreeFrame(host);
   return host;
 }
 

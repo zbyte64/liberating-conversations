@@ -21,7 +21,7 @@ import {
   type ManualClock,
   type SequencedEvent,
 } from '../src/index.js';
-import { FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, FIXTURE, startOf } from './fixtures.js';
 
 /** The host member every session is admitted with (its scopes plus the member ones). */
 function hostMember(name = 'Host') {
@@ -76,6 +76,7 @@ function room(
   );
   if (options.started !== false) {
     log.push(...accepted(host, 'host', startOf(FIXTURE)));
+    agreeFrame(host, log);
     log.push(
       ...accepted(host, 'human', { type: 'postNote', artifactId: 'notes', text: 'human idea' }),
     );
@@ -345,6 +346,7 @@ describe('replay equality with the new state fields', () => {
       ...accepted(host, 'agent', { type: 'proposeString', string: startOf(FIXTURE).string }),
     );
     log.push(...accepted(host, 'host', startOf(FIXTURE)));
+    agreeFrame(host, log);
     log.push(
       ...accepted(host, 'human', { type: 'postNote', artifactId: 'notes', text: 'human idea' }),
     );

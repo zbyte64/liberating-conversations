@@ -143,6 +143,36 @@ const stateOf = (peer: FlowPeer | undefined): SessionState => {
   return peer.state;
 };
 
+/** Every eligible human agrees to the open frame, broadcasting each answer in order. */
+function agreeFrameAll(
+  host: FlowHost,
+  peers: Map<string, FlowPeer>,
+  flush: () => void,
+): void {
+  for (let guard = 0; guard < 50; guard += 1) {
+    const state = host.state;
+    if (state.frame?.status !== 'open') return;
+    const next = state.roster.find(
+      (member) =>
+        !member.agent &&
+        !(member.kind === 'guest' && member.guest !== undefined) &&
+        !state.banned.includes(member.peer) &&
+        member.capabilities.includes('contribute') &&
+        state.frame?.answers.find((answer) => answer.peer === member.peer)?.option !== 'agree',
+    );
+    if (next === undefined) return;
+    if (next.peer === host.state.stateHost) {
+      const result = host.run(next.peer, { type: 'answerFrame', option: 'agree' });
+      if (!result.accepted) throw new Error(`answerFrame: ${result.reason} ${result.detail}`);
+    } else {
+      const peer = peers.get(next.peer);
+      if (!peer) throw new Error(`no peer ${next.peer}`);
+      peer.command({ type: 'answerFrame', option: 'agree' });
+    }
+    flush();
+  }
+}
+
 describe('flow wiring: host and peers over a transport', () => {
   it('every peer ends up with the host’s state after joining', () => {
     const { host, peers, flush } = room(3);
@@ -169,6 +199,7 @@ describe('flow wiring: host and peers over a transport', () => {
 
     p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
+    agreeFrameAll(host, peers, flush);
     for (const peer of peers.values()) {
       expect(peer.state.current, 'started everywhere').toEqual({
         structureId: ONE_TWO_FOUR_ALL,
@@ -293,6 +324,7 @@ describe('flow wiring: host and peers over a transport', () => {
     if (!p1 || !p2) throw new Error('peers missing');
     p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
+    agreeFrameAll(host, peers, flush);
     const before = p2.state.seq;
 
     // With broadcasts held, the command reaches the host when the queue is flushed, and the
@@ -323,6 +355,7 @@ describe('flow wiring: host and peers over a transport', () => {
     if (!p1 || !p2) throw new Error('peers missing');
     p1.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
+    agreeFrameAll(host, peers, flush);
     // Drop three broadcasts in a row for p2: each command is delivered, its broadcast is
     // held, then p2's copy is dropped before anything else is delivered.
     for (let index = 0; index < 3; index += 1) {
@@ -349,6 +382,7 @@ describe('flow wiring: host and peers over a transport', () => {
     if (!p2) throw new Error('p2 missing');
     p2.command(startOf(ONE_TWO_FOUR_ALL));
     flush();
+    agreeFrameAll(host, peers, flush);
     for (let index = 0; index < 6; index += 1) {
       p2.command({ type: 'postNote', artifactId: 'notes', text: `note ${index}` });
       flush();

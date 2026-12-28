@@ -17,6 +17,7 @@ import { connectInProcess } from '../src/client.js';
 import { serveHttp } from '../src/http.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFlowFrame, agreeFrame } from './frame.js';
 
 const ROOM_KEY = 'a'.repeat(43);
 
@@ -94,6 +95,7 @@ describe('MCP tools over an agent-hosted room', () => {
         arguments: { structureId: '1-2-4-all' },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
+      agreeFrame(peer);
       expect(peer.view.stepId).toBe('solo');
 
       // The bridge is an agent, and the solo step excludes agents.
@@ -104,10 +106,9 @@ describe('MCP tools over an agent-hosted room', () => {
       expect(excluded.isError).toBe(true);
       expect(textOf(excluded)).toContain('agents-excluded');
 
-      for (let index = 0; index < 3; index += 1) {
-        const moved = await client.callTool({ name: 'advance_step', arguments: {} });
-        expect(moved.isError ?? false, `advance ${index}: ${textOf(moved)}`).toBe(false);
-      }
+      const moved = await client.callTool({ name: 'advance_step', arguments: {} });
+      expect(moved.isError ?? false, `advance: ${textOf(moved)}`).toBe(false);
+      expect(peer.view.stepId).toBe('all');
       const posted = await client.callTool({
         name: 'post_note',
         arguments: { artifactId: 'notes', text: 'agent says hi' },
@@ -145,6 +146,7 @@ describe('MCP tools over an agent-hosted room', () => {
         arguments: { structureId: '1-2-4-all' },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
+      agreeFrame(peer);
 
       // The solo step excludes agents: an answer is refused with the same boundary as a note.
       const excluded = await client.callTool({
@@ -154,10 +156,8 @@ describe('MCP tools over an agent-hosted room', () => {
       expect(excluded.isError).toBe(true);
       expect(textOf(excluded)).toContain('agents-excluded');
 
-      for (let index = 0; index < 3; index += 1) {
-        const moved = await client.callTool({ name: 'advance_step', arguments: {} });
-        expect(moved.isError ?? false, textOf(moved)).toBe(false);
-      }
+      const moved = await client.callTool({ name: 'advance_step', arguments: {} });
+      expect(moved.isError ?? false, textOf(moved)).toBe(false);
       expect(peer.view.stepId).toBe('all');
 
       const answered = await client.callTool({
@@ -202,6 +202,7 @@ describe('MCP tools over an agent-hosted room', () => {
       webSocket: factory,
     });
     host.startString(planForStructure('1-2-4-all'));
+    agreeFrame(host);
     const guest = await BridgePeer.start({
       invite: inviteOf(roomId),
       name: 'Observer',
@@ -251,6 +252,7 @@ describe('MCP changing the next structure', () => {
         structures: [...first.structures, ...second.structures],
       };
       peer.startString(plan);
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'solo');
       const client = await clientFor(peer);
 
@@ -360,6 +362,7 @@ describe('MCP side boards and democratic primitives', () => {
         ],
       };
       peer.startString(plan);
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'board-and-ballots');
       const client = await clientFor(peer);
 
@@ -566,6 +569,7 @@ describe('MCP side boards and democratic primitives', () => {
         ],
       };
       peer.startString(plan);
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'write');
       const client = await clientFor(peer);
       type StepResource = {
@@ -598,7 +602,7 @@ describe('MCP side boards and democratic primitives', () => {
         open: true,
         closedReason: null,
         quorum: { needed: 2, have: 0 },
-        done: { count: 0, total: 1, mine: false },
+        done: { count: 0, total: 2, mine: false },
         hand: true,
       });
       expect(before.gate?.deadlineAt).not.toBeNull();
@@ -610,7 +614,7 @@ describe('MCP side boards and democratic primitives', () => {
       });
       expect(marked.isError ?? false, textOf(marked)).toBe(false);
       const afterMark = await readStep();
-      expect(afterMark.gate?.done).toEqual({ count: 1, total: 1, mine: true });
+      expect(afterMark.gate?.done).toEqual({ count: 1, total: 2, mine: true });
 
       const closed = await client.callTool({ name: 'closeGate', arguments: {} });
       expect(closed.isError ?? false, textOf(closed)).toBe(false);
@@ -619,7 +623,7 @@ describe('MCP side boards and democratic primitives', () => {
       expect(afterClose.gate).toMatchObject({
         open: false,
         closedReason: 'hand',
-        abstained: ['Claude'],
+        abstained: ['Claude', 'Human'],
       });
 
       const moved = await client.callTool({ name: 'advance_step', arguments: {} });
@@ -689,6 +693,7 @@ describe('MCP resources redact what an agent may not read', () => {
         peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
       );
       hostFlow.command(build.startString(planForStructure('1-2-4-all')));
+      agreeFlowFrame(hostFlow);
       await peer.waitFor(() => peer.view.stepId === 'solo');
       hostFlow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away' });
       await until(() => hostFlow?.state.artifacts.some((value) => value.text === 'kept away'));
@@ -911,6 +916,7 @@ describe('MCP progress projection and reach ledger', () => {
         peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
       );
       host.flow.command(build.startString(planForStructure('1-2-4-all')));
+      agreeFlowFrame(host.flow);
       await peer.waitFor(() => peer.view.stepId === 'solo');
       host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept away secret' });
       await until(() =>
@@ -993,7 +999,6 @@ describe('MCP progress projection and reach ledger', () => {
         ],
       };
       peer.startString(plan);
-      await peer.waitFor(() => peer.view.stepId === 'wait');
       const client = await clientFor(peer);
 
       const invitedResult = await client.callTool({
@@ -1002,6 +1007,8 @@ describe('MCP progress projection and reach ledger', () => {
       });
       expect(invitedResult.isError ?? false, textOf(invitedResult)).toBe(false);
       const ada = JSON.parse(textOf(invitedResult)) as { peer: string; name: string };
+      agreeFrame(peer);
+      await peer.waitFor(() => peer.view.stepId === 'wait');
 
       const nudged = await client.callTool({
         name: 'record_reach',
@@ -1135,6 +1142,7 @@ describe('MCP cohort overview and node close', () => {
         ],
       };
       peer.startString(plan);
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'alone');
       const client = await clientFor(peer);
       type StepResource = {
@@ -1254,6 +1262,7 @@ describe('plain HTTP over the bridge', () => {
       };
       expect(started.ok).toBe(true);
       expect(started.result?.started).toBe('1-2-4-All');
+      agreeFrame(peer);
 
       const stepResponse = await fetch(`${base}/resources/step`);
       expect(stepResponse.status).toBe(200);

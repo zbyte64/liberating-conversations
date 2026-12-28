@@ -6,6 +6,7 @@ import { fakeRoom } from '../../transport/test/fake-relay.js';
 import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFrame } from './frame.js';
 
 function inviteOf(roomId: string): BridgeInvite {
   return {
@@ -54,6 +55,7 @@ describe('MCP agenda topic tools (ADR 0053)', () => {
         },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
+      agreeFrame(peer);
 
       const posted = await client.callTool({
         name: 'post_note',

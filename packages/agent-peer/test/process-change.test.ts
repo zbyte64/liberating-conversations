@@ -6,6 +6,7 @@ import { lsStringSchema } from '@libcon/structures';
 
 import { activityOf } from '../src/activity.js';
 import { FlowSession, planForString } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 function room(options: { readonly agent?: boolean; readonly plan?: LsStringPlan } = {}): {
   host: FlowSession;
@@ -38,6 +39,7 @@ function room(options: { readonly agent?: boolean; readonly plan?: LsStringPlan 
   p1.resync();
   if (options.plan !== undefined) host.command(build.startString(options.plan));
   else host.start('1-2-4-all');
+  agreeFrame(host);
   return { host, p1 };
 }
 

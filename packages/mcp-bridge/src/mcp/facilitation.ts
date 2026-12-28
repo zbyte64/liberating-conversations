@@ -5,7 +5,12 @@ import { z } from 'zod';
 
 import { commandFields } from '@libcon/protocol';
 import { changeNextCommand } from '@libcon/agent-peer';
-import { processChangeCost, processChangeLabel, processChangeRecordStatusOf } from '@libcon/engine';
+import {
+  lazyConsentRuleOf,
+  processChangeCost,
+  processChangeLabel,
+  processChangeRecordStatusOf,
+} from '@libcon/engine';
 import { resolveStructure } from '@libcon/structures';
 
 import { processStatusOf, type McpContext } from './shared.js';
@@ -209,15 +214,17 @@ export function registerFacilitationTools(ctx: McpContext): void {
     {
       title: 'Propose a process change',
       description:
-        'Ask the room to change the process by consent (ADR 0054, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), or `other` free text that applies nothing automatically. Any admitted member or agent may propose; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before a structured change applies. Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
+        'Ask the room to change the process by consent (ADR 0054, ADR 0058, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), `other` free text that applies nothing automatically, or `frame-rule` to add/widen (`text`, optional `scope`) or drop (omit `text` or pass `rule: null`) the session frame’s lazy-consent clause. Any admitted member or agent may propose; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before an adding or widening change applies; dropping or narrowing a silence-counts clause applies at once and protects people (ADR 0058 §4). Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
       inputSchema: {
         kind: commandFields.processChangeKind,
         minutes: commandFields.minutes.int().min(1).max(60).optional(),
         text: commandFields.text.min(1).max(600).optional(),
+        scope: commandFields.scope.optional(),
+        rule: z.enum(['lazy-consent']).nullable().optional(),
         structureId: commandFields.structureId.optional(),
       },
     },
-    async ({ kind, minutes, text, structureId }) => {
+    async ({ kind, minutes, text, scope, rule, structureId }) => {
       if (kind === 'next-structure') {
         if (structureId === undefined) {
           return {
@@ -262,6 +269,8 @@ export function registerFacilitationTools(ctx: McpContext): void {
         kind,
         ...(minutes !== undefined ? { minutes } : {}),
         ...(text !== undefined ? { text } : {}),
+        ...(scope !== undefined ? { scope } : {}),
+        ...(rule !== undefined ? { rule } : {}),
       });
       if (!result.ok) return result.result;
       const change = peer.state.processChanges?.at(-1);
@@ -276,6 +285,51 @@ export function registerFacilitationTools(ctx: McpContext): void {
             }
           : {}),
       });
+    },
+  );
+
+  server.registerTool(
+    'frame_status',
+    {
+      title: 'Read the session frame',
+      description:
+        'Read the session frame step (ADR 0058): the plan, decision rule, lazy-consent clause, any offer from an earlier run or ledger, the room’s answers by name, and whether the frame is open or agreed. Agents may read it; only eligible people answer agree / not yet / object, and never through an agent’s own voice.',
+      inputSchema: {},
+    },
+    async () => {
+      const state = servedState();
+      const frame = peer.view.frame;
+      if (frame === null) {
+        return ok({ open: false, agreed: false, frame: null });
+      }
+      return ok({
+        open: frame.status === 'open',
+        agreed: frame.status === 'agreed',
+        frame,
+        activeLazyConsentRule: lazyConsentRuleOf(state) ?? null,
+        ...(frame.mine !== null ? { mine: frame.mine } : {}),
+      });
+    },
+  );
+
+  server.registerTool(
+    'answer_frame',
+    {
+      title: 'Relay a frame answer',
+      description:
+        'Relay one member’s own Agree / Not yet / Object on the open session frame (`relay`, ADR 0058, ADR 0062): onBehalfOf is that member’s peer id; the answer counts as theirs and records relayedBy. The frame is agreed only when every eligible person has answered Agree; silence never agrees and there is no countdown. Relay only an answer the member gave in their own channel, verbatim; never infer one from silence. Agents never answer for themselves, so there is no form without onBehalfOf.',
+      inputSchema: {
+        option: commandFields.frameOption.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ option, onBehalfOf }) => {
+      const result = await run({
+        type: 'answerFrame',
+        option,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ answered: 'frame', option, onBehalfOf }) : result.result;
     },
   );
 
@@ -307,6 +361,8 @@ export function registerFacilitationTools(ctx: McpContext): void {
           cost: processChangeCost(change),
           ...(change.text !== undefined ? { text: change.text } : {}),
           ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...(change.rule !== undefined ? { rule: change.rule } : {}),
+          ...(change.scope !== undefined ? { scope: change.scope } : {}),
           ...processStatusOf(state, change),
         });
       }
@@ -322,6 +378,8 @@ export function registerFacilitationTools(ctx: McpContext): void {
           cost: processChangeCost(change),
           ...(change.text !== undefined ? { text: change.text } : {}),
           ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...(change.rule !== undefined ? { rule: change.rule } : {}),
+          ...(change.scope !== undefined ? { scope: change.scope } : {}),
           ...processStatusOf(state, change),
         })),
       });

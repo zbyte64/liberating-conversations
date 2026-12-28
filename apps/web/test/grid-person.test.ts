@@ -11,6 +11,7 @@ import { structureDefinitionSchema, summarizeStructure } from '@libcon/structure
 
 import { FlowSession, stepContractOf, type ContractGridInput } from '@libcon/agent-peer';
 import { structureDefinitionFromPlan } from '#lib/plan-definition';
+import { agreeFrame } from './frame.js';
 
 function hostOf(): FlowSession {
   return new FlowSession({
@@ -74,6 +75,7 @@ describe('grid person cell view model (ADR 0050)', () => {
     host.admitPeer('ada', 'Ada', ['contribute']);
     host.admitPeer('agent', 'Agent', ['observe', 'contribute'], { agent: true });
     host.command(build.startString(personPlan()));
+    agreeFrame(host);
 
     host.command(build.setCell('nominations', 'host', 'nominee', 'ada'));
 

@@ -34,6 +34,7 @@ export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>
   answerExpansion: true,
   answerProcessChange: true,
   answerPrompt: true,
+  answerFrame: true,
 };
 
 /** The write commands a guest respondent may send to their one invited artifact. */

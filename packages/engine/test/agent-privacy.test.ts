@@ -18,7 +18,7 @@ import {
   type SessionMember,
   type StepPlan,
 } from '../src/index.js';
-import { engineFixture, FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, engineFixture, FIXTURE, startOf } from './fixtures.js';
 import { isPartition } from './helpers.js';
 
 function member(peer: string, agent = false): SessionMember {
@@ -149,6 +149,7 @@ function walked(): {
     if (!admitted.accepted) throw new Error(admitted.reason);
   }
   host.run('host', startOf(FIXTURE));
+  agreeFrame(host);
   host.run('human', { type: 'postNote', artifactId: 'notes', text: 'hidden from agents' });
   host.run('agent', {
     type: 'cluster',
@@ -293,6 +294,7 @@ describe('the flow host serves an agent a redacted snapshot', () => {
     host.admitPeer('human', 'Human');
     host.admitPeer('agent', 'Claude');
     host.run('host', startOf(FIXTURE));
+    agreeFrame(host);
     host.run('human', { type: 'postNote', artifactId: 'notes', text: 'kept away' });
 
     sent.length = 0;

@@ -6,6 +6,7 @@ import { fakeRoom } from '../../transport/test/fake-relay.js';
 import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFrame } from './frame.js';
 
 const ROOM_KEY = 'a'.repeat(43);
 
@@ -135,6 +136,7 @@ describe('MCP custom structure entry points (ADR 0040 §1)', () => {
         arguments: { string: valid },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
+      agreeFrame(peer);
       expect(peer.view.structureId).toBe('x-mcp-custom');
       expect(peer.view.structureTitle).toBe('MCP custom');
     } finally {

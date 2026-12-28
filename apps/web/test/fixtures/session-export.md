@@ -10,6 +10,14 @@ A scripted session for export golden files.
 - Participants: Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus
 - Local saving: allowed
 
+## Frame
+
+- Plan: Golden session (2 entries, version 1).
+- Decision rule: every consent step needs each eligible human’s answer; silence never agrees.
+- Lazy-consent clause: none.
+- Answers: Agree: Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus.
+- Agreed by the room (Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus).
+
 ## Agenda
 
 1. 1-2-4-All (4 steps, 19 min)

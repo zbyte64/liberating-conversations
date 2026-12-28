@@ -8,7 +8,7 @@ import {
   type Command,
   type LsStringPlan,
 } from '../src/index.js';
-import { lookup } from './fixtures.js';
+import { agreeFrame, lookup } from './fixtures.js';
 
 function plan(id: string) {
   const structure = lookup(id);
@@ -68,6 +68,7 @@ function topicsRoom(string: LsStringPlan = agendaString()): SessionHost {
   must(host, 'host', { type: 'admit', peer: 'ada' });
   must(host, 'host', { type: 'admit', peer: 'bo' });
   must(host, 'host', { type: 'start', string });
+  agreeFrame(host);
   return host;
 }
 
@@ -418,6 +419,7 @@ describe('agenda expansion (ADR 0053)', () => {
     must(host, 'host', { type: 'nextStructure' });
     must(host, 'host', { type: 'finishStructure' });
     must(host, 'host', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.run).toBe(2);
     expect(host.state.string.steps.map((step) => step.structureId)).toEqual(['agenda', 'check-in']);
     expect(host.state.plannedString?.steps.map((step) => step.structureId)).toEqual([

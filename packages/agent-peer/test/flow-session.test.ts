@@ -5,6 +5,7 @@ import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
 import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
 import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 /**
  * The room page's flow state, driven by a **fake transport**.
@@ -74,6 +75,7 @@ describe('flow session: facilitator console', () => {
     const { host } = room();
     const seen: string[] = [];
     host.start('1-2-4-all');
+    agreeFrame(host);
     seen.push(host.view().stepTitle);
     expect(host.view().stepIndex).toBe(0);
     expect(host.view().stepCount).toBe(4);
@@ -90,6 +92,7 @@ describe('flow session: facilitator console', () => {
   it('drives the timer: start, pause, resume, extend and skip', () => {
     const { host } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     host.command(build.startTimer());
     let view = host.view();
     expect(view.timeLeft).toBe('4:00');
@@ -142,6 +145,7 @@ describe('flow session: facilitator console', () => {
   it('names the refused command card and clears the refusal when the step changes', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     participant.command({
       type: 'placeCard',
       artifactId: 'map',
@@ -163,6 +167,7 @@ describe('flow session: facilitator console', () => {
   it('marks settled statement pieces read-only after the vote', () => {
     const { host, participant } = room();
     host.start('statement-builder');
+    agreeFrame(host);
     participant.saveNote('pieces', 'every team', undefined, undefined, { slot: 'who' });
     expect(
       participant.view().artifacts.find((artifact) => artifact.artifactId === 'pieces')?.readOnly,
@@ -189,6 +194,7 @@ describe('flow session: participant view', () => {
     const { host, participant } = room();
     // The state host's commands are broadcast, so the participant's replica follows them.
     host.start('1-2-4-all');
+    agreeFrame(host);
     const view = participant.view();
     expect(view.started).toBe(true);
     expect(view.prompt).toContain('Write down your own first answers');
@@ -200,6 +206,7 @@ describe('flow session: participant view', () => {
   it('saves a note that travels to every other peer', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     participant.saveNote('notes', 'my first idea');
     expect(participant.view().myNotesBoard.map((card) => card.text)).toEqual(['my first idea']);
     expect(host.view().harvest.map((entry) => [entry.name, entry.text])).toEqual([
@@ -248,6 +255,7 @@ describe('flow session: participant view', () => {
       structures: [summarizeStructure(definition)],
     };
     host.command(build.startString(plan));
+    agreeFrame(host);
     participant.saveNote('notes', 'in a zone');
     const noteId = participant.view().myNotesBoard[0]?.noteId;
     if (noteId === undefined) throw new Error('the note is on the board');
@@ -267,6 +275,7 @@ describe('flow session: participant view', () => {
   it('shows a circled card with its status, who set it and why', () => {
     const { host, participant } = room();
     host.start('spiral-journal');
+    agreeFrame(host);
     host.command(build.advance()); // protect
     participant.saveNote('journal', 'keep me');
     for (let step = 0; step < 4; step += 1) host.command(build.advance()); // circle
@@ -284,6 +293,7 @@ describe('flow session: participant view', () => {
   it("shows time left from the host's schedule, whatever this browser's clock says", () => {
     const { host, participantId } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     host.command(build.startTimer());
     // A participant whose clock is 30 s ahead of the host renders the same countdown once its
     // offset estimate matches (the offset is "host clock − my clock").
@@ -307,6 +317,7 @@ describe('flow session: the Troika client rotation', () => {
     const { host, participant } = room();
     host.admitPeer('p2', 'Bo', []);
     host.start('troika-consulting');
+    agreeFrame(host);
     // reflect, r1-present, r1-questions: three advances reach r1-consult.
     host.command(build.advance());
     host.command(build.advance());
@@ -323,6 +334,7 @@ describe('flow session: the All view', () => {
   it('shows every note from the harvest, with its author', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     participant.saveNote('notes', 'from Ada');
     host.saveNote('notes', 'from the host');
     host.command(build.advance());
@@ -372,6 +384,7 @@ describe('flow session: group-visible steps keep their material to the group', (
       { peer: 'p2', name: 'Bo' },
     ]);
     host.start('troika-consulting');
+    agreeFrame(host);
     session('p1').saveNote('challenge', 'Ada is stuck on the launch');
     session('p2').saveNote('challenge', 'Bo is stuck on hiring');
     const own = session('p2')
@@ -393,6 +406,7 @@ describe('flow session: group-visible steps keep their material to the group', (
     const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve', 'Fay'];
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('troika-consulting');
+    agreeFrame(host);
     host.command(build.advance());
     host.command(build.advance());
     host.command(build.advance());
@@ -419,6 +433,7 @@ describe('flow session: group-visible steps keep their material to the group', (
     const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve', 'Fay'];
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('shift-and-share');
+    agreeFrame(host);
     session('ada').saveNote('stations', 'Ada: soil');
     session('bo').saveNote('stations', 'Bo: water');
     host.command(build.advance());
@@ -449,6 +464,7 @@ describe('flow session: group-visible steps keep their material to the group', (
     const names = ['Ada', 'Bo', 'Cy'];
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('shift-and-share');
+    agreeFrame(host);
     expect(host.view().nextHold).toMatch(/set up a station/);
     host.command(build.advance());
     expect(host.view().stepId).toBe('stations');
@@ -479,6 +495,7 @@ describe('flow session: group-visible steps keep their material to the group', (
       { peer: 'p2', name: 'Bo' },
     ]);
     host.start('min-specs');
+    agreeFrame(host);
     host.saveNote('purpose', 'Ship the release safely');
     host.command(build.advance());
     expect(host.view().stepId).toBe('max-specs');
@@ -495,6 +512,7 @@ describe('flow session: 15% help is shared with the group and facilitators, not 
     const names = ['Ada', 'Bo', 'Cy', 'Dee', 'Eve'];
     const { host, session } = hub(names.map((name) => ({ peer: name.toLowerCase(), name })));
     host.start('fifteen-percent-solutions');
+    agreeFrame(host);
     const ada = session('ada');
     ada.saveNote('solo-notes', 'ADA MOVES');
     ada.saveNote('solo-notes', 'ADA KEPT');
@@ -685,6 +703,7 @@ describe('flow session: per-step tempo and the reveal gate', () => {
         asyncGatePlan({ afterMs: 60_000, quorum: 2, hand: true, silence: 'abstain' }),
       ),
     );
+    agreeFrame(host);
     const hostView = host.view();
     expect(hostView.tempo).toBe('async');
     expect(hostView.personalTimerMs).toBe(120_000);
@@ -750,6 +769,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
   it('applies the preferred ink to notes only, lets an explicit ink win, and validates the value', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     expect(participant.preferredInk).toBeNull();
     expect(() => participant.setPreferredInk(6)).toThrow(RangeError);
     expect(() => participant.setPreferredInk(-1)).toThrow(RangeError);
@@ -770,6 +790,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
     const listRoom = room();
     listRoom.participant.setPreferredInk(2);
     listRoom.host.start('impromptu-networking');
+    agreeFrame(listRoom.host);
     for (let guard = 0; guard < 10 && listRoom.host.view().stepId !== 'harvest'; guard += 1) {
       listRoom.host.command(build.advance());
     }
@@ -782,6 +803,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
     const commitmentRoom = room();
     commitmentRoom.participant.setPreferredInk(4);
     commitmentRoom.host.start('next-step');
+    agreeFrame(commitmentRoom.host);
     commitmentRoom.participant.saveNote('my-next-step', 'I will ask for help');
     expect(
       commitmentRoom.host.state.artifacts.find((artifact) => artifact.artifactId === 'my-next-step')
@@ -792,6 +814,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
   it('saves a reply with ink and recolours it through colorNote, clearing with null', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     participant.saveNote('notes', 'Root', undefined, undefined, { ink: 1 });
     const root = participant.view().myNotesBoard.find((card) => card.text === 'Root');
     if (root === undefined) throw new Error('the root card is on the board');
@@ -815,6 +838,7 @@ describe('flow session: note ink, replies and preferred ink', () => {
   it('shows one summary card per note with owner, ink and its stack parent', () => {
     const { host, participant } = room();
     host.start('1-2-4-all');
+    agreeFrame(host);
     participant.saveNote('notes', 'Root', undefined, undefined, { ink: 1 });
     const root = participant.view().myNotesBoard.find((card) => card.text === 'Root');
     if (root === undefined) throw new Error('the root card is on the board');

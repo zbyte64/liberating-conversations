@@ -14,7 +14,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 interface GridKindInput {
   kind: 'grid';
@@ -73,6 +73,7 @@ function started(plan: StructurePlan): SessionHost {
     structures: [plan],
   };
   const result = host.run('alice', { type: 'start', string });
+  agreeFrame(host);
   if (!result.accepted) throw new Error(`start: ${result.reason}`);
   return host;
 }

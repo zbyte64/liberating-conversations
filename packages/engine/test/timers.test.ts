@@ -19,7 +19,7 @@ import {
   SessionHost,
   type TimerState,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
+import { agreeFrame, ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
 
 /** One simulated peer: a wall clock that is `skewMs` off the host's, and a network delay. */
 interface Peer {
@@ -85,11 +85,19 @@ describe('timers agree across peers to within one second', () => {
     host.addMember({
       peer: 'host',
       name: 'Host',
-      capabilities: ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'facilitate'],
+      capabilities: [
+        'host:admit',
+        'host:grant',
+        'host:kick',
+        'host:settings',
+        'facilitate',
+        'contribute',
+      ],
       agent: false,
       joinedAt: 0,
     });
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('host', { type: 'startTimer' });
 
     // Clocks off by ±minute-scale amounts, and one peer a full 12 hours behind.
@@ -159,11 +167,12 @@ describe('timers agree across peers to within one second', () => {
     host.addMember({
       peer: 'host',
       name: 'Host',
-      capabilities: ['facilitate', 'host:settings'],
+      capabilities: ['facilitate', 'host:settings', 'contribute'],
       agent: false,
       joinedAt: 0,
     });
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('host', { type: 'startTimer' });
     const peer = peersAround(() => clock.now(), [9_000])[0] as Peer;
     const before = remainingForClient(host.state.timer, peer.offset, peer.localNow());
@@ -206,7 +215,7 @@ describe('timers agree across peers to within one second', () => {
     host.addMember({
       peer: 'host',
       name: 'Host',
-      capabilities: ['facilitate', 'host:settings'],
+      capabilities: ['facilitate', 'host:settings', 'contribute'],
       agent: false,
       joinedAt: 0,
     });
@@ -222,6 +231,7 @@ describe('timers agree across peers to within one second', () => {
         structures: [plan],
       },
     });
+    agreeFrame(host);
     expect(runningRound(host.state)).toBe(1);
     expect(host.run('host', { type: 'skipTimer' }).accepted).toBe(true);
     expect(host.state.timer).toBeNull();

@@ -19,7 +19,7 @@ import {
   type SessionMember,
   type SequencedEvent,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
+import { agreeFrame, ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -71,6 +71,7 @@ function session(
   const started = host.run('person-0', startOf(ONE_TWO_FOUR_ALL));
   if (!started.accepted) throw new Error(started.reason);
   log.push(...started.events);
+  agreeFrame(host, log);
   if (options.seedNotes !== false) {
     for (const peer of peers) {
       const posted = host.run(peer, {

@@ -15,7 +15,7 @@ import {
   type LsStringPlan,
   type SessionMember,
 } from '../src/index.js';
-import { oneStep, type StepInputLike } from './fixtures.js';
+import { agreeFrame, oneStep, type StepInputLike } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -87,6 +87,7 @@ function hostOf(carries: LsStringPlan['steps'][number]['carryOver']): SessionHos
     structures: [source, target],
   };
   const started = host.run('host', { type: 'start', string });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   return host;
 }
@@ -176,6 +177,7 @@ describe('an unreleased wall does not leak into the next structure', () => {
         structures: [source, target],
       },
     });
+    agreeFrame(host);
     if (!started.accepted) throw new Error(started.reason);
     host.run('p1', { type: 'postNote', artifactId: 'notes', text: 'secret held idea' });
     host.run('host', { type: 'finishStructure' });
@@ -222,6 +224,7 @@ describe('an unreleased wall does not leak into the next structure', () => {
         structures: [source, target],
       },
     });
+    agreeFrame(host);
     if (!started.accepted) throw new Error(started.reason);
     host.run('p1', { type: 'postNote', artifactId: 'notes', text: 'released idea' });
     host.run('host', { type: 'release', artifactId: 'notes' });
@@ -291,6 +294,7 @@ describe('a carry-over reads the previous entry’s record and respects slots', 
     host.knock({ peer: 'p1', name: 'Ada' });
     host.run('host', { type: 'admit', peer: 'p1' });
     const started = host.run('host', { type: 'start', string });
+    agreeFrame(host);
     if (!started.accepted) throw new Error(started.reason);
     return host;
   }

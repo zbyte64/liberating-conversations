@@ -1,6 +1,6 @@
 # 58. The room agrees its frame at the start of every session
 
-Status: proposed (not implemented). Follows PRODUCT.md principle 6.
+Status: accepted (implemented 2026-12-28). Follows PRODUCT.md principle 6.
 
 ## Context
 

@@ -46,6 +46,7 @@ import {
   rejectProposal,
 } from './design.js';
 import { draw, undoMark } from './drawing.js';
+import { answerFrame, setFrameRule, settleFrameAfterRosterChange } from './frame.js';
 import { closeGate, closeGateAfterCommand, markDone, recordReach } from './gates.js';
 import { link } from './links.js';
 import { deleteNote, markNote } from './note-status.js';
@@ -110,6 +111,8 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   setTopicTimeBox: 'contribute',
   answerExpansion: 'contribute',
   answerPrompt: 'contribute',
+  answerFrame: 'contribute',
+  setFrameRule: 'design',
   proposeProcessChange: 'contribute',
   answerProcessChange: 'contribute',
   withdrawProcessChange: 'contribute',
@@ -175,6 +178,7 @@ function decorateRelayed(result: CommandResult, relayedBy: string | undefined): 
         case 'doneMarked':
         case 'commitmentJoined':
         case 'expansionAnswered':
+        case 'frameAnswered':
         case 'processAnswered':
         case 'promptAnswered':
           return { ...event, relayedBy };
@@ -272,6 +276,10 @@ const HANDLERS: CommandHandlers = {
     answerExpansion(state, context.author.peer, command, context),
   answerPrompt: (state, command, context) =>
     answerPrompt(state, context.author.peer, command, context),
+  answerFrame: (state, command, context) =>
+    answerFrame(state, context.author.peer, command, context),
+  setFrameRule: (state, command, context) =>
+    setFrameRule(state, context.author.peer, command, context),
   proposeProcessChange: (state, command, context) =>
     proposeProcessChange(state, context.author.peer, command, context),
   answerProcessChange: (state, command, context) =>
@@ -355,7 +363,8 @@ export function validateCommand(
     const step =
       command.type === 'giveConsent' ||
       command.type === 'answerProcessChange' ||
-      command.type === 'answerExpansion'
+      command.type === 'answerExpansion' ||
+      command.type === 'answerFrame'
         ? undefined
         : command.type === 'joinCommitment' && command.stepId !== undefined
           ? targetedStep(state, command.stepId)
@@ -398,7 +407,8 @@ export function validateCommand(
     decorateRelayed(result, relayedBy),
     context,
   );
-  return settleProcessChangesAfterRosterChange(state, command.type, settled, context);
+  const framed = settleFrameAfterRosterChange(state, command.type, settled, context);
+  return settleProcessChangesAfterRosterChange(state, command.type, framed, context);
 }
 
 /** The capabilities a host may hand out: everything they hold. */
@@ -413,6 +423,7 @@ export {
   advanceWarning,
   fillSummary,
   finishStructure,
+  firstEntryEvents,
   nextStructure,
   runningRound,
   sameAsSeatLeaveRefusal,

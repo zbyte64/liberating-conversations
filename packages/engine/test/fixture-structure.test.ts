@@ -32,6 +32,7 @@ import {
 } from '../src/index.js';
 import { fieldNotesFivePlan, FIXTURE_STRUCTURE_ID } from './fixtures/field-notes-five.js';
 import { isPartition, keysOf } from './helpers.js';
+import { agreeFrame } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -71,6 +72,7 @@ function session(size: number): { host: SessionHost; clock: ReturnType<typeof fi
       structures: [fieldNotesFivePlan],
     },
   });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(`start: ${started.reason}`);
   return { host, clock };
 }

@@ -18,7 +18,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -126,6 +126,7 @@ describe('startNextRun: refusals', () => {
   it('refuses a string without cadence', () => {
     const { host } = newHost();
     accept(host, 'alice', { type: 'start', string: stringOf() });
+    agreeFrame(host);
     finish(host);
     expect(refused(host, 'alice', { type: 'startNextRun' })).toBe('no-cadence');
   });
@@ -136,11 +137,13 @@ describe('startNextRun: refusals', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand' }),
     });
+    agreeFrame(host);
     expect(refused(host, 'alice', { type: 'startNextRun' })).toBe('run-not-finished');
     expect(refused(host, 'bo', { type: 'startNextRun' })).toBe('missing-capability');
     finish(host);
     expect(refused(host, 'bo', { type: 'startNextRun' })).toBe('missing-capability');
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.run).toBe(2);
     expect(refused(host, 'alice', { type: 'startNextRun' })).toBe('run-not-finished');
   });
@@ -153,6 +156,7 @@ describe('startNextRun: carried ledger and per-run reset', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand' }),
     });
+    agreeFrame(host);
     accept(host, 'alice', { type: 'recordReach', peer: 'bo', kind: 'nudge' });
     accept(host, 'alice', { type: 'recordReach', peer: 'bo', kind: 'digest' });
     accept(host, 'alice', { type: 'postBoardNote', boardId: 'decisions', text: 'Adopt Mondays' });
@@ -179,6 +183,7 @@ describe('startNextRun: carried ledger and per-run reset', () => {
     const ended = host.state.updatedAt;
     clock.advance(10_000);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
 
     expect(host.state.run).toBe(2);
     expect(host.state.runs).toEqual([
@@ -223,6 +228,7 @@ describe('startNextRun: carried ledger and per-run reset', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand' }),
     });
+    agreeFrame(host);
     accept(host, 'bo', { type: 'postBoardNote', boardId: 'decisions', text: 'Bo keeps this' });
     const card = host.state.artifacts.find((value) => value.text === 'Bo keeps this');
     if (!card?.noteId) throw new Error('board note missing');
@@ -234,6 +240,7 @@ describe('startNextRun: carried ledger and per-run reset', () => {
     });
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.artifacts.find((value) => value.text === 'Bo keeps this')?.owner).toBe('bo');
 
     host.rekey('bo', 'bo-next', 'Bo');
@@ -246,6 +253,7 @@ describe('startNextRun: carried ledger and per-run reset', () => {
 
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.run).toBe(3);
     const carried = host.state.artifacts.find((value) => value.text === 'Bo keeps this');
     expect(carried?.owner).toBe('bo-next');
@@ -270,20 +278,25 @@ describe('rotating asker and setAsker', () => {
     });
     const cadence: Cadence = { every: 'week', start: 'hand', asker: 'rotate' };
     accept(host, 'alice', { type: 'start', string: stringOf(cadence) });
+    agreeFrame(host);
     expect(host.state.asker).toBe('alice');
     expect(cadenceStatusOf(host.state)?.asker).toBe('alice');
 
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.asker).toBe('ivy');
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.asker).toBe('bo');
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.asker).toBe('cy');
     finish(host);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.asker).toBe('alice');
   });
 
@@ -303,6 +316,7 @@ describe('rotating asker and setAsker', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand', asker: 'rotate' }),
     });
+    agreeFrame(host);
     accept(host, 'alice', { type: 'setAsker', peer: 'bo' });
     expect(host.state.asker).toBe('bo');
     expect(refused(host, 'alice', { type: 'setAsker', peer: 'bot' })).toBe('invalid');
@@ -317,6 +331,7 @@ describe('rotating asker and setAsker', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand', asker: 'rotate' }),
     });
+    agreeFrame(host);
     accept(host, 'alice', { type: 'setAsker', peer: 'bo' });
     accept(host, 'alice', { type: 'kick', peer: 'bo' });
     expect(host.state.asker).toBeUndefined();
@@ -325,12 +340,14 @@ describe('rotating asker and setAsker', () => {
   it('refuses setAsker when the string has no cadence or does not rotate', () => {
     const { host } = newHost();
     accept(host, 'alice', { type: 'start', string: stringOf() });
+    agreeFrame(host);
     expect(refused(host, 'alice', { type: 'setAsker', peer: 'bo' })).toBe('no-cadence');
     const second = newHost();
     accept(second.host, 'alice', {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand' }),
     });
+    agreeFrame(second.host);
     expect(refused(second.host, 'alice', { type: 'setAsker', peer: 'bo' })).toBe('invalid');
   });
 });
@@ -355,6 +372,7 @@ describe('nextRunAt', () => {
       type: 'start',
       string: stringOf({ every: 'month', start: 'hand' }),
     });
+    agreeFrame(host);
     expect(nextRunAtOf(host.state)).toBeNull();
     expect(cadenceStatusOf(host.state)).toEqual({
       every: 'month',
@@ -376,11 +394,13 @@ describe('nextRunAt', () => {
       type: 'start',
       string: stringOf({ every: 'month', start: 'hand' }),
     });
+    agreeFrame(host);
     finish(host);
     const february = Date.UTC(2023, 1, 28, 9, 0, 0);
     expect(nextRunAtOf(host.state)).toBe(february);
     clock.advance(february - started);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.runs?.[1]?.startedAt).toBe(february);
     finish(host);
     expect(nextRunAtOf(host.state)).toBe(Date.UTC(2023, 2, 31, 9, 0, 0));
@@ -396,9 +416,11 @@ describe('nextRunAt', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'hand' }),
     });
+    agreeFrame(host);
     finish(host);
     clock.advance(10 * DAY_MS);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.runs?.[1]?.startedAt).toBe(started + 10 * DAY_MS);
     finish(host);
     expect(nextRunAtOf(host.state)).toBe(started + 14 * DAY_MS);
@@ -412,6 +434,7 @@ describe('automatic start on the state host tick', () => {
       type: 'start',
       string: stringOf({ every: 'week', start: 'auto', asker: 'rotate' }),
     });
+    agreeFrame(host);
     finish(host);
     const due = 10_000 + 7 * DAY_MS;
 
@@ -436,6 +459,7 @@ describe('automatic start on the state host tick', () => {
       type: 'start',
       string: stringOf({ every: 'day', start: 'auto' }),
     });
+    agreeFrame(host);
     clock.advance(2 * DAY_MS);
     finish(host);
     const ended = host.state.updatedAt;
@@ -456,6 +480,7 @@ describe('automatic start on the state host tick', () => {
       type: 'start',
       string: stringOf({ every: 'day', start: 'auto' }),
     });
+    agreeFrame(host);
     clock.advance(7 * DAY_MS);
     expect(host.tick()).toEqual([]);
     expect(host.state.run).toBe(1);
@@ -468,6 +493,7 @@ describe('automatic start on the state host tick', () => {
       type: 'start',
       string: stringOf({ every: 'day', start: 'hand' }),
     });
+    agreeFrame(host);
     finish(host);
     clock.advance(30 * DAY_MS);
     expect(host.tick()).toEqual([]);

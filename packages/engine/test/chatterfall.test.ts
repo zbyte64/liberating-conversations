@@ -18,7 +18,7 @@ import {
   type SequencedEvent,
   type SessionMember,
 } from '../src/index.js';
-import { HELD_CARRY_FIXTURE, HELD_FIXTURE, HELD_OPEN_CARRY_FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, HELD_CARRY_FIXTURE, HELD_FIXTURE, HELD_OPEN_CARRY_FIXTURE, startOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -70,6 +70,7 @@ describe('held submissions', () => {
   it('stamps a value written into a held artifact as held', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     const events = accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'my idea' });
     expect(events[0]?.event).toMatchObject({
       type: 'artifactPosted',
@@ -83,6 +84,7 @@ describe('held submissions', () => {
   it('leaves a value of an ordinary artifact without the held flag', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     const events = accept(host, 'p1', {
       type: 'postNote',
       artifactId: 'ideas',
@@ -99,6 +101,7 @@ describe('release', () => {
   it('refuses a release from a peer without facilitate', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     // `p1` joined with the default member scopes, which do not include `facilitate`.
     refuse(host, 'p1', { type: 'release', artifactId: 'line' }, 'missing-capability');
   });
@@ -106,6 +109,7 @@ describe('release', () => {
   it('emits one released event naming the step and the artifact', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'my idea' });
     const events = accept(host, 'host', { type: 'release', artifactId: 'line' });
     expect(events.map((entry) => entry.event)).toEqual([
@@ -118,6 +122,7 @@ describe('release', () => {
     host.knock({ peer: 'p2', name: 'P2' });
     accept(host, 'host', { type: 'admit', peer: 'p2' });
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'from p1' });
     accept(host, 'p2', { type: 'postNote', artifactId: 'line', text: 'from p2' });
     accept(host, 'host', { type: 'release', artifactId: 'line' });
@@ -135,6 +140,7 @@ describe('release', () => {
   it('accepts a release when nothing is held and changes no value', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     const before = host.state.artifacts;
     const events = accept(host, 'host', { type: 'release', artifactId: 'line' });
     expect(events.map((entry) => entry.event)).toEqual([
@@ -146,6 +152,7 @@ describe('release', () => {
   it('accepts a second release of the same artifact without changing anything', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'my idea' });
     accept(host, 'host', { type: 'release', artifactId: 'line' });
     const released = host.state.artifacts;
@@ -156,12 +163,14 @@ describe('release', () => {
   it('refuses a release of an artifact the step does not collect', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     refuse(host, 'host', { type: 'release', artifactId: 'ghost' }, 'unknown-artifact');
   });
 
   it('refuses a release of an artifact that is not held', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     refuse(host, 'host', { type: 'release', artifactId: 'ideas' }, 'unknown-artifact');
   });
 
@@ -173,6 +182,7 @@ describe('release', () => {
   it('releases an artifact of a step the release names', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_CARRY_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'held in first' });
     accept(host, 'host', { type: 'advanceStep' });
     // The facilitator releases the artifact of the step that is no longer running.
@@ -193,6 +203,7 @@ describe('holding survives a carry', () => {
   it('keeps a held value held when the next step declares the same artifact', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_CARRY_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'still mine' });
     accept(host, 'host', { type: 'advanceStep' });
     const carried = host.state.artifacts.find(
@@ -207,6 +218,7 @@ describe('a carry into a step that does not hold the value', () => {
   it('shares the carried value: nothing in the next step could release it', () => {
     const { host } = room();
     accept(host, 'host', startOf(HELD_OPEN_CARRY_FIXTURE));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'now shared' });
     accept(host, 'host', { type: 'advanceStep' });
     const carried = host.state.artifacts.find(
@@ -221,6 +233,7 @@ describe('event sourcing with a hold and a release', () => {
   it('replaying the log gives the live state', () => {
     const { host, log } = room();
     log.push(...accept(host, 'host', startOf(HELD_FIXTURE)));
+    agreeFrame(host, log);
     log.push(...accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'my idea' }));
     log.push(...accept(host, 'host', { type: 'release', artifactId: 'line' }));
     const start = replay(createSession({ sessionId: 'chatterfall', stateHost: 'host' }), log);

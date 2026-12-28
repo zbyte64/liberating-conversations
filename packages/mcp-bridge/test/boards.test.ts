@@ -14,6 +14,7 @@ import { fakeRoom } from '../../transport/test/fake-relay.js';
 import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFrame } from './frame.js';
 
 const ROOM_KEY = 'a'.repeat(43);
 
@@ -235,6 +236,7 @@ describe('MCP board authoring and placement', () => {
       expect(textOf(missing)).toContain('columns');
 
       peer.startString(boardPlan());
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'place');
 
       const boardResource = await client.readResource({ uri: 'libcon://board' });
@@ -305,6 +307,7 @@ describe('MCP board authoring and placement', () => {
       webSocket: factory,
     });
     host.startString(boardPlan());
+    agreeFrame(host);
     const guest = await BridgePeer.start({
       invite: inviteOf(roomId),
       name: 'Observer',

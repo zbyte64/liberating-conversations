@@ -5,8 +5,8 @@
   "run": 1,
   "exportedAt": 1700000900000,
   "snapshot": {
-    "seq": 45,
-    "at": 1700001320000,
+    "seq": 55,
+    "at": 1700001560000,
     "state": {
       "sessionId": "room_golden_0001",
       "string": {
@@ -514,7 +514,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700001080000
+          "updatedAt": 1700001320000
         },
         {
           "stepId": "share",
@@ -522,7 +522,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700001110000
+          "updatedAt": 1700001350000
         },
         {
           "stepId": "share",
@@ -530,7 +530,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700001140000
+          "updatedAt": 1700001380000
         },
         {
           "stepId": "share",
@@ -538,7 +538,7 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700001170000
+          "updatedAt": 1700001410000
         },
         {
           "stepId": "share",
@@ -546,7 +546,7 @@
           "owner": "p4",
           "scope": "participant",
           "text": "next-Dee",
-          "updatedAt": 1700001200000
+          "updatedAt": 1700001440000
         },
         {
           "stepId": "share",
@@ -554,7 +554,7 @@
           "owner": "p5",
           "scope": "participant",
           "text": "next-Eve",
-          "updatedAt": 1700001230000
+          "updatedAt": 1700001470000
         },
         {
           "stepId": "share",
@@ -562,7 +562,7 @@
           "owner": "p6",
           "scope": "participant",
           "text": "next-Fay",
-          "updatedAt": 1700001260000
+          "updatedAt": 1700001500000
         },
         {
           "stepId": "share",
@@ -570,7 +570,7 @@
           "owner": "p7",
           "scope": "participant",
           "text": "next-Gus",
-          "updatedAt": 1700001290000
+          "updatedAt": 1700001530000
         }
       ],
       "outputs": [
@@ -580,8 +580,8 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
-          "noteId": "n17",
-          "updatedAt": 1700000510000,
+          "noteId": "n27",
+          "updatedAt": 1700000750000,
           "entry": 0
         },
         {
@@ -590,8 +590,8 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
-          "noteId": "n18",
-          "updatedAt": 1700000540000,
+          "noteId": "n28",
+          "updatedAt": 1700000780000,
           "entry": 0
         },
         {
@@ -600,8 +600,8 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
-          "noteId": "n19",
-          "updatedAt": 1700000570000,
+          "noteId": "n29",
+          "updatedAt": 1700000810000,
           "entry": 0
         },
         {
@@ -610,8 +610,8 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
-          "noteId": "n20",
-          "updatedAt": 1700000600000,
+          "noteId": "n30",
+          "updatedAt": 1700000840000,
           "entry": 0
         },
         {
@@ -620,8 +620,8 @@
           "owner": "p4",
           "scope": "participant",
           "text": "note-Dee",
-          "noteId": "n21",
-          "updatedAt": 1700000630000,
+          "noteId": "n31",
+          "updatedAt": 1700000870000,
           "entry": 0
         },
         {
@@ -630,8 +630,8 @@
           "owner": "p5",
           "scope": "participant",
           "text": "note-Eve",
-          "noteId": "n22",
-          "updatedAt": 1700000660000,
+          "noteId": "n32",
+          "updatedAt": 1700000900000,
           "entry": 0
         },
         {
@@ -640,8 +640,8 @@
           "owner": "p6",
           "scope": "participant",
           "text": "note-Fay",
-          "noteId": "n23",
-          "updatedAt": 1700000690000,
+          "noteId": "n33",
+          "updatedAt": 1700000930000,
           "entry": 0
         },
         {
@@ -650,8 +650,8 @@
           "owner": "p7",
           "scope": "participant",
           "text": "note-Gus",
-          "noteId": "n24",
-          "updatedAt": 1700000720000,
+          "noteId": "n34",
+          "updatedAt": 1700000960000,
           "entry": 0
         },
         {
@@ -659,9 +659,9 @@
           "artifactId": "pick-dots",
           "owner": "p0",
           "scope": "participant",
-          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n28\",\"side\":\"yes\"}]",
           "held": false,
-          "updatedAt": 1700000810000,
+          "updatedAt": 1700001050000,
           "entry": 0
         },
         {
@@ -670,8 +670,8 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n30",
-          "updatedAt": 1700000870000,
+          "noteId": "n40",
+          "updatedAt": 1700001110000,
           "entry": 0
         },
         {
@@ -680,9 +680,9 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
-          "noteId": "n19",
+          "noteId": "n29",
           "bornStepId": "solo",
-          "updatedAt": 1700000570000,
+          "updatedAt": 1700000810000,
           "entry": 1
         },
         {
@@ -691,8 +691,8 @@
           "owner": "p2",
           "scope": "participant",
           "text": "my fifteen",
-          "noteId": "n33",
-          "updatedAt": 1700000960000,
+          "noteId": "n43",
+          "updatedAt": 1700001200000,
           "entry": 1
         },
         {
@@ -701,8 +701,8 @@
           "owner": "p0",
           "scope": "participant",
           "text": "consulted-Hosty",
-          "noteId": "n35",
-          "updatedAt": 1700001020000,
+          "noteId": "n45",
+          "updatedAt": 1700001260000,
           "entry": 1
         },
         {
@@ -711,7 +711,7 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700001080000,
+          "updatedAt": 1700001320000,
           "entry": 1
         },
         {
@@ -720,7 +720,7 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700001110000,
+          "updatedAt": 1700001350000,
           "entry": 1
         },
         {
@@ -729,7 +729,7 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700001140000,
+          "updatedAt": 1700001380000,
           "entry": 1
         },
         {
@@ -738,7 +738,7 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700001170000,
+          "updatedAt": 1700001410000,
           "entry": 1
         },
         {
@@ -747,7 +747,7 @@
           "owner": "p4",
           "scope": "participant",
           "text": "next-Dee",
-          "updatedAt": 1700001200000,
+          "updatedAt": 1700001440000,
           "entry": 1
         },
         {
@@ -756,7 +756,7 @@
           "owner": "p5",
           "scope": "participant",
           "text": "next-Eve",
-          "updatedAt": 1700001230000,
+          "updatedAt": 1700001470000,
           "entry": 1
         },
         {
@@ -765,7 +765,7 @@
           "owner": "p6",
           "scope": "participant",
           "text": "next-Fay",
-          "updatedAt": 1700001260000,
+          "updatedAt": 1700001500000,
           "entry": 1
         },
         {
@@ -774,7 +774,7 @@
           "owner": "p7",
           "scope": "participant",
           "text": "next-Gus",
-          "updatedAt": 1700001290000,
+          "updatedAt": 1700001530000,
           "entry": 1
         }
       ],
@@ -794,7 +794,7 @@
             "owner": "p0",
             "scope": "participant",
             "text": "next-Hosty",
-            "updatedAt": 1700001080000
+            "updatedAt": 1700001320000
           },
           {
             "stepId": "share",
@@ -802,7 +802,7 @@
             "owner": "p1",
             "scope": "participant",
             "text": "next-Ada",
-            "updatedAt": 1700001110000
+            "updatedAt": 1700001350000
           },
           {
             "stepId": "share",
@@ -810,7 +810,7 @@
             "owner": "p2",
             "scope": "participant",
             "text": "next-Bo",
-            "updatedAt": 1700001140000
+            "updatedAt": 1700001380000
           },
           {
             "stepId": "share",
@@ -818,7 +818,7 @@
             "owner": "p3",
             "scope": "participant",
             "text": "next-Cy",
-            "updatedAt": 1700001170000
+            "updatedAt": 1700001410000
           },
           {
             "stepId": "share",
@@ -826,7 +826,7 @@
             "owner": "p4",
             "scope": "participant",
             "text": "next-Dee",
-            "updatedAt": 1700001200000
+            "updatedAt": 1700001440000
           },
           {
             "stepId": "share",
@@ -834,7 +834,7 @@
             "owner": "p5",
             "scope": "participant",
             "text": "next-Eve",
-            "updatedAt": 1700001230000
+            "updatedAt": 1700001470000
           },
           {
             "stepId": "share",
@@ -842,7 +842,7 @@
             "owner": "p6",
             "scope": "participant",
             "text": "next-Fay",
-            "updatedAt": 1700001260000
+            "updatedAt": 1700001500000
           },
           {
             "stepId": "share",
@@ -850,7 +850,7 @@
             "owner": "p7",
             "scope": "participant",
             "text": "next-Gus",
-            "updatedAt": 1700001290000
+            "updatedAt": 1700001530000
           }
         ],
         "last": true
@@ -872,7 +872,7 @@
         {
           "run": 1,
           "startedAt": 1700000480000,
-          "endedAt": 1700001320000
+          "endedAt": 1700001560000
         }
       ],
       "banned": [],
@@ -885,8 +885,68 @@
       "turnRounds": [],
       "lazyConsents": [],
       "proposals": [],
-      "updatedAt": 1700001320000,
-      "seq": 45,
+      "frame": {
+        "version": 1,
+        "openedAt": 1700000480000,
+        "answers": [
+          {
+            "peer": "p0",
+            "option": "agree",
+            "at": 1700000510000
+          },
+          {
+            "peer": "p1",
+            "option": "agree",
+            "at": 1700000540000
+          },
+          {
+            "peer": "p2",
+            "option": "agree",
+            "at": 1700000570000
+          },
+          {
+            "peer": "p3",
+            "option": "agree",
+            "at": 1700000600000
+          },
+          {
+            "peer": "p4",
+            "option": "agree",
+            "at": 1700000630000
+          },
+          {
+            "peer": "p5",
+            "option": "agree",
+            "at": 1700000660000
+          },
+          {
+            "peer": "p6",
+            "option": "agree",
+            "at": 1700000690000
+          },
+          {
+            "peer": "p7",
+            "option": "agree",
+            "at": 1700000720000
+          }
+        ],
+        "status": "agreed",
+        "decisionRule": "each-eligible-human",
+        "tempo": "sync",
+        "agreedAt": 1700000720000,
+        "agreedBy": [
+          "p0",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "p5",
+          "p6",
+          "p7"
+        ]
+      },
+      "updatedAt": 1700001560000,
+      "seq": 55,
       "plannedString": {
         "id": "golden-string",
         "title": "Golden session",
@@ -1244,8 +1304,8 @@
           }
         ]
       },
-      "entryStartedAt": 1700000930000,
-      "expansionAnswers": []
+      "expansionAnswers": [],
+      "entryStartedAt": 1700001170000
     }
   },
   "events": [
@@ -1613,8 +1673,136 @@
           ]
         },
         "stringIndex": 0,
+        "artifacts": [],
+        "frame": {
+          "version": 1,
+          "openedAt": 1700000480000,
+          "answers": [],
+          "status": "open",
+          "decisionRule": "each-eligible-human",
+          "tempo": "sync"
+        },
+        "run": 1
+      }
+    },
+    {
+      "seq": 17,
+      "at": 1700000510000,
+      "by": "p0",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p0",
+        "option": "agree",
+        "at": 1700000510000
+      }
+    },
+    {
+      "seq": 18,
+      "at": 1700000540000,
+      "by": "p1",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p1",
+        "option": "agree",
+        "at": 1700000540000
+      }
+    },
+    {
+      "seq": 19,
+      "at": 1700000570000,
+      "by": "p2",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p2",
+        "option": "agree",
+        "at": 1700000570000
+      }
+    },
+    {
+      "seq": 20,
+      "at": 1700000600000,
+      "by": "p3",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p3",
+        "option": "agree",
+        "at": 1700000600000
+      }
+    },
+    {
+      "seq": 21,
+      "at": 1700000630000,
+      "by": "p4",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p4",
+        "option": "agree",
+        "at": 1700000630000
+      }
+    },
+    {
+      "seq": 22,
+      "at": 1700000660000,
+      "by": "p5",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p5",
+        "option": "agree",
+        "at": 1700000660000
+      }
+    },
+    {
+      "seq": 23,
+      "at": 1700000690000,
+      "by": "p6",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p6",
+        "option": "agree",
+        "at": 1700000690000
+      }
+    },
+    {
+      "seq": 24,
+      "at": 1700000720000,
+      "by": "p7",
+      "event": {
+        "type": "frameAnswered",
+        "peer": "p7",
+        "option": "agree",
+        "at": 1700000720000
+      }
+    },
+    {
+      "seq": 25,
+      "at": 1700000720000,
+      "by": "p7",
+      "event": {
+        "type": "frameAgreed",
+        "at": 1700000720000,
+        "agreedBy": [
+          "p0",
+          "p1",
+          "p2",
+          "p3",
+          "p4",
+          "p5",
+          "p6",
+          "p7"
+        ]
+      }
+    },
+    {
+      "seq": 26,
+      "at": 1700000720000,
+      "by": "p7",
+      "event": {
+        "type": "stepStarted",
         "structureId": "1-2-4-all",
         "stepIndex": 0,
+        "stringIndex": 0,
+        "from": "start",
+        "skipped": [],
         "groups": [
           {
             "id": "g1-1",
@@ -1670,18 +1858,16 @@
           "round": 1,
           "rounds": 1,
           "durationMs": 240000,
-          "endsAt": 1700000720000
+          "endsAt": 1700000960000
         },
         "rotation": null,
         "roleRound": null,
-        "stationWalk": null,
-        "skipped": [],
-        "run": 1
+        "stationWalk": null
       }
     },
     {
-      "seq": 17,
-      "at": 1700000510000,
+      "seq": 27,
+      "at": 1700000750000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
@@ -1691,14 +1877,14 @@
           "owner": "p0",
           "scope": "participant",
           "text": "note-Hosty",
-          "noteId": "n17",
-          "updatedAt": 1700000510000
+          "noteId": "n27",
+          "updatedAt": 1700000750000
         }
       }
     },
     {
-      "seq": 18,
-      "at": 1700000540000,
+      "seq": 28,
+      "at": 1700000780000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -1708,14 +1894,14 @@
           "owner": "p1",
           "scope": "participant",
           "text": "note-Ada",
-          "noteId": "n18",
-          "updatedAt": 1700000540000
+          "noteId": "n28",
+          "updatedAt": 1700000780000
         }
       }
     },
     {
-      "seq": 19,
-      "at": 1700000570000,
+      "seq": 29,
+      "at": 1700000810000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -1725,14 +1911,14 @@
           "owner": "p2",
           "scope": "participant",
           "text": "note-Bo",
-          "noteId": "n19",
-          "updatedAt": 1700000570000
+          "noteId": "n29",
+          "updatedAt": 1700000810000
         }
       }
     },
     {
-      "seq": 20,
-      "at": 1700000600000,
+      "seq": 30,
+      "at": 1700000840000,
       "by": "p3",
       "event": {
         "type": "artifactPosted",
@@ -1742,14 +1928,14 @@
           "owner": "p3",
           "scope": "participant",
           "text": "note-Cy",
-          "noteId": "n20",
-          "updatedAt": 1700000600000
+          "noteId": "n30",
+          "updatedAt": 1700000840000
         }
       }
     },
     {
-      "seq": 21,
-      "at": 1700000630000,
+      "seq": 31,
+      "at": 1700000870000,
       "by": "p4",
       "event": {
         "type": "artifactPosted",
@@ -1759,14 +1945,14 @@
           "owner": "p4",
           "scope": "participant",
           "text": "note-Dee",
-          "noteId": "n21",
-          "updatedAt": 1700000630000
+          "noteId": "n31",
+          "updatedAt": 1700000870000
         }
       }
     },
     {
-      "seq": 22,
-      "at": 1700000660000,
+      "seq": 32,
+      "at": 1700000900000,
       "by": "p5",
       "event": {
         "type": "artifactPosted",
@@ -1776,14 +1962,14 @@
           "owner": "p5",
           "scope": "participant",
           "text": "note-Eve",
-          "noteId": "n22",
-          "updatedAt": 1700000660000
+          "noteId": "n32",
+          "updatedAt": 1700000900000
         }
       }
     },
     {
-      "seq": 23,
-      "at": 1700000690000,
+      "seq": 33,
+      "at": 1700000930000,
       "by": "p6",
       "event": {
         "type": "artifactPosted",
@@ -1793,14 +1979,14 @@
           "owner": "p6",
           "scope": "participant",
           "text": "note-Fay",
-          "noteId": "n23",
-          "updatedAt": 1700000690000
+          "noteId": "n33",
+          "updatedAt": 1700000930000
         }
       }
     },
     {
-      "seq": 24,
-      "at": 1700000720000,
+      "seq": 34,
+      "at": 1700000960000,
       "by": "p7",
       "event": {
         "type": "artifactPosted",
@@ -1810,14 +1996,14 @@
           "owner": "p7",
           "scope": "participant",
           "text": "note-Gus",
-          "noteId": "n24",
-          "updatedAt": 1700000720000
+          "noteId": "n34",
+          "updatedAt": 1700000960000
         }
       }
     },
     {
-      "seq": 25,
-      "at": 1700000750000,
+      "seq": 35,
+      "at": 1700000990000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1863,9 +2049,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n17",
+            "noteId": "n27",
             "bornStepId": "solo",
-            "updatedAt": 1700000510000
+            "updatedAt": 1700000750000
           },
           {
             "stepId": "pairs",
@@ -1873,9 +2059,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n18",
+            "noteId": "n28",
             "bornStepId": "solo",
-            "updatedAt": 1700000540000
+            "updatedAt": 1700000780000
           },
           {
             "stepId": "pairs",
@@ -1883,9 +2069,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n19",
+            "noteId": "n29",
             "bornStepId": "solo",
-            "updatedAt": 1700000570000
+            "updatedAt": 1700000810000
           },
           {
             "stepId": "pairs",
@@ -1893,9 +2079,9 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n20",
+            "noteId": "n30",
             "bornStepId": "solo",
-            "updatedAt": 1700000600000
+            "updatedAt": 1700000840000
           },
           {
             "stepId": "pairs",
@@ -1903,9 +2089,9 @@
             "owner": "p4",
             "scope": "participant",
             "text": "note-Dee",
-            "noteId": "n21",
+            "noteId": "n31",
             "bornStepId": "solo",
-            "updatedAt": 1700000630000
+            "updatedAt": 1700000870000
           },
           {
             "stepId": "pairs",
@@ -1913,9 +2099,9 @@
             "owner": "p5",
             "scope": "participant",
             "text": "note-Eve",
-            "noteId": "n22",
+            "noteId": "n32",
             "bornStepId": "solo",
-            "updatedAt": 1700000660000
+            "updatedAt": 1700000900000
           },
           {
             "stepId": "pairs",
@@ -1923,9 +2109,9 @@
             "owner": "p6",
             "scope": "participant",
             "text": "note-Fay",
-            "noteId": "n23",
+            "noteId": "n33",
             "bornStepId": "solo",
-            "updatedAt": 1700000690000
+            "updatedAt": 1700000930000
           },
           {
             "stepId": "pairs",
@@ -1933,16 +2119,16 @@
             "owner": "p7",
             "scope": "participant",
             "text": "note-Gus",
-            "noteId": "n24",
+            "noteId": "n34",
             "bornStepId": "solo",
-            "updatedAt": 1700000720000
+            "updatedAt": 1700000960000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
           "durationMs": 300000,
-          "endsAt": 1700001050000
+          "endsAt": 1700001290000
         },
         "rotation": null,
         "roleRound": null,
@@ -1950,8 +2136,8 @@
       }
     },
     {
-      "seq": 26,
-      "at": 1700000780000,
+      "seq": 36,
+      "at": 1700001020000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -1987,9 +2173,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n17",
+            "noteId": "n27",
             "bornStepId": "solo",
-            "updatedAt": 1700000510000
+            "updatedAt": 1700000750000
           },
           {
             "stepId": "foursomes",
@@ -1997,9 +2183,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n18",
+            "noteId": "n28",
             "bornStepId": "solo",
-            "updatedAt": 1700000540000
+            "updatedAt": 1700000780000
           },
           {
             "stepId": "foursomes",
@@ -2007,9 +2193,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n19",
+            "noteId": "n29",
             "bornStepId": "solo",
-            "updatedAt": 1700000570000
+            "updatedAt": 1700000810000
           },
           {
             "stepId": "foursomes",
@@ -2017,9 +2203,9 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n20",
+            "noteId": "n30",
             "bornStepId": "solo",
-            "updatedAt": 1700000600000
+            "updatedAt": 1700000840000
           },
           {
             "stepId": "foursomes",
@@ -2027,9 +2213,9 @@
             "owner": "p4",
             "scope": "participant",
             "text": "note-Dee",
-            "noteId": "n21",
+            "noteId": "n31",
             "bornStepId": "solo",
-            "updatedAt": 1700000630000
+            "updatedAt": 1700000870000
           },
           {
             "stepId": "foursomes",
@@ -2037,9 +2223,9 @@
             "owner": "p5",
             "scope": "participant",
             "text": "note-Eve",
-            "noteId": "n22",
+            "noteId": "n32",
             "bornStepId": "solo",
-            "updatedAt": 1700000660000
+            "updatedAt": 1700000900000
           },
           {
             "stepId": "foursomes",
@@ -2047,9 +2233,9 @@
             "owner": "p6",
             "scope": "participant",
             "text": "note-Fay",
-            "noteId": "n23",
+            "noteId": "n33",
             "bornStepId": "solo",
-            "updatedAt": 1700000690000
+            "updatedAt": 1700000930000
           },
           {
             "stepId": "foursomes",
@@ -2057,16 +2243,16 @@
             "owner": "p7",
             "scope": "participant",
             "text": "note-Gus",
-            "noteId": "n24",
+            "noteId": "n34",
             "bornStepId": "solo",
-            "updatedAt": 1700000720000
+            "updatedAt": 1700000960000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
           "durationMs": 300000,
-          "endsAt": 1700001080000
+          "endsAt": 1700001320000
         },
         "rotation": null,
         "roleRound": null,
@@ -2074,8 +2260,8 @@
       }
     },
     {
-      "seq": 27,
-      "at": 1700000810000,
+      "seq": 37,
+      "at": 1700001050000,
       "by": "p0",
       "event": {
         "type": "voted",
@@ -2084,9 +2270,9 @@
           "artifactId": "pick-dots",
           "owner": "p0",
           "scope": "participant",
-          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n18\",\"side\":\"yes\"}]",
+          "text": "[{\"for\":\"p1\",\"entry\":\"notes\",\"note\":\"n28\",\"side\":\"yes\"}]",
           "held": true,
-          "updatedAt": 1700000810000
+          "updatedAt": 1700001050000
         },
         "voter": "p0",
         "forId": "notes",
@@ -2095,8 +2281,8 @@
       }
     },
     {
-      "seq": 28,
-      "at": 1700000840000,
+      "seq": 38,
+      "at": 1700001080000,
       "by": "p0",
       "event": {
         "type": "released",
@@ -2105,8 +2291,8 @@
       }
     },
     {
-      "seq": 29,
-      "at": 1700000840000,
+      "seq": 39,
+      "at": 1700001080000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -2137,9 +2323,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "note-Hosty",
-            "noteId": "n17",
+            "noteId": "n27",
             "bornStepId": "solo",
-            "updatedAt": 1700000510000
+            "updatedAt": 1700000750000
           },
           {
             "stepId": "all",
@@ -2147,9 +2333,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "note-Ada",
-            "noteId": "n18",
+            "noteId": "n28",
             "bornStepId": "solo",
-            "updatedAt": 1700000540000
+            "updatedAt": 1700000780000
           },
           {
             "stepId": "all",
@@ -2157,9 +2343,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n19",
+            "noteId": "n29",
             "bornStepId": "solo",
-            "updatedAt": 1700000570000
+            "updatedAt": 1700000810000
           },
           {
             "stepId": "all",
@@ -2167,9 +2353,9 @@
             "owner": "p3",
             "scope": "participant",
             "text": "note-Cy",
-            "noteId": "n20",
+            "noteId": "n30",
             "bornStepId": "solo",
-            "updatedAt": 1700000600000
+            "updatedAt": 1700000840000
           },
           {
             "stepId": "all",
@@ -2177,9 +2363,9 @@
             "owner": "p4",
             "scope": "participant",
             "text": "note-Dee",
-            "noteId": "n21",
+            "noteId": "n31",
             "bornStepId": "solo",
-            "updatedAt": 1700000630000
+            "updatedAt": 1700000870000
           },
           {
             "stepId": "all",
@@ -2187,9 +2373,9 @@
             "owner": "p5",
             "scope": "participant",
             "text": "note-Eve",
-            "noteId": "n22",
+            "noteId": "n32",
             "bornStepId": "solo",
-            "updatedAt": 1700000660000
+            "updatedAt": 1700000900000
           },
           {
             "stepId": "all",
@@ -2197,9 +2383,9 @@
             "owner": "p6",
             "scope": "participant",
             "text": "note-Fay",
-            "noteId": "n23",
+            "noteId": "n33",
             "bornStepId": "solo",
-            "updatedAt": 1700000690000
+            "updatedAt": 1700000930000
           },
           {
             "stepId": "all",
@@ -2207,16 +2393,16 @@
             "owner": "p7",
             "scope": "participant",
             "text": "note-Gus",
-            "noteId": "n24",
+            "noteId": "n34",
             "bornStepId": "solo",
-            "updatedAt": 1700000720000
+            "updatedAt": 1700000960000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
           "durationMs": 300000,
-          "endsAt": 1700001140000
+          "endsAt": 1700001380000
         },
         "rotation": null,
         "roleRound": null,
@@ -2224,8 +2410,8 @@
       }
     },
     {
-      "seq": 30,
-      "at": 1700000870000,
+      "seq": 40,
+      "at": 1700001110000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -2235,14 +2421,14 @@
           "owner": "g4-1",
           "scope": "group",
           "text": "harvest idea",
-          "noteId": "n30",
-          "updatedAt": 1700000870000
+          "noteId": "n40",
+          "updatedAt": 1700001110000
         }
       }
     },
     {
-      "seq": 31,
-      "at": 1700000900000,
+      "seq": 41,
+      "at": 1700001140000,
       "by": "p0",
       "event": {
         "type": "summarized",
@@ -2258,9 +2444,9 @@
               "owner": "p0",
               "scope": "participant",
               "text": "note-Hosty",
-              "noteId": "n17",
+              "noteId": "n27",
               "bornStepId": "solo",
-              "updatedAt": 1700000510000
+              "updatedAt": 1700000750000
             },
             {
               "stepId": "all",
@@ -2268,9 +2454,9 @@
               "owner": "p1",
               "scope": "participant",
               "text": "note-Ada",
-              "noteId": "n18",
+              "noteId": "n28",
               "bornStepId": "solo",
-              "updatedAt": 1700000540000
+              "updatedAt": 1700000780000
             },
             {
               "stepId": "all",
@@ -2278,9 +2464,9 @@
               "owner": "p2",
               "scope": "participant",
               "text": "note-Bo",
-              "noteId": "n19",
+              "noteId": "n29",
               "bornStepId": "solo",
-              "updatedAt": 1700000570000
+              "updatedAt": 1700000810000
             },
             {
               "stepId": "all",
@@ -2288,9 +2474,9 @@
               "owner": "p3",
               "scope": "participant",
               "text": "note-Cy",
-              "noteId": "n20",
+              "noteId": "n30",
               "bornStepId": "solo",
-              "updatedAt": 1700000600000
+              "updatedAt": 1700000840000
             },
             {
               "stepId": "all",
@@ -2298,9 +2484,9 @@
               "owner": "p4",
               "scope": "participant",
               "text": "note-Dee",
-              "noteId": "n21",
+              "noteId": "n31",
               "bornStepId": "solo",
-              "updatedAt": 1700000630000
+              "updatedAt": 1700000870000
             },
             {
               "stepId": "all",
@@ -2308,9 +2494,9 @@
               "owner": "p5",
               "scope": "participant",
               "text": "note-Eve",
-              "noteId": "n22",
+              "noteId": "n32",
               "bornStepId": "solo",
-              "updatedAt": 1700000660000
+              "updatedAt": 1700000900000
             },
             {
               "stepId": "all",
@@ -2318,9 +2504,9 @@
               "owner": "p6",
               "scope": "participant",
               "text": "note-Fay",
-              "noteId": "n23",
+              "noteId": "n33",
               "bornStepId": "solo",
-              "updatedAt": 1700000690000
+              "updatedAt": 1700000930000
             },
             {
               "stepId": "all",
@@ -2328,9 +2514,9 @@
               "owner": "p7",
               "scope": "participant",
               "text": "note-Gus",
-              "noteId": "n24",
+              "noteId": "n34",
               "bornStepId": "solo",
-              "updatedAt": 1700000720000
+              "updatedAt": 1700000960000
             },
             {
               "stepId": "all",
@@ -2338,8 +2524,8 @@
               "owner": "g4-1",
               "scope": "group",
               "text": "harvest idea",
-              "noteId": "n30",
-              "updatedAt": 1700000870000
+              "noteId": "n40",
+              "updatedAt": 1700001110000
             }
           ],
           "last": false
@@ -2347,8 +2533,8 @@
       }
     },
     {
-      "seq": 32,
-      "at": 1700000930000,
+      "seq": 42,
+      "at": 1700001170000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -2414,9 +2600,9 @@
             "owner": "p0",
             "scope": "participant",
             "text": "",
-            "noteId": "n17",
+            "noteId": "n27",
             "bornStepId": "solo",
-            "updatedAt": 1700000510000
+            "updatedAt": 1700000750000
           },
           {
             "stepId": "solo",
@@ -2424,9 +2610,9 @@
             "owner": "p1",
             "scope": "participant",
             "text": "",
-            "noteId": "n18",
+            "noteId": "n28",
             "bornStepId": "solo",
-            "updatedAt": 1700000540000
+            "updatedAt": 1700000780000
           },
           {
             "stepId": "solo",
@@ -2434,9 +2620,9 @@
             "owner": "p2",
             "scope": "participant",
             "text": "note-Bo",
-            "noteId": "n19",
+            "noteId": "n29",
             "bornStepId": "solo",
-            "updatedAt": 1700000570000
+            "updatedAt": 1700000810000
           },
           {
             "stepId": "solo",
@@ -2444,9 +2630,9 @@
             "owner": "p3",
             "scope": "participant",
             "text": "",
-            "noteId": "n20",
+            "noteId": "n30",
             "bornStepId": "solo",
-            "updatedAt": 1700000600000
+            "updatedAt": 1700000840000
           },
           {
             "stepId": "solo",
@@ -2454,9 +2640,9 @@
             "owner": "p4",
             "scope": "participant",
             "text": "",
-            "noteId": "n21",
+            "noteId": "n31",
             "bornStepId": "solo",
-            "updatedAt": 1700000630000
+            "updatedAt": 1700000870000
           },
           {
             "stepId": "solo",
@@ -2464,9 +2650,9 @@
             "owner": "p5",
             "scope": "participant",
             "text": "",
-            "noteId": "n22",
+            "noteId": "n32",
             "bornStepId": "solo",
-            "updatedAt": 1700000660000
+            "updatedAt": 1700000900000
           },
           {
             "stepId": "solo",
@@ -2474,9 +2660,9 @@
             "owner": "p6",
             "scope": "participant",
             "text": "",
-            "noteId": "n23",
+            "noteId": "n33",
             "bornStepId": "solo",
-            "updatedAt": 1700000690000
+            "updatedAt": 1700000930000
           },
           {
             "stepId": "solo",
@@ -2484,16 +2670,16 @@
             "owner": "p7",
             "scope": "participant",
             "text": "",
-            "noteId": "n24",
+            "noteId": "n34",
             "bornStepId": "solo",
-            "updatedAt": 1700000720000
+            "updatedAt": 1700000960000
           }
         ],
         "timer": {
           "round": 1,
           "rounds": 1,
           "durationMs": 180000,
-          "endsAt": 1700001110000
+          "endsAt": 1700001350000
         },
         "rotation": null,
         "roleRound": null,
@@ -2501,8 +2687,8 @@
       }
     },
     {
-      "seq": 33,
-      "at": 1700000960000,
+      "seq": 43,
+      "at": 1700001200000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -2512,14 +2698,14 @@
           "owner": "p2",
           "scope": "participant",
           "text": "my fifteen",
-          "noteId": "n33",
-          "updatedAt": 1700000960000
+          "noteId": "n43",
+          "updatedAt": 1700001200000
         }
       }
     },
     {
-      "seq": 34,
-      "at": 1700000990000,
+      "seq": 44,
+      "at": 1700001230000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -2553,7 +2739,7 @@
           "round": 1,
           "rounds": 1,
           "durationMs": 240000,
-          "endsAt": 1700001230000
+          "endsAt": 1700001470000
         },
         "rotation": null,
         "roleRound": null,
@@ -2561,8 +2747,8 @@
       }
     },
     {
-      "seq": 35,
-      "at": 1700001020000,
+      "seq": 45,
+      "at": 1700001260000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
@@ -2572,14 +2758,14 @@
           "owner": "p0",
           "scope": "participant",
           "text": "consulted-Hosty",
-          "noteId": "n35",
-          "updatedAt": 1700001020000
+          "noteId": "n45",
+          "updatedAt": 1700001260000
         }
       }
     },
     {
-      "seq": 36,
-      "at": 1700001050000,
+      "seq": 46,
+      "at": 1700001290000,
       "by": "p0",
       "event": {
         "type": "stepStarted",
@@ -2608,7 +2794,7 @@
           "round": 1,
           "rounds": 1,
           "durationMs": 120000,
-          "endsAt": 1700001170000
+          "endsAt": 1700001410000
         },
         "rotation": null,
         "roleRound": null,
@@ -2616,8 +2802,8 @@
       }
     },
     {
-      "seq": 37,
-      "at": 1700001080000,
+      "seq": 47,
+      "at": 1700001320000,
       "by": "p0",
       "event": {
         "type": "artifactPosted",
@@ -2627,13 +2813,13 @@
           "owner": "p0",
           "scope": "participant",
           "text": "next-Hosty",
-          "updatedAt": 1700001080000
+          "updatedAt": 1700001320000
         }
       }
     },
     {
-      "seq": 38,
-      "at": 1700001110000,
+      "seq": 48,
+      "at": 1700001350000,
       "by": "p1",
       "event": {
         "type": "artifactPosted",
@@ -2643,13 +2829,13 @@
           "owner": "p1",
           "scope": "participant",
           "text": "next-Ada",
-          "updatedAt": 1700001110000
+          "updatedAt": 1700001350000
         }
       }
     },
     {
-      "seq": 39,
-      "at": 1700001140000,
+      "seq": 49,
+      "at": 1700001380000,
       "by": "p2",
       "event": {
         "type": "artifactPosted",
@@ -2659,13 +2845,13 @@
           "owner": "p2",
           "scope": "participant",
           "text": "next-Bo",
-          "updatedAt": 1700001140000
+          "updatedAt": 1700001380000
         }
       }
     },
     {
-      "seq": 40,
-      "at": 1700001170000,
+      "seq": 50,
+      "at": 1700001410000,
       "by": "p3",
       "event": {
         "type": "artifactPosted",
@@ -2675,13 +2861,13 @@
           "owner": "p3",
           "scope": "participant",
           "text": "next-Cy",
-          "updatedAt": 1700001170000
+          "updatedAt": 1700001410000
         }
       }
     },
     {
-      "seq": 41,
-      "at": 1700001200000,
+      "seq": 51,
+      "at": 1700001440000,
       "by": "p4",
       "event": {
         "type": "artifactPosted",
@@ -2691,13 +2877,13 @@
           "owner": "p4",
           "scope": "participant",
           "text": "next-Dee",
-          "updatedAt": 1700001200000
+          "updatedAt": 1700001440000
         }
       }
     },
     {
-      "seq": 42,
-      "at": 1700001230000,
+      "seq": 52,
+      "at": 1700001470000,
       "by": "p5",
       "event": {
         "type": "artifactPosted",
@@ -2707,13 +2893,13 @@
           "owner": "p5",
           "scope": "participant",
           "text": "next-Eve",
-          "updatedAt": 1700001230000
+          "updatedAt": 1700001470000
         }
       }
     },
     {
-      "seq": 43,
-      "at": 1700001260000,
+      "seq": 53,
+      "at": 1700001500000,
       "by": "p6",
       "event": {
         "type": "artifactPosted",
@@ -2723,13 +2909,13 @@
           "owner": "p6",
           "scope": "participant",
           "text": "next-Fay",
-          "updatedAt": 1700001260000
+          "updatedAt": 1700001500000
         }
       }
     },
     {
-      "seq": 44,
-      "at": 1700001290000,
+      "seq": 54,
+      "at": 1700001530000,
       "by": "p7",
       "event": {
         "type": "artifactPosted",
@@ -2739,13 +2925,13 @@
           "owner": "p7",
           "scope": "participant",
           "text": "next-Gus",
-          "updatedAt": 1700001290000
+          "updatedAt": 1700001530000
         }
       }
     },
     {
-      "seq": 45,
-      "at": 1700001320000,
+      "seq": 55,
+      "at": 1700001560000,
       "by": "p0",
       "event": {
         "type": "summarized",
@@ -2761,7 +2947,7 @@
               "owner": "p0",
               "scope": "participant",
               "text": "next-Hosty",
-              "updatedAt": 1700001080000
+              "updatedAt": 1700001320000
             },
             {
               "stepId": "share",
@@ -2769,7 +2955,7 @@
               "owner": "p1",
               "scope": "participant",
               "text": "next-Ada",
-              "updatedAt": 1700001110000
+              "updatedAt": 1700001350000
             },
             {
               "stepId": "share",
@@ -2777,7 +2963,7 @@
               "owner": "p2",
               "scope": "participant",
               "text": "next-Bo",
-              "updatedAt": 1700001140000
+              "updatedAt": 1700001380000
             },
             {
               "stepId": "share",
@@ -2785,7 +2971,7 @@
               "owner": "p3",
               "scope": "participant",
               "text": "next-Cy",
-              "updatedAt": 1700001170000
+              "updatedAt": 1700001410000
             },
             {
               "stepId": "share",
@@ -2793,7 +2979,7 @@
               "owner": "p4",
               "scope": "participant",
               "text": "next-Dee",
-              "updatedAt": 1700001200000
+              "updatedAt": 1700001440000
             },
             {
               "stepId": "share",
@@ -2801,7 +2987,7 @@
               "owner": "p5",
               "scope": "participant",
               "text": "next-Eve",
-              "updatedAt": 1700001230000
+              "updatedAt": 1700001470000
             },
             {
               "stepId": "share",
@@ -2809,7 +2995,7 @@
               "owner": "p6",
               "scope": "participant",
               "text": "next-Fay",
-              "updatedAt": 1700001260000
+              "updatedAt": 1700001500000
             },
             {
               "stepId": "share",
@@ -2817,7 +3003,7 @@
               "owner": "p7",
               "scope": "participant",
               "text": "next-Gus",
-              "updatedAt": 1700001290000
+              "updatedAt": 1700001530000
             }
           ],
           "last": true

@@ -17,6 +17,7 @@ import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { readLedgerFile } from '../src/ledger-file.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFrame } from './frame.js';
 
 function inviteOf(roomId: string): BridgeInvite {
   return {
@@ -120,6 +121,7 @@ describe('the bridge ledger file', () => {
         ledger: { path: ledgerPath },
       });
       first.startString(plan());
+      agreeFrame(first);
       await first.waitFor(() => first!.view.stepId === 'one');
       const client = await connectInProcess(first, 'test-client');
       const posted = await client.callTool({
@@ -175,6 +177,7 @@ describe('the bridge ledger file', () => {
         ledger: { path: ledgerPath, ...(seed !== null ? { seed } : {}) },
       });
       second.startString(plan());
+      agreeFrame(second);
       await second.waitFor(() => second!.view.stepId === 'one');
       const seeded = second.state.artifacts.find(
         (artifact) =>
@@ -210,6 +213,7 @@ describe('the bridge ledger file', () => {
         scope: [],
       });
       host.startString(plan());
+      agreeFrame(host);
       await host.waitFor(() => host!.view.stepId === 'one');
       const client = await connectInProcess(host, 'test-client');
       const invited = await client.callTool({
@@ -433,6 +437,8 @@ describe('the bridge ledger file', () => {
       );
       // The browser-like facilitator starts without any ledger; the host injects the seed.
       nextGuest.startString(plan());
+      await nextHost.waitFor(() => nextHost!.state.frame?.status === 'open');
+      agreeFrame(nextHost!);
       await nextHost.waitFor(() => nextHost!.view.stepId === 'one');
       const seeded = nextHost.state.artifacts.find(
         (artifact) =>
@@ -464,6 +470,7 @@ describe('the bridge ledger file', () => {
     try {
       const client = await connectInProcess(peer, 'test-client');
       peer.startString(plan('group'));
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'one');
       const invited = await client.callTool({
         name: 'invite_member',
@@ -577,6 +584,7 @@ describe('the bridge ledger file', () => {
         arguments: { string, ledger },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.stepId === 'one');
       expect(peer.view.boards[0]?.notes[0]).toMatchObject({
         text: 'Carried decision',

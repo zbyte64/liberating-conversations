@@ -24,6 +24,16 @@ may scale them.
   words to read aloud), the facilitator note, and any held artifacts.
 - **Agent moves** — hand-written agent-only moves from `reference/agent-moves.md`.
 
+**The frame step (ADR 0058).** Every session opens on a built-in frame step before entry 0:
+the room agrees the plan (the LS string), the decision rule (every consent step needs each
+eligible human's answer; silence never agrees) and any optional lazy-consent clause with its
+scope. Agents never answer; relay a member's own Agree / Not yet / Object with
+`answer_frame { option, onBehalfOf }` (`relay`). An objection or not-yet keeps the first
+structure from starting until the proposer amends the plan or clause (a new frame version
+clears answers). A lazy-consent rule from an earlier run is only an offer until this session's
+frame includes it. In an async or cohort room the frame is an async gate with silence
+`not-yet`; the steward nudges it once per person. Facilitator controls do not skip the frame.
+
 ---
 
 ## 1-2-4-All · `1-2-4-all` · ~19 min

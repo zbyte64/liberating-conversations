@@ -17,7 +17,7 @@ import {
   type SequencedEvent,
   type SessionMember,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -86,6 +86,7 @@ function room(): { host: SessionHost; log: SequencedEvent[] } {
   });
   if (!started.accepted) throw new Error(started.reason);
   log.push(...started.events);
+  agreeFrame(host, log);
   for (const peer of ['p1', 'p2']) {
     const posted = host.run(peer, {
       type: 'postNote',
@@ -266,6 +267,7 @@ describe('flagging an entry', () => {
         structures: [notes],
       },
     });
+    agreeFrame(fresh);
     fresh.run('host', { type: 'postNote', artifactId: 'line', text: 'one line' });
     refuse(
       fresh,
@@ -309,6 +311,7 @@ describe('flagging an entry', () => {
         ],
       },
     });
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'line', text: 'mine' });
     accept(host, 'p2', { type: 'postNote', artifactId: 'line', text: 'theirs' });
     const mine = host.state.artifacts.find((card) => card.owner === 'p1')?.noteId;
@@ -422,6 +425,7 @@ describe('per-entry flags and the agent boundary', () => {
         structures: [excluded],
       },
     });
+    agreeFrame(host);
     refuse(
       host,
       'agent-1',

@@ -17,6 +17,7 @@ import { webcrypto } from 'node:crypto';
 import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
+import { agreeFrame } from './frame.js';
 
 const ROOM_KEY = 'a'.repeat(43);
 const PRIVACY =
@@ -199,7 +200,7 @@ describe('simulated headless Consent Round', () => {
         },
       });
       expect(started.isError ?? false, textOf(started)).toBe(false);
-      expect(peer.view.stepId).toBe('propose');
+      expect(peer.state.frame?.status).toBe('open');
 
       // Invite three people; in headless mode no relay serves personal links.
       const members: Array<{ name: string; code: string; peer: string }> = [];
@@ -216,6 +217,9 @@ describe('simulated headless Consent Round', () => {
         expect(invited.peer).toBe(`m-${await hashPrefix(invited.code)}`);
         members.push({ name: invited.name, code: invited.code, peer: invited.peer });
       }
+      // The three invited people agree the frame before the first structure runs.
+      agreeFrame(peer);
+      expect(peer.view.stepId).toBe('propose');
       const badCode = await client.callTool({
         name: 'member_for_code',
         arguments: { code: 'f'.repeat(64) },

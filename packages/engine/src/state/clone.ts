@@ -104,6 +104,7 @@ export function cloneState(state: SessionState): SessionState {
       string: cloneString(proposal.string),
       ...(proposal.base !== undefined ? { base: cloneString(proposal.base) } : {}),
     })),
+    frame: cloneFrame(state.frame ?? null),
     ...(state.plannedString !== undefined
       ? { plannedString: cloneString(state.plannedString) }
       : {}),
@@ -141,6 +142,27 @@ export function cloneState(state: SessionState): SessionState {
           })),
         }
       : {}),
+  };
+}
+
+/** Copy the frame, its answers, clause and previous snapshot so snapshots share nothing. */
+function cloneFrame(frame: SessionState['frame']): SessionState['frame'] {
+  if (frame === null || frame === undefined) return null;
+  return {
+    ...frame,
+    answers: frame.answers.map((answer) => ({ ...answer })),
+    ...(frame.lazyConsent !== undefined ? { lazyConsent: { ...frame.lazyConsent } } : {}),
+    ...(frame.previous !== undefined
+      ? {
+          previous: {
+            string: cloneString(frame.previous.string),
+            ...(frame.previous.lazyConsent !== undefined
+              ? { lazyConsent: { ...frame.previous.lazyConsent } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(frame.agreedBy !== undefined ? { agreedBy: [...frame.agreedBy] } : {}),
   };
 }
 

@@ -23,7 +23,7 @@ import {
   type SessionMember,
   type StepRef,
 } from '../src/index.js';
-import { FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
+import { agreeFrame, FIXTURE, ONE_TWO_FOUR_ALL, startOf, startTwoOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -196,6 +196,7 @@ describe('session host: grants and revokes', () => {
     const { host } = newHost();
     join(host, 'ada', ['facilitate']);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'ada', { type: 'advanceStep' });
     accept(host, 'host', { type: 'revoke', peer: 'ada', capabilities: ['facilitate'] });
     refuse(host, 'ada', { type: 'advanceStep' }, 'missing-capability');
@@ -232,6 +233,7 @@ describe('session host: steps and notes', () => {
       join(host, peer);
     }
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     expect(host.state.current).toEqual({ structureId: ONE_TWO_FOUR_ALL, stepIndex: 0 });
     expect(host.state.groups).toEqual([
       { id: 'g1-1', members: ['host'] },
@@ -245,6 +247,7 @@ describe('session host: steps and notes', () => {
     const { host } = newHost();
     refuse(host, 'host', { type: 'start', structureId: 'nope' }, 'unknown-structure');
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     refuse(host, 'host', startOf(ONE_TWO_FOUR_ALL), 'invalid');
   });
 
@@ -254,6 +257,7 @@ describe('session host: steps and notes', () => {
     for (const peer of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     refuse(host, 'host', { type: 'advanceStep' }, 'no-session');
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'advanceStep' });
     accept(host, 'host', { type: 'advanceStep' });
     accept(host, 'host', { type: 'advanceStep' });
@@ -264,6 +268,7 @@ describe('session host: steps and notes', () => {
     const { host } = newHost();
     for (const peer of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const solo: StepRef = { stringIndex: 0, structureId: '1-2-4-all', stepIndex: 0, round: 1 };
     accept(host, 'host', { type: 'advanceStep', from: solo });
     // A second press from the same screen (a double-click) still names the step it left.
@@ -280,6 +285,7 @@ describe('session host: steps and notes', () => {
       join(host, peer);
     }
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'advanceStep' });
     const pairs = host.state.groups.map((group) => group.members);
     expect(pairs).toHaveLength(3);
@@ -294,6 +300,7 @@ describe('session host: steps and notes', () => {
   it('posts a note and refuses an empty one or an artifact the step does not collect', () => {
     const { host } = newHost();
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: '  a fresh idea ' });
     expect(host.state.artifacts).toEqual([
       {
@@ -302,7 +309,7 @@ describe('session host: steps and notes', () => {
         owner: 'host',
         scope: 'participant',
         text: 'a fresh idea',
-        noteId: 'n3',
+        noteId: 'n6',
         updatedAt: 10_000,
       },
     ]);
@@ -320,6 +327,7 @@ describe('session host: steps and notes', () => {
     join(host, 'ada');
     for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'solo idea' });
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: "ada's solo idea" });
     accept(host, 'host', { type: 'advanceStep' });
@@ -346,6 +354,7 @@ describe('session host: steps and notes', () => {
       join(host, peer);
     }
     accept(host, 'host', startOf(FIXTURE));
+    agreeFrame(host);
     accept(host, 'host', { type: 'advanceStep' }); // pairs
     const group = host.state.groups.find((candidate) => candidate.members.includes('p1'));
     expect(group).toBeDefined();
@@ -360,6 +369,7 @@ describe('session host: timers', () => {
   it('starts a timer at the step duration and renders it through any offset', () => {
     const { host, clock } = newHost();
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'startTimer' });
     const timer = host.state.timer;
     expect(isRunning(timer)).toBe(true);
@@ -376,6 +386,7 @@ describe('session host: timers', () => {
   it('pauses, resumes, extends and skips', () => {
     const { host, clock } = newHost();
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'startTimer' });
     clock.advance(90_000);
     accept(host, 'host', { type: 'pauseTimer' });
@@ -399,6 +410,7 @@ describe('session host: timers', () => {
     const { host } = newHost();
     // A step's timer starts running, so there is nothing to resume at once.
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     refuse(host, 'host', { type: 'resumeTimer' }, 'no-timer');
     accept(host, 'host', { type: 'pauseTimer' });
     refuse(host, 'host', { type: 'pauseTimer' }, 'no-timer');
@@ -407,6 +419,7 @@ describe('session host: timers', () => {
   it('honours a step that is not skippable', () => {
     const { host } = newHost();
     accept(host, 'host', startOf(FIXTURE));
+    agreeFrame(host);
     accept(host, 'host', { type: 'startTimer' });
     refuse(host, 'host', { type: 'skipTimer' }, 'invalid');
   });
@@ -418,6 +431,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     const log = [...[]];
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'one' });
     clock.advance(1_000);
     accept(host, 'host', { type: 'startTimer' });
@@ -431,6 +445,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     const { host, clock } = newHost();
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const snapshot = snapshotOf(host.state, clock.now());
     const later = [
       ...accept(host, 'p1', { type: 'postNote', artifactId: 'notes', text: 'after the snapshot' }),
@@ -446,6 +461,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     const { host } = newHost();
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     // An owner's saved room or an exported file from before these fields were added.
     const { gate: _gate, cohorts: _cohorts, ...older } = snapshotOf(host.state, 0).state;
     const replica = new Replica(older as never);
@@ -461,6 +477,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     const replica = new Replica(host.state);
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const first = accept(host, 'host', { type: 'advanceStep' });
     const second = accept(host, 'host', { type: 'advanceStep' });
     // The replica sees the second event but not the first.
@@ -478,6 +495,7 @@ describe('event sourcing: snapshot plus replay equals live state', () => {
     const { host } = newHost();
     join(host, 'p1', DEFAULT_MEMBER_CAPABILITIES, { name: 'P1' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a note' });
     const authoritative = snapshotOf(host.state, 5);
     // The survivor holds the same seq without the host's last own command: that command was
@@ -514,6 +532,7 @@ describe('session outputs and settings', () => {
     join(host, 'ada');
     for (const peer of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) join(host, peer);
     accept(host, 'host', startTwoOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'host', { type: 'postNote', artifactId: 'notes', text: 'a first idea' });
     expect(host.state.outputs).toEqual([
       {
@@ -554,6 +573,7 @@ describe('session outputs and settings', () => {
     const { host } = newHost();
     join(host, 'ada', DEFAULT_MEMBER_CAPABILITIES, { name: 'Ada' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
     expect(host.rekey('ada', 'ada-2', 'Ada')).not.toBeNull();
     expect(host.state.outputs.map((artifact) => artifact.owner)).toEqual(['ada-2']);
@@ -564,6 +584,7 @@ describe('session outputs and settings', () => {
     const { host } = newHost();
     join(host, 'ada', DEFAULT_MEMBER_CAPABILITIES, { name: 'Ada' });
     accept(host, 'host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada wrote this' });
     accept(host, 'host', { type: 'kick', peer: 'ada' });
     // The current step drops the person's own values; the session record keeps what the room
@@ -631,6 +652,7 @@ describe('a room host who rejoins under a new socket keeps the host duties', () 
     accept(host, 'owner-2', { type: 'admit', peer: 'kim' });
     expect(host.state.roster.some((member) => member.peer === 'kim')).toBe(true);
     accept(host, 'owner-2', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     expect(host.state.current).not.toBeNull();
   });
 

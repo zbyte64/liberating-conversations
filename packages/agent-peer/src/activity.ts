@@ -189,6 +189,43 @@ export function activityOf(
       case 'settingsChanged':
         push(sequenced, 'settings', `${actor} changed session settings`);
         break;
+      case 'frameAnswered': {
+        const option =
+          event.option === null
+            ? 'cleared their answer'
+            : event.option === 'agree'
+              ? 'agreed'
+              : event.option === 'not-yet'
+                ? 'answered not yet'
+                : 'objected';
+        push(
+          sequenced,
+          'proposal',
+          event.relayedBy === undefined
+            ? `${actor} ${option} on the frame`
+            : `${nameOf(event.peer)} ${option} on the frame (relayed by ${actor})`,
+        );
+        break;
+      }
+      case 'frameAgreed':
+        pushRoom(sequenced, 'The room agreed the frame');
+        break;
+      case 'frameAmended':
+        push(
+          sequenced,
+          'proposal',
+          `${actor} amended the frame (version ${event.version}); answers cleared`,
+        );
+        break;
+      case 'frameRuleSet':
+        push(
+          sequenced,
+          'proposal',
+          event.rule === null
+            ? `${actor} dropped the frame’s lazy-consent clause`
+            : `${actor} set the frame’s lazy-consent clause`,
+        );
+        break;
       case 'processProposed':
         push(
           sequenced,
@@ -241,12 +278,22 @@ export function activityOf(
         const change = (state.processChanges ?? []).find(
           (candidate) => candidate.id === event.changeId,
         );
-        pushRoom(
-          sequenced,
-          change === undefined
-            ? 'The room agreed to a process change'
-            : `The room agreed to: ${processChangeLabel(state, change)}`,
-        );
+        if (event.appliedBy === 'protects-members') {
+          push(
+            sequenced,
+            'proposal',
+            change === undefined
+              ? `${actor} applied a protective process change at once`
+              : `${actor} applied at once (protects members): ${processChangeLabel(state, change)}`,
+          );
+        } else {
+          pushRoom(
+            sequenced,
+            change === undefined
+              ? 'The room agreed to a process change'
+              : `The room agreed to: ${processChangeLabel(state, change)}`,
+          );
+        }
         processEffect =
           change === undefined ||
           change.kind === 'skip' ||
@@ -287,7 +334,7 @@ export function activityOf(
           const asker = event.asker === undefined ? '' : ` ${nameOf(event.asker)} asks this time.`;
           push(sequenced, 'step', `Run ${run} started.${asker}`);
         } else {
-          push(sequenced, 'step', `${actor} started ${structureTitle(event.structureId)}`);
+          push(sequenced, 'step', `${actor} started ${event.string.title}`);
         }
         break;
       }
@@ -300,6 +347,12 @@ export function activityOf(
           pushRoom(
             sequenced,
             `The room’s agreed change moved to ${stepTitle(event.structureId, event.stepIndex)}`,
+          );
+        } else if (event.from === 'start') {
+          push(
+            sequenced,
+            'step',
+            `The room agreed the frame; ${stepTitle(event.structureId, event.stepIndex)} started`,
           );
         } else {
           push(

@@ -18,6 +18,7 @@ import {
 
 import { exportLedgerJson, ledgerFileName, ledgerSummary, parseLedgerText } from '#lib/ledger';
 import { exportSessionMarkdown } from '#lib/session-export';
+import { agreeFrame } from './frame.js';
 
 const EXPORTED_AT = 1_700_000_000_000;
 
@@ -82,6 +83,7 @@ function hostWithLedger(): SessionHost {
   host.knock({ peer: 'ada', name: 'Ada' });
   host.run('host', { type: 'admit', peer: 'ada' });
   host.run('host', { type: 'start', string: stringOf(structure) });
+  agreeFrame(host);
   host.run('ada', { type: 'postBoardNote', boardId: 'decisions', text: 'Adopt Mondays' });
   const card = host.state.artifacts.find(
     (value) => value.stepId === '@board' && value.text === 'Adopt Mondays',
@@ -147,6 +149,7 @@ describe('room ledger files on the web', () => {
       ],
     };
     host.run('host', { type: 'start', string });
+    agreeFrame(host);
     host.run('ada', {
       type: 'postBoardNote',
       boardId: 'decisions',

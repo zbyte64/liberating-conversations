@@ -21,7 +21,7 @@ import {
   type LsStringPlan,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 const SEAT_SECRET = 'ab'.repeat(32);
@@ -168,6 +168,7 @@ function session(options: { readonly started?: boolean; readonly plan?: Structur
       structureId: plan.id,
       string: stringFor(plan),
     });
+    agreeFrame(host);
     if (!result.accepted) throw new Error(`start refused: ${result.reason}`);
   }
   return { host, plan };
@@ -548,6 +549,7 @@ describe('guests outside the room', () => {
         },
       }).accepted,
     ).toBe(true);
+    agreeFrame(host);
     expect(
       host.run('host', {
         type: 'inviteGuest',
@@ -631,6 +633,7 @@ describe('the room sends a guest only its projection', () => {
       structureId: plan.id,
       string: stringFor(plan),
     });
+    agreeFrame(host);
     expect(start.accepted).toBe(true);
     // A member note for the read-back.
     expect(
@@ -761,6 +764,7 @@ describe('the room sends a guest only its projection', () => {
     expect(
       host.run('host', { type: 'start', structureId: plan.id, string: stringFor(plan) }).accepted,
     ).toBe(true);
+    agreeFrame(host);
     expect(
       host.run('host', {
         type: 'inviteGuest',
@@ -808,6 +812,7 @@ describe('the room sends a guest only its projection', () => {
     expect(
       host.run('host', { type: 'start', structureId: plan.id, string: stringFor(plan) }).accepted,
     ).toBe(true);
+    agreeFrame(host);
     expect(host.run('host', { type: 'inviteMember', name: 'Bea', seat: SEAT2 }).accepted).toBe(
       true,
     );

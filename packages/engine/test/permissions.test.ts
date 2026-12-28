@@ -23,7 +23,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import {
+import { agreeFrame,
   BALLOT_FIXTURE,
   CANVAS_FIXTURE,
   CHOSEN_FIXTURE,
@@ -417,6 +417,12 @@ const SAMPLE: Record<Command['type'], Command> = {
   },
   setTopicTimeBox: { type: 'setTopicTimeBox', artifactId: 'topics', noteId: 'n1', minutes: 10 },
   answerExpansion: { type: 'answerExpansion', proposalId: 'prop-1', option: 'agree' },
+  answerFrame: { type: 'answerFrame', option: 'agree' },
+  setFrameRule: {
+    type: 'setFrameRule',
+    rule: 'lazy-consent',
+    text: 'Silence at an async deadline counts',
+  },
   proposeProcessChange: { type: 'proposeProcessChange', kind: 'extend', minutes: 5 },
   answerProcessChange: { type: 'answerProcessChange', changeId: 'proc-1', option: 'agree' },
   withdrawProcessChange: { type: 'withdrawProcessChange', changeId: 'proc-1' },
@@ -479,6 +485,8 @@ function seeded(
     readonly plan?: string;
     /** A one-step test structure to run instead, for a command that needs a special shape. */
     readonly custom?: StructurePlan;
+    /** Leave the frame open instead of agreeing it, for the frame commands. */
+    readonly frameOpen?: boolean;
     /** Give the string a cadence, for the cadence commands. */
     readonly cadence?: {
       readonly every: 'day' | 'week' | 'fortnight' | 'month';
@@ -529,6 +537,7 @@ function seeded(
         boards: [BOARD],
       };
       host.run('alice', { type: 'start', structureId: options.custom.id, string });
+      if (options.frameOpen !== true) agreeFrame(host);
     } else {
       const started = startTwoOf(options.plan ?? FIXTURE);
       host.run('alice', {
@@ -539,6 +548,7 @@ function seeded(
           ...(options.cadence !== undefined ? { cadence: options.cadence } : {}),
         },
       });
+      if (options.frameOpen !== true) agreeFrame(host);
     }
     host.run('alice', { type: 'startTimer' });
     if (options.running !== true) host.run('alice', { type: 'pauseTimer' });
@@ -617,6 +627,7 @@ function routedHost(): SessionHost {
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate', 'contribute'] });
   host.run('alice', { type: 'admit', peer: 'waiting', capabilities: ['observe', 'contribute'] });
   host.run('alice', startOf(ROUTED_FIXTURE));
+  agreeFrame(host);
   host.run('mate', { type: 'postNote', artifactId: 'ideas', text: 'mate idea' });
   host.run('waiting', { type: 'postNote', artifactId: 'ideas', text: 'waiting idea' });
   return host;
@@ -686,6 +697,7 @@ describe('permission matrix: every command needs its capability', () => {
         const host = seeded({
           started: design ? false : true,
           running: type === 'pauseTimer',
+          ...(type === 'answerFrame' || type === 'setFrameRule' ? { frameOpen: true } : {}),
           cadence:
             type === 'startNextRun' || type === 'setAsker'
               ? { every: 'week', start: 'hand', asker: 'rotate' }

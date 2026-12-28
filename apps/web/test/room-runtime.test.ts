@@ -39,6 +39,7 @@ import { ownerAwayText, ownRoleTitle } from '../src/lib/room-screen/labels.js';
 import { memoryOwnerStateStore } from '../src/lib/owner-state.js';
 import { memorySessionStore, tokenKey, type RejoinToken } from '../src/lib/rejoin.js';
 import type { RoomState } from '../src/lib/room-session.js';
+import { agreeFrame } from './frame.js';
 
 /** A seat secret in the form the browser mints (64 lowercase hex). */
 const SEAT = 'cd'.repeat(32);
@@ -816,6 +817,7 @@ describe('rejoin and the degradation banner', () => {
     // The host's own socket is in the session at once, so its token is confirmed and kept.
     expect(runtimeStores.localStorage?.getItem(tokenKey('r1'))).toContain('"peerId":"h1"');
     host.flow.command(build.startString(planForStructure('1-2-4-all')));
+    agreeFrame(host.flow);
     host.flow.saveNote('notes', 'Hosty’s saved card');
     for (let attempt = 0; attempt < 20 && !ownerStore.records.has('r1'); attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -995,6 +997,7 @@ describe('rejoin and the degradation banner', () => {
     });
     expect(attached.flow).toBeInstanceOf(FlowSession);
     attached.flow.command(build.startString(planForStructure('1-2-4-all')));
+    agreeFrame(attached.flow);
     expect(attached.flow.view().started).toBe(true);
     attached.flow.close();
   });

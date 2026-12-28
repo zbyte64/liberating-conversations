@@ -85,6 +85,7 @@ export function createSession(options: {
     turnRounds: [],
     lazyConsents: [],
     proposals: [],
+    frame: null,
     updatedAt: 0,
     seq: 0,
   };

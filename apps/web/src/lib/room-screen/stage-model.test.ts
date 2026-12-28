@@ -11,6 +11,7 @@ import {
 
 import { liveRemaining } from '#lib/live-timer';
 import { initialState, type RoomState } from '#lib/room-session';
+import { agreeFrame } from '../../../test/frame.js';
 
 import { stageModel, type StageLocalUi } from './stage-model.js';
 
@@ -41,6 +42,7 @@ function hostOf(options: { readonly started?: boolean; readonly participant?: bo
   if (options.started === true) {
     const started = host.run('host', { type: 'start', string: planForStructure('1-2-4-all') });
     if (!started.accepted) throw new Error(started.reason);
+    agreeFrame(host);
   }
   return host;
 }

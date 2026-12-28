@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { build } from '@libcon/engine';
 
 import { FlowSession, stepContractOf, type ContractGridInput } from '../src/index.js';
+import { agreeFrame } from './frame.js';
 
 /** One session per peer; the host is the state host and everyone else a participant. */
 function roomOf(people: number): Map<string, FlowSession> {
@@ -47,6 +48,7 @@ describe('grid views and the step contract (ADR 0043)', () => {
     const p1 = sessions.get('p1')!;
     const p2 = sessions.get('p2')!;
     host.start('peer-appreciation');
+    agreeFrame(host);
     const grid = p2.view().grids[0];
     expect(grid?.write).toBe('others-rows');
     expect(grid?.rows.map((row) => row.id)).toEqual(['host', 'p1', 'p2']);
@@ -77,6 +79,7 @@ describe('grid views and the step contract (ADR 0043)', () => {
     const sessions = roomOf(2);
     const host = sessions.get('host')!;
     host.start('peer-appreciation');
+    agreeFrame(host);
     const contract = stepContractOf(host.state, host.view());
     expect(contract.unsupported).toBeUndefined();
     expect(contract.cost).toContain('grid of cells');

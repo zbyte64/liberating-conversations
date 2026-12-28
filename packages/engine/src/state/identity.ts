@@ -241,6 +241,21 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
         : {}),
     }));
   }
+  // The frame's answers (and who agreed it) belong to the same people across a reconnect.
+  if (state.frame !== undefined && state.frame !== null) {
+    const rename = (peer: string): string => (peer === from ? to : peer);
+    state.frame = {
+      ...state.frame,
+      answers: state.frame.answers.map((answer) => ({
+        ...answer,
+        peer: rename(answer.peer),
+        ...(answer.relayedBy !== undefined ? { relayedBy: rename(answer.relayedBy) } : {}),
+      })),
+      ...(state.frame.agreedBy !== undefined
+        ? { agreedBy: state.frame.agreedBy.map(rename) }
+        : {}),
+    };
+  }
   state.proposals = state.proposals.map((proposal) =>
     proposal.by === from ? { ...proposal, by: to } : proposal,
   );

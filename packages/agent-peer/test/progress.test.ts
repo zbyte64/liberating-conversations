@@ -11,6 +11,7 @@ import { structureDefinitionSchema, summarizeStructure } from '@libcon/structure
 
 import { FlowSession } from '../src/flow-session.js';
 import { progressOf, type StepProgress } from '../src/progress.js';
+import { agreeFrame } from './frame.js';
 
 function hostSession(): FlowSession {
   return new FlowSession({
@@ -71,6 +72,7 @@ describe('progressOf', () => {
     host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
     host.admitPeer('claude', 'Claude', ['observe', 'contribute'], { agent: true });
     host.command(build.startString(excludedPlan()));
+    agreeFrame(host);
     host.command({
       type: 'postNote',
       artifactId: 'ideas',
@@ -115,6 +117,7 @@ describe('progressOf', () => {
     const host = hostSession();
     host.command({ type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) });
     host.command(build.startString(excludedPlan()));
+    agreeFrame(host);
     const progress: StepProgress = progressOf(host.state, host.view());
     const invited = progress.members.find((member) => member.name === 'New Person');
     expect(invited).toMatchObject({
@@ -132,6 +135,7 @@ describe('progressOf', () => {
     const seat = seatHash('cd'.repeat(32));
     const guest = invitedPeerId(seat);
     host.command(build.startString(excludedPlan()));
+    agreeFrame(host);
     host.command({
       type: 'inviteGuest',
       name: 'Outside',

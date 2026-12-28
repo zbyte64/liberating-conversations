@@ -58,44 +58,133 @@ function reduceSessionStarted(
   }
   next.string = event.string;
   next.plannedString = cloneString(event.string);
-  next.entryStartedAt = at;
+  delete next.entryStartedAt;
   next.expansionAnswers = [];
+  next.lazyConsents = [];
   delete next.promptAnswers;
   delete next.processChanges;
   next.stringIndex = event.stringIndex;
   delete next.dueReviews;
-  next.current = { structureId: event.structureId, stepIndex: event.stepIndex };
-  next.reached = [{ stringIndex: event.stringIndex, stepIndex: event.stepIndex }];
-  next.stepVisits = [
-    {
-      stringIndex: event.stringIndex,
-      structureId: event.structureId,
-      stepId: stepIdAt(event.string, event.structureId, event.stepIndex),
-      count: 1,
-    },
-  ];
-  next.skipped = [...event.skipped];
-  next.groups = cloneGroups(event.groups);
+  next.current = null;
+  next.reached = [];
+  next.stepVisits = [];
+  next.skipped = [];
+  next.groups = [];
   next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
   // Board notes seeded from a ledger are part of the session record from its first moment.
   for (const artifact of event.artifacts) {
     if (artifact.stepId !== BOARD_STEP_ID) continue;
     next.outputs = upsertArtifact(next.outputs, { ...artifact });
   }
-  next.timer = event.timer ? { ...event.timer } : null;
+  next.timer = null;
   next.summary = null;
   next.gate = null;
-  next.cohorts = event.cohorts ? cloneCohortSpan(event.cohorts) : null;
-  next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
-  next.roleRound = event.roleRound ? cloneRoleRound(event.roleRound) : null;
-  next.stationWalk = event.stationWalk ? cloneStationWalk(event.stationWalk) : null;
+  next.cohorts = null;
+  next.rotation = null;
+  next.roleRound = null;
+  next.stationWalk = null;
   next.stopped = false;
   next.turn = null;
+  const frame = event.frame;
+  next.frame = {
+    ...frame,
+    answers: frame.answers.map((answer) => ({ ...answer })),
+    ...(frame.lazyConsent !== undefined ? { lazyConsent: { ...frame.lazyConsent } } : {}),
+    ...(frame.previous !== undefined
+      ? {
+          previous: {
+            string: cloneString(frame.previous.string),
+            ...(frame.previous.lazyConsent !== undefined
+              ? { lazyConsent: { ...frame.previous.lazyConsent } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(frame.agreedBy !== undefined ? { agreedBy: [...frame.agreedBy] } : {}),
+  };
   next.run = run;
   next.runs = [...(next.runs ?? []).filter((record) => record.run !== run), { run, startedAt: at }];
   if (event.asker !== undefined) next.asker = event.asker;
   else delete next.asker;
   return;
+}
+
+/** Reduce `frameAnswered`: one eligible human's answer (or clear) while the frame is open. */
+function reduceFrameAnswered(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'frameAnswered' }>,
+  _at: number,
+): void {
+  const frame = next.frame;
+  if (!frame || frame.status !== 'open') return;
+  const others = frame.answers.filter((answer) => answer.peer !== event.peer);
+  next.frame = {
+    ...frame,
+    answers:
+      event.option === null
+        ? others
+        : [
+            ...others,
+            {
+              peer: event.peer,
+              option: event.option,
+              at: event.at,
+              ...(event.relayedBy !== undefined ? { relayedBy: event.relayedBy } : {}),
+            },
+          ],
+  };
+}
+
+/** Reduce `frameAgreed`: every eligible human agreed; the frame is now the session's. */
+function reduceFrameAgreed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'frameAgreed' }>,
+  _at: number,
+): void {
+  const frame = next.frame;
+  if (!frame || frame.status !== 'open') return;
+  next.frame = {
+    ...frame,
+    status: 'agreed',
+    agreedAt: event.at,
+    agreedBy: [...event.agreedBy],
+  };
+}
+
+/** Reduce `frameAmended`: a new version clears every answer (ADR 0058 §1). */
+function reduceFrameAmended(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'frameAmended' }>,
+  _at: number,
+): void {
+  const frame = next.frame;
+  if (!frame) return;
+  const { agreedAt: _agreedAt, agreedBy: _agreedBy, lazyConsent: existing, ...rest } = frame;
+  const nextRule = Object.prototype.hasOwnProperty.call(event, 'rule') ? event.rule : existing;
+  next.frame = {
+    ...rest,
+    version: event.version,
+    answers: [],
+    status: 'open',
+    ...(nextRule !== undefined && nextRule !== null
+      ? { lazyConsent: { ...nextRule } }
+      : {}),
+  };
+}
+
+/** Reduce `frameRuleSet`: the agreed session's lazy-consent clause changed mid-session. */
+function reduceFrameRuleSet(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'frameRuleSet' }>,
+  _at: number,
+): void {
+  const frame = next.frame;
+  if (!frame) return;
+  const { lazyConsent: _existing, ...rest } = frame;
+  next.frame =
+    event.rule === null
+      ? rest
+      : { ...rest, lazyConsent: { ...event.rule } };
 }
 
 /** Reduce `stepStarted`. */
@@ -463,7 +552,7 @@ function reduceProcessApplied(
       ...rest,
       status: 'applied' as const,
       appliedAt: event.at,
-      appliedBy: 'room-agreement' as const,
+      appliedBy: event.appliedBy ?? ('room-agreement' as const),
       agreedBy: [...event.agreedBy],
     };
   });
@@ -562,6 +651,9 @@ function reduceProposalAccepted(
     (answer) => answer.proposalId !== event.proposalId,
   );
   next.string = cloneString(event.string);
+  if (next.frame !== null && next.frame.status === 'open' && next.current === null && next.summary === null) {
+    next.plannedString = cloneString(event.string);
+  }
   if (next.summary && event.prompt !== undefined) {
     next.summary = { ...next.summary, prompt: event.prompt };
   }
@@ -600,6 +692,10 @@ export const flowReducers = {
   processWithdrawn: reduceProcessWithdrawn,
   processApplied: reduceProcessApplied,
   stringProposed: reduceStringProposed,
+  frameAnswered: reduceFrameAnswered,
+  frameAgreed: reduceFrameAgreed,
+  frameAmended: reduceFrameAmended,
+  frameRuleSet: reduceFrameRuleSet,
   promptAnswered: reducePromptAnswered,
   expansionAnswered: reduceExpansionAnswered,
   proposalAccepted: reduceProposalAccepted,
@@ -623,6 +719,10 @@ export const flowReducers = {
   | 'processWithdrawn'
   | 'processApplied'
   | 'stringProposed'
+  | 'frameAnswered'
+  | 'frameAgreed'
+  | 'frameAmended'
+  | 'frameRuleSet'
   | 'promptAnswered'
   | 'expansionAnswered'
   | 'proposalAccepted'

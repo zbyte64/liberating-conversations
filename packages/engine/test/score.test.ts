@@ -20,7 +20,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, type StepInputLike } from './fixtures.js';
+import { agreeFrame, oneStep, type StepInputLike } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -76,6 +76,7 @@ function started(
     structures: [plan],
   };
   const result = host.run('alice', { type: 'start', string });
+  agreeFrame(host);
   if (!result.accepted) throw new Error(`start: ${result.reason}`);
   return host;
 }

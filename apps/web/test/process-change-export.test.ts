@@ -11,6 +11,7 @@ import {
 } from '@libcon/engine';
 
 import { exportSessionJson, exportSessionMarkdown } from '../src/lib/session-export/index.js';
+import { agreeFrame } from './frame.js';
 
 function must(host: SessionHost, from: string, command: Command): void {
   const result = host.run(from, command);
@@ -37,6 +38,7 @@ describe('process changes in session exports (ADR 0054)', () => {
     host.knock({ peer: 'ada', name: 'Ada' });
     must(host, 'host', { type: 'admit', peer: 'ada' });
     must(host, 'host', { type: 'start', string: planForStructure('1-2-4-all') });
+    agreeFrame(host);
 
     must(host, 'ada', { type: 'proposeProcessChange', kind: 'extend', minutes: 5 });
     const appliedId = host.state.processChanges?.[0]?.id ?? '';

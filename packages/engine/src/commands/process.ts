@@ -3,6 +3,7 @@
  */
 import { remapGroupOwners, stepIdsOf } from './artifacts.js';
 import { closeAllCohortNodesEvents, spanLastStep } from './cohort.js';
+import { frameRuleFrom } from './frame.js';
 import { applyEvents, gateClosedEvents, gateOpenEvents } from './gates.js';
 import { seatStep } from './groups.js';
 import { rotationAtStart } from './rotation.js';
@@ -43,12 +44,24 @@ export function proposeProcessChange(
     kind !== 'skip' &&
     kind !== 'repeat' &&
     kind !== 'next-structure' &&
-    kind !== 'other'
+    kind !== 'other' &&
+    kind !== 'frame-rule'
   ) {
-    return reject('invalid', 'a process change is extend, skip, repeat, next-structure or other');
+    return reject(
+      'invalid',
+      'a process change is extend, skip, repeat, next-structure, frame-rule or other',
+    );
   }
   let where: 'step' | 'summary';
-  if (kind === 'next-structure') {
+  if (kind === 'frame-rule') {
+    if (!state.frame || state.frame.status !== 'agreed') {
+      return reject('invalid', 'a frame-rule change is proposed after the frame is agreed');
+    }
+    if (state.current === null && state.summary === null) {
+      return reject('invalid', 'no step or summary is running');
+    }
+    where = state.summary !== null ? 'summary' : 'step';
+  } else if (kind === 'next-structure') {
     if (state.current !== null || state.summary === null) {
       return reject('invalid', 'a next-structure change is proposed on the summary screen');
     }
@@ -106,6 +119,16 @@ export function proposeProcessChange(
     where === 'summary' ? (state.summary?.structureId ?? '') : (state.current?.structureId ?? '');
   const step = where === 'step' ? currentStep(state) : undefined;
   const text = command.text?.trim();
+  let frameRule: 'lazy-consent' | null | undefined;
+  if (kind === 'frame-rule') {
+    const parsed = frameRuleFrom(command);
+    if (!parsed.ok) return parsed;
+    frameRule = parsed.rule === null ? null : 'lazy-consent';
+    if (frameRule === null && state.frame?.lazyConsent === undefined) {
+      return reject('invalid', 'there is no lazy-consent clause to drop');
+    }
+  }
+  const scope = kind === 'frame-rule' ? command.scope?.trim() : undefined;
   const change: ProcessChange = {
     id: `proc-${state.seq + 1}`,
     by: from,
@@ -123,6 +146,13 @@ export function proposeProcessChange(
       : {}),
     ...(kind === 'extend' && command.minutes !== undefined ? { minutes: command.minutes } : {}),
     ...(kind === 'other' && text !== undefined ? { text } : {}),
+    ...(kind === 'frame-rule'
+      ? {
+          rule: frameRule ?? null,
+          ...(text !== undefined && text !== '' ? { text } : {}),
+          ...(scope !== undefined && scope !== '' ? { scope } : {}),
+        }
+      : {}),
     ...(kind === 'next-structure' && command.entry !== undefined ? { entry: command.entry } : {}),
     ...(kind === 'next-structure' && command.structure !== undefined
       ? { structure: command.structure }
@@ -133,6 +163,24 @@ export function proposeProcessChange(
     status: 'open',
     answers: [],
   };
+  // Narrowing or dropping a silence-counts rule protects people and applies at once, without
+  // consent (ADR 0058 §4); adding or widening one waits for every eligible human.
+  if (kind === 'frame-rule' && frameRule === null) {
+    return {
+      ok: true,
+      events: [
+        { type: 'processProposed', change },
+        {
+          type: 'processApplied',
+          changeId: change.id,
+          at: context.now,
+          agreedBy: [],
+          appliedBy: 'protects-members',
+        },
+        { type: 'frameRuleSet', rule: null, at: context.now },
+      ],
+    };
+  }
   return { ok: true, events: [{ type: 'processProposed', change }] };
 }
 
@@ -372,6 +420,27 @@ function processEffectEvents(
         ...(change.structure !== undefined ? { structure: change.structure } : {}),
         ...(change.following !== undefined ? { following: change.following } : {}),
       });
+    }
+    case 'frame-rule': {
+      const text = change.text?.trim() ?? '';
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'frameRuleSet',
+            rule:
+              change.rule === 'lazy-consent' && text !== ''
+                ? {
+                    text,
+                    ...(change.scope?.trim() !== undefined && change.scope.trim() !== ''
+                      ? { scope: change.scope.trim() }
+                      : {}),
+                  }
+                : null,
+            at: context.now,
+          },
+        ],
+      };
     }
   }
 }

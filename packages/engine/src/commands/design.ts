@@ -22,9 +22,16 @@ import type {
 } from '../model.js';
 import { memberOf } from '../state/index.js';
 
-/** Design happens before the session runs: a proposal after `start` would rewrite the room. */
-function notStarted(state: SessionState): CommandResult | null {
-  if (state.current !== null || state.summary !== null || state.stringIndex !== null) {
+/**
+ * Design happens before the first step runs, and during the open frame while the room is still
+ * agreeing its plan (ADR 0058). Once a step is running, a string change goes through ADR 0054.
+ */
+function designClosed(state: SessionState): CommandResult | null {
+  if (state.stopped) return reject('invalid', 'the session is over');
+  if (state.current !== null || state.summary !== null) {
+    return reject('invalid', 'the session has already started');
+  }
+  if (state.frame !== null && state.frame !== undefined && state.frame.status !== 'open') {
     return reject('invalid', 'the session has already started');
   }
   return null;
@@ -37,8 +44,8 @@ export function proposeString(
   command: Extract<Command, { type: 'proposeString' }>,
   context: CommandContext,
 ): CommandResult {
-  const started = notStarted(state);
-  if (started) return started;
+  const closed = designClosed(state);
+  if (closed) return closed;
   if (command.string.steps.length === 0) return reject('invalid', 'a string needs one structure');
   const missing = command.string.steps.find(
     (entry) => !command.string.structures.some((structure) => structure.id === entry.structureId),
@@ -121,12 +128,19 @@ export function acceptProposal(
       events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: fresh.string, prompt }],
     };
   }
-  const started = notStarted(state);
-  if (started) return started;
-  return {
-    ok: true,
-    events: [{ type: 'proposalAccepted', proposalId: proposal.id, string: proposal.string }],
-  };
+  const closed = designClosed(state);
+  if (closed) return closed;
+  const events: Event[] = [
+    { type: 'proposalAccepted', proposalId: proposal.id, string: proposal.string },
+  ];
+  if (state.frame?.status === 'open') {
+    events.push({
+      type: 'frameAmended',
+      version: state.frame.version + 1,
+      at: context.now,
+    });
+  }
+  return { ok: true, events };
 }
 
 /** Return the room to the first step of the source entry that produced the expansion. */

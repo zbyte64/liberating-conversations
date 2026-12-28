@@ -201,6 +201,13 @@ const VALID_COMMANDS = [
   { type: 'setTopicTimeBox', artifactId: 'topics', noteId: 'n1', minutes: 10 },
   { type: 'answerExpansion', proposalId: 'prop-1', option: 'not-yet' },
   { type: 'answerPrompt', target: 'step', answer: 'heart' },
+  { type: 'answerFrame', option: 'agree', relayFor: 'p2' },
+  {
+    type: 'setFrameRule',
+    rule: 'lazy-consent',
+    text: 'Silence at an async deadline counts',
+    scope: 'async gates',
+  },
   {
     type: 'proposeProcessChange',
     kind: 'next-structure',
@@ -319,6 +326,7 @@ const REQUIRED_FIELD_COMMAND_TYPES = [
   'setTopicTimeBox',
   'answerPrompt',
   'answerExpansion',
+  'answerFrame',
   'proposeProcessChange',
   'answerProcessChange',
   'withdrawProcessChange',

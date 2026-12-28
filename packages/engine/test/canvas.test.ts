@@ -17,7 +17,7 @@ import {
   SessionHost,
   type SessionMember,
 } from '../src/index.js';
-import { CANVAS_FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, CANVAS_FIXTURE, startOf } from './fixtures.js';
 
 const ALICE: SessionMember = {
   peer: 'alice',
@@ -50,6 +50,7 @@ function canvasSession(): SessionHost {
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['contribute'] });
   const start: Extract<Command, { type: 'start' }> = startOf(CANVAS_FIXTURE);
   host.run('alice', start);
+  agreeFrame(host);
   return host;
 }
 
@@ -164,6 +165,7 @@ describe('a link between two cards', () => {
       host.run('alice', { type: 'admit', peer });
     }
     host.run('alice', startOf('social-network-webbing'));
+    agreeFrame(host);
     host.run('alice', { type: 'postNote', artifactId: 'roles', text: 'Funder' });
     const role = noteId(host, 'roles', 'Funder');
     // roles → core → immediate → periphery → connect
@@ -210,6 +212,7 @@ describe('the drawings of a full room', () => {
       host.run('alice', { type: 'admit', peer, capabilities: ['contribute'] });
     }
     host.run('alice', startOf('drawing-together'));
+    agreeFrame(host);
     const mark = encodeMark(longStroke());
     for (const artifactId of ['draft-1', 'draft-2']) {
       host.run('alice', { type: 'advanceStep' });

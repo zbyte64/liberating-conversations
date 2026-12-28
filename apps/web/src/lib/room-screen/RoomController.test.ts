@@ -33,6 +33,8 @@ describe('RoomController', () => {
 
       controller.startSession();
       expect(controller.flowView?.started).toBe(true);
+      expect(controller.flowView?.frame?.status).toBe('open');
+      controller.actions.dispatch({ type: 'answerFrame', option: 'agree' });
       expect(controller.flowView?.stepTitle).toBe('1 — Think alone');
     } finally {
       controller.destroy();

@@ -20,7 +20,7 @@ import {
   type SessionState,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 interface Delivery {
   readonly from: string;
@@ -237,6 +237,7 @@ describe('anonymous survey flow redaction (ADR 0042, amended)', () => {
     const { net, host, sessions } = room(['p1', 'p2', 'p3']);
     host.setDeputy('p1');
     host.run('host', { type: 'start', string: stringFor(plan) });
+    agreeFrame(host);
     net.flush();
 
     answer(net, sessions, 'p1', 'q1', 'green');
@@ -342,6 +343,7 @@ describe('anonymous survey flow redaction (ADR 0042, amended)', () => {
     const { net, host, sessions } = room(['p1', 'p2', 'p3'], 'held-notes-room');
     host.setDeputy('p1');
     host.run('host', { type: 'start', string: stringFor(plan) });
+    agreeFrame(host);
     net.flush();
     sessions
       .get('p2')!
@@ -372,6 +374,7 @@ describe('anonymous survey flow redaction (ADR 0042, amended)', () => {
     net.direct.length = 0;
     net.history.length = 0;
     host.run('host', { type: 'start', string: stringFor(plan) });
+    agreeFrame(host);
     net.flush();
     expect(net.broadcasts.some((body) => body['type'] === 'flow-event')).toBe(true);
     expect(
@@ -392,6 +395,7 @@ describe('anonymous survey flow redaction (ADR 0042, amended)', () => {
     const first = room(['p1', 'p2', 'p3'], 'migrate-room');
     first.host.setDeputy('p1');
     first.host.run('host', { type: 'start', string: stringFor(plan) });
+    agreeFrame(first.host);
     first.net.flush();
     answer(first.net, first.sessions, 'p1', 'q1', 'green');
     answer(first.net, first.sessions, 'p2', 'q1', 'amber');

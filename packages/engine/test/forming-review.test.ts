@@ -19,7 +19,7 @@ import {
   SessionHost,
   type StepPlan,
 } from '../src/index.js';
-import { startOf } from './fixtures.js';
+import { agreeFrame, startOf } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 const GUEST_SECRET = 'ab'.repeat(32);
@@ -46,6 +46,7 @@ function room(structureId: string): SessionHost {
     if (!admitted.accepted) throw new Error(`${peer}: ${admitted.reason}`);
   }
   const started = host.run('p0', startOf(structureId));
+  agreeFrame(host);
   if (!started.accepted) throw new Error(`start: ${started.reason}`);
   return host;
 }

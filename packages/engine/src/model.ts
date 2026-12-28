@@ -99,6 +99,9 @@ export interface GuestInvite {
 /** The pseudo-step a string-level side board's notes live on (ADR 0035 §5). */
 export const BOARD_STEP_ID = '@board';
 
+/** The pseudo-step the session frame runs on (ADR 0058). */
+export const FRAME_STEP_ID = '@frame';
+
 /** Where the session is in its structure: an index into the structure's steps. */
 export interface StepPosition {
   readonly structureId: string;
@@ -589,6 +592,52 @@ export interface ExpansionAnswer {
   readonly relayedBy?: string;
 }
 
+/** One eligible human's answer to the frame (ADR 0058). */
+export type FrameOption = 'agree' | 'not-yet' | 'object';
+
+/** One eligible human's recorded answer to the frame. */
+export interface FrameAnswer {
+  readonly peer: string;
+  readonly option: FrameOption;
+  readonly at: number;
+  /** The peer that relayed this answer from the person's own channel (ADR 0062). */
+  readonly relayedBy?: string;
+}
+
+/** The lazy-consent clause a frame may carry (ADR 0058). */
+export interface FrameLazyConsent {
+  readonly text: string;
+  /** The scope the clause covers ("absent members may object within 24 h", …). */
+  readonly scope?: string;
+}
+
+/** The previous run's frame, carried by a cadence run for its diff and one-tap prefill. */
+export interface FrameSnapshot {
+  readonly string: LsStringPlan;
+  readonly lazyConsent?: FrameLazyConsent;
+}
+
+/**
+ * The room's frame step (ADR 0058): the plan, its decision rule and any lazy-consent clause
+ * agreed before entry 0 starts. The frame stays on state once agreed, because lazy consent
+ * belongs only to the session whose agreed frame carries its clause.
+ */
+export interface FrameState {
+  readonly version: number;
+  readonly openedAt: number;
+  readonly answers: readonly FrameAnswer[];
+  readonly status: 'open' | 'agreed';
+  /** The room's decision rule: every consent step needs each eligible human's answer. */
+  readonly decisionRule: 'each-eligible-human';
+  readonly lazyConsent?: FrameLazyConsent;
+  /** `async` runs the frame as an async gate with silence `not-yet` (ADR 0036, ADR 0058 §2). */
+  readonly tempo: 'sync' | 'async';
+  /** On a cadence run: the previous run's agreed frame, for the diff and "Same as last time". */
+  readonly previous?: FrameSnapshot;
+  readonly agreedAt?: number;
+  readonly agreedBy?: readonly string[];
+}
+
 /** The four one-tap answers on a prompt card (ADR 0056). */
 export type PromptAnswer = 'agree' | 'unsure' | 'disagree' | 'heart';
 
@@ -621,8 +670,14 @@ export interface PromptAnswerCard {
   readonly answers: Readonly<Record<string, PromptAnswer>>;
 }
 
-/** The kinds of process change a room may propose by consent (ADR 0054). */
-export type ProcessChangeKind = 'extend' | 'skip' | 'repeat' | 'next-structure' | 'other';
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058). */
+export type ProcessChangeKind =
+  | 'extend'
+  | 'skip'
+  | 'repeat'
+  | 'next-structure'
+  | 'other'
+  | 'frame-rule';
 
 /** A human's answer to a process change: agree, not yet or object. */
 export type ProcessChangeOption = 'agree' | 'not-yet' | 'object';
@@ -674,13 +729,20 @@ export interface ProcessChange {
   readonly structure?: StructurePlan;
   /** `next-structure`: carry-overs of the entry after it, when replaced. */
   readonly following?: readonly CarryOver[];
+  /** `frame-rule`: `lazy-consent` for adding/widening a clause, null/absent for dropping it. */
+  readonly rule?: 'lazy-consent' | null;
+  /** `frame-rule`: the scope the clause covers. */
+  readonly scope?: string;
   readonly status: ProcessChangeRecordStatus;
   readonly answers: readonly ProcessChangeAnswer[];
   /** Set when every eligible human agreed but the effect could not run; the change stays open. */
   readonly blocked?: ProcessChangeBlocked;
   readonly appliedAt?: number;
-  /** The change applied because the room agreed, never because one proposer or agent decided. */
-  readonly appliedBy?: 'room-agreement';
+  /**
+   * The change applied because the room agreed, or at once because narrowing or dropping a
+   * silence-counts clause protects people (ADR 0058 §4).
+   */
+  readonly appliedBy?: 'room-agreement' | 'protects-members';
   /** The eligible humans who agreed when the change applied (the room's agreement). */
   readonly agreedBy?: readonly string[];
   readonly withdrawnAt?: number;
@@ -881,6 +943,8 @@ export interface SessionState {
   readonly lazyConsents?: readonly LazyConsentRecord[];
   /** Strings proposed for this room and not yet accepted or rejected, newest last. */
   readonly proposals: readonly StringProposal[];
+  /** The session's frame step (ADR 0058): open until agreed, then kept for the session. */
+  readonly frame: FrameState | null;
   /** The planned string of this run, without accepted topic expansions (ADR 0053). */
   readonly plannedString?: LsStringPlan;
   /** Host-clock timestamp when the current string entry started (ADR 0053). */
@@ -1193,31 +1257,59 @@ export type Event =
       readonly capabilities: readonly string[];
     }
   | { readonly type: 'settingsChanged'; readonly settings: SessionSettings }
-  /** The session started, on entry `stringIndex` of its string, at `stepIndex`. */
+  /**
+   * The session started: its string is chosen and the built-in frame step is open (ADR 0058).
+   * Entry 0 starts later, when the room agrees the frame (`stepStarted` from `start`).
+   */
   | {
       readonly type: 'sessionStarted';
       /** The string the session runs, carried whole so every peer can interpret its steps. */
       readonly string: LsStringPlan;
+      /** The first entry's index, 0 (kept for the string walk). */
       readonly stringIndex: number;
-      readonly structureId: string;
-      readonly stepIndex: number;
-      readonly groups: readonly Group[];
+      /** Board notes and ledger-seeded entries that are live from the first moment. */
       readonly artifacts: readonly Artifact[];
-      readonly timer: TimerState | null;
-      /** The rotation state when entry 0 starts on a `rotatePairs` step; null otherwise. */
-      readonly rotation?: RotationState | null;
-      /** A rotating-roles round's fixed seats when entry 0 starts on one; null otherwise. */
-      readonly roleRound?: RoleRound | null;
-      /** A stations walk's snapshot when entry 0 starts on a station walk; null otherwise. */
-      readonly stationWalk?: StationWalk | null;
-      /** The widening steps the start went past, if the room was too small for them. */
-      readonly skipped: readonly SkippedStep[];
-      /** The cohort span this start opens, when entry 0 starts with cohort tempo. */
-      readonly cohorts?: CohortSpan | null;
+      /** The frame the room is asked to agree. */
+      readonly frame: FrameState;
       /** The run this start opens, 1-based; absent means the first run (ADR 0048). */
       readonly run?: number;
       /** The peer named as this run's asker when askers rotate (ADR 0048). */
       readonly asker?: string;
+    }
+  /** One eligible human answered the frame (ADR 0058); `option: null` clears their answer. */
+  | {
+      readonly type: 'frameAnswered';
+      readonly peer: string;
+      readonly option: FrameOption | null;
+      readonly at: number;
+      /** Set when a relaying peer sent the person's own answer (ADR 0062). */
+      readonly relayedBy?: string;
+    }
+  /** Every eligible human agreed to the frame; entry 0 starts after this. */
+  | {
+      readonly type: 'frameAgreed';
+      readonly at: number;
+      readonly agreedBy: readonly string[];
+    }
+  /**
+   * The open frame was amended (a new string or a new lazy-consent clause): a new version
+   * clears every answer (ADR 0058 §1).
+   */
+  | {
+      readonly type: 'frameAmended';
+      readonly version: number;
+      readonly at: number;
+      /** Present when the rule changed; null clears it, absent leaves it as it was. */
+      readonly rule?: FrameLazyConsent | null;
+    }
+  /**
+   * The agreed session's lazy-consent clause changed mid-session (ADR 0058 §4): adding or
+   * widening needed the room's agreement, narrowing/dropping applied at once.
+   */
+  | {
+      readonly type: 'frameRuleSet';
+      readonly rule: FrameLazyConsent | null;
+      readonly at: number;
     }
   /**
    * The session entered one step: the next step of the structure, the next round of the same
@@ -1476,6 +1568,8 @@ export type Event =
       readonly changeId: string;
       readonly at: number;
       readonly agreedBy: readonly string[];
+      /** `protects-members` when a narrowing frame-rule applied at once (ADR 0058 §4). */
+      readonly appliedBy?: 'room-agreement' | 'protects-members';
     }
   /** Every eligible human agreed, but the effect could not run yet; the change stays open. */
   | {

@@ -11,10 +11,14 @@ import {
   derivedSelectionOf,
   expansionConsentOf,
   formatRemaining,
+  FRAME_STEP_ID,
+  frameAnswerNames,
+  frameTallyOf,
   gateDeadlineAt,
   gateEligible,
   helpersOf,
   holds,
+  lazyConsentOfferOf,
   loopPassCountOf,
   ownerLabel,
   parsePromptTarget,
@@ -76,6 +80,7 @@ import type {
   CohortView,
   DotCount,
   FlowView,
+  FrameView,
   GateView,
   NoteCardView,
   SkippedStepView,
@@ -689,6 +694,10 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   const openCommitments = openCommitmentViews(state);
   const openSeats = step === undefined ? undefined : openSeatsView(state, step, ownPeer);
   const timer = step?.timer;
+  const frameState = state.frame ?? null;
+  const frameOpen = frameState !== null && frameState.status === 'open';
+  const frameGateConfig =
+    frameOpen && frameState.tempo === 'async' ? ({ silence: 'not-yet' } as const) : undefined;
   const gateConfig =
     span !== null
       ? viewerNode !== undefined && step?.tempo?.kind === 'cohort'
@@ -698,6 +707,31 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         ? step.tempo.gate
         : undefined;
   const gate: GateView | null = (() => {
+    if (frameOpen && frameGateConfig !== undefined) {
+      if (state.gate === null || state.gate.stepId !== FRAME_STEP_ID) return null;
+      const eligiblePeers = gateEligible(state).map((member) => member.peer);
+      const done = state.gate.done;
+      const closed = state.gate.closed;
+      return {
+        open: closed === null,
+        closedReason: closed?.reason ?? null,
+        deadlineAt: state.gate.deadlineAt,
+        remainingMs:
+          state.gate.deadlineAt === null
+            ? null
+            : Math.max(0, state.gate.deadlineAt - hostOffset - now),
+        quorum: null,
+        done: {
+          count: done.length,
+          total: eligiblePeers.length,
+          mine: done.includes(ownPeer),
+        },
+        whenAllDone: false,
+        hand: false,
+        silence: 'not-yet',
+        abstained: state.gate.abstained.map(nameOf),
+      };
+    }
     if (overview || step === undefined || gateConfig === undefined) return null;
     let closed: { readonly at: number; readonly reason: GateCloseReason } | null;
     let deadlineAt: number | null;
@@ -743,7 +777,12 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       abstained: abstained.map(nameOf),
     };
   })();
-  const tempo: 'sync' | 'async' = span !== null || step?.tempo?.kind === 'async' ? 'async' : 'sync';
+  const tempo: 'sync' | 'async' =
+    frameOpen && frameState.tempo === 'async'
+      ? 'async'
+      : span !== null || step?.tempo?.kind === 'async'
+        ? 'async'
+        : 'sync';
   const personalTimerMs =
     step?.tempo?.kind === 'async' ? (step.tempo.personalTimerMs ?? null) : null;
   const clusters = state.clusters
@@ -943,8 +982,60 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   }
   const hold = advanceHold(state);
   const warning = advanceWarning(state);
+  const frameView: FrameView | null = (() => {
+    if (frameState === null) return null;
+    const tally = frameTallyOf(state);
+    const answers = frameAnswerNames(state);
+    const offer = lazyConsentOfferOf(state);
+    const mine = frameState.answers.find((answer) => answer.peer === ownPeer)?.option ?? null;
+    const eligible =
+      !meAgent &&
+      me !== undefined &&
+      tally.eligible.includes(ownPeer) &&
+      holds(me, 'contribute');
+    const previous =
+      frameState.previous === undefined
+        ? null
+        : {
+            string: frameState.previous.string,
+            lazyConsent: frameState.previous.lazyConsent ?? null,
+          };
+    const previousClauseKey =
+      frameState.previous?.lazyConsent === undefined
+        ? ''
+        : `${frameState.previous.lazyConsent.text.trim().toLowerCase()}\u0000${(frameState.previous.lazyConsent.scope ?? '').trim().toLowerCase()}`;
+    const currentClauseKey =
+      frameState.lazyConsent === undefined
+        ? ''
+        : `${frameState.lazyConsent.text.trim().toLowerCase()}\u0000${(frameState.lazyConsent.scope ?? '').trim().toLowerCase()}`;
+    const sameAsLastTime =
+      previous !== null &&
+      JSON.stringify(previous.string) === JSON.stringify(state.string) &&
+      previousClauseKey === currentClauseKey;
+    return {
+      status: frameState.status,
+      version: frameState.version,
+      tempo: frameState.tempo,
+      decisionRule: frameState.decisionRule,
+      lazyConsent: frameState.lazyConsent ?? null,
+      offer: offer === undefined ? null : { text: offer.text, ...(offer.by !== undefined ? { by: offer.by } : {}) },
+      mine,
+      canAnswer: frameState.status === 'open' && eligible,
+      answers,
+      tally: {
+        eligible: tally.eligible.length,
+        agree: tally.agree.length,
+        notYet: tally.notYet.length,
+        objects: tally.objects.length,
+        noAnswer: tally.noAnswer.length,
+      },
+      previous,
+      sameAsLastTime,
+      agreedBy: frameState.agreedBy ?? [],
+    };
+  })();
   return {
-    started: state.current !== null,
+    started: state.current !== null || frameOpen,
     stopped: state.stopped,
     stringPlan: state.string,
     run: state.run ?? 1,
@@ -1112,6 +1203,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     agent: meAgent,
     capabilities: me ? [...me.capabilities] : [],
     visibility: step?.visibility ?? 'group',
+    frame: frameView,
     processChanges: activeProcessChangesOf(state).map((change) => {
       const tally = processChangeTallyOf(state, change);
       const answers = processChangeAnswerNames(state, change);

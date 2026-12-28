@@ -12,6 +12,7 @@ import { parseLsString } from '@libcon/structures';
 import { stepContractOf } from '../src/contract.js';
 import { FlowSession, planForString } from '../src/flow-session.js';
 import { progressOf } from '../src/progress.js';
+import { agreeFrame } from './frame.js';
 
 function cohortString(): LsStringPlan {
   const string = parseLsString({
@@ -105,6 +106,7 @@ describe('cohort spans through a FlowSession', () => {
   it('gives two people different steps, names whom a closed node waits for, and refuses its writes', () => {
     const { sessions, host, humans } = cohortRoom(7);
     host.command(build.startString(cohortString()));
+    agreeFrame(host);
     const span = host.state.cohorts;
     if (span === null) throw new Error('span did not open');
     for (const peer of humans) session(sessions, peer).saveNote('notes', `${peer} solo secret`);
@@ -174,6 +176,7 @@ describe('cohort spans through a FlowSession', () => {
     // With 4 people foursomes is skipped: pairs is the span's last level, so pair A waits on B.
     const { sessions, host, humans } = cohortRoom(3);
     host.command(build.startString(cohortString()));
+    agreeFrame(host);
     for (const peer of humans) session(sessions, peer).command(build.markDone(true));
     const pairs = host.state.cohorts?.nodes.filter((node) => node.stepIndex === 1) ?? [];
     expect(pairs).toHaveLength(2);
@@ -196,6 +199,7 @@ describe('cohort spans through a FlowSession', () => {
   it('gives an agent the span overview with counts and no content', () => {
     const { sessions, host, humans, agent } = cohortRoom(7);
     host.command(build.startString(cohortString()));
+    agreeFrame(host);
     for (const peer of humans) session(sessions, peer).saveNote('notes', `${peer} secret solo`);
 
     const view = agent.view();

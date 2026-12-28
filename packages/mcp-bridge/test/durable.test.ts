@@ -27,6 +27,7 @@ import {
   type BridgeStateMode,
   type LoadedBridgeState,
 } from '../src/state.js';
+import { agreeFrame } from './frame.js';
 
 function inviteOf(roomId: string): BridgeInvite {
   return {
@@ -149,6 +150,7 @@ describe('the sealed state file (contract §1)', () => {
       );
 
       host.startString(planForStructure('1-2-4-all'));
+      agreeFrame(host);
       for (let index = 0; index < 3; index += 1) {
         await host.command({ type: 'advanceStep' });
       }
@@ -254,9 +256,8 @@ describe('the sealed state file (contract §1)', () => {
         persistence: persistenceFor(paths, invite, 'headless'),
       });
       host.startString(planForStructure('1-2-4-all'));
-      for (let index = 0; index < 3; index += 1) {
-        expect(await host.command({ type: 'advanceStep' })).toEqual({ accepted: true });
-      }
+      agreeFrame(host);
+      expect(await host.command({ type: 'advanceStep' })).toEqual({ accepted: true });
       expect(
         await host.command({ type: 'postNote', artifactId: 'notes', text: 'headless note' }),
       ).toEqual({ accepted: true });
@@ -320,6 +321,7 @@ describe('the sealed state file refusals (contract §4)', () => {
         persistence: persistenceFor(paths, invite, 'headless'),
       });
       host.startString(planForStructure('1-2-4-all'));
+      agreeFrame(host);
       for (let index = 0; index < 3; index += 1) {
         await host.command({ type: 'advanceStep' });
       }
@@ -393,6 +395,7 @@ describe('the host bridge after a relay drop (contract §2)', () => {
             ?.capabilities.includes('contribute') === true,
       );
       host.startString(planForStructure('1-2-4-all'));
+      agreeFrame(host);
       for (let index = 0; index < 3; index += 1) {
         await host.command({ type: 'advanceStep' });
       }
@@ -470,6 +473,7 @@ describe('the host bridge after a relay drop (contract §2)', () => {
             ?.capabilities.includes('contribute') === true,
       );
       host.startString(planForStructure('1-2-4-all'));
+      agreeFrame(host);
       for (let index = 0; index < 3; index += 1) {
         await host.command({ type: 'advanceStep' });
       }

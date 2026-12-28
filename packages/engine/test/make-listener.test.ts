@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { shiftAndShare, structureDefinitionSchema } from '@libcon/structures';
 
 import { fixedClock, SessionHost, type Artifact } from '../src/index.js';
-import { planOf } from './fixtures.js';
+import { agreeFrame, planOf } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -58,6 +58,7 @@ function session(): SessionHost {
       structures: [plan],
     },
   });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   return host;
 }

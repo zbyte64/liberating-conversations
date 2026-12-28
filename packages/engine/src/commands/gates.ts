@@ -16,18 +16,7 @@ import {
   proposalVersionOf,
 } from '../consent.js';
 import { cellsOf } from '../grid.js';
-import type {
-  Artifact,
-  ArtifactPlan,
-  Command,
-  CommandResult,
-  Event,
-  Gate,
-  GateCloseReason,
-  SessionMember,
-  SessionState,
-  StepPlan,
-} from '../model.js';
+import { FRAME_STEP_ID, type Artifact, type ArtifactPlan, type Command, type CommandResult, type Event, type Gate, type GateCloseReason, type SessionMember, type SessionState, type StepPlan } from '../model.js';
 import { roleHoldersOf } from '../roles.js';
 import { parseScoreText } from '../score.js';
 import { applyEvent, gateEligible, isGuestMember, memberOf } from '../state/index.js';
@@ -367,6 +356,9 @@ export function markDone(
   }
   const gate = state.gate;
   if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
+  if (gate.stepId === FRAME_STEP_ID) {
+    return reject('invalid', 'the frame is agreed by answering the frame, not by marking done');
+  }
   if (command.stepId !== undefined && command.stepId !== gate.stepId) {
     return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
   }
@@ -408,6 +400,9 @@ export function closeGate(
   }
   const gate = state.gate;
   if (!gate || gate.closed !== null) return reject('invalid', 'no gate is open');
+  if (gate.stepId === FRAME_STEP_ID) {
+    return reject('invalid', 'the frame is agreed by answering the frame, not by closing its gate');
+  }
   if (command.stepId !== undefined && command.stepId !== gate.stepId) {
     return reject('stale-step', `the current step is ${gate.stepId}, not ${command.stepId}`);
   }
@@ -432,16 +427,29 @@ export function recordReach(
     return reject('invalid', `${command.peer} is not a human member`);
   }
   const step = currentStep(state);
-  if (!step) return reject('no-session', 'the session has not started');
+  const frameOpen = state.current === null && state.frame?.status === 'open';
+  if (!step && !frameOpen) return reject('no-session', 'the session has not started');
+  const stepId = frameOpen ? FRAME_STEP_ID : (step?.id ?? '');
   if (command.kind === 'nudge') {
-    if (step.tempo?.kind !== 'async') {
-      return reject('invalid', 'a nudge needs an async step with an open gate');
+    if (frameOpen) {
+      if (state.frame?.tempo !== 'async') {
+        return reject('invalid', 'a nudge needs an async step with an open gate');
+      }
+      const gate = state.gate;
+      if (!gate || gate.stepId !== FRAME_STEP_ID) {
+        return reject('invalid', 'this frame has no open gate');
+      }
+      if (gate.closed !== null) return reject('gate-closed', 'this frame is closed for answers');
+    } else {
+      if (step?.tempo?.kind !== 'async') {
+        return reject('invalid', 'a nudge needs an async step with an open gate');
+      }
+      const gate = state.gate;
+      if (!gate || gate.stepId !== stepId) return reject('invalid', 'this step has no open gate');
+      if (gate.closed !== null) return reject('gate-closed', 'this step is closed for submissions');
     }
-    const gate = state.gate;
-    if (!gate || gate.stepId !== step.id) return reject('invalid', 'this step has no open gate');
-    if (gate.closed !== null) return reject('gate-closed', 'this step is closed for submissions');
     const entry = state.stringIndex ?? 0;
-    if ((target.nudgedSteps ?? []).some((n) => n.entry === entry && n.stepId === step.id)) {
+    if ((target.nudgedSteps ?? []).some((n) => n.entry === entry && n.stepId === stepId)) {
       return reject('already-nudged', `${target.name} was already nudged in this step`);
     }
   } else if (
@@ -457,7 +465,7 @@ export function recordReach(
         type: 'reachRecorded',
         peer: target.peer,
         kind: command.kind,
-        stepId: step.id,
+        stepId,
         at: context.now,
       },
     ],

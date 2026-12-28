@@ -20,7 +20,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, type StepInputLike } from './fixtures.js';
+import { agreeFrame, oneStep, type StepInputLike } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'alice',
@@ -76,6 +76,7 @@ function started(plan: StructurePlan): SessionHost {
     structures: [plan],
   };
   accept(host, 'alice', { type: 'start', string });
+  agreeFrame(host);
   return host;
 }
 
@@ -355,6 +356,7 @@ describe('per-step tempo and reveal gate', () => {
       structures: [plan],
     };
     accept(host, 'alice', { type: 'start', string });
+    agreeFrame(host);
     return { host, clock };
   }
 
@@ -653,6 +655,7 @@ describe('per-step tempo and reveal gate', () => {
       structures: [plan],
     };
     expect(flow.run('alice', { type: 'start', string }).accepted).toBe(true);
+    agreeFrame(flow);
     expect(flow.tick()).toEqual([]);
     clock.advance(60_000);
     const events = flow.tick();

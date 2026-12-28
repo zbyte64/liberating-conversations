@@ -21,7 +21,7 @@ import {
   type RoutedCard,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep } from './fixtures.js';
+import { agreeFrame, oneStep } from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [
   ['ada', 'Ada'],
@@ -77,6 +77,7 @@ function startPlan(
     ...(boards ? { boards } : {}),
   };
   const result = host.run('host', { type: 'start', string });
+  agreeFrame(host);
   if (!result.accepted) throw new Error(`${result.reason}: ${result.detail}`);
 }
 
@@ -645,6 +646,7 @@ describe('string-level side boards', () => {
       ),
     ).toBe(true);
     accepted(host, 'host', { type: 'start', string });
+    agreeFrame(host);
     expect(
       host.state.artifacts.some(
         (value) => value.stepId === '@board' && value.text === 'before the session',

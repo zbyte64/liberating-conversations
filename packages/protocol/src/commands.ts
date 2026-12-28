@@ -26,15 +26,20 @@ const scoreValueSchema = z
   .union([z.number(), z.enum(['red', 'amber', 'green'])])
   .meta({ id: 'ScoreValue' });
 
-/** The kinds of process change a room may propose by consent (ADR 0054). */
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058). */
 const processChangeKindSchema = z
-  .enum(['extend', 'skip', 'repeat', 'next-structure', 'other'])
+  .enum(['extend', 'skip', 'repeat', 'next-structure', 'other', 'frame-rule'])
   .meta({ id: 'ProcessChangeKind' });
 
 /** A human's answer to a process change: agree, not yet or object. */
 const processChangeOptionSchema = z
   .enum(['agree', 'not-yet', 'object'])
   .meta({ id: 'ProcessChangeOption' });
+
+/** A human's answer to the frame: agree, not yet or object. */
+const frameOptionSchema = z
+  .enum(['agree', 'not-yet', 'object'])
+  .meta({ id: 'FrameOption' });
 
 /** The outcome of a side-board note mark (ADR 0035 §5, ADR 0051). */
 const boardNoteStatusSchema = z.enum(['addressed', 'retired']).meta({ id: 'BoardNoteStatus' });
@@ -261,7 +266,9 @@ export const commandFields = {
   promptAnswer: promptAnswerSchema,
   processChangeKind: processChangeKindSchema,
   processChangeOption: processChangeOptionSchema,
+  frameOption: frameOptionSchema,
   expansionOption: z.enum(['agree', 'not-yet', 'object']),
+  scope: z.string().max(600),
   sessionSettings: sessionSettingsSchema,
   stepRef: stepRefSchema,
   readBack: readBackSchema,
@@ -524,6 +531,21 @@ const answerPromptCommandSchema = z.object({
   relayFor: f.relayFor.optional(),
 });
 
+// ------------------------------------------------------------ the frame (ADR 0058)
+
+const answerFrameCommandSchema = z.object({
+  type: z.literal('answerFrame'),
+  option: f.frameOption.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+const setFrameRuleCommandSchema = z.object({
+  type: z.literal('setFrameRule'),
+  rule: f.rule.nullable().optional(),
+  text: f.text.optional(),
+  scope: f.scope.optional(),
+});
+
 // ------------------------------------------------------------ process changes
 
 const proposeProcessChangeCommandSchema = z.object({
@@ -531,6 +553,9 @@ const proposeProcessChangeCommandSchema = z.object({
   kind: f.processChangeKind,
   minutes: f.minutes.optional(),
   text: f.text.optional(),
+  /** `frame-rule`: `lazy-consent` adds/widens a clause; null or omitted drops it. */
+  rule: f.rule.nullable().optional(),
+  scope: f.scope.optional(),
   entry: stringEntrySchema.optional(),
   structure: structurePlanSchema.optional(),
   following: z.array(carryOverSchema).readonly().optional(),
@@ -798,6 +823,8 @@ export const commandSchema = z
     setTopicTimeBoxCommandSchema,
     answerExpansionCommandSchema,
     answerPromptCommandSchema,
+    answerFrameCommandSchema,
+    setFrameRuleCommandSchema,
     proposeProcessChangeCommandSchema,
     answerProcessChangeCommandSchema,
     withdrawProcessChangeCommandSchema,

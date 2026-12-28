@@ -21,7 +21,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, startOf, type StepInputLike } from './fixtures.js';
+import { agreeFrame, oneStep, startOf, type StepInputLike } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -79,6 +79,7 @@ function started(
   };
   const start: Extract<Command, { type: 'start' }> = { type: 'start', string };
   const result = host.run('alice', start);
+  agreeFrame(host);
   if (!result.accepted) throw new Error(`start: ${result.reason}`);
   return host;
 }
@@ -936,6 +937,7 @@ describe('shipped ballot definitions (ADR 0035 §3)', () => {
     host.run('alice', { type: 'admit', peer: 'bob', capabilities: ['contribute'] });
     const start: Extract<Command, { type: 'start' }> = startOf('critical-uncertainties');
     const startedSession = host.run('alice', start);
+    agreeFrame(host);
     if (!startedSession.accepted) throw new Error(startedSession.reason);
     // Walk to the axes step (solo, pairs, then the dot vote on the uncertainties).
     const structure = host.state.string.structures[0];

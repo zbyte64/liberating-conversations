@@ -1535,6 +1535,64 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "answerFrame"
+            },
+            "option": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FrameOption"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "relayFor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "option"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setFrameRule"
+            },
+            "rule": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lazy-consent"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 600
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "proposeProcessChange"
             },
             "kind": {
@@ -1545,6 +1603,23 @@
             },
             "text": {
               "type": "string"
+            },
+            "rule": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lazy-consent"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 600
             },
             "entry": {
               "$ref": "#/$defs/StringEntry"
@@ -4062,6 +4137,14 @@
         "heart"
       ]
     },
+    "FrameOption": {
+      "type": "string",
+      "enum": [
+        "agree",
+        "not-yet",
+        "object"
+      ]
+    },
     "ProcessChangeKind": {
       "type": "string",
       "enum": [
@@ -4069,7 +4152,8 @@
         "skip",
         "repeat",
         "next-structure",
-        "other"
+        "other",
+        "frame-rule"
       ]
     },
     "ProcessChangeOption": {

@@ -9,7 +9,7 @@ import {
   SessionHost,
   type SessionMember,
 } from '../src/index.js';
-import { ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
+import { agreeFrame, ONE_TWO_FOUR_ALL, startOf } from './fixtures.js';
 
 const HOST: SessionMember = {
   peer: 'host',
@@ -24,6 +24,7 @@ function started() {
   const host = new SessionHost({ sessionId: 'timer-1', stateHost: 'host', clock });
   host.addMember(HOST);
   const result = host.run('host', startOf(ONE_TWO_FOUR_ALL));
+  agreeFrame(host);
   if (!result.accepted) throw new Error(result.reason);
   return { host, clock };
 }

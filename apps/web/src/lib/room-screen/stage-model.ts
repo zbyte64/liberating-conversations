@@ -176,6 +176,7 @@ export function stageModel(input: StageModelInput): StageModel {
   const admitted = room.phase === 'admitted';
   const started = view?.started === true;
   const running = admitted && started;
+  const frameOpen = admitted && view?.frame?.status === 'open';
   const showingSummary = admitted && view !== null && view.summary !== null;
   const sessionStage = running || showingSummary;
   const preStart =
@@ -462,7 +463,7 @@ export function stageModel(input: StageModelInput): StageModel {
       sessionStage,
       preStart,
       showAnchor: preStart && wide,
-      showConsole: running && view?.canFacilitate === true,
+      showConsole: running && view?.canFacilitate === true && !frameOpen,
       showComposer,
       cohortWaiting,
       canAdmit,

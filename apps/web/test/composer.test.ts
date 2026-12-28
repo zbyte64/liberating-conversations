@@ -19,6 +19,7 @@ import {
   refreshComposerDrafts,
   resetComposerDrafts,
 } from '#lib/room/composer';
+import { agreeFrame } from './frame.js';
 
 function hostSession(): FlowSession {
   return new FlowSession({
@@ -52,6 +53,7 @@ describe('composer card rules', () => {
   it('keeps both cards when a many-card step posts a second one', () => {
     const host = hostSession();
     host.start('value-chain-map');
+    agreeFrame(host);
     const own = 'host';
     const artifact = host.view().artifacts.find((value) => value.artifactId === 'components');
     if (artifact === undefined) throw new Error('the components step declares components');
@@ -171,6 +173,7 @@ describe('composer card rules', () => {
   it('wires saveNote and editNote driver/review/rule through the flow session to the engine', () => {
     const host = hostSession();
     host.start('consent-round');
+    agreeFrame(host);
     host.saveNote('proposals', 'We propose that we meet Fridays', undefined, undefined, {
       driver: 'We keep missing each other',
       review: '2027-01-15',

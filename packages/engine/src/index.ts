@@ -62,6 +62,13 @@ export {
 } from './expansion.js';
 export { plannedStringOf } from './state/index.js';
 export {
+  FRAME_OPTIONS,
+  frameAnswerNames,
+  frameLines,
+  frameTallyOf,
+  type FrameAnswerNames,
+} from './frame.js';
+export {
   PROCESS_CHANGE_OPTIONS,
   activeProcessChangesOf,
   processChangeAnswerNames,
@@ -102,8 +109,10 @@ export {
   consentStateOf,
   currentOptionMap,
   encodeChoiceValue,
+  frameIncludesClause,
   isConsentEligible,
   isConsentStep,
+  lazyConsentOfferOf,
   lazyConsentRuleOf,
   loopPassCountOf,
   parseChoiceValue,
@@ -213,9 +222,15 @@ export {
   type ManualClock,
   type RateLimit,
 } from './host.js';
+export { FRAME_STEP_ID } from './model.js';
 export type {
   ExpansionRulePlan,
   Artifact,
+  FrameAnswer,
+  FrameLazyConsent,
+  FrameOption,
+  FrameSnapshot,
+  FrameState,
   ArtifactPlan,
   BoardPlan,
   Cadence,

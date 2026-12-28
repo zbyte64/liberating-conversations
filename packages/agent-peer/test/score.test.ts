@@ -11,6 +11,7 @@ import { structureDefinitionSchema, summarizeStructure } from '@libcon/structure
 
 import { stepContractOf } from '../src/contract.js';
 import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 /** One session per peer; broadcast reaches every other peer. */
 function hub(peers: readonly string[]): Map<string, FlowSession> {
@@ -228,6 +229,7 @@ describe('score views and contract (ADR 0042)', () => {
     const sessions = roomOf(['host', 'p1', 'p2', 'p3', 'agent']);
     const host = session(sessions, 'host');
     host.command(build.startString(surveyString()));
+    agreeFrame(host);
 
     const contract = stepContractOf(host.state, host.view());
     expect(contract.unsupported).toBeUndefined();
@@ -329,6 +331,7 @@ describe('score views and contract (ADR 0042)', () => {
     const sessions = roomOf(['host', 'p1', 'p2']);
     const host = session(sessions, 'host');
     host.start('team-pulse');
+    agreeFrame(host);
     session(sessions, 'p1').command(
       build.score({
         artifactId: 'pulse',
@@ -357,6 +360,7 @@ describe('score views and contract (ADR 0042)', () => {
     const scored = roomOf(['host', 'p1', 'p2']);
     const scoredHost = session(scored, 'host');
     scoredHost.start('scored-options');
+    agreeFrame(scoredHost);
     expect(scoredHost.view().structureId).toBe('scored-options');
     session(scored, 'p1').saveNote('options', 'Ship');
     session(scored, 'p2').saveNote('options', 'Park');
@@ -397,6 +401,7 @@ describe('score views and contract (ADR 0042)', () => {
     const survey = roomOf(['host', 'p1', 'p2', 'p3']);
     const surveyHost = session(survey, 'host');
     surveyHost.start('team-pulse');
+    agreeFrame(surveyHost);
     expect(surveyHost.view().scores[0]?.anonymous).toBe(true);
     session(survey, 'p1').command(
       build.score({
@@ -445,6 +450,7 @@ describe('score views and contract (ADR 0042)', () => {
     const sessions = roomOf(['host', 'p1', 'p2']);
     const host = session(sessions, 'host');
     host.command(build.startString(scoringString()));
+    agreeFrame(host);
     session(sessions, 'p1').saveNote('ideas', 'Ship');
     session(sessions, 'p2').saveNote('ideas', 'Park');
     host.command(build.advance());

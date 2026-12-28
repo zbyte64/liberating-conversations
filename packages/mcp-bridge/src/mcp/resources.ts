@@ -95,6 +95,7 @@ export function registerResources(ctx: McpContext): void {
         roleHolders: view.roleHolders,
         promptAnswers: view.promptAnswers,
         ...(view.selection !== undefined ? { selection: view.selection } : {}),
+        frame: view.frame,
         processChanges: view.processChanges,
         scores: view.scores,
         slotTallies: view.slotTallies,
@@ -175,6 +176,8 @@ export function registerResources(ctx: McpContext): void {
           cost: processChangeCost(change),
           ...(change.text !== undefined ? { text: change.text } : {}),
           ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+          ...(change.rule !== undefined ? { rule: change.rule } : {}),
+          ...(change.scope !== undefined ? { scope: change.scope } : {}),
           ...processStatusOf(state, change),
         })),
       });

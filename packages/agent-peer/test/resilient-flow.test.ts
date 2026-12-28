@@ -25,6 +25,7 @@ import {
 
 import type { PresenceView } from '../src/failover.js';
 import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 // ---------------------------------------------------------------------------- the wire
 
@@ -178,6 +179,7 @@ async function bench(options: BenchOptions = {}): Promise<Bench> {
   // commands (`start`, `startTimer`) run exactly as the facilitator console's do.
   host.admitPeer(hostPeer, hostPeer, ['facilitate', 'host:settings', 'host:admit']);
   host.command(build.startString(plan()));
+  agreeFrame(host);
   host.command({ type: 'startTimer' });
   // Each peer's seat hash is recorded at admission, so its later rejoin can prove the seat.
   for (const peer of peers) {
@@ -1232,6 +1234,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     });
     source.admitPeer('p4', 'Dana', undefined, { seat: seatHash(SEAT) });
     source.command(build.startString(plan()));
+    agreeFrame(source);
     source.command({ type: 'postNote', artifactId: 'notes', text: 'Saved card' });
     const savedState: SessionState = source.state;
     const savedLog = [...source.log];
@@ -1297,6 +1300,7 @@ describe('a returning owner (ADR 0033: nobody left to run the room)', () => {
     });
     source.admitPeer('p3', 'Claude', undefined, { agent: true });
     source.command(build.startString(plan()));
+    agreeFrame(source);
     const savedState: SessionState = source.state;
     const savedLog = [...source.log];
     source.close();
@@ -1478,6 +1482,7 @@ function gateRoom(plan: LsStringPlan): {
     seat: seatHash(participant.seatSecret),
   });
   host.command(build.startString(plan));
+  agreeFrame(host);
   settle(bus);
   return {
     bus,

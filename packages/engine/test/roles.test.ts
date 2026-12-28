@@ -14,7 +14,7 @@ import {
   type Spotlight,
   type StepPlan,
 } from '../src/index.js';
-import { startOf } from './fixtures.js';
+import { agreeFrame, startOf } from './fixtures.js';
 
 const TROIKA = 'troika-consulting';
 
@@ -158,6 +158,7 @@ function consultRoom(): SessionHost {
     if (!admitted.accepted) throw new Error(`admit ${peer}: ${admitted.reason}`);
   }
   const started = host.run('p0', startOf(TROIKA));
+  agreeFrame(host);
   if (!started.accepted) throw new Error(started.reason);
   // Reflect → round 1 present → questions → consult.
   for (let step = 0; step < 3; step += 1) {

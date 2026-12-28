@@ -19,7 +19,7 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, planOf } from './fixtures.js';
+import { agreeFrame, oneStep, planOf } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -68,6 +68,7 @@ function startPlan(host: SessionHost, plan: StructurePlan): void {
       structures: [plan],
     },
   });
+  agreeFrame(host);
   expect(started.accepted).toBe(true);
 }
 

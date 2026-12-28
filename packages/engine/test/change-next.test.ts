@@ -14,7 +14,7 @@ import {
   type LsStringPlan,
   type StructurePlan,
 } from '../src/index.js';
-import {
+import { agreeFrame,
   FIFTEEN_PERCENT_SOLUTIONS,
   IMPROMPTU_NETWORKING,
   lookup,
@@ -67,6 +67,7 @@ function onSummary(): SessionHost {
   host.knock({ peer: 'ada', name: 'Ada' });
   must(host, 'host', { type: 'admit', peer: 'ada' });
   must(host, 'host', { type: 'start', string: STRING });
+  agreeFrame(host);
   must(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'ada solo idea' });
   must(host, 'host', { type: 'finishStructure' });
   return host;

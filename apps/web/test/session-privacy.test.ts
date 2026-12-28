@@ -18,6 +18,7 @@ import {
   exportSessionMarkdown,
   type SessionFile,
 } from '#lib/session-export';
+import { agreeFrame } from './frame.js';
 
 function privacyString(): LsStringPlan {
   const plan = summarizeStructure(
@@ -116,6 +117,7 @@ function room(): { host: FlowSession; participant: FlowSession } {
 function ran(): { host: FlowSession; participant: FlowSession; state: SessionState } {
   const sessions = room();
   sessions.host.command(build.startString(privacyString()));
+  agreeFrame(sessions.host);
   sessions.participant.saveNote('journal', 'BO UNCIRCLED');
   sessions.participant.saveNote('takeaway', 'BO SECRET TAKEAWAY');
   sessions.host.command(build.advance());

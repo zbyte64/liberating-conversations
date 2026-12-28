@@ -17,7 +17,7 @@ import {
   type SessionMember,
 } from '../src/index.js';
 import { groupOf } from '../src/state/index.js';
-import { GROUP_STATUS_FIXTURE, ONE_TWO_FOUR_ALL, STATUS_FIXTURE, startOf } from './fixtures.js';
+import { agreeFrame, GROUP_STATUS_FIXTURE, ONE_TWO_FOUR_ALL, STATUS_FIXTURE, startOf } from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [
   ['ada', 'Ada'],
@@ -93,6 +93,7 @@ describe('a card carries a status its step declares', () => {
   it('circling sets the status, its setter and reason; re-marking replaces; clearing removes all three', () => {
     const host = newHost();
     host.run('host', startOf(STATUS_FIXTURE));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'circles', text: 'a thought' });
     const id = cardIn(host, 'solo', 'a thought').noteId as string;
 
@@ -119,6 +120,7 @@ describe('a card carries a status its step declares', () => {
   it('refuses a status the step does not declare', () => {
     const host = newHost();
     host.run('host', startOf(STATUS_FIXTURE));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'circles', text: 'a thought' });
     const id = cardIn(host, 'solo', 'a thought').noteId as string;
     expect(mark(host, 'ada', 'circles', id, 'struck')).toMatchObject({
@@ -130,6 +132,7 @@ describe('a card carries a status its step declares', () => {
   it('needs a status for a reason, and a reason is 1 to 140 characters once trimmed', () => {
     const host = newHost();
     host.run('host', startOf(STATUS_FIXTURE));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'circles', text: 'a thought' });
     const id = cardIn(host, 'solo', 'a thought').noteId as string;
 
@@ -153,6 +156,7 @@ describe('a card carries a status its step declares', () => {
   it('an author-marked card is marked by its author alone', () => {
     const host = newHost();
     host.run('host', startOf(STATUS_FIXTURE));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'circles', text: 'a thought' });
     const id = cardIn(host, 'solo', 'a thought').noteId as string;
 
@@ -166,6 +170,7 @@ describe('a card carries a status its step declares', () => {
   it('a step that declares no statuses marks nothing', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'plain' });
     const id = cardIn(host, 'solo', 'plain').noteId as string;
     expect(mark(host, 'ada', 'notes', id, 'circled')).toMatchObject({
@@ -177,6 +182,7 @@ describe('a card carries a status its step declares', () => {
   it('refuses a card that is not on the step', () => {
     const host = newHost();
     host.run('host', startOf(STATUS_FIXTURE));
+    agreeFrame(host);
     expect(mark(host, 'ada', 'circles', 'ghost', 'circled')).toMatchObject({
       accepted: false,
       reason: 'unknown-note',
@@ -189,6 +195,7 @@ describe('a group-marked card can be marked by its pair, not by an outsider', ()
     // Pairs need an even head count: the host plus three guests make two pairs of two.
     const host = newHost(PEOPLE.slice(0, 3));
     host.run('host', startOf(GROUP_STATUS_FIXTURE));
+    agreeFrame(host);
     host.run('host', { type: 'advanceStep' });
     host.run('ada', { type: 'postNote', artifactId: 'agreed', text: 'shared idea' });
     const id = cardIn(host, 'pairs', 'shared idea').noteId as string;
@@ -224,6 +231,7 @@ describe('a drop filter carries every card its status does not list', () => {
       ['gus', 'Gus'],
     ]);
     host.run('host', startOf(MIN_SPECS_ID));
+    agreeFrame(host);
     host.run('host', { type: 'advanceStep' }); // max-specs
     host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'kept one' });
     host.run('ada', { type: 'postNote', artifactId: 'specs', text: 'struck one' });
@@ -253,6 +261,7 @@ describe('a carry-over filtered by status moves only the marked cards', () => {
   it('the share step receives only the circled cards, keeping their status', () => {
     const host = newHost();
     host.run('host', startOf(SPIRAL_JOURNAL_ID));
+    agreeFrame(host);
     host.run('host', { type: 'advanceStep' }); // protect
     host.run('ada', { type: 'postNote', artifactId: 'journal', text: 'keep me' });
     host.run('ada', { type: 'postNote', artifactId: 'journal', text: 'drop me' });

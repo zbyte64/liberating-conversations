@@ -11,6 +11,7 @@ import {
   DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   HOST_CAPABILITIES,
+  lazyConsentOfferOf,
   lazyConsentRuleOf,
   linesOf,
   parseChoiceValue,
@@ -28,7 +29,7 @@ import {
   structureDefinitionSchema,
   summarizeStructure,
 } from '@libcon/structures';
-import { lookup } from './fixtures.js';
+import { agreeFrame, lookup } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 
@@ -149,6 +150,7 @@ describe('proposal versions and the trail (ADR 0049)', () => {
   it('creates a new version on amendment, stops counting old verdicts and keeps the old tally', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     expect(host.state.current?.stepIndex).toBe(0);
     const proposal = postProposal(host, 'bob', 'We propose that we meet Fridays', {
       driver: 'We keep missing each other',
@@ -279,6 +281,7 @@ describe('proposal versions and the trail (ADR 0049)', () => {
   it('requires the proposer to confirm and the objector to clear (two-sided), not either alone', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we publish monthly');
     nextStep(host, 3);
     accept(host, 'carol', {
@@ -353,6 +356,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
   it('carries only unresolved proposals to re-consent, loops back to resolve on a new objection, and records agreed decisions', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const contested = postProposal(host, 'bob', 'We propose that we rotate the chair');
     const settled = postProposal(host, 'carol', 'We propose that we start on time');
     nextStep(host, 3); // consent step
@@ -496,6 +500,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
       commitments: [],
     };
     accept(host, 'alice', { type: 'start', string: consentString(), ledger });
+    agreeFrame(host);
     const oldRule = host.state.artifacts.find((card) => card.rule === 'lazy-consent');
     if (oldRule?.noteId === undefined) throw new Error('seeded rule card missing');
     const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
@@ -564,6 +569,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
   it('loops back to clarifying questions when someone chooses not yet', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we meet less often');
     nextStep(host, 3); // consent
     accept(host, 'carol', {
@@ -664,6 +670,7 @@ describe('async consent gate rule and lazy consent (rec 5)', () => {
       type: 'start',
       string: consentString({ plan: consentPlan(), tempo: asyncTempo }),
     });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we meet on Fridays');
     advance(host); // clarify
     advance(host); // reactions
@@ -718,6 +725,15 @@ describe('async consent gate rule and lazy consent (rec 5)', () => {
       string: consentString({ plan: consentPlan(), tempo: asyncTempo }),
       ledger,
     });
+    // A carried ledger rule is an offer only until this session's frame includes its clause.
+    expect(lazyConsentOfferOf(host.state)?.text).toContain('lazy consent');
+    expect(lazyConsentRuleOf(host.state)).toBeUndefined();
+    accept(host, 'alice', {
+      type: 'setFrameRule',
+      rule: 'lazy-consent',
+      text: 'We adopt lazy consent for async consent steps at their deadline.',
+    });
+    agreeFrame(host);
     expect(lazyConsentRuleOf(host.state)?.text).toContain('lazy consent');
     const proposal = postProposal(host, 'bob', 'We propose that we meet on Fridays');
     advance(host); // clarify
@@ -769,6 +785,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('keeps earlier verdicts and their trail when the loop re-enters a consent step', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const first = postProposal(host, 'bob', 'We propose that we meet Fridays');
     const second = postProposal(host, 'bob', 'We propose that we rotate the chair');
     nextStep(host, 3); // consent
@@ -819,6 +836,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('stops at loop.max and reaches decisions with unresolved proposals unrecorded', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
     nextStep(host, 3); // consent
     accept(host, 'carol', {
@@ -857,6 +875,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('records agreed decisions when finishStructure ends the structure early', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const agreed = postProposal(host, 'bob', 'We propose that we start on time');
     const objected = postProposal(host, 'bob', 'We propose that we rotate the chair');
     nextStep(host, 3); // consent
@@ -912,6 +931,7 @@ describe('consent review regressions (ADR 0049)', () => {
       ),
     } as StructurePlan;
     accept(host, 'alice', { type: 'start', string: consentString({ plan: recordingConsent }) });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we start on time');
     const offStep = host.run('alice', { type: 'recordDecisions', proposals: 'proposals' });
     expect(offStep.accepted).toBe(false);
@@ -938,6 +958,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('does not require confirmation after a pre-reveal change or an edit with no objection', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we meet Fridays');
     nextStep(host, 3); // consent
     accept(host, 'carol', {
@@ -970,6 +991,7 @@ describe('consent review regressions (ADR 0049)', () => {
 
     const edited = hostFor();
     accept(edited.host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(edited.host);
     const editedProposal = postProposal(edited.host, 'bob', 'We propose that we meet on Fridays');
     advance(edited.host); // clarify
     accept(edited.host, 'bob', {
@@ -1002,6 +1024,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('keeps an objection active when the objector loses contribute', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
     nextStep(host, 3); // consent
     accept(host, 'alice', {
@@ -1039,6 +1062,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('edits a proposal rule tag through editNote and versions the change', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
       rule: 'lazy-consent',
     });
@@ -1067,6 +1091,7 @@ describe('consent review regressions (ADR 0049)', () => {
   it('versions a proposal when its retires list changes', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
     const proposal = postProposal(host, 'bob', 'We propose that we meet weekly', {
       retires: [{ noteId: 'n999' }],
     });

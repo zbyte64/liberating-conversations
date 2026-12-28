@@ -12,7 +12,7 @@ import {
   type ManualClock,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, type StepInputLike } from './fixtures.js';
+import { agreeFrame, oneStep, type StepInputLike } from './fixtures.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -79,6 +79,7 @@ function seeded(): { host: SessionHost; clock: ManualClock } {
     structures: [structure],
   };
   accept(host, 'alice', { type: 'start', string });
+  agreeFrame(host);
   return { host, clock };
 }
 

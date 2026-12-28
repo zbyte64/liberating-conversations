@@ -19,7 +19,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { lookup, oneStep, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { agreeFrame, lookup, oneStep, ONE_TWO_FOUR_ALL } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 
@@ -98,6 +98,7 @@ function hostFor(plan: StructurePlan = openPlan(), entries = 1) {
     clock,
     start() {
       const result = host.run('alice', { type: 'start', string: stringOf(plan, entries) });
+      agreeFrame(host);
       if (!result.accepted) throw new Error(`${result.reason}: ${result.detail}`);
     },
   };
@@ -386,6 +387,7 @@ describe('answerPrompt: answer, change and withdraw', () => {
     host.addMember(member('alice', 'Alice', 0, { capabilities: [...HOST_SCOPES] }));
     host.addMember(member('bo', 'Bo', 1));
     const started = host.run('alice', { type: 'start', string: stringOf(plan) });
+    agreeFrame(host);
     if (!started.accepted) throw new Error(started.detail);
     accept(host, 'alice', { type: 'answerPrompt', target: 'step', answer: 'agree' });
     accept(host, 'bo', { type: 'answerPrompt', target: 'step', answer: 'disagree' });

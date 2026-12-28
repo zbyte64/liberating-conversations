@@ -23,7 +23,7 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '../src/index.js';
-import { oneStep, startOf } from './fixtures.js';
+import { agreeFrame, oneStep, startOf } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 const GUEST_SECRET = 'ef'.repeat(32);
@@ -73,6 +73,7 @@ function room(
     });
   }
   const started = host.run('p0', { type: 'start', structureId: plan.id, string: stringFor(plan) });
+  agreeFrame(host);
   if (!started.accepted) throw new Error(`start: ${started.reason}`);
   return host;
 }
@@ -497,6 +498,7 @@ describe('Selection Process end to end (ADR 0050)', () => {
       if (!admitted.accepted) throw new Error(`${peer}: ${admitted.reason}`);
     }
     const started = host.run('p0', startOf('selection-process'));
+    agreeFrame(host);
     if (!started.accepted) throw new Error(started.reason);
     const advance = () => {
       const result = host.run('p0', { type: 'advanceStep' });

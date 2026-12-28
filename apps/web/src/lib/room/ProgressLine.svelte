@@ -79,6 +79,7 @@
   );
   /** The summary screen sits between structures: the ended structure is complete, no timer. */
   const summaryUp = $derived(view.summary !== null);
+  const frameOpen = $derived(view.frame?.status === 'open');
   /** The structure named beside the bars; a summary carries it because no step is current. */
   const structureTitleText = $derived(
     summaryUp ? (view.summary?.structureTitle ?? '') : view.structureTitle,
@@ -161,6 +162,16 @@
 </script>
 
 <div class="flex flex-col gap-2">
+  {#if frameOpen}
+    <div class="flex items-center gap-4">
+      <p class="min-w-0 flex-1 text-sm font-semibold" data-testid="frame-progress">
+        The frame · the room agrees the plan and how we decide
+      </p>
+      <div class="flex shrink-0 items-center gap-2">
+        {#if identity}{@render identity()}{/if}
+      </div>
+    </div>
+  {:else}
   <div class="flex items-center gap-4">
     <p
       class="font-display hidden max-w-[16rem] shrink-0 items-center gap-2 leading-tight text-xl sm:flex md:max-w-[22rem] md:text-2xl"
@@ -290,6 +301,7 @@
     <p class="truncate text-sm leading-snug font-semibold sm:hidden" aria-hidden="true">
       {view.structureTitle} · {view.stepTitle}
     </p>
+  {/if}
   {/if}
 </div>
 

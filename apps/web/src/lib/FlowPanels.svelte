@@ -7,6 +7,7 @@
   import SummaryScreen from '#lib/SummaryScreen.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { categoryOf } from '#lib/categories';
+  import FramePanel from '#lib/room/FramePanel.svelte';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
   import { refusalSentence } from '#lib/room/refusal';
@@ -409,7 +410,15 @@
   </section>
 {/if}
 
-{#if view.started}
+{#if view.frame?.status === 'open'}
+  <section
+    class="flex min-h-0 flex-col gap-3 p-3 md:p-5"
+    aria-label="The frame"
+    data-testid="flow-frame"
+  >
+    <FramePanel {view} />
+  </section>
+{:else if view.started}
   <section
     class="flex h-full min-h-0 flex-col gap-3 p-3 md:p-5"
     aria-label="This step"

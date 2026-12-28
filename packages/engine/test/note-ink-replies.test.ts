@@ -17,7 +17,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { HELD_FIXTURE, ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
+import { agreeFrame, HELD_FIXTURE, ONE_TWO_FOUR_ALL, oneStep, startOf } from './fixtures.js';
 
 function newHost(): SessionHost {
   const host = new SessionHost({
@@ -79,6 +79,7 @@ describe('note ink', () => {
   it('stores an author-chosen ink and refuses values outside the palette', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     const posted = host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'mint', ink: 0 });
     expect(posted.accepted).toBe(true);
     expect(cardsOf(host, 'ada')[0]?.ink).toBe(0);
@@ -98,6 +99,7 @@ describe('note ink', () => {
   it('refuses ink and replyTo on an artifact that is not notes', () => {
     const host = newHost();
     host.run('host', startOf(HELD_FIXTURE));
+    agreeFrame(host);
     const ink = host.run('ada', {
       type: 'postNote',
       artifactId: 'ideas',
@@ -119,6 +121,7 @@ describe('note ink', () => {
   it('colorNote lets a facilitator recolour any card; a plain participant is refused', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'mine', ink: 1 });
     const card = cardsOf(host, 'ada')[0] as Artifact;
     const noteId = card.noteId as string;
@@ -196,6 +199,7 @@ describe('note ink', () => {
   it('editNote and moveNote keep the chosen ink and reply target', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'root', ink: 3 });
     const root = cardsOf(host, 'ada')[0] as Artifact;
     host.run('bo', {
@@ -233,6 +237,7 @@ describe('note replies', () => {
   it('stores replyTo, flattens a reply to a reply onto the root, and validates the target', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'root' });
     const root = cardsOf(host, 'ada')[0] as Artifact;
     const rootId = root.noteId as string;
@@ -280,6 +285,7 @@ describe('note replies', () => {
       ],
     });
     host.run('host', startPlan(twoNotes));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'a', text: 'on a' });
     const onA = cardsOf(host, 'ada')[0] as Artifact;
     const other = host.run('bo', {
@@ -309,6 +315,7 @@ describe('note replies', () => {
 
     const heldHost = newHost();
     heldHost.run('host', startOf(HELD_FIXTURE));
+    agreeFrame(heldHost);
     heldHost.run('ada', { type: 'postNote', artifactId: 'line', text: 'held idea' });
     const heldCard = cardsOf(heldHost, 'ada')[0] as Artifact;
     const hidden = heldHost.run('bo', {
@@ -340,6 +347,7 @@ describe('note replies', () => {
   it('deleting a parent leaves replies intact, and undoing the delete restores the stack', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'parent' });
     const parent = cardsOf(host, 'ada')[0] as Artifact;
     host.run('bo', {
@@ -370,6 +378,7 @@ describe('ink and replies carry over', () => {
   it('keeps ink and a reply target through a carry when the parent travels too', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'root', ink: 4 });
     const root = cardsOf(host, 'ada')[0] as Artifact;
     host.run('bo', {
@@ -430,6 +439,7 @@ describe('ink and replies carry over', () => {
       ],
     });
     host.run('host', startPlan(plan));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'journal', text: 'parent', ink: 1 });
     const parent = cardsOf(host, 'ada')[0] as Artifact;
     host.run('bo', {
@@ -459,6 +469,7 @@ describe('readable note lines', () => {
   it('indents a reply under its parent, and lists an orphan reply as a root', () => {
     const host = newHost();
     host.run('host', startOf(ONE_TWO_FOUR_ALL));
+    agreeFrame(host);
     host.run('ada', { type: 'postNote', artifactId: 'notes', text: 'parent' });
     const parent = cardsOf(host, 'ada')[0] as Artifact;
     host.run('bo', {

@@ -39,10 +39,32 @@ import {
   sessionSummaryText,
   type SessionFile,
 } from '../src/lib/session-export/index.js';
+import { agreeFrame } from './frame.js';
 
 const MARKDOWN_GOLDEN = new URL('./fixtures/session-export.md', import.meta.url);
 const JSON_GOLDEN = new URL('./fixtures/session-export.json', import.meta.url);
 const UPDATE = process.env['UPDATE_GOLDEN'] !== undefined;
+
+/** Every eligible human agrees to the open frame through `act`, keeping the event log whole. */
+function agreeAll(
+  host: SessionHost,
+  act: (from: string, command: Command) => void,
+): void {
+  for (let guard = 0; guard < 100; guard += 1) {
+    const state = host.state;
+    if (state.frame?.status !== 'open') return;
+    const next = state.roster.find(
+      (member) =>
+        !member.agent &&
+        !(member.kind === 'guest' && member.guest !== undefined) &&
+        !state.banned.includes(member.peer) &&
+        member.capabilities.includes('contribute') &&
+        state.frame?.answers.find((answer) => answer.peer === member.peer)?.option !== 'agree',
+    );
+    if (next === undefined) return;
+    act(next.peer, { type: 'answerFrame', option: 'agree' });
+  }
+}
 
 const EXPORTED_AT = 1_700_000_900_000;
 const ROOM = 'room_golden_0001';
@@ -129,6 +151,7 @@ function script(): Scripted {
   admit('p7', 'Gus');
 
   act('p0', { type: 'start', string: goldenString() });
+  agreeAll(host, act);
   // Solo: one note each.
   act('p0', { type: 'postNote', artifactId: 'notes', text: 'note-Hosty' });
   act('p1', { type: 'postNote', artifactId: 'notes', text: 'note-Ada' });
@@ -347,6 +370,7 @@ describe('session export: two structures that share a step id', () => {
         invitation: 'What should we export?',
       },
     });
+    agreeAll(host, act);
     act('p0', { type: 'postNote', artifactId: 'notes', text: 'impromptu-Hosty' });
     act('p1', { type: 'postNote', artifactId: 'notes', text: 'impromptu-Ada' });
     walkToLastStep();
@@ -465,6 +489,7 @@ describe('session export: validation and votes', () => {
     const admitted = host.run('p0', { type: 'admit', peer: 'p1' });
     if (!admitted.accepted) throw new Error(admitted.reason);
     const start = host.run('p0', { type: 'start', string });
+    agreeFrame(host);
     if (!start.accepted) throw new Error(start.reason);
     const run = (from: string, command: Command): void => {
       const result = host.run(from, command);
@@ -845,6 +870,7 @@ describe('session export: the assembled statement', () => {
     host.knock({ peer: 'p2', name: 'Bo' });
     act('p0', { type: 'admit', peer: 'p2' });
     act('p0', { type: 'start', string: planForStructure('statement-builder') });
+    agreeAll(host, act);
 
     const piece = (from: string, text: string, slot: string): string => {
       act(from, { type: 'postNote', artifactId: 'pieces', text, slot });
@@ -1218,6 +1244,7 @@ describe('session export: a later run does not carry an earlier run’s private 
       }),
     );
     act('p0', { type: 'start', string });
+    agreeAll(host, act);
     act('p1', { type: 'postNote', artifactId: 'notes', text: 'RUN ONE LEFT BEHIND' });
     act('p0', { type: 'finishStructure' });
     act('p0', { type: 'startNextRun' });

@@ -17,6 +17,7 @@ import type {
   ContractPlaceInput,
   ContractTextInput,
 } from '../src/contract.js';
+import { agreeFrame } from './frame.js';
 
 function hostSession(ownName = 'Steward'): FlowSession {
   return new FlowSession({
@@ -69,6 +70,7 @@ describe('stepContractOf on consent-round', () => {
   it('states the propose step as one prefixed text input', () => {
     const host = hostSession();
     host.command(build.startString(planForStructure('consent-round')));
+    agreeFrame(host);
     expect(host.view().stepId).toBe('propose');
     const contract = stepContractOf(host.state, host.view());
     expect(contract).toMatchObject({
@@ -105,6 +107,7 @@ describe('stepContractOf on consent-round', () => {
     host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
     host.admitPeer('bo', 'Bo', ['observe', 'contribute']);
     host.command(build.startString(planForStructure('consent-round')));
+    agreeFrame(host);
     host.command({
       type: 'postNote',
       artifactId: 'proposals',
@@ -153,6 +156,7 @@ describe('stepContractOf on consent-round', () => {
   it('states the resolve step with the verdict unsealed, amendments and the strategy choice', () => {
     const host = hostSession();
     host.command(build.startString(planForStructure('consent-round')));
+    agreeFrame(host);
     host.command({
       type: 'postNote',
       artifactId: 'proposals',
@@ -226,6 +230,7 @@ describe('stepContractOf on an agents-excluded step', () => {
         ]),
       ),
     );
+    agreeFrame(host);
     host.command({ type: 'postNote', artifactId: 'ideas', text: 'kept away from agents' });
     const contract = stepContractOf(host.state, host.view());
     expect(contract.visibility).toBe('agents-excluded');
@@ -254,6 +259,7 @@ describe('stepContractOf on an agents-excluded step', () => {
         ]),
       ),
     );
+    agreeFrame(host);
     const contract = stepContractOf(host.state, host.view());
     expect(contract.inputs).toEqual([]);
     expect(contract.unsupported).toContain('drawing');
@@ -297,6 +303,7 @@ describe('proxy authorship through the flow layer', () => {
         ]),
       ),
     );
+    agreeFrame(host);
     bridge.command({ type: 'postNote', artifactId: 'notes', text: 'without relay' });
     expect(bridge.view().refusal).toBe('missing-capability');
 

@@ -9,6 +9,7 @@ import { RESILIENCE_TIMING, type SessionState } from '@libcon/engine';
 
 import type { PresenceView } from '../src/failover.js';
 import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 class Bus {
   readonly queue: Array<{ from: string; to: string; body: Record<string, unknown> }> = [];
@@ -104,6 +105,7 @@ describe('anonymous survey resilience (ADR 0042, amended)', () => {
     try {
       host.admitPeer('p1', 'p1', ['facilitate', 'host:settings', 'host:admit']);
       host.command(build.startString(planForStructure('team-pulse')));
+      agreeFrame(host);
       host.admitPeer('p2', 'p2', ['contribute']);
       host.admitPeer('p3', 'p3', ['contribute']);
       await settleAsync(bus);

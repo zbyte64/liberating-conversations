@@ -39,7 +39,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { STRUCTURES, ONE_TWO_FOUR_ALL } from './fixtures.js';
+import { agreeFrame, STRUCTURES, ONE_TWO_FOUR_ALL } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -112,6 +112,7 @@ function started(size: number, string: LsStringPlan = FULL_STRING): Room {
   const start = host.run('person-0', { type: 'start', string });
   if (!start.accepted) throw new Error(`start: ${start.reason}`);
   log.push(...start.events);
+  agreeFrame(host, log);
   return { host, log, peers };
 }
 

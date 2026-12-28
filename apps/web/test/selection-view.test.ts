@@ -12,6 +12,7 @@ import { structureDefinitionSchema, summarizeStructure } from '@libcon/structure
 
 import { FlowSession, type ArtifactView } from '@libcon/agent-peer';
 import { pinnedRoleOf } from '#lib/surfaces/pinned';
+import { agreeFrame } from './frame.js';
 
 function planOf(
   purpose: 'consent' | 'answer',
@@ -184,6 +185,7 @@ function nominated(
   };
   const host = session('host');
   host.command(build.startString(planOf(purpose, visibility)));
+  agreeFrame(host);
   host.saveNote('role', 'Chair for three months');
   session('p1').command(build.setCell('nominations', 'p1', 'nominee', 'p2'));
   session('p2').command(build.setCell('nominations', 'p2', 'nominee', 'p2'));

@@ -73,10 +73,22 @@ export function processChangeTallyOf(
   state: SessionState,
   change: ProcessChange,
 ): ProcessChangeTally {
+  return tallyAnswers(state, change.answers);
+}
+
+/**
+ * Tally agree / not-yet / object answers over the room's current eligible humans: every
+ * eligible human must agree; an eligible-or-removed objector keeps blocking; silence never
+ * agrees (ADR 0054, reused by the frame in ADR 0058).
+ */
+export function tallyAnswers(
+  state: SessionState,
+  answers: readonly { readonly peer: string; readonly option: ProcessChangeOption }[],
+): ProcessChangeTally {
   const eligible = consentEligiblePeers(state);
   const eligibleSet = new Set(eligible);
   const latest = new Map<string, ProcessChangeOption>();
-  for (const answer of change.answers) latest.set(answer.peer, answer.option);
+  for (const answer of answers) latest.set(answer.peer, answer.option);
   const agree: string[] = [];
   const notYet: string[] = [];
   const objects: string[] = [];
@@ -140,6 +152,12 @@ export function processChangeLabel(state: SessionState, change: ProcessChange): 
       const text = change.text?.trim() ?? '';
       return text === '' ? 'Other process change' : text;
     }
+    case 'frame-rule': {
+      const text = change.text?.trim() ?? '';
+      if (change.rule === null || text === '') return 'Drop the lazy-consent clause';
+      const scope = change.scope?.trim() ?? '';
+      return `Add a lazy-consent clause: “${text}”${scope === '' ? '' : ` (${scope})`}`;
+    }
   }
 }
 
@@ -158,6 +176,11 @@ export function processChangeCost(change: ProcessChange): string {
       return 'Replaces only the structure after this summary; the entries already run stay as they were.';
     case 'other':
       return 'Applies no automatic change: the agreement is recorded in the trail for the room to act on.';
+    case 'frame-rule':
+      if (change.rule === null || (change.text?.trim() ?? '') === '') {
+        return 'Removing a silence-counts rule protects people and applies at once, without consent.';
+      }
+      return 'Silence at a deadline will count as consent for anyone who has not answered; every eligible person must agree.';
   }
 }
 
@@ -233,7 +256,9 @@ export function processChangeLines(state: SessionState): string[] {
     if (status === 'open' && change.blocked !== undefined) {
       parts.push(`Blocked: ${change.blocked.detail}`);
     }
-    if (status === 'applied') {
+    if (status === 'applied' && change.appliedBy === 'protects-members') {
+      parts.push('Applied at once (narrowing protects members)');
+    } else if (status === 'applied') {
       parts.push(
         `Applied by the room's agreement${change.agreedBy !== undefined ? ` (${names(change.agreedBy)})` : ''}`,
       );

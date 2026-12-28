@@ -22,6 +22,7 @@ import {
   topicMetaLine,
   topicOutcomeLabel,
 } from '../src/lib/surfaces/topics.js';
+import { agreeFrame } from './frame.js';
 
 function must(host: SessionHost, from: string, command: Command): void {
   const result = host.run(from, command);
@@ -85,6 +86,7 @@ describe('agenda expansion in session exports (ADR 0053)', () => {
       }),
     );
     must(host, 'host', { type: 'start', string });
+    agreeFrame(host);
     must(host, 'ada', { type: 'postNote', artifactId: 'topics', text: 'Hiring plan' });
     must(host, 'ada', { type: 'postNote', artifactId: 'topics', text: 'Weekly planning' });
     const cards = host.state.artifacts.filter(

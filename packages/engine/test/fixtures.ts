@@ -16,7 +16,57 @@ import {
   type StructureDefinition,
   type StructureInput,
 } from '@libcon/structures';
-import type { LsStringPlan, StepPlan, StructurePlan } from '../src/index.js';
+import type {
+  Command,
+  LsStringPlan,
+  SequencedEvent,
+  SessionState,
+  StepPlan,
+  StructurePlan,
+} from '../src/index.js';
+
+/** Anything that holds a session state and can run a command (SessionHost, FlowHost, a runner). */
+export interface FrameTestHost {
+  readonly state: SessionState;
+  run(
+    from: string,
+    command: Command,
+  ): {
+    readonly accepted: boolean;
+    readonly reason?: string;
+    readonly detail?: string;
+    readonly events?: readonly SequencedEvent[];
+  };
+}
+
+/**
+ * Have every eligible human in the room agree to the open frame, so entry 0 starts. Tests
+ * that are not about the frame step call this right after `start`; tests about the frame
+ * answer it themselves.
+ */
+export function agreeFrame(host: FrameTestHost, log?: SequencedEvent[]): void {
+  for (let guard = 0; guard < 200; guard += 1) {
+    const state = host.state;
+    if (state.frame?.status !== 'open') return;
+    const eligible = state.roster.filter(
+      (member) =>
+        !member.agent &&
+        !(member.kind === 'guest' && member.guest !== undefined) &&
+        !state.banned.includes(member.peer) &&
+        member.capabilities.includes('contribute'),
+    );
+    const next = eligible.find((member) => {
+      const answer = state.frame?.answers.find((candidate) => candidate.peer === member.peer);
+      return answer?.option !== 'agree';
+    });
+    if (next === undefined) return;
+    const result = host.run(next.peer, { type: 'answerFrame', option: 'agree' });
+    if (!result.accepted) {
+      throw new Error(`answerFrame ${next.peer}: ${result.reason} ${result.detail}`);
+    }
+    if (result.events !== undefined) log?.push(...result.events);
+  }
+}
 
 /** A definition, as the engine reads it. */
 export function planOf(structure: StructureDefinition): StructurePlan {

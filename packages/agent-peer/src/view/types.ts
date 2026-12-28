@@ -5,6 +5,7 @@
 import type {
   CadenceStatus,
   DerivationMethod,
+  FrameOption,
   GateCloseReason,
   LsStringPlan,
   ProcessChangeKind,
@@ -472,6 +473,43 @@ export interface ProcessChangeView {
   readonly canWithdraw: boolean;
 }
 
+/** The session frame step (ADR 0058), as the room sees it. */
+export interface FrameView {
+  readonly status: 'open' | 'agreed';
+  readonly version: number;
+  readonly tempo: 'sync' | 'async';
+  readonly decisionRule: 'each-eligible-human';
+  /** The clause this frame proposes to include, if any. */
+  readonly lazyConsent: { readonly text: string; readonly scope?: string } | null;
+  /** A rule a decision or ledger brought from an earlier run: shown as an offer, not active. */
+  readonly offer: { readonly text: string; readonly by?: string } | null;
+  /** The viewer's own answer, or null. */
+  readonly mine: FrameOption | null;
+  readonly canAnswer: boolean;
+  /** Answers so far by option, as names (never hidden ballots). */
+  readonly answers: {
+    readonly agree: readonly string[];
+    readonly notYet: readonly string[];
+    readonly objects: readonly string[];
+    readonly noAnswer: readonly string[];
+  };
+  readonly tally: {
+    readonly eligible: number;
+    readonly agree: number;
+    readonly notYet: number;
+    readonly objects: number;
+    readonly noAnswer: number;
+  };
+  /** The previous run's agreed frame on a cadence run, for the diff. */
+  readonly previous: {
+    readonly string: LsStringPlan;
+    readonly lazyConsent: { readonly text: string; readonly scope?: string } | null;
+  } | null;
+  /** True when nothing differs from the previous run's frame ("Same as last time"). */
+  readonly sameAsLastTime: boolean;
+  readonly agreedBy: readonly string[];
+}
+
 /** What the page binds to. */
 export interface FlowView {
   /** True once the state host has started the structure. */
@@ -708,6 +746,8 @@ export interface FlowView {
   }[];
   /** Open process changes for the running step or summary, newest first (ADR 0054). */
   readonly processChanges: readonly ProcessChangeView[];
+  /** The session frame step (ADR 0058), or null before the session starts. */
+  readonly frame: FrameView | null;
   /** The current step's clusters, with member values resolved for display. */
   readonly clusters: readonly {
     readonly artifactId: string;

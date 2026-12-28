@@ -19,6 +19,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
+import { agreeFrame } from './fixtures.js';
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 
 /** A small plan the engine can run without the structure library. */
@@ -124,6 +125,7 @@ function newHost(options: { readonly structure?: StructurePlan; readonly cadence
     type: 'start',
     string: stringOf(options.structure ?? plan, options.cadence),
   });
+  agreeFrame(host);
   return { host, clock };
 }
 
@@ -360,6 +362,7 @@ describe('refusals', () => {
     });
     expect(refused(host, 'foo', { type: 'startTurnRound' })).toBe('no-session');
     accept(host, 'foo', { type: 'start', string: stringOf() });
+    agreeFrame(host);
     // Foo is the only human; an agent and an invited person do not count.
     const { host: h2 } = newHost();
     expect(refused(h2, 'bo', { type: 'startTurnRound' })).toBe('missing-capability');
@@ -398,6 +401,7 @@ describe('refusals', () => {
     );
     host.addMember(member('inv', 'Invited', 2, { invited: true }));
     accept(host, 'bot', { type: 'start', string: stringOf() });
+    agreeFrame(host);
     expect(refused(host, 'bot', { type: 'startTurnRound' })).toBe('no-speakers');
   });
 });
@@ -435,6 +439,7 @@ describe('round lifecycle and per-speaker time', () => {
     accept(host, 'alice', { type: 'finishStructure' });
     expect(host.state.stopped).toBe(true);
     accept(host, 'alice', { type: 'startNextRun' });
+    agreeFrame(host);
     expect(host.state.run).toBe(2);
     expect(host.state.turn).toBeNull();
     expect(host.state.turnRounds).toEqual([]);

@@ -5,6 +5,7 @@ import type { FlowTransport, LsStringPlan } from '@libcon/engine';
 import { ONE_TWO_FOUR_ALL_ID, parseLsString, type StructureInput } from '@libcon/structures';
 
 import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
+import { agreeFrame } from './frame.js';
 
 /** A mutable deep copy of a plan, for a test that tampers with it on purpose. */
 type Draft<T> = T extends readonly (infer U)[]
@@ -85,6 +86,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     if (!structure) throw new Error('the plan has a structure');
     structure.summary = 'A changed summary';
     session.command(build.startString(tampered));
+    agreeFrame(session);
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
 
@@ -93,6 +95,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     if (!step) throw new Error('the plan has a step');
     step.prompt = 'A changed prompt';
     session.command(build.startString(changedStep));
+    agreeFrame(session);
     expect(session.view().started).toBe(false);
   });
 
@@ -117,6 +120,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     expect(plan.structures[0]?.invitation).toBe('Why now?');
     expect(plan.structures[0]?.steps[0]?.durationMs).toBe(8 * 60_000);
     session.command(build.startString(plan));
+    agreeFrame(session);
     expect(session.view().refusal).toBe('');
     expect(session.view().started).toBe(true);
     expect(session.view().structureTitle).toBe('1-2-4-All');
@@ -139,6 +143,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     if (!step) throw new Error('the plan has a step');
     step.tempo = { kind: 'async', gate: { hand: true, silence: 'abstain' } };
     session.command(build.startString(tampered));
+    agreeFrame(session);
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
   });
@@ -162,6 +167,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     const session = host();
     const plan = customPlan();
     session.command(build.startString(plan));
+    agreeFrame(session);
     expect(session.view().refusal).toBe('');
     expect(session.view().started).toBe(true);
     expect(session.view().structureId).toBe('x-demo');
@@ -175,6 +181,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
     if (!structure) throw new Error('the plan has a structure');
     (structure.steps[0] as { durationMs: number }).durationMs = 0;
     session.command(build.startString(malformed));
+    agreeFrame(session);
     expect(session.view().started).toBe(false);
     expect(session.view().refusal).toBe('invalid');
 
@@ -187,6 +194,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
       structures: [{ ...baseStructure, id: 'not-an-x-id' }],
     };
     session.command(build.startString(unknown));
+    agreeFrame(session);
     expect(session.view().started).toBe(false);
   });
 
@@ -220,6 +228,7 @@ describe('host validation of structure plans (ADR 0040 §2)', () => {
         ),
       ),
     );
+    agreeFrame(session);
     session.command(build.finishStructure());
     const before = session.state.string.steps[1]?.structureId;
     const badNext = structuredClone(

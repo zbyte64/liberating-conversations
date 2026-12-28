@@ -17,6 +17,7 @@ import { Hub, Participant, type SocketLike } from '@libcon/transport';
 import { fakeRoom, type ClientSocket, type FakeRoom } from '../../transport/test/fake-relay.js';
 import { BridgePeer, hostAdmissionFor } from '../src/peer.js';
 import type { BridgeInvite } from '../src/invite.js';
+import { agreeFlowFrame, agreeFrame } from './frame.js';
 
 const ROOM_KEY = 'a'.repeat(43);
 
@@ -123,6 +124,7 @@ describe('a guest bridge peer', () => {
 
       // The agent cannot write in an excluded step, and can write in the shared harvest.
       host.flow.command(build.startString(planForStructure('1-2-4-all')));
+      agreeFlowFrame(host.flow);
       await peer.waitFor(() => peer.view.stepId === 'solo');
       expect(peer.view.stepId).toBe('solo');
       const excluded = await peer.command({ type: 'postNote', artifactId: 'notes', text: 'no' });
@@ -307,6 +309,7 @@ describe('the facilitator ↔ agent channel', () => {
       host.flow.admitPeer(peer.peerId, 'Claude');
       await peer.waitFor(() => peer.state.roster.some((member) => member.peer === peer.peerId));
       host.flow.command(build.startString(planForStructure('1-2-4-all')));
+      agreeFlowFrame(host.flow);
       await peer.waitFor(() => peer.view.stepId === 'solo');
       host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'kept from the agent' });
       await peer.waitFor(() =>
@@ -482,6 +485,7 @@ describe('an agent-hosted room', () => {
         backoff: { baseMs: 10, maxMs: 40, jitter: 0 },
       });
       host.startString(planForStructure('1-2-4-all'));
+      agreeFrame(host);
       await host.waitFor(() => host!.view.started);
       expect(
         await host.command({
@@ -579,6 +583,7 @@ describe('an agent-hosted room', () => {
       expect(peer.state.roster.find((member) => member.peer === peer.peerId)?.agent).toBe(true);
 
       peer.startString(planForStructure('1-2-4-all'));
+      agreeFrame(peer);
       await peer.waitFor(() => peer.view.started);
       expect(peer.view.stepId).toBe('solo');
       expect(peer.isHost).toBe(true);
