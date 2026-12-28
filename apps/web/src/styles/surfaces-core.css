@@ -323,9 +323,12 @@
   gap: 0.5rem;
 }
 
-/* One line until the text needs more (field-sizing grows it, up to a few lines). */
+/* One line until the text needs more (field-sizing grows it, up to a few lines). Field sizing
+ * also makes its width the text's, so it may shrink to the row (min-width 0) and wraps there
+ * instead of pushing the row wider than its card. */
 .board-composer .textarea {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 3rem;
   height: auto;
   max-height: 8rem;

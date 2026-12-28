@@ -179,7 +179,11 @@ export interface Marker {
   readonly loose?: boolean;
 }
 
-export type CardContext = 'placed' | 'column' | 'flow';
+/**
+ * Where a card sits: placed on a diagram, in the column view, under another card in a reply
+ * stack (`.note-stack`, indented by design: The Reply Rule), or in an ordinary flow.
+ */
+export type CardContext = 'placed' | 'column' | 'stacked' | 'flow';
 
 export type NoteCheck =
   'persistence' | 'size-own' | 'size-others' | 'content' | 'card-contract' | 'coverage';

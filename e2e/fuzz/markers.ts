@@ -484,6 +484,7 @@ export async function inspectStepCard(
       const authorEl = card.querySelector<HTMLElement>('.note-author');
       const placed = card.classList.contains('placed') || card.closest('.placed') !== null;
       const column = card.closest('[data-column]') !== null;
+      const stacked = card.closest('.note-stack > * + *') !== null;
       const board = document.querySelector<HTMLElement>('main.stage-board');
       const surfaceEl = board?.querySelector<HTMLElement>(surfaceSelector) ?? null;
       const textValue = cardText(card);
@@ -505,7 +506,13 @@ export async function inspectStepCard(
         surface: surfaceEl?.getAttribute('data-testid') ?? 'generic',
         width: card.offsetWidth,
         height: card.offsetHeight,
-        context: placed ? ('placed' as const) : column ? ('column' as const) : ('flow' as const),
+        context: placed
+          ? ('placed' as const)
+          : column
+            ? ('column' as const)
+            : stacked
+              ? ('stacked' as const)
+              : ('flow' as const),
         ink: getComputedStyle(card).backgroundColor,
         blind: card.matches('[data-blind]') || card.closest('[data-blind]') !== null,
         text: textValue,
@@ -846,6 +853,8 @@ export function observeSize(
       previous.load !== load ||
       previous.context === 'placed' ||
       current.context === 'placed' ||
+      // An answer indented in a reply stack is narrower than the same card on its own.
+      (previous.context === 'stacked') !== (current.context === 'stacked') ||
       (previous.context === 'column' && current.context === 'flow') ||
       (previous.context === 'flow' && current.context === 'column');
     // Width only, for now: a step can add or drop the card's own row (reaction buttons, an
