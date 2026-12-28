@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, type Room } from './helpers';
 
 /**
  * The network map (Social Network Webbing, VISUAL_LIBRARIES.md §6.2), walked in real rooms.
@@ -48,6 +48,7 @@ async function toConnect(room: Room): Promise<void> {
   const [ada, grace] = room.guests;
   if (!ada || !grace) throw new Error('the map tests need four guests');
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText('1 — Roles that matter');
   await ada.page.getByTestId('role-input').fill('Friend');
   await ada.page.getByTestId('role-add').click();
@@ -193,6 +194,7 @@ test.describe('the network map on Social Network Webbing', () => {
       if (!ada) throw new Error('the phone test needs four guests');
       try {
         await room.page.getByTestId('start-session').click();
+        await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
         await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Roles that matter');
 
         const input = ada.page.getByTestId('role-input');

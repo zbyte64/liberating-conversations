@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, type Room } from './helpers';
 
 /**
  * Min Specs, end to end (Phase 8; catalog §Min Specs): a facilitator's purpose pinned on every
@@ -38,6 +38,7 @@ async function startWithPurpose(
 ): Promise<Room> {
   const room = await newRoom(browser, 'min-specs', GUESTS, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText(PURPOSE_STEP);
   await room.page.getByTestId('purpose-input').fill(PURPOSE);
   await room.page.getByTestId('purpose-save').click();

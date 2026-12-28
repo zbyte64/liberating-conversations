@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { admit, consoleClick, knocker, openHostRoom } from './helpers';
+import { admit, agreeFrame, consoleClick, knocker, openHostRoom } from './helpers';
 
 /**
  * A facilitator changes the next structure while the summary screen is up. The host builds the
@@ -28,6 +28,7 @@ test.describe('changing the next structure from the summary screen', () => {
 
       // Start on the built string and finish What, So What, Now What? from the expanded console.
       await hostPage.getByTestId('start-session').click();
+      await agreeFrame([hostPage, guest.page]);
       await expect(hostPage.getByTestId('flow-structure')).toHaveText('What, So What, Now What?');
       await consoleClick(hostPage, 'end-structure');
       await hostPage.getByTestId('end-structure-confirm').click();

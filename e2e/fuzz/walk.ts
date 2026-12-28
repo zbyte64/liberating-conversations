@@ -52,7 +52,7 @@ import path from 'node:path';
 
 import { expect, type Browser, type Page, type TestInfo } from '@playwright/test';
 
-import { closeSheet, openHostRoom, openSheet } from '../helpers';
+import { agreeFrame, closeSheet, openHostRoom, openSheet } from '../helpers';
 import { STRUCTURES } from '../../packages/structures/src/index.js';
 import { Rng, randomText } from '../../packages/examples/src/fuzz.js';
 import type { StructureExample } from '../../packages/examples/src/types.js';
@@ -272,6 +272,7 @@ export class Run {
     }
     await expect(host.page.getByTestId('flow-not-started')).toBeVisible({ timeout: ROOM_MS });
     await host.page.getByTestId('start-session').click({ timeout: ROOM_MS });
+    await agreeFrame(this.present.map(({ page }) => page));
 
     let view = await this.settle(await this.awaitStart());
     for (let guard = 0; guard < 400; guard += 1) {

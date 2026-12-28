@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openHostRoom, openSheet } from './helpers';
+import { agreeFrame, openHostRoom, openSheet } from './helpers';
 
 /**
  * The Phase 1 lobby, end to end, in two independent browser contexts connected to the
@@ -110,6 +110,7 @@ test.describe('rooms, lobby and messaging', () => {
       const invite = (await page.getByTestId('invite-url').textContent())?.trim() ?? '';
       expect(invite).toMatch(/#k=[A-Za-z0-9_-]{43}$/);
       await page.getByTestId('start-session').click();
+      await agreeFrame([page]);
       await expect(page.getByTestId('flow-not-started')).toHaveCount(0);
 
       const lobby = await openSheet(page, 'lobby');

@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
   admit,
+  agreeFrame,
   consoleClick,
   expandConsole,
   finishStructure,
@@ -121,6 +122,7 @@ test.describe('host loss in the browser', () => {
       // --- The session starts on the host and every page follows it.
       await expect(host.page.getByTestId('flow-not-started')).toBeVisible();
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ...guests.map((guest) => guest.page)]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       for (const guest of guests) {
         await expect(
@@ -221,6 +223,7 @@ test.describe('refresh rejoin', () => {
         await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
       }
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ...guests.map((guest) => guest.page)]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
       const ada = guests[0] as Joiner;
@@ -284,6 +287,7 @@ test.describe('host reload', () => {
       await expect(host.page.getByTestId('knock')).toHaveCount(3);
       for (const name of names) await admit(host.page, name);
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ...guests.map((guest) => guest.page)]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await consoleClick(host.page, 'advance-step');
       await expect(host.page.getByTestId('step-title')).toHaveText('2 — Pair up');
@@ -342,6 +346,7 @@ test.describe('the owner reloads with nobody else to run the room', () => {
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada', { timeout: 20_000 });
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ada.page]);
       await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone', {
         timeout: 20_000,
       });
@@ -359,6 +364,7 @@ test.describe('the owner reloads with nobody else to run the room', () => {
     const host = await openAsHost(browser);
     try {
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'Hosty’s solo note');
 
@@ -396,6 +402,7 @@ test.describe('the owner reloads with nobody else to run the room', () => {
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ada.page]);
       await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
       // The session moves to Ada's browser while the host reloads; the host comes back inside
@@ -446,6 +453,7 @@ test.describe('the host opens its own invite in a second tab', () => {
       await admit(host.page, 'Ada');
       await expect(ada.page.getByTestId('own-name')).toHaveText('Ada');
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ada.page]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
@@ -502,6 +510,7 @@ test.describe('three kills in one string', () => {
         await expect(guest.page.getByTestId('own-name')).toHaveText(names[index] as string);
       }
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ...guests.map((guest) => guest.page)]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       for (const guest of guests) {
         await expect(
@@ -606,6 +615,7 @@ test.describe('owner away', () => {
       await expect(bo.page.getByTestId('own-name')).toHaveText('Bo');
 
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, ada.page, bo.page]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await expect(ada.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await expect(bo.page.getByTestId('step-title')).toHaveText('1 — Think alone');

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { openHostRoom } from './helpers';
+import { agreeFrame, openHostRoom } from './helpers';
 
 // `decor` is a spot the definition never declares: drawing only (ADR 0040 §6). It sits on top
 // of most of the right zone, so a hit-test there sees it first.
@@ -111,6 +111,7 @@ test.describe('custom structures (ADR 0040)', () => {
     await expect(page.getByTestId('builder-not-ready')).toBeHidden();
 
     await page.getByTestId('start-session').click();
+    await agreeFrame([page]);
     await expect(page.getByTestId('step-title')).toHaveText('Place a card');
     await expect(page.getByTestId('room-custom-structure')).toHaveText('Custom');
     await expect(page.getByTestId('flow-structure')).toHaveText('E2E Custom');
@@ -145,6 +146,7 @@ test.describe('custom structures (ADR 0040)', () => {
     await expect(page.getByTestId('builder-import-input')).toHaveValue(/x-e2e-demo/);
     await page.getByTestId('builder-import').click();
     await page.getByTestId('start-session').click();
+    await agreeFrame([page]);
     await expect(page.getByTestId('step-title')).toHaveText('Place a card');
 
     const frame = page.frameLocator('iframe[data-testid="svg-board-frame"]');

@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   admit,
   advanceTo,
+  agreeFrame,
   knocker,
   newRoom,
   openHostRoom,
@@ -71,6 +72,7 @@ test.describe('democratic primitives in the browser', () => {
     const bo = guest(room, 1);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write topics');
       await expect(room.page.getByTestId('topic-queue')).toBeVisible();
 
@@ -191,6 +193,7 @@ test.describe('democratic primitives in the browser', () => {
     const bo = guest(room, 1);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write options');
       await expect(room.page.getByTestId('placement-board')).toBeVisible();
 
@@ -274,6 +277,7 @@ test.describe('democratic primitives in the browser', () => {
     const bo = guest(room, 1);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Compose proposals');
       await expect(room.page.getByTestId('verdict-board')).toBeVisible();
       await expect(room.page.getByTestId('composer-prefix')).toHaveText('We propose that ');
@@ -373,6 +377,7 @@ test.describe('democratic primitives in the browser', () => {
     const room = await newRoom(browser, 'nine-whys', []);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write the root purpose');
       await expect(room.page.getByTestId('chain-ladder')).toBeVisible();
       await expect(room.page.getByTestId('chain-ladder')).toHaveAttribute('data-direction', 'up');
@@ -427,6 +432,7 @@ test.describe('democratic primitives in the browser', () => {
     const guests = names.map((_, index) => guest(room, index));
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...guests]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Frame the question');
       await room.page
         .getByTestId('spotlight-question-input')
@@ -501,6 +507,7 @@ test.describe('democratic primitives in the browser', () => {
     ] as const;
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada, bo]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write ideas');
       for (const [page, text] of ideas) {
         await page.getByTestId('note-input').fill(text);
@@ -585,6 +592,7 @@ test.describe('democratic primitives in the browser', () => {
     const bo = guest(room, 1);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada, bo]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write the pieces');
       const slot = (page: Page, slotId: string) =>
         page.locator(`[data-testid="slot-column"][data-slot="${slotId}"]`);
@@ -658,6 +666,7 @@ test.describe('democratic primitives in the browser', () => {
     const bo = guest(room, 1);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada, bo]);
       await expect(room.page.getByTestId('step-title')).toHaveText('List the components');
       for (const [page, text] of [
         [room.page, 'Checkout API'],
@@ -768,6 +777,7 @@ test.describe('democratic primitives in the browser', () => {
     const ada = guest(room, 0);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada]);
       await expect(room.page.getByTestId('step-title')).toHaveText('List the components');
       const writing = [
         [room.page, ['Checkout API', 'Payment provider']],

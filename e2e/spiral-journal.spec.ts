@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, scrollWidth, writeNote, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, scrollWidth, writeNote, type Room } from './helpers';
 
 /**
  * The Spiral Journal, end to end (Step 5.1; catalog §2.2): a spiral to draw, four prompts that
@@ -33,6 +33,7 @@ async function startJournal(
 ): Promise<Room> {
   const room = await newRoom(browser, 'spiral-journal', names, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   return room;
 }
 

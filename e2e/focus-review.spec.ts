@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { advanceTo, newRoom } from './helpers';
+import { advanceTo, agreeFrame, newRoom } from './helpers';
 
 /**
  * Focus-person review (rec. 10): the focus person takes the single open seat on the self-review
@@ -15,6 +15,7 @@ test.describe('Focus-person review', () => {
     if (!ada) throw new Error('the focus review test needs Ada');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write your own cards first');
 
       // The seat controls sit above the template board, not only on surface-less steps.

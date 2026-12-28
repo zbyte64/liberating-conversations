@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { advanceTo, consoleClick, newRoom, writeNote, type Room } from './helpers';
+import { advanceTo, agreeFrame, consoleClick, newRoom, writeNote, type Room } from './helpers';
 
 const SHAPES = '1 — Five shapes';
 const DRAFT_1 = '2 — First draft';
@@ -39,6 +39,7 @@ async function sketch(page: Page): Promise<void> {
 
 async function startDrawing(room: Room, guest: Room['guests'][number]): Promise<void> {
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((entry) => entry.page)]);
   await expect(guest.page.getByTestId('step-title')).toHaveText(SHAPES);
 }
 

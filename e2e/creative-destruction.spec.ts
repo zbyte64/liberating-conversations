@@ -6,7 +6,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, type Room } from './helpers';
 
 /**
  * Creative Destruction, end to end (Phase 8; catalog §Creative Destruction): the worst result
@@ -37,6 +37,7 @@ async function startWithWorst(
 ): Promise<Room> {
   const room = await newRoom(browser, 'creative-destruction', GUESTS, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText(WORST_STEP);
   await room.page.getByTestId('worst-input').fill(WORST);
   await room.page.getByTestId('worst-save').click();

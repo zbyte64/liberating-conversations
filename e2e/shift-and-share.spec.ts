@@ -5,7 +5,7 @@ import {
   type BrowserContextOptions,
   type Page,
 } from '@playwright/test';
-import { advanceTo, newRoom, type Room } from './helpers';
+import { advanceTo, agreeFrame, newRoom, type Room } from './helpers';
 
 /**
  * Shift & Share, end to end (Phase 8; contract §4): presenters volunteer by writing a station card,
@@ -46,6 +46,7 @@ async function startRoom(
 ): Promise<Room> {
   const room = await newRoom(browser, 'shift-and-share', NAMES, guestOptions);
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
   await expect(room.page.getByTestId('step-title')).toHaveText(STATIONS);
   for (const [index, page] of presenters(room).entries()) {
     await MAP(page)
@@ -232,6 +233,7 @@ test.describe('Shift & Share on the station map', () => {
     const room = await newRoom(browser, 'shift-and-share', NAMES);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText(STATIONS);
       for (const [index, guest] of room.guests.entries()) {
         await MAP(guest.page)

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { advanceTo, newRoom, setSimpleView } from './helpers';
+import { advanceTo, agreeFrame, newRoom, setSimpleView } from './helpers';
 
 /**
  * K5: the Impact & Effort plane keeps a usable height with a long tray of options on desktop
@@ -14,6 +14,7 @@ test.describe('Impact & Effort Map', () => {
     const room = await newRoom(browser, 'impact-effort-map', []);
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Write options');
       await expect(room.page.getByTestId('placement-board')).toBeVisible();
 

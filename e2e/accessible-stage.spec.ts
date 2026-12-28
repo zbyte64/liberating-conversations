@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { newRoom, openSheet, closeSheet, writeNote } from './helpers';
+import { agreeFrame, newRoom, openSheet, closeSheet, writeNote } from './helpers';
 
 /**
  * The accessible stage (ADR 0056, ADR 0057), end to end: one-tap answers on the step's prompt
@@ -19,6 +19,7 @@ test.describe('the accessible stage', () => {
     if (!ada) throw new Error('the answers test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada]);
       await expect(ada.getByTestId('step-title')).toBeVisible();
 
       const adaAgree = ada.getByTestId('prompt-card').getByTestId('prompt-answer-agree');
@@ -57,6 +58,7 @@ test.describe('the accessible stage', () => {
     if (!ada) throw new Error('the column view test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada]);
       await expect(ada.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
       await expect(ada.getByTestId('stage')).toHaveAttribute('data-column', 'true');
 
@@ -91,6 +93,7 @@ test.describe('the accessible stage', () => {
     const { page } = room;
     try {
       await page.getByTestId('start-session').click();
+      await agreeFrame([page]);
       await expect(page.getByTestId('step-title')).toBeVisible();
       await writeNote(page, 'End five minutes early');
 

@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 import {
   admit,
+  agreeFrame,
   closeSheet,
   consoleClick,
   finishStructure,
@@ -133,6 +134,7 @@ test.describe('outputs and local history in the browser', () => {
 
       // --- The session starts; the host writes the note the trace must not repeat.
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, guest.page]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'zebra-note-731');
 
@@ -229,6 +231,7 @@ test.describe('outputs and local history in the browser', () => {
       await page.getByTestId('restore-toggle').check();
       await closeSheet(page);
       await page.getByTestId('start-session').click();
+      await agreeFrame([page]);
       await expect(page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(page, 'restart-note-42');
       await consoleClick(page, 'advance-step');
@@ -303,6 +306,7 @@ test.describe('outputs and local history in the browser', () => {
       await closeSheet(guest.page);
 
       await host.page.getByTestId('start-session').click();
+      await agreeFrame([host.page, guest.page]);
       await expect(host.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await postNote(host.page, 'a note the guest must not keep');
 

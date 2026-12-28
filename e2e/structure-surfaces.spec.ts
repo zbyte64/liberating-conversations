@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 import {
   advanceTo,
+  agreeFrame,
   centreOf,
   consoleClick,
   newRoom,
@@ -70,6 +71,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada) throw new Error('the ladder test needs one guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
 
       // What — on your own: one rung, and it is the one that takes input.
       await expect(room.page.getByTestId('step-title')).toHaveText('What — on your own');
@@ -110,6 +112,7 @@ test.describe('structure surfaces in the browser', () => {
     }
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('What — on your own');
       await advanceTo(room, 'What — with the room');
 
@@ -141,6 +144,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada) throw new Error('the card test needs one guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('What can you do on your own?');
       await expect(ada.page.getByTestId('fifteen-card')).toBeVisible();
 
@@ -204,6 +208,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada) throw new Error('the partner test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Think for a minute');
       // The solo step declares no surface: the generic panels are the fallback. Each person
       // writes their one answer on their own empty sticky (no docked composer), and an answer
@@ -294,6 +299,7 @@ test.describe('structure surfaces in the browser', () => {
       try {
         await room.page.setViewportSize({ width: 360, height: 720 });
         await room.page.getByTestId('start-session').click();
+        await agreeFrame([room.page]);
         // Walk to the step that declares the surface (every one of them is at most two steps in
         // except the 1-2-4-All harvest).
         for (let guard = 0; guard < 6; guard += 1) {
@@ -335,6 +341,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada || !bo) throw new Error('the board test needs two guests');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
 
       // Three cards, one after another: none overwrites the last.
@@ -453,6 +460,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada) throw new Error('the clutter test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(ada.page.getByTestId('merge-ladder')).toBeVisible();
 
       // None of the room's chrome renders inline for a participant during a surface step.
@@ -491,6 +499,7 @@ test.describe('structure surfaces in the browser', () => {
     if (!ada) throw new Error('the keyboard test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(ada.page.getByTestId('merge-ladder')).toBeVisible();
 
       // Write a card without touching the mouse.
@@ -602,6 +611,7 @@ function motionOn(viewport: { width: number; height: number }): BrowserContextOp
 /** Ada writes two notes at "1 — Think alone"; returns the colour of the first card. */
 async function writeCarriedNotes(room: Room, ada: Joiner): Promise<string> {
   await room.page.getByTestId('start-session').click();
+  await agreeFrame([room.page, ada.page]);
   await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
   await writeNote(ada.page, 'carried first');
   await writeNote(ada.page, 'carried second');
@@ -624,6 +634,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     if (!ada) throw new Error('the tear test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await writeNote(ada.page, 'tear me');
       const board = ada.page.getByTestId('ladder-board');
@@ -658,6 +669,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     if (!ada) throw new Error('the touch test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       await writeNote(ada.page, 'touch me');
       const board = ada.page.getByTestId('ladder-board');
@@ -714,6 +726,7 @@ test.describe('the board on dnd-kit and Motion (VISUAL_LIBRARIES §5 spike)', ()
     if (!ada) throw new Error('the reorder test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       for (const text of ['first', 'second', 'third']) await writeNote(ada.page, text);
       const board = ada.page.getByTestId('ladder-board');
@@ -821,6 +834,7 @@ test.describe('motion on the v1 surfaces (VISUAL_LIBRARIES §5 step 2)', () => {
       if (!ada) throw new Error('the cascade test needs a guest');
       try {
         await room.page.getByTestId('start-session').click();
+        await agreeFrame([room.page, ada.page]);
         await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
         await advanceTo(room, 'All — Harvest together');
         await writeNote(ada.page, 'an idea held for the wall');
@@ -875,6 +889,7 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     if (!ada || !bo) throw new Error('the Ecocycle test needs two guests');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
 
       // A new card waits in the tray until it is dragged onto the diagram.
@@ -974,6 +989,7 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     if (!ada) throw new Error('the keyboard zone test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
       await ada.page.getByTestId('note-input').fill('Budget review');
       await ada.page.getByTestId('note-input').press('Enter');
@@ -1014,6 +1030,7 @@ test.describe('the Ecocycle template (VISUAL_LIBRARIES §5 step 3)', () => {
     if (!ada) throw new Error('the 360px test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My Ecocycle');
       // The diagram on a phone is the board view; the column view (the phone's default) lists
       // its zones instead.
@@ -1110,6 +1127,7 @@ test.describe('Agreement & Certainty', () => {
     if (!ada || !bo) throw new Error('the Agreement & Certainty test needs two guests');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My challenges');
       await writeAndPlace(bo.page, 'Staff turnover', 'complicated');
       const placed = await writeAndPlace(ada.page, 'Price war', 'complex');
@@ -1156,6 +1174,7 @@ test.describe('Critical Uncertainties', () => {
     if (!ada) throw new Error('the Critical Uncertainties test needs two guests');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — What could change');
       await writeNote(ada.page, 'demand rises');
       await writeNote(ada.page, 'rules change');
@@ -1253,6 +1272,7 @@ test.describe('Folding Spectrogram', () => {
     });
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
       await hostStatement(room.page, 'Remote work is the right default.');
       const ada = guestPage(room, 0);
@@ -1302,6 +1322,7 @@ test.describe('Folding Spectrogram', () => {
     });
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('Statement 1 — Take your place');
       await hostStatement(room.page, 'Remote work is the right default.');
       const ada = guestPage(room, 0);
@@ -1339,6 +1360,7 @@ test.describe('STAR', () => {
     });
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ...room.guests.map((guest) => guest.page)]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — My STAR');
       const ada = guestPage(room, 0);
       const bo = guestPage(room, 1);

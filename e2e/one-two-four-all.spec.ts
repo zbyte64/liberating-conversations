@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   admit,
+  agreeFrame,
   consoleClick,
   expandConsole,
   hostRoom,
@@ -55,6 +56,7 @@ test.describe('1-2-4-All in the browser', () => {
       // --- The host's flow panel appears once it is admitted; start 1-2-4-All.
       await expect(hostPage.getByTestId('flow-not-started')).toBeVisible();
       await hostPage.getByTestId('start-session').click();
+      await agreeFrame([hostPage, ...guests.map((guest) => guest.page)]);
 
       // Step 1 — solo. Every page shows the same step title and prompt.
       await expect(hostPage.getByTestId('step-title')).toHaveText('1 — Think alone');
@@ -154,6 +156,7 @@ test.describe('1-2-4-All in the browser', () => {
     if (!ada) throw new Error('the release test needs a guest');
     try {
       await room.page.getByTestId('start-session').click();
+      await agreeFrame([room.page, ada.page]);
       await expect(room.page.getByTestId('step-title')).toHaveText('1 — Think alone');
       // Two people: Next lands straight on the harvest.
       await consoleClick(room.page, 'advance-step');
@@ -204,6 +207,7 @@ test.describe('1-2-4-All harvest on a phone', () => {
       for (const name of names) await admit(hostPage, name);
       try {
         await hostPage.getByTestId('start-session').click();
+        await agreeFrame([hostPage, ...guests.map((guest) => guest.page)]);
         await consoleClick(hostPage, 'advance-step');
         await consoleClick(hostPage, 'advance-step');
         await expect(hostPage.getByTestId('step-title')).toHaveText('All — Harvest together');

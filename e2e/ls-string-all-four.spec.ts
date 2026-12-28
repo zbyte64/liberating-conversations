@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   admit,
+  agreeFrame,
   consoleClick,
   endTimer,
   finishStructure,
@@ -139,6 +140,7 @@ test.describe('a string of all four structures in several browsers', () => {
       // --- 4. Start on the built string (four structures, not the default one).
       await expect(hostPage.getByTestId('flow-not-started')).toBeVisible();
       await hostPage.getByTestId('start-session').click();
+      await agreeFrame([hostPage, ...guests.map((guest) => guest.page)]);
       await expect(hostPage.getByTestId('structure-count')).toHaveText('4');
       await expect(hostPage.getByTestId('structure-index')).toHaveText('1');
       await expect(hostPage.getByTestId('flow-structure')).toHaveText('Impromptu Networking');
