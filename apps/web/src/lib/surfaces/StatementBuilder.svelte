@@ -642,12 +642,13 @@
   }
   .statement-columns {
     /* Columns wrap instead of squeezing notes below the shared note width: each column holds a
-       note plus its zone frame's padding and border (categories.css `.prompt-stack`), so at
-       tablet width the third slot drops to the next row and every note keeps --note-w. */
+       note plus its zone frame's padding and border (categories.css `.prompt-stack`) and the
+       card list's tilt padding (`.statement-cards`), so at tablet width the third slot drops
+       to the next row and every note keeps --note-w. */
     display: grid;
     grid-template-columns: repeat(
       auto-fit,
-      minmax(min(100%, calc(var(--note-w) + 1.25rem + 3px)), 1fr)
+      minmax(min(100%, calc(var(--note-w) + 2.25rem + 3px)), 1fr)
     );
     align-items: start;
     gap: 0.75rem;

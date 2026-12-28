@@ -68,12 +68,20 @@
 </div>
 
 <style>
+  /* Off a card the dot uses the page's ink; on a card's answer row it takes the card's ink
+     (dark on the participant's colour in both themes), like every control on a note face. */
   .placement-vote-row {
+    --vote-ink: var(--color-base-content);
+    --vote-ground: var(--color-base-100);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
     margin-top: 0.25rem;
+  }
+  :global(.note-face:not(.neutral)) .placement-vote-row {
+    --vote-ink: var(--color-ink-text);
+    --vote-ground: var(--color-ink-1);
   }
   .placement-vote-dot {
     display: inline-flex;
@@ -81,25 +89,25 @@
     gap: 0.35rem;
     min-height: 2rem;
     padding: 0.2rem 0.55rem;
-    border: 1.5px solid var(--color-base-content);
+    border: 1.5px solid var(--vote-ink);
     border-radius: var(--radius-pill, 9999px);
     background: transparent;
-    color: var(--color-base-content);
+    color: var(--vote-ink);
     font-size: 0.75rem;
   }
   .placement-vote-dot .placement-vote-mark {
     width: 0.8rem;
     height: 0.8rem;
-    border: 2px dashed var(--color-base-content);
+    border: 2px dashed var(--vote-ink);
     border-radius: var(--radius-pill, 9999px);
   }
   .placement-vote-dot.on {
-    background: var(--color-base-content);
-    color: var(--color-base-100);
+    background: var(--vote-ink);
+    color: var(--vote-ground);
   }
   .placement-vote-dot.on .placement-vote-mark {
-    background: var(--color-base-100);
-    border-color: var(--color-base-100);
+    background: var(--vote-ground);
+    border-color: var(--vote-ground);
   }
   .placement-vote-dot:disabled {
     opacity: 0.4;

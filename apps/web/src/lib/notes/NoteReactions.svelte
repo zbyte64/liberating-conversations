@@ -151,9 +151,10 @@
           <SmilePlus size={16} strokeWidth={1.75} class={iconClass('social')} aria-hidden="true" />
         </button>
         {#if open}
+          <!-- A non-modal popover of its per-note icon, like the emoji and colour popovers. -->
           <div
             class="react-pop"
-            role="group"
+            role="dialog"
             aria-label={`React to ${about}`}
             data-testid="note-react-popover"
           >
