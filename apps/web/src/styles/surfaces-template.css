@@ -17,16 +17,19 @@
   min-height: 44rem;
 }
 
-/* The cell a diagram fits. Its height bounds it, so the diagram keeps its aspect and centres. */
+/* The cell a diagram fits: it fills the surface's height, so the diagram keeps its aspect and
+ * centres, and it grows with what it holds (an unplaced-card tray, the composer) rather than
+ * letting them push the diagram out over the page below. The diagram's own scroller is the
+ * size container its board measures against. */
 .template-frame {
   position: relative;
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   flex-direction: column;
   justify-content: center;
   width: 100%;
   min-height: 0;
-  container-type: size;
+  container-type: inline-size;
 }
 
 /* A step that draws a diagram but takes no cards (the Spiral Journal's first step): the art sits
@@ -45,9 +48,9 @@
   margin: auto;
 }
 /* The note board fills the frame under the zoom row, so its diagram-scroll sizes the board
-   to the room left after the tray and composer. */
+   to the room left after the tray and composer, and never below the scroller's floor. */
 .template-frame > .board-frame {
-  flex: 1 1 0;
+  flex: 1 0 auto;
   min-height: 0;
   height: auto;
 }
