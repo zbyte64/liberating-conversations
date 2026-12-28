@@ -96,6 +96,7 @@ export function mirroredKnocksOf(
           readonly kind?: string;
           readonly peer: string;
           readonly name: string;
+          readonly seat?: string;
         }[];
       }
     | null
@@ -104,8 +105,32 @@ export function mirroredKnocksOf(
   return (
     sessionState?.lobby
       .filter((knock) => knock.kind === 'mirror')
-      .map((knock) => ({ peerId: knock.peer, name: knock.name, kind: 'mirror' })) ?? []
+      .map((knock) => ({
+        peerId: knock.peer,
+        name: knock.name,
+        kind: 'mirror',
+        ...(knock.seat !== undefined ? { resume: knock.seat } : {}),
+      })) ?? []
   );
+}
+
+/**
+ * What the admitter sees beside a knock from a seat whose removal has ended (ADR 0065 §4):
+ * the person knocks like anyone else, with the group's last review date beside them.
+ */
+export function knockRemovalNoteOf(
+  removals:
+    | readonly { readonly seat?: string; readonly name: string; readonly review: string }[]
+    | undefined,
+  knock: Pick<KnockEntry, 'resume'>,
+  now: number,
+): string | null {
+  if (knock.resume === undefined) return null;
+  const record = [...(removals ?? [])].reverse().find((entry) => entry.seat === knock.resume);
+  if (record === undefined) return null;
+  const today = new Date(Math.max(0, now)).toISOString().slice(0, 10);
+  if (record.review > today) return null;
+  return `Removed by the group until ${record.review}`;
 }
 
 /** Agent knocks at the door: a bridge knock, or a door knock the engine marks as an agent. */

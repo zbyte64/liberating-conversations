@@ -307,6 +307,7 @@ export {
   LEDGER_MAX_COMMITMENTS,
   LEDGER_MAX_ENTRIES_PER_BOARD,
   LEDGER_MAX_HELPERS,
+  LEDGER_MAX_REMOVALS,
   LEDGER_MAX_TIME,
   LEDGER_TEXT_MAX,
   LEDGER_VERSION,
@@ -314,6 +315,7 @@ export {
   ledgerCommitmentSchema,
   ledgerEntrySchema,
   ledgerPersonSchema,
+  ledgerRemovalSchema,
   ledgerSchema,
   parseLedger,
   type Ledger,
@@ -321,5 +323,6 @@ export {
   type LedgerCommitment,
   type LedgerEntry,
   type LedgerPerson,
+  type LedgerRemoval,
 } from './ledger.js';
 export { schemaEntries, toJsonSchemas } from './json-schema.js';

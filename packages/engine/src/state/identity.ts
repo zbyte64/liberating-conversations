@@ -220,6 +220,9 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
     state.processChanges = state.processChanges.map((change) => ({
       ...change,
       by: rename(change.by),
+      ...(change.member !== undefined ? { member: rename(change.member) } : {}),
+      ...(change.relayedBy !== undefined ? { relayedBy: rename(change.relayedBy) } : {}),
+      ...(change.response !== undefined ? { response: { ...change.response } } : {}),
       answers: change.answers.map((answer) => ({
         ...answer,
         peer: rename(answer.peer),
@@ -230,6 +233,17 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
         : {}),
       ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
     }));
+  }
+  // A removal or suspension follows the person's socket id too (ADR 0065).
+  if (state.removals !== undefined) {
+    state.removals = state.removals.map((record) =>
+      record.member === from ? { ...record, member: to } : record,
+    );
+  }
+  if (state.suspensions !== undefined) {
+    state.suspensions = state.suspensions.map((record) =>
+      record.member === from ? { ...record, member: to } : record,
+    );
   }
   // An expansion answer and a proposal stay their person's after a reconnect, like a process change.
   if (state.expansionAnswers !== undefined) {
@@ -251,9 +265,7 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
         peer: rename(answer.peer),
         ...(answer.relayedBy !== undefined ? { relayedBy: rename(answer.relayedBy) } : {}),
       })),
-      ...(state.frame.agreedBy !== undefined
-        ? { agreedBy: state.frame.agreedBy.map(rename) }
-        : {}),
+      ...(state.frame.agreedBy !== undefined ? { agreedBy: state.frame.agreedBy.map(rename) } : {}),
     };
   }
   state.proposals = state.proposals.map((proposal) =>

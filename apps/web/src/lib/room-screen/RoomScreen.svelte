@@ -31,6 +31,7 @@
     agentReplyTotal,
     hasActiveAgent,
     hostIsAgentOf,
+    knockRemovalNoteOf,
     mirroredKnocksOf,
     nextKnownAgents,
   } from './room-chrome.js';
@@ -110,6 +111,11 @@
   /** The engine's knock detail for a waiting peer: whether it is an agent and what it asks. */
   const engineKnock = $derived((peerId: string) =>
     sessionState?.lobby.find((entry) => entry.peer === peerId),
+  );
+
+  /** A past removal's review date beside a knock from that seat (ADR 0065 §4). */
+  const removalNotice = $derived((knock: { readonly resume?: string }) =>
+    knockRemovalNoteOf(sessionState?.removals, knock, clockNow),
   );
 
   /** Every agent reply in the open threads, as the rail's amber count's total. */
@@ -326,6 +332,7 @@
       canAdmit={stage.flags.canAdmit}
       doorKnocks={stage.doorKnocks}
       {engineKnock}
+      {removalNotice}
       doorShut={degradation !== null}
       started={stage.flags.started}
       inviteUrl={environment.inviteUrl}
@@ -362,6 +369,7 @@
     {agentKnocks}
     {agentThreads}
     {engineKnock}
+    {removalNotice}
     {runSheetString}
     {runSheetStructures}
     {identity}

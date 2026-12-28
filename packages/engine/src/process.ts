@@ -5,6 +5,12 @@
  * The helpers are shared by the command path, the view, the exports and the MCP bridge.
  */
 import { consentEligiblePeers } from './consent.js';
+import {
+  isRemovalChangeKind,
+  removalChangeNeedsHearing,
+  removalHearingEndsAt,
+  removalTargetNameOf,
+} from './removal.js';
 import type {
   ProcessChange,
   ProcessChangeOption,
@@ -31,6 +37,11 @@ export interface ProcessChangeTally {
 
 /** Whether a process change belongs to the running step (or the showing summary). */
 export function processChangeScopeMatches(state: SessionState, change: ProcessChange): boolean {
+  if (change.where === 'room') {
+    // A removal question is room-scoped: it does not expire with a step or summary, only when
+    // it applies, is withdrawn, or the run ends (ADR 0065 §1).
+    return !state.stopped;
+  }
   if (change.where === 'summary') {
     const summary = state.summary;
     return (
@@ -73,7 +84,9 @@ export function processChangeTallyOf(
   state: SessionState,
   change: ProcessChange,
 ): ProcessChangeTally {
-  return tallyAnswers(state, change.answers);
+  // The person concerned does not answer their own removal (ADR 0065 §1).
+  const excluded = isRemovalChangeKind(change.kind) ? change.member : undefined;
+  return tallyAnswers(state, change.answers, excluded);
 }
 
 /**
@@ -84,8 +97,9 @@ export function processChangeTallyOf(
 export function tallyAnswers(
   state: SessionState,
   answers: readonly { readonly peer: string; readonly option: ProcessChangeOption }[],
+  excluded?: string,
 ): ProcessChangeTally {
-  const eligible = consentEligiblePeers(state);
+  const eligible = consentEligiblePeers(state).filter((peer) => peer !== excluded);
   const eligibleSet = new Set(eligible);
   const latest = new Map<string, ProcessChangeOption>();
   for (const answer of answers) latest.set(answer.peer, answer.option);
@@ -103,6 +117,7 @@ export function tallyAnswers(
   // An objection cast while its owner was eligible keeps blocking after the objector is
   // removed or loses `contribute` (the same rule as consent's prior objectors, ADR 0049 §11).
   for (const [peer, option] of latest) {
+    if (peer === excluded) continue;
     if (eligibleSet.has(peer) || option !== 'object') continue;
     if (processObjectorKeepsBlocking(state, peer)) objects.push(peer);
   }
@@ -158,6 +173,18 @@ export function processChangeLabel(state: SessionState, change: ProcessChange): 
       const scope = change.scope?.trim() ?? '';
       return `Add a lazy-consent clause: “${text}”${scope === '' ? '' : ` (${scope})`}`;
     }
+    case 'remove-member': {
+      const name = removalTargetNameOf(state, change);
+      const until = change.review === undefined ? '' : ` until ${change.review}`;
+      return `Remove ${name}${until}`;
+    }
+    case 'renew-removal': {
+      const name = removalTargetNameOf(state, change);
+      const until = change.review === undefined ? '' : ` until ${change.review}`;
+      return `Renew the removal of ${name}${until}`;
+    }
+    case 'lift-removal':
+      return `Lift the removal of ${removalTargetNameOf(state, change)}`;
   }
 }
 
@@ -181,6 +208,12 @@ export function processChangeCost(change: ProcessChange): string {
         return 'Removing a silence-counts rule protects people and applies at once, without consent.';
       }
       return 'Silence at a deadline will count as consent for anyone who has not answered; every eligible person must agree.';
+    case 'remove-member':
+      return 'Removes the member from the room until the review date; every eligible human except them must agree after they are heard, and the decision is recorded with the repair account.';
+    case 'renew-removal':
+      return 'Keeps the removal in force until the new review date; every eligible human except the member concerned must agree after they are heard.';
+    case 'lift-removal':
+      return 'Ends the removal now; every eligible human except the member concerned must agree.';
   }
 }
 
@@ -247,11 +280,32 @@ export function processChangeLines(state: SessionState): string[] {
         })
         .join(', ');
     const parts: string[] = [`Proposed by ${proposer}: ${label}`];
+    if (isRemovalChangeKind(change.kind)) {
+      // Names the person concerned even after a suspension or lift took them off the roster.
+      parts.push(`Member concerned: ${removalTargetNameOf(state, change)}`);
+      if (change.repair !== undefined) parts.push(`Repair: ${change.repair}`);
+      if (removalChangeNeedsHearing(change)) {
+        parts.push(`Hearing until ${new Date(removalHearingEndsAt(change)).toISOString()}`);
+      }
+      if (change.response !== undefined) {
+        parts.push(`Response: “${change.response.text}”`);
+      }
+    }
     if (tally.agree.length > 0) parts.push(`Agree: ${answered(tally.agree)}`);
     if (tally.notYet.length > 0) parts.push(`Not yet: ${answered(tally.notYet)}`);
     if (tally.objects.length > 0) parts.push(`Object: ${answered(tally.objects)}`);
     if (status === 'open' && tally.noAnswer.length > 0) {
       parts.push(`No answer yet: ${names(tally.noAnswer)}`);
+    }
+    if (
+      status === 'open' &&
+      removalChangeNeedsHearing(change) &&
+      change.response === undefined &&
+      tally.status === 'agreed'
+    ) {
+      parts.push(
+        `Waiting to hear from ${removalTargetNameOf(state, change)} until ${new Date(removalHearingEndsAt(change)).toISOString()}`,
+      );
     }
     if (status === 'open' && change.blocked !== undefined) {
       parts.push(`Blocked: ${change.blocked.detail}`);

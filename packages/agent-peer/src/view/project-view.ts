@@ -26,6 +26,9 @@ import {
   processChangeCost,
   processChangeLabel,
   processChangeTallyOf,
+  removalChangeNeedsHearing,
+  removalHearingEndsAt,
+  removalTargetOf,
   remainingForClient,
   roleHoldersOf,
   roleInGroup,
@@ -989,10 +992,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
     const offer = lazyConsentOfferOf(state);
     const mine = frameState.answers.find((answer) => answer.peer === ownPeer)?.option ?? null;
     const eligible =
-      !meAgent &&
-      me !== undefined &&
-      tally.eligible.includes(ownPeer) &&
-      holds(me, 'contribute');
+      !meAgent && me !== undefined && tally.eligible.includes(ownPeer) && holds(me, 'contribute');
     const previous =
       frameState.previous === undefined
         ? null
@@ -1018,7 +1018,10 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       tempo: frameState.tempo,
       decisionRule: frameState.decisionRule,
       lazyConsent: frameState.lazyConsent ?? null,
-      offer: offer === undefined ? null : { text: offer.text, ...(offer.by !== undefined ? { by: offer.by } : {}) },
+      offer:
+        offer === undefined
+          ? null
+          : { text: offer.text, ...(offer.by !== undefined ? { by: offer.by } : {}) },
       mine,
       canAnswer: frameState.status === 'open' && eligible,
       answers,
@@ -1216,6 +1219,18 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         mineMember !== undefined &&
         tally.eligible.includes(ownPeer) &&
         holds(mineMember, 'contribute');
+      const target = removalTargetOf(state, change);
+      const needsHearing = removalChangeNeedsHearing(change);
+      const hearingEndsAt = needsHearing ? removalHearingEndsAt(change) : undefined;
+      const hostNow = now + hostOffset;
+      const waitingForHearing =
+        needsHearing &&
+        change.response === undefined &&
+        tally.status === 'agreed' &&
+        hearingEndsAt !== undefined &&
+        hostNow < hearingEndsAt
+          ? { name: target?.name ?? 'the person concerned', until: hearingEndsAt }
+          : undefined;
       return {
         id: change.id,
         kind: change.kind,
@@ -1226,6 +1241,14 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         cost: processChangeCost(change),
         ...(change.text !== undefined ? { text: change.text } : {}),
         ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+        ...(change.member !== undefined ? { member: change.member } : {}),
+        ...(target !== undefined ? { memberName: target.name } : {}),
+        ...(change.repair !== undefined ? { repair: change.repair } : {}),
+        ...(change.review !== undefined ? { review: change.review } : {}),
+        ...(change.response !== undefined ? { response: { ...change.response } } : {}),
+        ...(hearingEndsAt !== undefined ? { hearingEndsAt } : {}),
+        ...(waitingForHearing !== undefined ? { waitingForHearing } : {}),
+        canRespond: change.member === ownPeer && needsHearing && !meAgent,
         ...(change.blocked !== undefined ? { blockedReason: change.blocked.detail } : {}),
         status: 'open' as const,
         answers,

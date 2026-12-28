@@ -65,6 +65,8 @@ export interface SessionMember {
    * secret is the same person (see `identityChanged`); absent means the seat was never taken.
    */
   readonly seat?: string;
+  /** The group's key for this member (ADR 0069; carried in types only until keys exist). */
+  readonly key?: string;
   /**
    * True while a personally invited member has not opened their link yet. The member is on the
    * roster for every rule already; the first identity claim clears the flag (`identityChanged`).
@@ -287,6 +289,11 @@ export interface DueReview {
   readonly boardId: string;
   readonly noteId: string;
   readonly review: string;
+  /**
+   * Set for a removal coming up for review (ADR 0065): `boardId` and `noteId` are empty and
+   * this names the person; the list shows it seven days before `review`.
+   */
+  readonly removal?: { readonly member: string; readonly name: string };
 }
 
 /** One person a ledger entry is credited to; `peer` lets a same-room re-import keep ownership. */
@@ -329,7 +336,15 @@ export interface LedgerCommitment {
   readonly at: number;
 }
 
-/** The room ledger interchange file (ADR 0046): kept entries and open commitments. */
+/** One active removal carried in a room ledger (ADR 0065): name, seat hash, key and review date. */
+export interface LedgerRemoval {
+  readonly name: string;
+  readonly seat?: string;
+  readonly key?: string;
+  readonly review: string;
+}
+
+/** The room ledger interchange file (ADR 0046): kept entries, open commitments and active removals. */
 export interface Ledger {
   readonly format: 'libcon.ledger';
   readonly version: '0.1';
@@ -338,6 +353,7 @@ export interface Ledger {
   readonly exportedAt: number;
   readonly boards: readonly LedgerBoard[];
   readonly commitments: readonly LedgerCommitment[];
+  readonly removals?: readonly LedgerRemoval[];
 }
 
 /**
@@ -670,14 +686,49 @@ export interface PromptAnswerCard {
   readonly answers: Readonly<Record<string, PromptAnswer>>;
 }
 
-/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058). */
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0065). */
 export type ProcessChangeKind =
   | 'extend'
   | 'skip'
   | 'repeat'
   | 'next-structure'
   | 'other'
-  | 'frame-rule';
+  | 'frame-rule'
+  | 'remove-member'
+  | 'renew-removal'
+  | 'lift-removal';
+
+/** Whether a Restorative Circle was offered before a removal proposal (ADR 0065). */
+export type RemovalRepair = 'declined' | 'held' | 'not-offered';
+
+/** The person concerned's own words on a removal change, editable while it is open. */
+export interface ProcessChangeResponse {
+  readonly text: string;
+  readonly at: number;
+}
+
+/** One removal by consent (ADR 0065): what sticks to the seat until the review date or a lift. */
+export interface RemovalRecord {
+  /** The peer id of the member removed in this room; '' for one carried from a ledger. */
+  readonly member: string;
+  readonly name: string;
+  readonly seat?: string;
+  /** The group key (ADR 0069; carried in types only until keys exist). */
+  readonly key?: string;
+  readonly review: string;
+  readonly at: number;
+  readonly agreedBy: readonly string[];
+}
+
+/** A member kicked while the group decides whether the removal stands (ADR 0065 §3). */
+export interface SuspensionRecord {
+  readonly member: string;
+  readonly name: string;
+  readonly seat?: string;
+  readonly key?: string;
+  readonly changeId: string;
+  readonly at: number;
+}
 
 /** A human's answer to a process change: agree, not yet or object. */
 export type ProcessChangeOption = 'agree' | 'not-yet' | 'object';
@@ -712,8 +763,8 @@ export interface ProcessChange {
   readonly by: string;
   readonly at: number;
   readonly kind: ProcessChangeKind;
-  /** The step a change is about, or the summary screen a next-structure change is asked on. */
-  readonly where: 'step' | 'summary';
+  /** The step or summary a change is about, or `room` for a removal change (ADR 0065). */
+  readonly where: 'step' | 'summary' | 'room';
   readonly stringIndex: number;
   readonly structureId: string;
   readonly stepId?: string;
@@ -733,6 +784,20 @@ export interface ProcessChange {
   readonly rule?: 'lazy-consent' | null;
   /** `frame-rule`: the scope the clause covers. */
   readonly scope?: string;
+  /** Removal kinds: the human member concerned (peer id). */
+  readonly member?: string;
+  /** The person concerned's display name when the change was proposed, kept for the trail. */
+  readonly memberName?: string;
+  /** `remove-member`: the proposer's account of whether a Restorative Circle was offered. */
+  readonly repair?: RemovalRepair;
+  /** `remove-member` / `renew-removal`: the UTC date the removal ends unless renewed. */
+  readonly review?: string;
+  /** `remove-member` / `renew-removal`: hours the person concerned has to be heard. */
+  readonly hearingHours?: number;
+  /** The person concerned's own words, shown under the proposal while it is open. */
+  readonly response?: ProcessChangeResponse;
+  /** Set when a human's proposal arrived by relay (ADR 0062). */
+  readonly relayedBy?: string;
   readonly status: ProcessChangeRecordStatus;
   readonly answers: readonly ProcessChangeAnswer[];
   /** Set when every eligible human agreed but the effect could not run; the change stays open. */
@@ -906,6 +971,10 @@ export interface SessionState {
    * the capability to remove somebody would be pointless if they could knock again.
    */
   readonly banned: readonly string[];
+  /** Removals by consent (ADR 0065): the seat and key are barred until the review date. */
+  readonly removals: readonly RemovalRecord[];
+  /** Kicks held as suspensions while the group decides (ADR 0065 §3). */
+  readonly suspensions?: readonly SuspensionRecord[];
   /** The last `settingsChanged` value; `{}` before any has been applied. */
   readonly settings: SessionSettings;
   /** Clusters an `organize` holder built over a step's artifact values, by step and artifact. */
@@ -1167,6 +1236,16 @@ export interface SessionSettings {
    * enforcement mechanism: every peer receives every artifact anyway.
    */
   readonly disableLocalSaving?: boolean;
+  /**
+   * The room's removal rule (ADR 0065). This is the stand-in for the consented room-rules
+   * family (ADR 0063): `mode: 'by-consent'` makes a host kick open a suspension and a
+   * `remove-member` question instead of a direct removal; `hearingHours` (1–168, default 24)
+   * is how long the person concerned has to respond.
+   */
+  readonly removal?: {
+    readonly mode: 'by-consent';
+    readonly hearingHours?: number;
+  };
 }
 
 /** One applyable fact, written by the engine from a permitted, valid command. */
@@ -1229,6 +1308,56 @@ export type Event =
       /** Who it was, for the log once they are gone (absent on older events). */
       readonly name?: string;
     }
+  /** A kick held as a suspension while the group decides whether to remove the member (ADR 0065 §3). */
+  | {
+      readonly type: 'memberSuspended';
+      readonly suspension: SuspensionRecord;
+    }
+  /** A suspension was lifted because the change was withdrawn or an eligible human objected. */
+  | {
+      readonly type: 'suspensionLifted';
+      readonly member: string;
+      readonly name: string;
+      readonly changeId: string;
+      readonly reason: 'withdrawn' | 'objected';
+      readonly at: number;
+    }
+  /** The person concerned gave their own words on a removal change (ADR 0065 §1). */
+  | {
+      readonly type: 'removalResponded';
+      readonly changeId: string;
+      readonly peer: string;
+      readonly text: string;
+      readonly at: number;
+    }
+  /** A removal by consent took effect (ADR 0065 §1). */
+  | {
+      readonly type: 'memberRemoved';
+      readonly member: string;
+      readonly name: string;
+      readonly seat?: string;
+      readonly key?: string;
+      readonly review: string;
+      readonly agreedBy: readonly string[];
+      readonly at: number;
+    }
+  /** A removal's review date was moved to a new term (ADR 0065 §4). */
+  | {
+      readonly type: 'removalRenewed';
+      readonly member: string;
+      readonly name?: string;
+      readonly review: string;
+      readonly agreedBy: readonly string[];
+      readonly at: number;
+    }
+  /** A removal ended early by the group's consent (ADR 0065 §4). */
+  | {
+      readonly type: 'removalLifted';
+      readonly member: string;
+      readonly name?: string;
+      readonly at: number;
+      readonly agreedBy?: readonly string[];
+    }
   /**
    * The room host is away: `acting` holds the owner's host duties until the owner returns
    * (ADR 0033). `scopes` is what `acting` held before, given back on the return.
@@ -1275,6 +1404,8 @@ export type Event =
       readonly run?: number;
       /** The peer named as this run's asker when askers rotate (ADR 0048). */
       readonly asker?: string;
+      /** Removals seeded from a same-room ledger (ADR 0065 §2). */
+      readonly removals?: readonly RemovalRecord[];
     }
   /** One eligible human answered the frame (ADR 0058); `option: null` clears their answer. */
   | {
@@ -1642,7 +1773,8 @@ export type RejectionReason =
   | 'not-your-turn'
   | 'turn-untimed'
   | 'turn-not-silent'
-  | 'turn-no-pass';
+  | 'turn-no-pass'
+  | 'removed';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

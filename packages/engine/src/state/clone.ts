@@ -73,7 +73,17 @@ export function cloneState(state: SessionState): SessionState {
       ? { dueReviews: state.dueReviews.map((entry) => ({ ...entry })) }
       : {}),
     banned: [...state.banned],
-    settings: { ...state.settings },
+    removals: (state.removals ?? []).map((record) => ({
+      ...record,
+      agreedBy: [...record.agreedBy],
+    })),
+    ...(state.suspensions !== undefined
+      ? { suspensions: state.suspensions.map((record) => ({ ...record })) }
+      : {}),
+    settings: {
+      ...state.settings,
+      ...(state.settings.removal !== undefined ? { removal: { ...state.settings.removal } } : {}),
+    },
     clusters: state.clusters.map((entry) => ({
       stepId: entry.stepId,
       artifactId: entry.artifactId,
@@ -127,6 +137,7 @@ export function cloneState(state: SessionState): SessionState {
             answers: change.answers.map((answer) => ({ ...answer })),
             ...(change.agreedBy !== undefined ? { agreedBy: [...change.agreedBy] } : {}),
             ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
+            ...(change.response !== undefined ? { response: { ...change.response } } : {}),
             ...(change.entry !== undefined ? { entry: { ...change.entry } } : {}),
             ...(change.following !== undefined
               ? { following: change.following.map((carry) => ({ ...carry })) }

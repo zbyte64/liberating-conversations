@@ -437,7 +437,7 @@
         {cohortWait}
       </p>
     {/if}
-    <ProcessChangePanel {view} part="open" />
+    <ProcessChangePanel {view} {ownPeerId} part="open" />
     {#if view.timeBox && !view.summary && !view.stopped}
       <p
         class="text-sm"
@@ -691,7 +691,7 @@
     {#if view.stepId !== '' && !view.summary && !view.stopped}
       <SpeakingOrderStrip {view} {ownPeerId} {speakerMs} part="disclosure" />
     {/if}
-    <ProcessChangePanel {view} part="propose" />
+    <ProcessChangePanel {view} {ownPeerId} part="propose" />
 
     {#if boardReview}
       <!-- Grows with its boards and lets the stage board scroll: as a shrinkable flex item it

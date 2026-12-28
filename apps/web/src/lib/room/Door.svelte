@@ -29,6 +29,8 @@
     readonly headingId?: string;
     /** True once the session has started (an agent knock no longer defaults to design). */
     readonly started?: boolean;
+    /** A note beside a knock (a past removal; ADR 0065 §4), when the room has one. */
+    readonly removalNotice?: (knock: RoomState['knocks'][number]) => string | null;
   }
 
   let {
@@ -38,6 +40,7 @@
     notice = null,
     headingId = 'lobby-heading',
     started = false,
+    removalNotice = () => null,
   }: Props = $props();
 
   const controls = useRoomControls();
@@ -129,6 +132,7 @@
         {@const agent = isAgentKnock(knock, detail)}
         {@const offered = agent ? agentKnockScopes(asks) : []}
         {@const checks = agent ? selected(knock.peerId, offered) : []}
+        {@const removalNote = removalNotice(knock)}
         <li data-peer={knock.peerId} class="flex flex-wrap items-center gap-x-2 gap-y-2 py-3">
           <span
             class="size-2.5 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
@@ -137,6 +141,11 @@
           <span class="font-semibold" data-testid="knock">{knock.name}</span>
           {#if agent}
             <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
+          {/if}
+          {#if removalNote !== null}
+            <span class="w-full text-xs opacity-75" data-testid="knock-removal">
+              {removalNote}
+            </span>
           {/if}
           {#if agent}
             <fieldset

@@ -41,6 +41,7 @@ import {
   redactEventForViewer,
   redactForAgent,
   redactStateForViewer,
+  seatBarredAt,
   unique,
   type Clock,
   type Command,
@@ -797,6 +798,7 @@ export class FlowHost {
    */
   #seatHolder(secret: string, hint?: string, except?: string): SessionMember | undefined {
     const hash = seatHash(secret);
+    if (seatBarredAt(this.#host.state, hash, this.#host.now())) return undefined;
     const holders = this.#host.state.roster.filter(
       (candidate) =>
         candidate.seat === hash &&
@@ -825,6 +827,11 @@ export class FlowHost {
         const kind = body['kind'];
         const name = body['name'];
         const seat = body['seat'];
+        // A knock carrying a removed or suspended seat is dropped before it reaches the
+        // lobby (ADR 0065 §2, §3).
+        if (typeof seat === 'string' && seatBarredAt(this.#host.state, seat, this.#host.now())) {
+          return;
+        }
         // A knock carrying a personally invited seat's hash joins directly, without waiting in
         // the lobby: the invite already put the member on the roster, and their identity claim
         // (`flow-identity`) moves the entry to this socket and clears `invited`. Only an
@@ -948,6 +955,22 @@ export class FlowHost {
         const previous = body['previous'];
         const peer = body['peer'];
         const secret = body['secret'];
+        // A removed or suspended seat's secret is refused `removed`; its personal link stops
+        // working (ADR 0065 §2).
+        if (
+          typeof secret === 'string' &&
+          seatBarredAt(this.#host.state, seatHash(secret), this.#host.now())
+        ) {
+          if (typeof peer === 'string' && peer === from) {
+            this.sendTo(from, {
+              type: 'flow-refusal',
+              command: 'flow-identity',
+              reason: 'removed',
+              detail: 'this seat was removed from the room',
+            });
+          }
+          return;
+        }
         // A claim is only believed from the socket it names, and only with the seat's secret:
         // a peer id is visible to the whole roster, so knowing it proves nothing. The seat is
         // found by the secret, never by the claimed previous socket alone: a stale token or a

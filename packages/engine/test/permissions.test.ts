@@ -23,7 +23,8 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame,
+import {
+  agreeFrame,
   BALLOT_FIXTURE,
   CANVAS_FIXTURE,
   CHOSEN_FIXTURE,
@@ -426,6 +427,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   proposeProcessChange: { type: 'proposeProcessChange', kind: 'extend', minutes: 5 },
   answerProcessChange: { type: 'answerProcessChange', changeId: 'proc-1', option: 'agree' },
   withdrawProcessChange: { type: 'withdrawProcessChange', changeId: 'proc-1' },
+  respondToRemoval: { type: 'respondToRemoval', changeId: 'proc-1', text: 'heard' },
   moveNote: { type: 'moveNote', artifactId: 'notes', noteId: 'n1', x: 0.5, y: 0.5 },
   deleteNote: { type: 'deleteNote', artifactId: 'notes', noteId: 'n1' },
   // Shift & Share: a facilitator takes a station card down (`make-listener.test.ts` runs it).
@@ -819,6 +821,20 @@ describe('permission matrix: every command needs its capability', () => {
           sample = {
             type: 'withdrawProcessChange',
             changeId: host.state.processChanges?.at(-1)?.id ?? 'proc-1',
+          };
+        } else if (type === 'respondToRemoval') {
+          host.run('alice', {
+            type: 'proposeProcessChange',
+            kind: 'remove-member',
+            member: 'waiting',
+            text: 'waiting keeps interrupting',
+            repair: 'held',
+            review: '1970-06-01',
+          });
+          sample = {
+            type: 'respondToRemoval',
+            changeId: host.state.processChanges?.at(-1)?.id ?? 'proc-1',
+            text: 'I was heard',
           };
         } else if (type === 'editNote') {
           sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };

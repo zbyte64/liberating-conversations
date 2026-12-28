@@ -26,10 +26,25 @@ const scoreValueSchema = z
   .union([z.number(), z.enum(['red', 'amber', 'green'])])
   .meta({ id: 'ScoreValue' });
 
-/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058). */
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0065). */
 const processChangeKindSchema = z
-  .enum(['extend', 'skip', 'repeat', 'next-structure', 'other', 'frame-rule'])
+  .enum([
+    'extend',
+    'skip',
+    'repeat',
+    'next-structure',
+    'other',
+    'frame-rule',
+    'remove-member',
+    'renew-removal',
+    'lift-removal',
+  ])
   .meta({ id: 'ProcessChangeKind' });
+
+/** Whether a Restorative Circle was offered before a removal proposal (ADR 0065). */
+const removalRepairSchema = z
+  .enum(['declined', 'held', 'not-offered'])
+  .meta({ id: 'RemovalRepair' });
 
 /** A human's answer to a process change: agree, not yet or object. */
 const processChangeOptionSchema = z
@@ -37,9 +52,7 @@ const processChangeOptionSchema = z
   .meta({ id: 'ProcessChangeOption' });
 
 /** A human's answer to the frame: agree, not yet or object. */
-const frameOptionSchema = z
-  .enum(['agree', 'not-yet', 'object'])
-  .meta({ id: 'FrameOption' });
+const frameOptionSchema = z.enum(['agree', 'not-yet', 'object']).meta({ id: 'FrameOption' });
 
 /** The outcome of a side-board note mark (ADR 0035 §5, ADR 0051). */
 const boardNoteStatusSchema = z.enum(['addressed', 'retired']).meta({ id: 'BoardNoteStatus' });
@@ -139,6 +152,15 @@ const ledgerCommitmentSchema = z
   })
   .meta({ id: 'LedgerCommitment' });
 
+const ledgerRemovalSchema = z
+  .object({
+    name: z.string(),
+    seat: z.string().optional(),
+    key: z.string().optional(),
+    review: z.string(),
+  })
+  .meta({ id: 'LedgerRemoval' });
+
 const ledgerSchema = z
   .object({
     format: z.literal('libcon.ledger'),
@@ -148,6 +170,7 @@ const ledgerSchema = z
     exportedAt: z.number(),
     boards: z.array(ledgerBoardSchema).readonly(),
     commitments: z.array(ledgerCommitmentSchema).readonly(),
+    removals: z.array(ledgerRemovalSchema).readonly().optional(),
   })
   .meta({ id: 'Ledger' });
 
@@ -164,6 +187,12 @@ const sessionSettingsSchema = z
   .object({
     structureId: z.string().optional(),
     disableLocalSaving: z.boolean().optional(),
+    removal: z
+      .object({
+        mode: z.literal('by-consent'),
+        hearingHours: z.number().int().min(1).max(168).optional(),
+      })
+      .optional(),
   })
   .meta({ id: 'SessionSettings' });
 
@@ -266,6 +295,8 @@ export const commandFields = {
   promptAnswer: promptAnswerSchema,
   processChangeKind: processChangeKindSchema,
   processChangeOption: processChangeOptionSchema,
+  removalRepair: removalRepairSchema,
+  member: z.string(),
   frameOption: frameOptionSchema,
   expansionOption: z.enum(['agree', 'not-yet', 'object']),
   scope: z.string().max(600),
@@ -559,6 +590,17 @@ const proposeProcessChangeCommandSchema = z.object({
   entry: stringEntrySchema.optional(),
   structure: structurePlanSchema.optional(),
   following: z.array(carryOverSchema).readonly().optional(),
+  /** Removal kinds (ADR 0065): the human member concerned, repair account and review date. */
+  member: f.member.optional(),
+  repair: f.removalRepair.optional(),
+  review: f.review.optional(),
+  relayFor: f.relayFor.optional(),
+});
+
+const respondToRemovalCommandSchema = z.object({
+  type: z.literal('respondToRemoval'),
+  changeId: f.changeId,
+  text: f.text,
 });
 
 const answerProcessChangeCommandSchema = z.object({
@@ -828,6 +870,7 @@ export const commandSchema = z
     proposeProcessChangeCommandSchema,
     answerProcessChangeCommandSchema,
     withdrawProcessChangeCommandSchema,
+    respondToRemovalCommandSchema,
     joinCommitmentCommandSchema,
     takeSeatCommandSchema,
     leaveSeatCommandSchema,

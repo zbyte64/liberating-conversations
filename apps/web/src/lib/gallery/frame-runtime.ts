@@ -298,6 +298,9 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
         kind: processOptions.kind,
         ...(processOptions.minutes !== undefined ? { minutes: processOptions.minutes } : {}),
         ...(processOptions.text !== undefined ? { text: processOptions.text } : {}),
+        ...(processOptions.member !== undefined ? { member: processOptions.member } : {}),
+        ...(processOptions.repair !== undefined ? { repair: processOptions.repair } : {}),
+        ...(processOptions.review !== undefined ? { review: processOptions.review } : {}),
       });
     },
   };

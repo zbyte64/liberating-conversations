@@ -3,6 +3,26 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-28 — removing a member by consent and seat-bound bans
+
+Additive for conforming peers, no version bump (ADR 0065). Ledger schema gains optional
+`removals`.
+
+- **Removal process changes.** `proposeProcessChange` accepts kinds `remove-member`,
+  `renew-removal` and `lift-removal` with `member`, `repair` (`declined | held | not-offered`)
+  and `review` (`YYYY-MM-DD`), and an optional `relayFor` for a human's proposal. Removal
+  changes are room-scoped, exclude the person concerned from their tally, and wait for their
+  `respondToRemoval { changeId, text }` or a hearing window (`SessionSettings.removal.hearingHours`,
+  1–168, default 24).
+- **Events.** New `memberRemoved`, `removalResponded`, `removalRenewed`, `removalLifted`,
+  `memberSuspended` and `suspensionLifted`; `sessionStarted` carries same-room ledger
+  `removals`. A kick in a room with `removal.mode: 'by-consent'` becomes a suspension and a
+  removal question; otherwise it is unchanged.
+- **Ledger and views.** `Ledger` gains an optional `removals` array (`name, seat?, key?,
+  review`), seeded only in the same room id; `FlowView.processChanges` exposes the member,
+  repair, review, response, hearing end and waiting state; `dueForReview` includes removals
+  seven days before their review date.
+
 ## 2026-12-26 — expansion, process-change and prompt answers can be relayed
 
 Additive for conforming peers, no version bump (ADR 0062). No structure schema change.

@@ -1632,6 +1632,18 @@
               "items": {
                 "$ref": "#/$defs/CarryOver"
               }
+            },
+            "member": {
+              "type": "string"
+            },
+            "repair": {
+              "$ref": "#/$defs/RemovalRepair"
+            },
+            "review": {
+              "type": "string"
+            },
+            "relayFor": {
+              "type": "string"
             }
           },
           "required": [
@@ -1683,6 +1695,26 @@
           "required": [
             "type",
             "changeId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "respondToRemoval"
+            },
+            "changeId": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "changeId",
+            "text"
           ]
         },
         {
@@ -2398,6 +2430,23 @@
         },
         "disableLocalSaving": {
           "type": "boolean"
+        },
+        "removal": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "by-consent"
+            },
+            "hearingHours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            }
+          },
+          "required": [
+            "mode"
+          ]
         }
       }
     },
@@ -3922,6 +3971,12 @@
           "items": {
             "$ref": "#/$defs/LedgerCommitment"
           }
+        },
+        "removals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerRemoval"
+          }
         }
       },
       "required": [
@@ -4049,6 +4104,27 @@
         "at"
       ]
     },
+    "LedgerRemoval": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "seat": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "review"
+      ]
+    },
     "StepRef": {
       "type": "object",
       "properties": {
@@ -4153,7 +4229,18 @@
         "repeat",
         "next-structure",
         "other",
-        "frame-rule"
+        "frame-rule",
+        "remove-member",
+        "renew-removal",
+        "lift-removal"
+      ]
+    },
+    "RemovalRepair": {
+      "type": "string",
+      "enum": [
+        "declined",
+        "held",
+        "not-offered"
       ]
     },
     "ProcessChangeOption": {

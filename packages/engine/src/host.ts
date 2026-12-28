@@ -14,6 +14,7 @@
  * number it did not expect knows it missed something and asks for a snapshot.
  */
 import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands/index.js';
+import { tickRemovalHearings } from './commands/process.js';
 import { tickDueReviews } from './ledger.js';
 import { applyEvent, cloneState, createSession, isGuestMember } from './state/index.js';
 import { holds } from './capabilities.js';
@@ -137,6 +138,11 @@ export class SessionHost {
     return this.#state;
   }
 
+  /** The host clock's current time, for room-level checks (seats, knocks; ADR 0065). */
+  now(): number {
+    return this.#clock.now();
+  }
+
   /**
    * Run one command from `from` at the host's current time.
    *
@@ -201,7 +207,17 @@ export class SessionHost {
       cadenceEvents.length === 0
         ? afterGate
         : cadenceEvents.reduce((current, event) => applyEvent(current, event, now), afterGate);
-    const events = [...gateEvents, ...cadenceEvents, ...tickDueReviews(afterCadence, { now })];
+    const removalEvents = tickRemovalHearings(afterCadence, { now });
+    const afterRemovals =
+      removalEvents.length === 0
+        ? afterCadence
+        : removalEvents.reduce((current, event) => applyEvent(current, event, now), afterCadence);
+    const events = [
+      ...gateEvents,
+      ...cadenceEvents,
+      ...removalEvents,
+      ...tickDueReviews(afterRemovals, { now }),
+    ];
     if (events.length === 0) return [];
     const sequenced: SequencedEvent[] = [];
     let state = this.#state;

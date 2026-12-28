@@ -76,6 +76,7 @@ export function createSession(options: {
     run: 1,
     runs: [],
     banned: [],
+    removals: [],
     settings: {},
     clusters: [],
     tags: [],

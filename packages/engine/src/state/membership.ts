@@ -14,6 +14,7 @@ import { type Draft, type EventReducers, unique } from './shared.js';
 import { dropTurnSeat, syncTurnRoster } from './turns.js';
 import { DEFAULT_MEMBER_CAPABILITIES, HOST_CAPABILITIES } from '../capabilities.js';
 import { BOARD_STEP_ID, type Event, type SessionMember } from '../model.js';
+import { keyBarredAt, seatBarredAt, utcDateAt } from '../removal.js';
 
 /** Reduce `memberJoined`. */
 function reduceMemberJoined(
@@ -24,10 +25,26 @@ function reduceMemberJoined(
   // An admission is one member per socket. Two people may share a display name, so the
   // reducer never guesses that a same-named arrival is somebody who left; a rejoin is the
   // identity claim's job (`identityChanged`), which names the previous socket.
+  // A removed seat or key stays barred until the review date or a lift (ADR 0065): an
+  // admission never lifts a removal, however the member arrived.
+  if (
+    (event.member.seat !== undefined && seatBarredAt(next, event.member.seat, at)) ||
+    (event.member.key !== undefined && keyBarredAt(next, event.member.key, at))
+  ) {
+    return;
+  }
+  const suspended = (next.suspensions ?? []).some((record) => record.member === event.member.peer);
+  const removed = (next.removals ?? []).some(
+    (record) => record.member === event.member.peer && record.review > utcDateAt(at),
+  );
   const others = next.roster.filter((member) => member.peer !== event.member.peer);
   next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
-  next.banned = next.banned.filter((peer) => peer !== event.member.peer);
+  // `reduceMemberJoined` no longer lifts a removal or a suspension; only the review date, a
+  // lift or the group's objection does (ADR 0065 §2, §3).
+  if (!suspended && !removed) {
+    next.banned = next.banned.filter((peer) => peer !== event.member.peer);
+  }
   // A late joiner is appended to a running rotation's seats (see `extendedRotation`): the
   // event carries the new state, so the reducer never has to guess the seat order.
   if (event.rotation !== undefined) {
@@ -358,9 +375,12 @@ function reduceSettingsChanged(
   _at: number,
 ): void {
   // Which structures run is fixed by `sessionStarted` (the string), but the settings are
-  // carried in the state so every peer can show them: `disableLocalSaving` is the one the
-  // UI acts on today.
-  next.settings = { ...event.settings };
+  // carried in the state so every peer can show them: `disableLocalSaving` and the removal
+  // rule (ADR 0065) are the ones the room acts on today.
+  next.settings = {
+    ...event.settings,
+    ...(event.settings.removal !== undefined ? { removal: { ...event.settings.removal } } : {}),
+  };
   return;
 }
 
@@ -371,6 +391,111 @@ function reduceRosterChanged(
   _at: number,
 ): void {
   next.rotation = event.rotation ? cloneRotation(event.rotation) : null;
+  return;
+}
+
+/** Reduce `memberSuspended`: a kick waits as a suspension while the group decides (ADR 0065 §3). */
+function reduceMemberSuspended(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'memberSuspended' }>,
+  _at: number,
+): void {
+  const record = { ...event.suspension };
+  next.suspensions = [
+    ...(next.suspensions ?? []).filter(
+      (existing) => existing.changeId !== record.changeId && existing.member !== record.member,
+    ),
+    record,
+  ];
+  return;
+}
+
+/** Reduce `suspensionLifted`: the seat works again and the peer's temporary ban leaves. */
+function reduceSuspensionLifted(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'suspensionLifted' }>,
+  _at: number,
+): void {
+  const left = (next.suspensions ?? []).filter(
+    (record) => record.changeId !== event.changeId && record.member !== event.member,
+  );
+  if (left.length === 0) delete next.suspensions;
+  else next.suspensions = left;
+  next.banned = next.banned.filter((peer) => peer !== event.member);
+  return;
+}
+
+/** Reduce `removalResponded`: the person concerned's own words, editable while the change is open. */
+function reduceRemovalResponded(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'removalResponded' }>,
+  _at: number,
+): void {
+  next.processChanges = (next.processChanges ?? []).map((change) =>
+    change.id === event.changeId && change.status === 'open'
+      ? { ...change, response: { text: event.text, at: event.at } }
+      : change,
+  );
+  return;
+}
+
+/** Reduce `memberRemoved`: the removal sticks to the seat until its review date or a lift. */
+function reduceMemberRemoved(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'memberRemoved' }>,
+  _at: number,
+): void {
+  const record = {
+    member: event.member,
+    name: event.name,
+    ...(event.seat !== undefined ? { seat: event.seat } : {}),
+    ...(event.key !== undefined ? { key: event.key } : {}),
+    review: event.review,
+    at: event.at,
+    agreedBy: [...event.agreedBy],
+  };
+  next.removals = [
+    ...(next.removals ?? []).filter(
+      (existing) =>
+        existing.member !== record.member &&
+        (record.seat === undefined || existing.seat !== record.seat),
+    ),
+    record,
+  ];
+  const suspensions = (next.suspensions ?? []).filter(
+    (existing) => existing.member !== event.member,
+  );
+  if (suspensions.length === 0) delete next.suspensions;
+  else next.suspensions = suspensions;
+  return;
+}
+
+/** Reduce `removalRenewed`: a new term for an existing removal (ADR 0065 §4). */
+function reduceRemovalRenewed(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'removalRenewed' }>,
+  _at: number,
+): void {
+  next.removals = (next.removals ?? []).map((record) =>
+    record.member === event.member
+      ? {
+          ...record,
+          review: event.review,
+          at: event.at,
+          agreedBy: [...event.agreedBy],
+        }
+      : record,
+  );
+  return;
+}
+
+/** Reduce `removalLifted`: a removal ends early by the group's consent (ADR 0065 §4). */
+function reduceRemovalLifted(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'removalLifted' }>,
+  _at: number,
+): void {
+  next.removals = (next.removals ?? []).filter((record) => record.member !== event.member);
   return;
 }
 
@@ -418,6 +543,12 @@ export const membershipReducers = {
   identityChanged: reduceIdentityChanged,
   memberLeft: reduceMemberLeft,
   kicked: reduceKicked,
+  memberSuspended: reduceMemberSuspended,
+  suspensionLifted: reduceSuspensionLifted,
+  removalResponded: reduceRemovalResponded,
+  memberRemoved: reduceMemberRemoved,
+  removalRenewed: reduceRemovalRenewed,
+  removalLifted: reduceRemovalLifted,
   roomHostActing: reduceRoomHostActing,
   roomHostReturned: reduceRoomHostReturned,
   capabilitiesGranted: reduceCapabilitiesGranted,
@@ -437,6 +568,12 @@ export const membershipReducers = {
   | 'identityChanged'
   | 'memberLeft'
   | 'kicked'
+  | 'memberSuspended'
+  | 'suspensionLifted'
+  | 'removalResponded'
+  | 'memberRemoved'
+  | 'removalRenewed'
+  | 'removalLifted'
   | 'roomHostActing'
   | 'roomHostReturned'
   | 'capabilitiesGranted'

@@ -1,6 +1,7 @@
 /**
  * Who is in the room: invitations, consent, admission, capability grants, kicks and room settings.
  */
+import { kickSuspensionEvents } from './process.js';
 import { extendedRotation } from './rotation.js';
 import { type CommandContext, currentStep, GUEST_WRITE_COMMANDS, reject } from './shared.js';
 import {
@@ -19,6 +20,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
+import { seatBarredAt } from '../removal.js';
 import { invitedPeerId, isSeatValue } from '../seat.js';
 import { isGuestMember, memberOf, unique } from '../state/index.js';
 
@@ -28,6 +30,7 @@ import { isGuestMember, memberOf, unique } from '../state/index.js';
 export function inviteMember(
   state: SessionState,
   command: Extract<Command, { type: 'inviteMember' }>,
+  context: CommandContext,
 ): CommandResult {
   const name = command.name.trim();
   if (name === '' || name.length > 60) {
@@ -35,6 +38,9 @@ export function inviteMember(
   }
   if (!isSeatValue(command.seat)) {
     return reject('invalid', 'a member seat is 64 lowercase hex digits');
+  }
+  if (seatBarredAt(state, command.seat, context.now)) {
+    return reject('removed', 'that seat is under an active removal or suspension');
   }
   const peer = invitedPeerId(command.seat);
   if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
@@ -74,6 +80,7 @@ function findDeclaration(
 export function inviteGuest(
   state: SessionState,
   command: Extract<Command, { type: 'inviteGuest' }>,
+  context: CommandContext,
 ): CommandResult {
   const name = command.name.trim();
   if (name === '' || name.length > 60) {
@@ -81,6 +88,9 @@ export function inviteGuest(
   }
   if (!isSeatValue(command.seat)) {
     return reject('invalid', 'a guest seat is 64 lowercase hex digits');
+  }
+  if (seatBarredAt(state, command.seat, context.now)) {
+    return reject('removed', 'that seat is under an active removal or suspension');
   }
   const peer = invitedPeerId(command.seat);
   if (state.roster.some((member) => member.seat === command.seat || member.peer === peer)) {
@@ -345,6 +355,7 @@ export function kick(
   state: SessionState,
   sender: SessionMember,
   command: Extract<Command, { type: 'kick' }>,
+  context: CommandContext,
 ): CommandResult {
   const target = memberOf(state, command.peer);
   if (!target) return reject('unknown-peer', `${command.peer} is not admitted`);
@@ -357,10 +368,33 @@ export function kick(
     state.rotation,
     state.roster.filter((member) => member.peer !== target.peer),
   );
-  return { ok: true, events: [{ type: 'kicked', peer: target.peer, rotation, name: target.name }] };
+  const kicked: Event = { type: 'kicked', peer: target.peer, rotation, name: target.name };
+  // Where the room removes by consent (ADR 0065 §3), a kick is a suspension while the group
+  // decides: the seat is barred and a `remove-member` question opens with the kicker.
+  if (state.settings.removal?.mode !== 'by-consent') {
+    return { ok: true, events: [kicked] };
+  }
+  return {
+    ok: true,
+    events: [kicked, ...kickSuspensionEvents(state, sender.peer, target, context)],
+  };
 }
 
 export function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {
+  const removal = command.settings.removal;
+  if (removal !== undefined) {
+    if (removal.mode !== 'by-consent') {
+      return reject('invalid', 'the removal rule takes mode by-consent');
+    }
+    if (
+      removal.hearingHours !== undefined &&
+      (!Number.isInteger(removal.hearingHours) ||
+        removal.hearingHours < 1 ||
+        removal.hearingHours > 168)
+    ) {
+      return reject('invalid', 'hearingHours is a whole number from 1 to 168');
+    }
+  }
   return {
     ok: true,
     events: [{ type: 'settingsChanged', settings: { ...command.settings } }],

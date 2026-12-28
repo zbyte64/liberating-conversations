@@ -26,6 +26,8 @@ export const LEDGER_MAX_BOARDS = 3;
 export const LEDGER_MAX_ENTRIES_PER_BOARD = 200;
 /** The most commitments a ledger may carry. */
 export const LEDGER_MAX_COMMITMENTS = 200;
+/** The most active removals a ledger may carry (ADR 0065). */
+export const LEDGER_MAX_REMOVALS = 200;
 /** The longest text one ledger entry or commitment may carry (the board-note limit). */
 export const LEDGER_TEXT_MAX = 2000;
 /** The largest timestamp `Date` can format (the ledger's `exportedAt` ceiling). */
@@ -112,7 +114,23 @@ export const ledgerCommitmentSchema = z
   })
   .meta({ id: 'LedgerCommitment' });
 
-/** The room ledger file: kept entries on keep boards and the promises still open. */
+/** One active removal carried into a later run (ADR 0065): the seat hash and review date. */
+export const ledgerRemovalSchema = z
+  .object({
+    name: z.string().min(1).max(80),
+    seat: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, 'a seat is 64 lowercase hex digits')
+      .optional(),
+    key: z.string().min(1).max(200).optional(),
+    review: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'a review date is a calendar date in YYYY-MM-DD')
+      .refine(isCalendarDate, { message: 'a review date must be a real calendar date' }),
+  })
+  .meta({ id: 'LedgerRemoval' });
+
+/** The room ledger file: kept entries on keep boards, the promises still open and active removals. */
 export const ledgerSchema = z
   .object({
     format: z.literal(LEDGER_FORMAT),
@@ -127,6 +145,7 @@ export const ledgerSchema = z
         message: 'ledger board ids must be unique',
       }),
     commitments: z.array(ledgerCommitmentSchema).max(LEDGER_MAX_COMMITMENTS),
+    removals: z.array(ledgerRemovalSchema).max(LEDGER_MAX_REMOVALS).optional(),
   })
   .meta({ id: 'Ledger' });
 
@@ -134,6 +153,7 @@ export type LedgerPerson = z.infer<typeof ledgerPersonSchema>;
 export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
 export type LedgerBoard = z.infer<typeof ledgerBoardSchema>;
 export type LedgerCommitment = z.infer<typeof ledgerCommitmentSchema>;
+export type LedgerRemoval = z.infer<typeof ledgerRemovalSchema>;
 export type Ledger = z.infer<typeof ledgerSchema>;
 
 /** Validate an unknown value as a room ledger file. */

@@ -16,14 +16,24 @@ import { carryIntoNode } from '../cohort.js';
 import { promptCardKey, promptCardsKept } from '../prompt-answers.js';
 import { BOARD_STEP_ID, type CohortNode, type Event, type StepPosition } from '../model.js';
 
-/** Mark open process changes expired; the trail keeps how each one ended. */
-function expireProcessChanges(next: Draft, at: number, where?: 'step' | 'summary'): void {
+/**
+ * Mark open process changes expired; the trail keeps how each one ended. Room-scoped removal
+ * changes (ADR 0065) survive step and summary changes and expire only when the run ends or a
+ * caller asks for `room` explicitly.
+ */
+function expireProcessChanges(next: Draft, at: number, where?: 'step' | 'summary' | 'room'): void {
   if (next.processChanges === undefined) return;
-  next.processChanges = next.processChanges.map((change) =>
-    change.status === 'open' && (where === undefined || change.where === where)
+  next.processChanges = next.processChanges.map((change) => {
+    if (change.status !== 'open') return change;
+    if (where === undefined) {
+      return change.where === 'room'
+        ? change
+        : { ...change, status: 'expired' as const, expiredAt: at };
+    }
+    return change.where === where
       ? { ...change, status: 'expired' as const, expiredAt: at }
-      : change,
-  );
+      : change;
+  });
 }
 
 /** Reduce `sessionStarted`. */
@@ -63,6 +73,19 @@ function reduceSessionStarted(
   next.lazyConsents = [];
   delete next.promptAnswers;
   delete next.processChanges;
+  // A new run ends the previous run's suspensions, and a same-room ledger's removals carry
+  // alongside the ones the room already holds (ADR 0065 §2).
+  delete next.suspensions;
+  if (event.removals !== undefined && event.removals.length > 0) {
+    const merged = new Map<string, Draft['removals'][number]>();
+    const keyOf = (record: Draft['removals'][number]): string =>
+      record.seat ?? record.key ?? (record.member !== '' ? record.member : record.name);
+    for (const record of event.removals)
+      merged.set(keyOf(record), { ...record, agreedBy: [...record.agreedBy] });
+    for (const record of next.removals ?? [])
+      merged.set(keyOf(record), { ...record, agreedBy: [...record.agreedBy] });
+    next.removals = [...merged.values()];
+  }
   next.stringIndex = event.stringIndex;
   delete next.dueReviews;
   next.current = null;
@@ -166,9 +189,7 @@ function reduceFrameAmended(
     version: event.version,
     answers: [],
     status: 'open',
-    ...(nextRule !== undefined && nextRule !== null
-      ? { lazyConsent: { ...nextRule } }
-      : {}),
+    ...(nextRule !== undefined && nextRule !== null ? { lazyConsent: { ...nextRule } } : {}),
   };
 }
 
@@ -181,10 +202,7 @@ function reduceFrameRuleSet(
   const frame = next.frame;
   if (!frame) return;
   const { lazyConsent: _existing, ...rest } = frame;
-  next.frame =
-    event.rule === null
-      ? rest
-      : { ...rest, lazyConsent: { ...event.rule } };
+  next.frame = event.rule === null ? rest : { ...rest, lazyConsent: { ...event.rule } };
 }
 
 /** Reduce `stepStarted`. */
@@ -416,6 +434,11 @@ function reduceSummarized(
     next.runs = (next.runs ?? []).map((record) =>
       record.run === run && record.endedAt === undefined ? { ...record, endedAt: at } : record,
     );
+    // The run ends: an open removal question ends with it and an undecided suspension lifts.
+    expireProcessChanges(next, at, 'room');
+    const suspended = new Set((next.suspensions ?? []).map((record) => record.member));
+    if (suspended.size > 0) next.banned = next.banned.filter((peer) => !suspended.has(peer));
+    delete next.suspensions;
   }
   next.roleRound = null;
   next.stationWalk = null;
@@ -465,6 +488,7 @@ function reduceProcessProposed(
     ...event.change,
     answers: event.change.answers.map((answer) => ({ ...answer })),
     ...(event.change.agreedBy !== undefined ? { agreedBy: [...event.change.agreedBy] } : {}),
+    ...(event.change.response !== undefined ? { response: { ...event.change.response } } : {}),
     ...(event.change.entry !== undefined ? { entry: { ...event.change.entry } } : {}),
     ...(event.change.following !== undefined
       ? { following: event.change.following.map((carry) => ({ ...carry })) }
@@ -651,7 +675,12 @@ function reduceProposalAccepted(
     (answer) => answer.proposalId !== event.proposalId,
   );
   next.string = cloneString(event.string);
-  if (next.frame !== null && next.frame.status === 'open' && next.current === null && next.summary === null) {
+  if (
+    next.frame !== null &&
+    next.frame.status === 'open' &&
+    next.current === null &&
+    next.summary === null
+  ) {
     next.plannedString = cloneString(event.string);
   }
   if (next.summary && event.prompt !== undefined) {

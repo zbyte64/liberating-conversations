@@ -239,6 +239,8 @@ export interface DueReviewView {
   readonly reviewBy?: string;
   readonly reviewByName?: string;
   readonly imported?: boolean;
+  /** Set for a removal coming up for review (ADR 0065); board identity fields are empty. */
+  readonly removal?: { readonly member: string; readonly name: string };
 }
 
 /** One commitment carried into this run from a ledger (ADR 0046). */
@@ -1196,6 +1198,19 @@ export function boardViews(
 export function dueForReviewViews(state: SessionState): DueReviewView[] {
   const views: DueReviewView[] = [];
   for (const due of state.dueReviews ?? []) {
+    if (due.removal !== undefined) {
+      views.push({
+        boardId: '',
+        boardLabel: '',
+        noteId: '',
+        owner: due.removal.member,
+        ownerName: due.removal.name,
+        text: `${due.removal.name} is removed until ${due.review}.`,
+        review: due.review,
+        removal: { member: due.removal.member, name: due.removal.name },
+      });
+      continue;
+    }
     const board = (state.string.boards ?? []).find((candidate) => candidate.id === due.boardId);
     const card = state.artifacts.find(
       (candidate) =>

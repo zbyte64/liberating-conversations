@@ -31,6 +31,10 @@ export interface RoomProposeProcessChangeOptions {
   readonly minutes?: number;
   readonly text?: string;
   readonly structureId?: string;
+  /** Removal kinds (ADR 0065): the member concerned, repair account and review date. */
+  readonly member?: string;
+  readonly repair?: 'declined' | 'held' | 'not-offered';
+  readonly review?: string;
 }
 
 export interface RoomActions {

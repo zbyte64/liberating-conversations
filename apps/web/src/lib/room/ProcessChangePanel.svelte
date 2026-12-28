@@ -19,9 +19,11 @@
      * room" disclosure sits below it.
      */
     readonly part: 'open' | 'propose';
+    /** This browser's own peer id, so a removal form excludes the viewer. */
+    readonly ownPeerId?: string;
   }
 
-  let { view, part }: Props = $props();
+  let { view, part, ownPeerId = '' }: Props = $props();
 
   const summary = $derived(view.summary);
   const onSummary = $derived(summary !== null && view.stepId === '');
@@ -44,6 +46,29 @@
   let text = $state('');
   let structureId = $state('');
   let error = $state('');
+  let removalMember = $state('');
+  let removalText = $state('');
+  let removalRepair = $state<'declined' | 'held' | 'not-offered'>('not-offered');
+  let removalReview = $state('');
+  let removalError = $state('');
+  let responses = $state<Record<string, string>>({});
+
+  const removalCandidates = $derived(
+    view.roster.filter(
+      (member) => !member.agent && member.guest !== true && member.peer !== ownPeerId,
+    ),
+  );
+  const chosenRemovalMember = $derived(
+    removalCandidates.some((member) => member.peer === removalMember)
+      ? removalMember
+      : (removalCandidates[0]?.peer ?? ''),
+  );
+  const canProposeRemoval = $derived(
+    !view.agent &&
+      view.capabilities.includes('contribute') &&
+      !view.stopped &&
+      removalCandidates.length > 0,
+  );
 
   const chosenKind = $derived(
     pickedKind !== null && availableKinds.some((option) => option.id === pickedKind)
@@ -98,12 +123,56 @@
     }
     if (change.tally.objects > 0) return 'Objection — the plan stays.';
     if (change.tally.notYet > 0) return 'Not yet — someone wants to be heard; the plan stays.';
+    if (change.waitingForHearing !== undefined) {
+      const until = new Date(change.waitingForHearing.until)
+        .toISOString()
+        .slice(0, 16)
+        .replace('T', ' ');
+      return `Waiting to hear from ${change.waitingForHearing.name} until ${until} UTC.`;
+    }
     if (change.tally.noAnswer > 0) {
       const count = change.tally.noAnswer;
       return `Waiting for ${count} ${count === 1 ? 'person' : 'people'}.`;
     }
     if (change.tally.agree > 0) return 'Everyone eligible agreed.';
     return 'No answer yet.';
+  }
+
+  function repairLabel(repair: 'declined' | 'held' | 'not-offered'): string {
+    if (repair === 'not-offered') return 'not offered';
+    return repair;
+  }
+
+  function respond(change: FlowView['processChanges'][number]): void {
+    const draft = (responses[change.id] ?? '').trim();
+    if (draft === '') return;
+    actions.dispatch(build.respondToRemoval(change.id, draft));
+  }
+
+  function submitRemoval(event: SubmitEvent): void {
+    event.preventDefault();
+    removalError = '';
+    if (chosenRemovalMember === '') {
+      removalError = 'Choose the member concerned.';
+      return;
+    }
+    const trimmed = removalText.trim();
+    if (trimmed === '') {
+      removalError = 'Say what you need, in your own words.';
+      return;
+    }
+    if (removalReview === '') {
+      removalError = 'Choose a review date (UTC).';
+      return;
+    }
+    actions.proposeProcessChange({
+      kind: 'remove-member',
+      member: chosenRemovalMember,
+      text: trimmed,
+      repair: removalRepair,
+      review: removalReview,
+    });
+    removalText = '';
   }
 </script>
 
@@ -135,9 +204,53 @@
         </header>
 
         <p class="process-cost" data-testid="process-change-cost">{change.cost}</p>
+        {#if change.memberName !== undefined}
+          <p class="process-cost" data-testid="process-removal-member">
+            Member concerned: <span data-testid="process-member-name">{change.memberName}</span>
+          </p>
+        {/if}
+        {#if change.repair !== undefined}
+          <p class="process-cost" data-testid="process-repair">
+            Restorative Circle: {repairLabel(change.repair)}
+          </p>
+        {/if}
+        {#if change.review !== undefined}
+          <p class="process-cost" data-testid="process-review">
+            Review date: {change.review} (UTC)
+          </p>
+        {/if}
         <p class="process-status" data-testid="process-change-status">
           {statusLine(change)}
         </p>
+        {#if change.response !== undefined}
+          <p class="process-response" data-testid="process-response">
+            <span data-testid="process-response-name">{change.memberName ?? 'They'}</span> answered:
+            “{change.response.text}”
+          </p>
+        {/if}
+        {#if change.canRespond === true}
+          <div class="process-respond" data-testid="process-respond">
+            <label class="process-field">
+              <span class="text-sm">Your words for the room (1–2000 characters)</span>
+              <textarea
+                class="textarea textarea-sm"
+                rows="2"
+                maxlength="2000"
+                data-testid="process-response-text"
+                value={responses[change.id] ?? change.response?.text ?? ''}
+                oninput={(event) => (responses[change.id] = event.currentTarget.value)}></textarea>
+            </label>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline self-start"
+              data-testid="process-response-submit"
+              disabled={(responses[change.id] ?? change.response?.text ?? '').trim() === ''}
+              onclick={() => respond(change)}
+            >
+              {change.response === undefined ? 'Share my response' : 'Update my response'}
+            </button>
+          </div>
+        {/if}
 
         <dl class="process-answers" data-testid="process-change-answers">
           <dt>Agree</dt>
@@ -278,6 +391,79 @@
   </details>
 {/if}
 
+{#if part === 'propose' && canProposeRemoval}
+  <details class="process-propose" data-testid="process-remove-propose">
+    <summary class="text-sm">Ask the room to remove a member</summary>
+    <form class="process-form" onsubmit={submitRemoval}>
+      <label class="process-field">
+        <span class="text-sm">Member concerned</span>
+        <select
+          class="select select-sm"
+          data-testid="process-removal-member"
+          value={chosenRemovalMember}
+          onchange={(event) => {
+            removalMember = event.currentTarget.value;
+          }}
+        >
+          {#each removalCandidates as member (member.peer)}
+            <option value={member.peer}>{member.name}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="process-field">
+        <span class="text-sm">What do you need, in your own words? (1–600 characters)</span>
+        <textarea
+          class="textarea textarea-sm"
+          rows="2"
+          maxlength="600"
+          data-testid="process-removal-text"
+          bind:value={removalText}></textarea>
+      </label>
+      <label class="process-field">
+        <span class="text-sm">Was a Restorative Circle offered?</span>
+        <select
+          class="select select-sm"
+          data-testid="process-removal-repair"
+          value={removalRepair}
+          onchange={(event) => {
+            removalRepair = event.currentTarget.value as 'declined' | 'held' | 'not-offered';
+          }}
+        >
+          <option value="not-offered">Not offered</option>
+          <option value="declined">Declined</option>
+          <option value="held">Held</option>
+        </select>
+      </label>
+      <label class="process-field">
+        <span class="text-sm">Review date (UTC, within one year)</span>
+        <input
+          type="date"
+          class="input input-sm"
+          data-testid="process-removal-review"
+          bind:value={removalReview}
+        />
+      </label>
+      {#if removalError !== ''}
+        <p class="text-sm text-error" role="alert" data-testid="process-removal-error">
+          {removalError}
+        </p>
+      {/if}
+      <p class="process-note">
+        The person concerned is heard first and does not answer their own removal. Every other
+        eligible human must agree; any objection or not yet keeps them. The removal ends on the
+        review date unless renewed.
+      </p>
+      <button
+        type="submit"
+        class="btn btn-sm btn-outline self-start"
+        data-testid="process-removal-submit"
+      >
+        Ask the room
+      </button>
+    </form>
+  </details>
+{/if}
+
 <style>
   .process-panel {
     display: flex;
@@ -320,6 +506,14 @@
     margin: 0;
     font-size: 0.875rem;
     font-weight: 600;
+  }
+  .process-response,
+  .process-respond {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    font-size: 0.875rem;
   }
   .process-answers {
     display: grid;

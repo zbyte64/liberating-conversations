@@ -43,6 +43,7 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   const next: Draft = cloneState(state);
   next.lobby = [];
   next.banned = [];
+  delete next.suspensions;
   // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
   // same boundary as its live view, including held ballots.
   const keep = (artifact: Artifact): boolean =>

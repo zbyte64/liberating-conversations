@@ -253,7 +253,11 @@ run the source entry with `pnpm bridge ...`.
   file atomically (mode `0600`, debounced) whenever the ledger's content changes. Keep it
   private like what the room wrote. A string's ledger boards are the side boards with
   `keep: true`; read `libcon://ledger` to see the kept entries, their review dates, retired
-  records and zones, and open commitments (the resource also carries `dueForReview`).
+  records and zones, open commitments, and active removals (`{ name, seat?, key?, review }`,
+  ADR 0065 — plain JSON, the same exposure as a decision entry, so keep the file private).
+  `dueForReview` lists removals seven days before their review date; offer the group a renew
+  or lift decision then rather than deciding it yourself (the resource also carries
+  `dueForReview`).
 - **Never mark Keep for someone.** On a ledger board, only an entry's author marks it Keep
   (`keep_board_note { boardId, noteId, keep }`, own entries only; the engine refuses otherwise
   with `not-owner`). A decision card is the group's record: even its proposer cannot unkeep it

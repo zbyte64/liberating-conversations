@@ -46,6 +46,7 @@
     readonly engineKnock: (
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
+    readonly removalNotice?: (knock: KnockEntry) => string | null;
     readonly runSheetString: LsString | null;
     readonly runSheetStructures: readonly {
       readonly entry: LsString['steps'][number];
@@ -71,6 +72,7 @@
     agentKnocks,
     agentThreads,
     engineKnock,
+    removalNotice = () => null,
     runSheetString,
     runSheetStructures,
     identity,
@@ -189,6 +191,7 @@
     <Door
       knocks={stage.doorKnocks}
       {engineKnock}
+      {removalNotice}
       paused={doorShut ? LOBBY_PAUSED : null}
       notice={controls.lobbyNotice || null}
       started={flags.started}

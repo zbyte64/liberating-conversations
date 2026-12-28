@@ -43,6 +43,13 @@
           "items": {
             "$ref": "#/$defs/LedgerCommitment"
           }
+        },
+        "removals": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerRemoval"
+          }
         }
       },
       "required": [
@@ -221,6 +228,33 @@
         "by",
         "helpers",
         "at"
+      ]
+    },
+    "LedgerRemoval": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "seat": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "required": [
+        "name",
+        "review"
       ]
     }
   }

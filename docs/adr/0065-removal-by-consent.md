@@ -1,6 +1,6 @@
 # 65. Removing a member by consent, and bans that stick to the seat
 
-Status: proposed (not implemented). From `research/NONVIOLENT_COMMUNICATION.md` §5 and §6.5
+Status: accepted (implemented 2026-12-28). From `research/NONVIOLENT_COMMUNICATION.md` §5 and §6.5
 and `research/CHEAP_MODERATION.md` §4.5 and §5. Builds on ADR 0054 (process changes), ADR 0051
 (review dates), ADR 0063 (the `removal` rule) and ADR 0068 (Restorative Circle). ADR 0069 adds
 key-bound bans.
@@ -108,6 +108,14 @@ its date, so the group notices it in time.
 
 A removal ends by default because a sanction on a person shouldn't outlive the group's
 continued agreement to it. Nobody is re-admitted without a person choosing to admit them.
+
+**Implementation note.** ADR 0063 (room rules) is not implemented yet, so the
+`removal: 'by-consent'` rule and its `hearingHours` (1–168, default 24) live in
+`SessionSettings.removal` (`host:settings`) as a stand-in until room rules arrive. ADR 0069
+(keys) is not implemented either: `key?` fields are carried in the types (`SessionMember`,
+`RemovalRecord`, `memberRemoved`, ledger removals) but no key is ever set, so a removal
+currently sticks to the seat alone. ADR 0068 (Restorative Circle) is not implemented:
+`repair` is a recorded enum only.
 
 ## Consequences
 

@@ -122,6 +122,11 @@ export const build = {
     return { type: 'withdrawProcessChange', changeId };
   },
 
+  /** Answer a removal change in the person concerned's own words (ADR 0065 §1). */
+  respondToRemoval(changeId: string, text: string): Command {
+    return { type: 'respondToRemoval', changeId, text };
+  },
+
   startTimer(): Command {
     return { type: 'startTimer' };
   },

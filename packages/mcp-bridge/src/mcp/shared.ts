@@ -9,6 +9,9 @@ import {
   processChangeAnswerNames,
   processChangeTallyOf,
   redactForAgent,
+  removalChangeNeedsHearing,
+  removalHearingEndsAt,
+  removalTargetOf,
   type ProcessChange,
   type SessionState,
 } from '@libcon/engine';
@@ -133,6 +136,8 @@ export function processStatusOf(
   change: ProcessChange,
 ): Record<string, unknown> {
   const tally = processChangeTallyOf(state, change);
+  const target = removalTargetOf(state, change);
+  const needsHearing = removalChangeNeedsHearing(change);
   return {
     tally: {
       eligible: tally.eligible.length,
@@ -142,6 +147,12 @@ export function processStatusOf(
       noAnswer: tally.noAnswer.length,
     },
     answers: processChangeAnswerNames(state, change),
+    ...(change.member !== undefined ? { member: change.member } : {}),
+    ...(target !== undefined ? { memberName: target.name } : {}),
+    ...(change.repair !== undefined ? { repair: change.repair } : {}),
+    ...(change.review !== undefined ? { review: change.review } : {}),
+    ...(change.response !== undefined ? { response: { ...change.response } } : {}),
+    ...(needsHearing ? { hearingEndsAt: removalHearingEndsAt(change) } : {}),
     ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),
     ...(change.appliedAt !== undefined ? { appliedAt: change.appliedAt } : {}),
     ...(change.appliedBy !== undefined ? { appliedBy: change.appliedBy } : {}),

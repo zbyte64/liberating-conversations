@@ -11,6 +11,7 @@ import type {
   ProcessChangeKind,
   ProcessChangeOption,
   PromptAnswer,
+  RemovalRepair,
   SequencedEvent,
   StepRole,
   SvgBoardPlan,
@@ -451,6 +452,17 @@ export interface ProcessChangeView {
   readonly cost: string;
   readonly text?: string;
   readonly minutes?: number;
+  /** Removal kinds (ADR 0065): the member concerned, repair account, review and response. */
+  readonly member?: string;
+  readonly memberName?: string;
+  readonly repair?: RemovalRepair;
+  readonly review?: string;
+  readonly response?: { readonly text: string; readonly at: number };
+  readonly hearingEndsAt?: number;
+  /** Set while every eligible human has agreed but the person has not been heard yet. */
+  readonly waitingForHearing?: { readonly name: string; readonly until: number };
+  /** True for the person concerned on an open removal change with a hearing. */
+  readonly canRespond?: boolean;
   /** Why the room's agreement could not apply yet; the change stays open. */
   readonly blockedReason?: string;
   readonly status: 'open';

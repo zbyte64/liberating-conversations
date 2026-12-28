@@ -48,6 +48,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   'turn-untimed': 'This round has no per-speaker timer, so only the speaker can finish their turn.',
   'turn-not-silent': 'The current speaker still has time on their turn.',
   'turn-no-pass': 'This round does not allow passing.',
+  removed: 'That seat was removed from the room until its review date.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

@@ -17,6 +17,7 @@ import {
   heardKnocks,
   hostIsAgentOf,
   knockNoteFor,
+  knockRemovalNoteOf,
   mirroredKnocksOf,
   nextKnownAgents,
   railItemsFor,
@@ -136,6 +137,21 @@ describe('door knocks', () => {
       }),
     ).toEqual([{ peerId: 'p1', name: 'Ada', kind: 'mirror' }]);
     expect(mirroredKnocksOf(null)).toEqual([]);
+    expect(
+      mirroredKnocksOf({
+        lobby: [{ peer: 'p3', name: 'Cy', kind: 'mirror', seat: 'f'.repeat(64) }],
+      }),
+    ).toEqual([{ peerId: 'p3', name: 'Cy', kind: 'mirror', resume: 'f'.repeat(64) }]);
+  });
+
+  it('shows a past removal note beside a knock from that seat after the review date', () => {
+    const removals = [{ name: 'Bo', seat: 'b'.repeat(64), review: '2026-12-27' }];
+    const now = Date.UTC(2026, 11, 27, 12, 0, 0);
+    expect(knockRemovalNoteOf(removals, { resume: 'b'.repeat(64) }, now)).toBe(
+      'Removed by the group until 2026-12-27',
+    );
+    expect(knockRemovalNoteOf(removals, { resume: 'b'.repeat(64) }, now - 86_400_000)).toBeNull();
+    expect(knockRemovalNoteOf(removals, {}, now)).toBeNull();
   });
 
   it('keeps bridge knocks and engine-marked agent knocks', () => {

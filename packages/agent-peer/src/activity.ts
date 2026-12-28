@@ -159,8 +159,76 @@ export function activityOf(
       case 'lobbyDenied':
         push(sequenced, 'deny', `${actor} denied ${event.name ?? nameOf(event.peer)}`);
         break;
-      case 'kicked':
-        push(sequenced, 'kick', `${actor} removed ${event.name ?? nameOf(event.peer)}`);
+      case 'kicked': {
+        if (processEffect !== null) {
+          // The `kicked` half of a room-agreed removal is logged by `memberRemoved`.
+          processEffect = null;
+          break;
+        }
+        const suspended = log.some(
+          (other) =>
+            other.event.type === 'memberSuspended' &&
+            other.event.suspension.member === event.peer &&
+            other.at === sequenced.at &&
+            other.by === sequenced.by,
+        );
+        push(
+          sequenced,
+          'kick',
+          suspended
+            ? `${actor} suspended ${event.name ?? nameOf(event.peer)} while the group decides on removal`
+            : `${actor} removed ${event.name ?? nameOf(event.peer)}`,
+        );
+        break;
+      }
+      case 'memberSuspended':
+        // The kick line above already names the suspension.
+        break;
+      case 'suspensionLifted':
+        push(
+          sequenced,
+          'kick',
+          event.reason === 'withdrawn'
+            ? `${actor} withdrew the removal question; ${event.name}’s suspension lifts and the seat works again`
+            : `${actor} objected; ${event.name}’s suspension lifts and the seat works again`,
+        );
+        break;
+      case 'removalResponded':
+        push(sequenced, 'proposal', `${nameOf(event.peer)} was heard on their removal`);
+        break;
+      case 'memberRemoved':
+        if (processEffect !== null) {
+          pushRoom(sequenced, `${event.name} is removed until ${event.review}`);
+        } else {
+          push(sequenced, 'kick', `${actor} removed ${event.name} until ${event.review}`);
+        }
+        break;
+      case 'removalRenewed':
+        if (processEffect !== null) {
+          pushRoom(
+            sequenced,
+            `${event.name ?? nameOf(event.member)}’s removal is renewed until ${event.review}`,
+          );
+          processEffect = null;
+        } else {
+          push(
+            sequenced,
+            'proposal',
+            `${actor} renewed ${event.name ?? nameOf(event.member)}’s removal until ${event.review}`,
+          );
+        }
+        break;
+      case 'removalLifted':
+        if (processEffect !== null) {
+          pushRoom(sequenced, `${event.name ?? nameOf(event.member)}’s removal is lifted`);
+          processEffect = null;
+        } else {
+          push(
+            sequenced,
+            'proposal',
+            `${actor} lifted ${event.name ?? nameOf(event.member)}’s removal`,
+          );
+        }
         break;
       case 'capabilitiesGranted':
         push(
@@ -298,7 +366,10 @@ export function activityOf(
           change === undefined ||
           change.kind === 'skip' ||
           change.kind === 'repeat' ||
-          change.kind === 'next-structure'
+          change.kind === 'next-structure' ||
+          change.kind === 'remove-member' ||
+          change.kind === 'renew-removal' ||
+          change.kind === 'lift-removal'
             ? { by: sequenced.by, at: sequenced.at }
             : null;
         break;

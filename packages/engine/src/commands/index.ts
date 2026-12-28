@@ -55,6 +55,7 @@ import { cluster, flagEntry, release, spotlight, tag, targetedStep } from './org
 import {
   answerProcessChange,
   proposeProcessChange,
+  respondToRemoval,
   settleProcessChangesAfterRosterChange,
   withdrawProcessChange,
 } from './process.js';
@@ -116,6 +117,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   proposeProcessChange: 'contribute',
   answerProcessChange: 'contribute',
   withdrawProcessChange: 'contribute',
+  respondToRemoval: null,
   moveNote: 'contribute',
   deleteNote: 'contribute',
   makeListener: 'facilitate',
@@ -206,15 +208,15 @@ type CommandHandlers = {
 };
 
 const HANDLERS: CommandHandlers = {
-  inviteMember: (state, command) => inviteMember(state, command),
-  inviteGuest: (state, command) => inviteGuest(state, command),
+  inviteMember: (state, command, context) => inviteMember(state, command, context),
+  inviteGuest: (state, command, context) => inviteGuest(state, command, context),
   giveConsent: (_state, _command, context) =>
     giveConsent(context.author, context, context.relayedBy),
   admit: (state, command, context) => admit(state, context.sender, command),
   deny: (state, command) => deny(state, command),
   grant: (state, command, context) => grant(state, context.sender, command),
   revoke: (state, command, context) => revoke(state, context.sender, command),
-  kick: (state, command, context) => kick(state, context.sender, command),
+  kick: (state, command, context) => kick(state, context.sender, command, context),
   settings: (_state, command) => settings(command),
   start: (state, command, context) => start(state, command, context),
   advanceStep: (state, command, context) => advanceStep(state, command, context),
@@ -286,6 +288,8 @@ const HANDLERS: CommandHandlers = {
     answerProcessChange(state, context.author.peer, command, context),
   withdrawProcessChange: (state, command, context) =>
     withdrawProcessChange(state, context.author.peer, command, context),
+  respondToRemoval: (state, command, context) =>
+    respondToRemoval(state, context.author.peer, command, context),
   moveNote: (state, command, context) => moveNote(state, context.author.peer, command, context),
   deleteNote: (state, command, context) => deleteNote(state, context.author.peer, command),
   makeListener: (state, command) => makeListener(state, command),
@@ -363,6 +367,8 @@ export function validateCommand(
     const step =
       command.type === 'giveConsent' ||
       command.type === 'answerProcessChange' ||
+      command.type === 'proposeProcessChange' ||
+      command.type === 'respondToRemoval' ||
       command.type === 'answerExpansion' ||
       command.type === 'answerFrame'
         ? undefined

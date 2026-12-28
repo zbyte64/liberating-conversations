@@ -18,14 +18,36 @@ import {
 } from './string-flow.js';
 import { entryStepDurationMs, runningTimer } from './timers.js';
 import { carryArtifacts } from '../carry.js';
-import { consentEligiblePeers } from '../consent.js';
-import type { Command, CommandResult, Event, ProcessChange, SessionState } from '../model.js';
+import { consentEligiblePeers, isConsentEligible } from '../consent.js';
+import { recordAgreedDecision } from '../ledger.js';
+import type {
+  Command,
+  CommandResult,
+  Event,
+  ProcessChange,
+  SessionState,
+  SuspensionRecord,
+} from '../model.js';
 import {
   activeProcessChangesOf,
+  processChangeNameOf,
   processChangeScopeMatches,
   processChangeTallyOf,
 } from '../process.js';
-import { spotlightOfStep } from '../roles.js';
+import {
+  activeRemovalOfMemberAt,
+  activeSuspensionsOf,
+  addYearToDate,
+  isRemovalChangeKind,
+  removalChangeNeedsHearing,
+  removalHearingHoursOf,
+  removalHearingSatisfied,
+  removalReviewDateValid,
+  removalTargetOf,
+  utcDateAt,
+} from '../removal.js';
+import { isRoleCandidate, spotlightOfStep } from '../roles.js';
+import { extendedRotation } from './rotation.js';
 import { memberOf } from '../state/index.js';
 
 // ------------------------------------------------------------------ process changes (ADR 0054)
@@ -45,12 +67,125 @@ export function proposeProcessChange(
     kind !== 'repeat' &&
     kind !== 'next-structure' &&
     kind !== 'other' &&
-    kind !== 'frame-rule'
+    kind !== 'frame-rule' &&
+    !isRemovalChangeKind(kind)
   ) {
     return reject(
       'invalid',
-      'a process change is extend, skip, repeat, next-structure, frame-rule or other',
+      'a process change is extend, skip, repeat, next-structure, frame-rule, other, remove-member, renew-removal or lift-removal',
     );
+  }
+  // Removal changes (ADR 0065): only a human may propose one, directly or by relay, and they
+  // are room-scoped questions about a member rather than the running step.
+  if (isRemovalChangeKind(kind)) {
+    const proposer = memberOf(state, from);
+    if (proposer === undefined || !isConsentEligible(proposer, state.banned)) {
+      return reject('invalid', 'only a human member may propose a removal change');
+    }
+    const member = command.member;
+    if (member === undefined || member.trim() === '') {
+      return reject('invalid', 'a removal change needs a member');
+    }
+    const stringIndex = state.stringIndex ?? 0;
+    const structureId = state.current?.structureId ?? state.summary?.structureId ?? '';
+    const targetName =
+      memberOf(state, member)?.name ??
+      activeSuspensionsOf(state).find((record) => record.member === member)?.name ??
+      [...(state.removals ?? [])].reverse().find((record) => record.member === member)?.name;
+    const base = {
+      id: `proc-${state.seq + 1}`,
+      by: from,
+      at: context.now,
+      where: 'room' as const,
+      stringIndex,
+      structureId,
+      member,
+      ...(targetName !== undefined ? { memberName: targetName } : {}),
+      status: 'open' as const,
+      answers: [],
+      ...(context.relayedBy !== undefined ? { relayedBy: context.relayedBy } : {}),
+    };
+    if (kind === 'remove-member') {
+      const onRoster = memberOf(state, member);
+      const suspended = activeSuspensionsOf(state).find((record) => record.member === member);
+      if (onRoster !== undefined) {
+        if (!isRoleCandidate(state, member)) {
+          return reject('invalid', 'the member concerned must be a human member in the room');
+        }
+      } else if (suspended === undefined) {
+        return reject('unknown-peer', `${member} is not a human member or suspended`);
+      }
+      const text = command.text?.trim() ?? '';
+      if (text === '' || text.length > 600) {
+        return reject('invalid', 'a removal needs 1 to 600 characters of text');
+      }
+      if (
+        command.repair !== 'declined' &&
+        command.repair !== 'held' &&
+        command.repair !== 'not-offered'
+      ) {
+        return reject('invalid', 'repair is declined, held or not-offered');
+      }
+      if (command.review === undefined || !removalReviewDateValid(command.review, context.now)) {
+        return reject(
+          'invalid',
+          'review must be a UTC date after today and no more than a year away',
+        );
+      }
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'processProposed',
+            change: {
+              ...base,
+              kind,
+              text,
+              repair: command.repair,
+              review: command.review,
+              hearingHours: removalHearingHoursOf(state),
+            },
+          },
+        ],
+      };
+    }
+    if (kind === 'renew-removal') {
+      const active = activeRemovalOfMemberAt(state, member, context.now);
+      if (active === undefined) {
+        return reject('invalid', `there is no active removal of ${member}`);
+      }
+      if (command.review === undefined || !removalReviewDateValid(command.review, context.now)) {
+        return reject(
+          'invalid',
+          'review must be a UTC date after today and no more than a year away',
+        );
+      }
+      const text = command.text?.trim();
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'processProposed',
+            change: {
+              ...base,
+              kind,
+              review: command.review,
+              hearingHours: removalHearingHoursOf(state),
+              ...(text !== undefined && text !== '' ? { text } : {}),
+            },
+          },
+        ],
+      };
+    }
+    // `lift-removal`: same eligibility, no hearing window; it ends the removal early.
+    const active = activeRemovalOfMemberAt(state, member, context.now);
+    if (active === undefined) {
+      return reject('invalid', `there is no active removal of ${member}`);
+    }
+    return {
+      ok: true,
+      events: [{ type: 'processProposed', change: { ...base, kind: 'lift-removal' } }],
+    };
   }
   let where: 'step' | 'summary';
   if (kind === 'frame-rule') {
@@ -208,6 +343,9 @@ export function answerProcessChange(
   if (!consentEligiblePeers(state).includes(from)) {
     return reject('invalid', 'only an eligible human member can answer a process change');
   }
+  if (isRemovalChangeKind(change.kind) && change.member === from) {
+    return reject('invalid', 'the person concerned does not answer their own removal change');
+  }
   if (
     command.option !== null &&
     command.option !== 'agree' &&
@@ -223,9 +361,27 @@ export function answerProcessChange(
     option: command.option,
     at: context.now,
   };
-  const after = applyEvents(state, [answered], context.now);
+  // An objection to a kick-opened removal lifts the suspension at once (ADR 0065 §3).
+  const suspension =
+    command.option === 'object' && change.kind === 'remove-member'
+      ? activeSuspensionsOf(state).find((record) => record.changeId === change.id)
+      : undefined;
+  const lift: Event[] =
+    suspension === undefined
+      ? []
+      : [
+          {
+            type: 'suspensionLifted',
+            member: suspension.member,
+            name: suspension.name,
+            changeId: change.id,
+            reason: 'objected',
+            at: context.now,
+          },
+        ];
+  const after = applyEvents(state, [answered, ...lift], context.now);
   const updated = after.processChanges?.find((candidate) => candidate.id === change.id) ?? change;
-  return { ok: true, events: [answered, ...processAgreedEvents(after, updated, context)] };
+  return { ok: true, events: [answered, ...lift, ...processAgreedEvents(after, updated, context)] };
 }
 
 /**
@@ -237,8 +393,15 @@ function processAgreedEvents(
   change: ProcessChange,
   context: CommandContext,
 ): readonly Event[] {
+  if (change.status !== 'open') return [];
   const tally = processChangeTallyOf(state, change);
   if (tally.status !== 'agreed') return [];
+  // A removal waits until the person concerned has responded or the hearing window has passed
+  // (ADR 0065 §1). The state host's tick evaluates an elapsed window, so an agreed change just
+  // stays open until then.
+  if (removalChangeNeedsHearing(change) && !removalHearingSatisfied(change, context.now)) {
+    return [];
+  }
   const applied: Event = {
     type: 'processApplied',
     changeId: change.id,
@@ -277,10 +440,147 @@ export function withdrawProcessChange(
   if (!processChangeScopeMatches(state, change)) {
     return reject('stale-step', 'the room has moved on from that step');
   }
+  const suspension =
+    change.kind === 'remove-member'
+      ? activeSuspensionsOf(state).find((record) => record.changeId === change.id)
+      : undefined;
+  const lift: Event[] =
+    suspension === undefined
+      ? []
+      : [
+          {
+            type: 'suspensionLifted',
+            member: suspension.member,
+            name: suspension.name,
+            changeId: change.id,
+            reason: 'withdrawn',
+            at: context.now,
+          },
+        ];
   return {
     ok: true,
-    events: [{ type: 'processWithdrawn', changeId: change.id, at: context.now }],
+    events: [{ type: 'processWithdrawn', changeId: change.id, at: context.now }, ...lift],
   };
+}
+
+/**
+ * The person concerned answers a removal change in their own words (1–2000 characters,
+ * editable while the change is open; ADR 0065 §1). Their response satisfies the hearing
+ * window; once every eligible human has agreed, the change applies in the same command.
+ */
+export function respondToRemoval(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'respondToRemoval' }>,
+  context: CommandContext,
+): CommandResult {
+  if (state.stopped) return reject('invalid', 'the session is over');
+  const change = state.processChanges?.find((candidate) => candidate.id === command.changeId);
+  if (!change) return reject('unknown-proposal', `no process change ${command.changeId}`);
+  if (change.status !== 'open') return reject('invalid', 'this process change is no longer open');
+  if (!processChangeScopeMatches(state, change)) {
+    return reject('stale-step', 'the room has moved on from that step');
+  }
+  if (!isRemovalChangeKind(change.kind) || !removalChangeNeedsHearing(change)) {
+    return reject('invalid', 'only a removal with a hearing takes a response');
+  }
+  if (change.member !== from) {
+    return reject('not-owner', 'only the person concerned may respond to their removal');
+  }
+  const text = command.text.trim();
+  if (text === '' || text.length > 2000) {
+    return reject('invalid', 'a response is 1 to 2000 characters');
+  }
+  const responded: Event = {
+    type: 'removalResponded',
+    changeId: change.id,
+    peer: from,
+    text,
+    at: context.now,
+  };
+  const after = applyEvents(state, [responded], context.now);
+  const updated = after.processChanges?.find((candidate) => candidate.id === change.id) ?? change;
+  return { ok: true, events: [responded, ...processAgreedEvents(after, updated, context)] };
+}
+
+/**
+ * The state host's tick half for removal hearings (ADR 0065 §1): when an agreed removal
+ * change's hearing window has passed without a response, apply it like any other agreement.
+ */
+export function tickRemovalHearings(
+  state: SessionState,
+  context: { readonly now: number },
+): readonly Event[] {
+  let current = state;
+  const events: Event[] = [];
+  for (const change of activeProcessChangesOf(current)) {
+    if (!removalChangeNeedsHearing(change)) continue;
+    if (!removalHearingSatisfied(change, context.now)) continue;
+    if (processChangeTallyOf(current, change).status !== 'agreed') continue;
+    // The window has now passed: the effect applies as on any agreed change.
+    const applied = processAgreedEvents(current, change, { now: context.now });
+    if (applied.length === 0) continue;
+    if (
+      applied.length === 1 &&
+      applied[0]?.type === 'processBlocked' &&
+      change.blocked?.reason === applied[0].reason &&
+      change.blocked.detail === applied[0].detail
+    ) {
+      continue;
+    }
+    events.push(...applied);
+    current = applied.reduce((next, event) => applyEvents(next, [event], context.now), current);
+  }
+  return events;
+}
+
+/**
+ * The events a kick opens where the room removes by consent (ADR 0065 §3): a suspension of
+ * the member and a `remove-member` change proposed by the kicker, with repair not offered and
+ * a review date one year away. Returns the events in order (memberSuspended, processProposed).
+ */
+export function kickSuspensionEvents(
+  state: SessionState,
+  kicker: string,
+  target: {
+    readonly peer: string;
+    readonly name: string;
+    readonly seat?: string;
+    readonly key?: string;
+  },
+  context: CommandContext,
+): Event[] {
+  const changeId = `proc-${state.seq + 3}`;
+  const suspension: SuspensionRecord = {
+    member: target.peer,
+    name: target.name,
+    ...(target.seat !== undefined ? { seat: target.seat } : {}),
+    ...(target.key !== undefined ? { key: target.key } : {}),
+    changeId,
+    at: context.now,
+  };
+  const text = 'Kicked by the host; the group decides whether the removal stands.';
+  const change: ProcessChange = {
+    id: changeId,
+    by: kicker,
+    at: context.now,
+    kind: 'remove-member',
+    where: 'room',
+    stringIndex: state.stringIndex ?? 0,
+    structureId: state.current?.structureId ?? state.summary?.structureId ?? '',
+    member: target.peer,
+    memberName: target.name,
+    text,
+    repair: 'not-offered',
+    review: addYearToDate(utcDateAt(context.now)),
+    hearingHours: removalHearingHoursOf(state),
+    status: 'open',
+    answers: [],
+  };
+  return [
+    { type: 'memberSuspended', suspension },
+    { type: 'processProposed', change },
+  ];
 }
 
 /** Commands that can change who is eligible to answer a process change. */
@@ -438,6 +738,91 @@ function processEffectEvents(
                   }
                 : null,
             at: context.now,
+          },
+        ],
+      };
+    }
+    case 'remove-member': {
+      const member = change.member ?? '';
+      const review = change.review;
+      if (member === '' || review === undefined) {
+        return reject('invalid', 'the removal change names no member or review date');
+      }
+      const target = removalTargetOf(state, change);
+      const name = target?.name ?? processChangeNameOf(state, member);
+      const agreedBy =
+        state.processChanges?.find((candidate) => candidate.id === change.id)?.agreedBy ?? [];
+      const events: Event[] = [
+        {
+          type: 'memberRemoved',
+          member,
+          name,
+          ...(target?.seat !== undefined ? { seat: target.seat } : {}),
+          ...(target?.key !== undefined ? { key: target.key } : {}),
+          review,
+          agreedBy: [...agreedBy],
+          at: context.now,
+        },
+        {
+          type: 'kicked',
+          peer: member,
+          rotation: extendedRotation(
+            state.rotation,
+            state.roster.filter((entry) => entry.peer !== member),
+          ),
+          name,
+        },
+      ];
+      // The decision goes on the Decisions board when the string declares one (ADR 0065 §1).
+      const recorder =
+        memberOf(state, change.by) !== undefined ? change.by : (agreedBy[0] ?? state.stateHost);
+      const decision = recordAgreedDecision(state, {
+        text: `${name} is removed until ${review}.`,
+        by: recorder,
+        at: context.now,
+        review,
+      });
+      if (decision.ok) events.push(...decision.events);
+      return { ok: true, events };
+    }
+    case 'renew-removal': {
+      const member = change.member ?? '';
+      const review = change.review;
+      if (member === '' || review === undefined) {
+        return reject('invalid', 'the renewal names no member or review date');
+      }
+      const agreedBy =
+        state.processChanges?.find((candidate) => candidate.id === change.id)?.agreedBy ?? [];
+      const name = removalTargetOf(state, change)?.name;
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'removalRenewed',
+            member,
+            ...(name !== undefined ? { name } : {}),
+            review,
+            agreedBy: [...agreedBy],
+            at: context.now,
+          },
+        ],
+      };
+    }
+    case 'lift-removal': {
+      const member = change.member ?? '';
+      if (member === '') return reject('invalid', 'the lift names no member');
+      const agreedBy =
+        state.processChanges?.find((candidate) => candidate.id === change.id)?.agreedBy ?? [];
+      const name = removalTargetOf(state, change)?.name;
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'removalLifted',
+            member,
+            ...(name !== undefined ? { name } : {}),
+            at: context.now,
+            agreedBy: [...agreedBy],
           },
         ],
       };

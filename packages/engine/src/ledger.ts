@@ -19,11 +19,13 @@ import type {
   LedgerPerson,
   LsStringPlan,
   RejectionReason,
+  RemovalRecord,
   SessionState,
   ZonePlan,
 } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 import { isVisibleTo } from './privacy.js';
+import { ledgerRemovalsAt, removalsDueForNoticeAt } from './removal.js';
 
 /** The pseudo-owner imported entries get when their original peer is not on this room's roster. */
 export const LEDGER_IMPORTED_OWNER = 'earlier';
@@ -53,6 +55,8 @@ export const LEDGER_MAX_BOARDS = 3;
 export const LEDGER_MAX_ENTRIES_PER_BOARD = 200;
 /** Commitments a ledger may carry; a seed refuses to exceed it. */
 export const LEDGER_MAX_COMMITMENTS = 200;
+/** Active removals a ledger may carry (ADR 0065). */
+export const LEDGER_MAX_REMOVALS = 200;
 /** The longest board-note or commitment text a ledger may carry. */
 export const LEDGER_TEXT_MAX = 2000;
 /** The largest timestamp `Date` can format (and the ledger schema accepts) for `exportedAt`. */
@@ -205,6 +209,30 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       }
     }
   }
+  const removals = value['removals'];
+  if (removals !== undefined) {
+    if (!Array.isArray(removals)) return 'removals must be an array';
+    if (removals.length > LEDGER_MAX_REMOVALS) {
+      return `a ledger carries at most ${LEDGER_MAX_REMOVALS} removals`;
+    }
+    for (const [index, removal] of removals.entries()) {
+      const where = `removals[${index}]`;
+      if (!isRecord(removal)) return `${where} is not an object`;
+      if (!isText(removal['name'], LEDGER_MAX_NAME)) {
+        return `${where}.name is 1 to ${LEDGER_MAX_NAME} characters`;
+      }
+      const seat = removal['seat'];
+      if (seat !== undefined && (typeof seat !== 'string' || !/^[0-9a-f]{64}$/.test(seat))) {
+        return `${where}.seat is 64 lowercase hex digits`;
+      }
+      const key = removal['key'];
+      if (key !== undefined && !isText(key, 200)) return `${where}.key is 1 to 200 characters`;
+      const review = removal['review'];
+      if (typeof review !== 'string' || !isCalendarDate(review)) {
+        return `${where}.review is a date in YYYY-MM-DD`;
+      }
+    }
+  }
   const commitments = value['commitments'];
   if (!Array.isArray(commitments)) return 'commitments must be an array';
   if (commitments.length > LEDGER_MAX_COMMITMENTS) {
@@ -285,6 +313,16 @@ export function dueForReviewOf(state: SessionState, now: number): DueReview[] {
       due.push({ boardId: board.id, noteId: card.noteId, review: card.review });
     }
   }
+  // Removals appear seven days before their review date so the group notices them in time
+  // (ADR 0065 §4). Their board fields are empty and `removal` names the person.
+  for (const removal of removalsDueForNoticeAt(state, now)) {
+    due.push({
+      boardId: '',
+      noteId: '',
+      review: removal.review,
+      removal: { member: removal.member, name: removal.name },
+    });
+  }
   return due;
 }
 
@@ -296,7 +334,9 @@ function sameDueReviews(first: readonly DueReview[], second: readonly DueReview[
       (entry, index) =>
         entry.boardId === second[index]?.boardId &&
         entry.noteId === second[index]?.noteId &&
-        entry.review === second[index]?.review,
+        entry.review === second[index]?.review &&
+        entry.removal?.member === second[index]?.removal?.member &&
+        entry.removal?.name === second[index]?.removal?.name,
     )
   );
 }
@@ -647,6 +687,7 @@ export function ledgerOf(
 
   const title = (options.title ?? state.string.title).slice(0, LEDGER_MAX_TITLE);
   const exportedAt = Math.max(0, Math.min(options.exportedAt ?? state.updatedAt, LEDGER_MAX_TIME));
+  const removals = ledgerRemovalsAt(state, exportedAt);
   return {
     format: 'libcon.ledger',
     version: '0.1',
@@ -655,6 +696,7 @@ export function ledgerOf(
     exportedAt,
     boards,
     commitments,
+    ...(removals.length > 0 ? { removals } : {}),
   };
 }
 
@@ -666,6 +708,8 @@ export type LedgerSeedOutcome =
       readonly plan: LsStringPlan;
       /** The board notes and carried commitments, owned as the ledger allows. */
       readonly artifacts: readonly Artifact[];
+      /** Active removals carried into this room (same room id only; ADR 0065 §2). */
+      readonly removals: readonly RemovalRecord[];
     }
   | { readonly ok: false; readonly reason: RejectionReason; readonly detail: string };
 
@@ -819,5 +863,17 @@ export function seedLedger(
       updatedAt: now,
     });
   }
-  return { ok: true, plan: seededPlan, artifacts };
+  const removals: RemovalRecord[] =
+    ledger.roomId === state.sessionId
+      ? (ledger.removals ?? []).map((removal) => ({
+          member: '',
+          name: removal.name,
+          ...(removal.seat !== undefined ? { seat: removal.seat } : {}),
+          ...(removal.key !== undefined ? { key: removal.key } : {}),
+          review: removal.review,
+          at: now,
+          agreedBy: [],
+        }))
+      : [];
+  return { ok: true, plan: seededPlan, artifacts, removals };
 }

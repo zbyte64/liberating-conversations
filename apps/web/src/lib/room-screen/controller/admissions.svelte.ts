@@ -4,6 +4,7 @@
  * follow-along are tested on their own.
  */
 import { trace, type FlowSession } from '@libcon/agent-peer';
+import { seatBarredAt } from '@libcon/engine';
 
 import type { KnockEntry, RoomSession, RoomState } from '#lib/room-session';
 
@@ -99,6 +100,11 @@ export class RoomAdmissions {
     if (!flow) return;
     for (const knock of knocks) {
       if (flow.state.roster.some((member) => member.peer === knock.peerId)) continue;
+      if (knock.resume !== undefined && seatBarredAt(flow.state, knock.resume, Date.now())) {
+        trace('knock-removed-seat', { peer: knock.peerId });
+        void this.#session()?.deny(knock.peerId);
+        continue;
+      }
       if (knock.resume !== undefined && flow.state.roster.some((m) => m.seat === knock.resume)) {
         trace('knock-resume', { peer: knock.peerId });
         this.#admitTransport(knock.peerId);
@@ -112,6 +118,7 @@ export class RoomAdmissions {
         agent: knock.kind === 'bridge',
         kind: 'mirror',
         name: knock.name,
+        ...(knock.resume !== undefined ? { seat: knock.resume } : {}),
       });
     }
   }

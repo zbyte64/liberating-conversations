@@ -13,6 +13,7 @@ import type {
   FrameSnapshot,
   FrameState,
   LsStringPlan,
+  RemovalRecord,
   SessionState,
   StringEntry,
 } from '../model.js';
@@ -74,11 +75,13 @@ export function start(
     return reject('invalid', 'start needs a structure id or a string');
   }
   let seededArtifacts: readonly Artifact[] = [];
+  let seededRemovals: readonly RemovalRecord[] = [];
   if (command.ledger !== undefined) {
     const seeded = seedLedger(state, plan, command.ledger, context.now);
     if (!seeded.ok) return reject(seeded.reason, seeded.detail);
     plan = seeded.plan;
     seededArtifacts = seeded.artifacts;
+    seededRemovals = seeded.removals;
   }
   const entry = plan.steps[0] as StringEntry;
   const structure = plan.structures.find((candidate) => candidate.id === entry.structureId);
@@ -96,6 +99,7 @@ export function start(
         frame: openingFrame({ at: context.now, tempo }),
         run: 1,
         ...(asker !== undefined ? { asker } : {}),
+        ...(seededRemovals.length > 0 ? { removals: seededRemovals } : {}),
       },
       ...(tempo === 'async'
         ? [
@@ -121,7 +125,7 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
   const cadence = planned.cadence ?? state.string.cadence;
   if (!cadence) return reject('no-cadence', 'this string has no cadence');
   if (!state.stopped) return reject('run-not-finished', 'the current run has not finished yet');
-  const ledger = ledgerOf(state);
+  const ledger = ledgerOf(state, { exportedAt: context.now });
   const seeded = seedLedger(state, planned, ledger, context.now);
   if (!seeded.ok) return reject(seeded.reason, seeded.detail);
   const plan = seeded.plan;
@@ -134,9 +138,7 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
   const previousFrame = state.frame;
   const tempo = frameTempoOf(plan, state);
   const prefill =
-    previousFrame?.lazyConsent !== undefined
-      ? { ...previousFrame.lazyConsent }
-      : undefined;
+    previousFrame?.lazyConsent !== undefined ? { ...previousFrame.lazyConsent } : undefined;
   const previous: FrameSnapshot | undefined =
     previousFrame !== undefined && previousFrame !== null
       ? {
@@ -162,6 +164,7 @@ export function startNextRun(state: SessionState, context: CommandContext): Comm
         }),
         run,
         ...(asker !== undefined ? { asker } : {}),
+        ...(seeded.removals.length > 0 ? { removals: seeded.removals } : {}),
       },
       ...(tempo === 'async'
         ? [

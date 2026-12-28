@@ -876,6 +876,7 @@
         }
       ],
       "banned": [],
+      "removals": [],
       "settings": {},
       "clusters": [],
       "tags": [],

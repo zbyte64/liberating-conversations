@@ -35,6 +35,7 @@ export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>
   answerProcessChange: true,
   answerPrompt: true,
   answerFrame: true,
+  proposeProcessChange: true,
 };
 
 /** The write commands a guest respondent may send to their one invited artifact. */
@@ -46,9 +47,11 @@ export const GUEST_WRITE_COMMANDS: Readonly<Partial<Record<Command['type'], true
   choose: true,
 };
 
-/** Per-command context: the host clock. */
+/** Per-command context: the host clock, and the relayer when a command arrived by relay. */
 export interface CommandContext {
   readonly now: number;
+  /** The agent or member that relayed a named person's command (ADR 0062). */
+  readonly relayedBy?: string;
 }
 
 export function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {

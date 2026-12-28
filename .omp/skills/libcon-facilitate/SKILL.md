@@ -223,6 +223,20 @@ help.
   Say what the change costs (time, a step lost) when you ask. Your direct `set_timer`,
   `advance_step` and `change_next` controls still exist for delegated process authority, but
   prefer the consent check when the group asks to change the plan.
+- **Removal is a last resort (ADR 0065).** Before anyone proposes `remove-member`, tell the
+  group about a Restorative Circle (ADR 0068) and record honestly in `repair` whether one was
+  offered (`declined`, `held` or `not-offered`). Only a human may propose `remove-member`,
+  `renew-removal` or `lift-removal` (an agent acting for itself is refused; relay a human's own
+  proposal with `onBehalfOf` if asked). The person concerned is heard first and does not answer
+  their own removal: they use `respondToRemoval` in their own words, and the change waits for
+  that or the hearing window (default 24 hours, the room's removal rule). Every other eligible
+  human must agree; any objection or not yet keeps them. A removal ends on its review date
+  (within one year) unless renewed, and the Decisions board records the term; the ledger
+  carries active removals by name, seat hash and review date, so keep the ledger private. In a
+  room with `removal: 'by-consent'`, a host kick is a suspension while the group decides: an
+  objection or withdrawal lifts it and the seat works again, `not-yet` keeps it while the
+  group talks, and agreement makes it a removal. Never use removal to silence dissent; the
+  room's rules and the restore-first path belong before it.
 - **Review your own load.** Now and then, for example at the end of a recurring session, offer
   the group a short pass over what you ask of them: each reminder, digest, recurring step and
   sitting. List each one with its cost and let the group keep, shrink or drop it by consent,

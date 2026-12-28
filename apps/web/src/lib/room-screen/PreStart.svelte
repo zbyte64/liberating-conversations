@@ -38,6 +38,7 @@
     readonly engineKnock?: (
       peerId: string,
     ) => { readonly agent: boolean; readonly requested: readonly string[] } | undefined;
+    readonly removalNotice?: (knock: KnockEntry) => string | null;
     readonly doorShut?: boolean;
     readonly started?: boolean;
     readonly inviteUrl?: string;
@@ -64,6 +65,7 @@
     canAdmit = false,
     doorKnocks = [],
     engineKnock = () => undefined,
+    removalNotice = () => null,
     doorShut = false,
     started = false,
     inviteUrl = environment.inviteUrl,
@@ -164,6 +166,7 @@
         {engineKnock}
         paused={doorShut ? LOBBY_PAUSED : null}
         notice={controls.lobbyNotice || null}
+        {removalNotice}
         {started}
       />
       <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} />
