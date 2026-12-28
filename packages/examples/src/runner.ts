@@ -30,12 +30,15 @@ import {
   type StructurePlan as EngineStructurePlan,
 } from '@libcon/engine';
 import { SHIPPED_BOARDS, findStructure, summarizeStructure } from '@libcon/structures';
-import { EXTRA_CAST } from './build.js';
+import { ROOM_CAPACITY } from '@libcon/protocol';
+
+import { EXTRA_CAST, FULL_ROOM_CAST } from './build.js';
 import { hostForExample } from './host.js';
 import type {
   ExampleCommand,
   ExampleCondition,
   ExamplePersona,
+  ExampleVariant,
   Frame,
   RunExampleOptions,
   StructureExample,
@@ -90,9 +93,19 @@ export function runExample(
   example: StructureExample,
   options: RunExampleOptions = {},
 ): readonly Frame[] {
-  const variant = options.variant ?? 'base';
-  const effective = variant === 'stress' ? stressExample(example) : example;
-  return runBase(effective);
+  return runBase(variantExample(example, options.variant ?? 'base'));
+}
+
+/** The example a variant runs: the authored one, or one derived from it. */
+export function variantExample(base: StructureExample, variant: ExampleVariant): StructureExample {
+  switch (variant) {
+    case 'base':
+      return base;
+    case 'stress':
+      return stressExample(base);
+    case 'full':
+      return fullRoomExample(base);
+  }
 }
 
 function runBase(example: StructureExample): readonly Frame[] {
@@ -458,15 +471,27 @@ function expandText(
  * station cards (the walk has a fixed number of rounds and needs listeners) are skipped.
  */
 export function stressExample(base: StructureExample): StructureExample {
+  return grownExample(base, 12, true);
+}
+
+/**
+ * Derive the full-room variant: as many people as a room holds (`ROOM_CAPACITY`), each
+ * newcomer repeating the first participant's actions as in {@link stressExample}, with the
+ * authored text left as it is, so the frame shows the roster's size rather than long cards.
+ */
+export function fullRoomExample(base: StructureExample): StructureExample {
+  return grownExample(base, ROOM_CAPACITY, false);
+}
+
+function grownExample(base: StructureExample, size: number, lengthen: boolean): StructureExample {
   const structure = findStructure(base.structureId);
   if (!structure) throw new Error(`${base.structureId}: no such structure`);
 
   const personas: ExamplePersona[] = [...base.personas];
   const existing = new Set(personas.map((persona) => persona.id));
-  const extras = EXTRA_CAST.filter((persona) => !existing.has(persona.id));
-  for (const extra of extras) {
-    if (personas.length >= 12) break;
-    personas.push(extra);
+  for (const extra of [...EXTRA_CAST, ...FULL_ROOM_CAST]) {
+    if (personas.length >= size) break;
+    if (!existing.has(extra.id)) personas.push(extra);
   }
 
   const representative = base.personas.find((persona) => persona.role === 'participant');
@@ -475,15 +500,13 @@ export function stressExample(base: StructureExample): StructureExample {
 
   const steps = base.steps.map((step) => {
     const definitionStep = structure.steps[step.stepIndex];
+    const reword = (command: Command, personaName: string): Command =>
+      lengthen
+        ? stressCommand(command, personaName, step.stepIndex, structure.id, definitionStep)
+        : command;
     const expandedBase = step.commands.map((entry) => ({
       ...entry,
-      command: stressCommand(
-        entry.command,
-        nameOf(entry.by),
-        step.stepIndex,
-        structure.id,
-        definitionStep,
-      ),
+      command: reword(entry.command, nameOf(entry.by)),
     }));
     if (!representative || added.length === 0) {
       return { ...step, commands: expandedBase };
@@ -500,13 +523,7 @@ export function stressExample(base: StructureExample): StructureExample {
         clones.push({
           by: persona.id,
           ...(source.when !== undefined ? { when: source.when } : {}),
-          command: stressCommand(
-            source.command,
-            persona.name,
-            step.stepIndex,
-            structure.id,
-            definitionStep,
-          ),
+          command: reword(source.command, persona.name),
         });
       }
     }

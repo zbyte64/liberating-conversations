@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { projectView } from '@libcon/agent-peer';
 
 import {
+  EXAMPLE_VARIANTS,
   STRUCTURE_EXAMPLES,
   invariantViolations,
   runExample,
@@ -28,7 +29,7 @@ function projectionsOf(frame: Frame): ViewerProjection[] {
 
 describe('structure example frames satisfy the data invariants', () => {
   for (const example of STRUCTURE_EXAMPLES) {
-    for (const variant of ['base', 'stress'] as const) {
+    for (const variant of EXAMPLE_VARIANTS) {
       it(`${example.structureId} (${variant})`, () => {
         const frames = runExample(example, { variant });
         expect(frames.length).toBeGreaterThan(0);
@@ -41,7 +42,8 @@ describe('structure example frames satisfy the data invariants', () => {
               .join('\n')}`,
           ).toEqual([]);
         }
-      });
+        // A full room projects every frame for forty viewers; wise-crowds alone takes seconds.
+      }, 30_000);
     }
   }
 });

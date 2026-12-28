@@ -191,6 +191,9 @@ importers:
       '@libcon/engine':
         specifier: workspace:*
         version: link:../engine
+      '@libcon/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@libcon/structures':
         specifier: workspace:*
         version: link:../structures

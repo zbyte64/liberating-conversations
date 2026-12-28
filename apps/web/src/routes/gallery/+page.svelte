@@ -4,7 +4,7 @@
   import { page } from '$app/state';
 
   import { findStructure } from '@libcon/structures';
-  import type { ExampleVariant } from '@libcon/examples';
+  import { EXAMPLE_VARIANTS, parseExampleVariant, type ExampleVariant } from '@libcon/examples';
 
   import { categoryOf } from '#lib/categories';
   import { BUILDER_PAGES, builderPage, builderPageOf } from '#lib/gallery/builder-scenarios';
@@ -64,6 +64,11 @@
   const firstStructureId = allStructureIds[0] ?? '';
   /** The sidebar selection prefix for a builder page, reserving the `builder/` kind. */
   const BUILDER_PREFIX = 'builder/';
+  const VARIANT_LABELS: Record<ExampleVariant, string> = {
+    base: 'Base',
+    stress: 'Stress',
+    full: 'Full room',
+  };
 
   function defaultViewersFor(valid: readonly ViewerId[]): ViewerId[] {
     const picked = valid.filter((id) => DEFAULT_VIEWERS.includes(id));
@@ -102,7 +107,7 @@
         : requested !== null && allStructureIds.includes(requested)
           ? requested
           : firstStructureId;
-    const variant: ExampleVariant = params.get('variant') === 'stress' ? 'stress' : 'base';
+    const variant = parseExampleVariant(params.get('variant'));
     const validViewers = viewerOptionsFor(structureId, variant).map((option) => option.id);
     return {
       structureId,
@@ -249,9 +254,9 @@
           column,
           screenId,
           frameUrl:
-            variant === 'stress'
-              ? `/gallery/frame/${screenId}?variant=stress`
-              : `/gallery/frame/${screenId}`,
+            variant === 'base'
+              ? `/gallery/frame/${screenId}`
+              : `/gallery/frame/${screenId}?variant=${variant}`,
         };
       }),
     }));
@@ -293,7 +298,7 @@
     // Keep the comma-separated lists readable in the address bar and in shared links.
     const parts = [
       `s=${encodeURIComponent(structureId)}`,
-      ...(variant === 'stress' ? ['variant=stress'] : []),
+      ...(variant === 'base' ? [] : [`variant=${variant}`]),
       `v=${viewers.map(encodeURIComponent).join(',')}`,
       `d=${devices.map(encodeURIComponent).join(',')}`,
       `t=${themes.map(encodeURIComponent).join(',')}`,
@@ -468,21 +473,15 @@
       return;
     }
     if (!allStructureIds.includes(screen.structureId)) return;
-    if (
+    // The pin's viewer may exist only in another variant's cast: switch to the first that has it.
+    const hasViewer = (candidate: ExampleVariant): boolean =>
       viewerPersona(
         screen.viewer,
-        exampleFor(screen.structureId, variant)?.example.personas ?? [],
-      ) === undefined
-    ) {
-      const alternate: ExampleVariant = variant === 'base' ? 'stress' : 'base';
-      if (
-        viewerPersona(
-          screen.viewer,
-          exampleFor(screen.structureId, alternate)?.example.personas ?? [],
-        ) === undefined
-      ) {
-        return;
-      }
+        exampleFor(screen.structureId, candidate)?.example.personas ?? [],
+      ) !== undefined;
+    if (!hasViewer(variant)) {
+      const alternate = EXAMPLE_VARIANTS.find(hasViewer);
+      if (alternate === undefined) return;
       variant = alternate;
     }
     structureId = screen.structureId;
@@ -583,26 +582,18 @@
     <span class="text-xs opacity-60">Design review · dev only</span>
     <div class="ml-auto flex flex-wrap items-center gap-2">
       <div class="join" role="group" aria-label="Example variant">
-        <button
-          type="button"
-          class="btn join-item btn-xs"
-          class:btn-active={variant === 'base'}
-          aria-pressed={variant === 'base'}
-          onclick={() => setVariant('base')}
-          data-testid="variant-base"
-        >
-          Base
-        </button>
-        <button
-          type="button"
-          class="btn join-item btn-xs"
-          class:btn-active={variant === 'stress'}
-          aria-pressed={variant === 'stress'}
-          onclick={() => setVariant('stress')}
-          data-testid="variant-stress"
-        >
-          Stress
-        </button>
+        {#each EXAMPLE_VARIANTS as option (option)}
+          <button
+            type="button"
+            class="btn join-item btn-xs"
+            class:btn-active={variant === option}
+            aria-pressed={variant === option}
+            onclick={() => setVariant(option)}
+            data-testid={`variant-${option}`}
+          >
+            {VARIANT_LABELS[option]}
+          </button>
+        {/each}
       </div>
       <label
         class="flex cursor-pointer items-center gap-1.5 rounded-field border border-base-300 px-2 py-1 text-xs"

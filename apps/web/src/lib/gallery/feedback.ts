@@ -174,10 +174,14 @@ function viewerFor(screenId: string): FeedbackViewer {
   const parsed = parseScreenId(screenId);
   if (parsed === null) return { id: '', name: '', role: 'unknown' };
   if (parsed.kind === 'builder') return { id: parsed.viewer, name: 'Builder', role: 'builder' };
-  // Extra stress-cast participants exist only in the stress example; run it only for them.
+  // Extra participants exist only in the grown examples; run them only for those viewers.
   const persona =
     viewerPersona(parsed.viewer, findStructureExample(parsed.structureId)?.personas ?? []) ??
-    viewerPersona(parsed.viewer, exampleFor(parsed.structureId, 'stress')?.example.personas ?? []);
+    viewerPersona(
+      parsed.viewer,
+      exampleFor(parsed.structureId, 'stress')?.example.personas ?? [],
+    ) ??
+    viewerPersona(parsed.viewer, exampleFor(parsed.structureId, 'full')?.example.personas ?? []);
   return persona === undefined
     ? { id: parsed.viewer, name: parsed.viewer, role: 'unknown' }
     : { id: parsed.viewer, name: persona.name, role: persona.role };

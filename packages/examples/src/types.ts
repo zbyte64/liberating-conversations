@@ -71,9 +71,20 @@ export interface Frame {
 }
 
 /** Which form of an example to run. */
-export type ExampleVariant = 'base' | 'stress';
+export type ExampleVariant = 'base' | 'stress' | 'full';
+
+/** Every variant, in the order the gallery offers them. */
+export const EXAMPLE_VARIANTS: readonly ExampleVariant[] = ['base', 'stress', 'full'];
+
+/** The variant a URL parameter names; anything else is `base`. */
+export function parseExampleVariant(value: string | null): ExampleVariant {
+  return EXAMPLE_VARIANTS.find((variant) => variant === value) ?? 'base';
+}
 
 export interface RunExampleOptions {
-  /** `base` runs the authored example; `stress` adds people and long text. Default `base`. */
+  /**
+   * `base` runs the authored example; `stress` adds people (to twelve) and long text; `full`
+   * fills the room (`ROOM_CAPACITY`) with the authored text. Default `base`.
+   */
   readonly variant?: ExampleVariant;
 }

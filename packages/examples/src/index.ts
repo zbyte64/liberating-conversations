@@ -148,7 +148,8 @@ export {
   focusReviewExample,
 };
 
-export { runExample, stressExample } from './runner.js';
+export { fullRoomExample, runExample, stressExample, variantExample } from './runner.js';
+export { EXAMPLE_VARIANTS, parseExampleVariant } from './types.js';
 export { hostForExample, type ExampleHostOptions } from './host.js';
 export {
   advanceViolation,

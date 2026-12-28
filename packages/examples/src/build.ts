@@ -34,6 +34,67 @@ export const EXTRA_CAST: readonly ExamplePersona[] = Object.freeze([
   { id: 'jonas', name: 'Jonas Berg', role: 'participant' },
 ]);
 
+const FULL_ROOM_FIRST = [
+  'Ada',
+  'Bao',
+  'Carmen',
+  'Dmitri',
+  'Esi',
+  'Farid',
+  'Grace',
+  'Hiro',
+  'Ilse',
+  'Jun',
+  'Kofi',
+  'Lena',
+  'Mateo',
+  'Nadia',
+  'Omar',
+  'Paula',
+  'Quinn',
+  'Rosa',
+  'Sven',
+  'Talia',
+  'Umar',
+  'Vera',
+  'Wen',
+  'Ximena',
+  'Yusuf',
+  'Zara',
+  'Anders',
+  'Bea',
+] as const;
+const FULL_ROOM_LAST = [
+  'Moreau',
+  'Nguyen',
+  'Abara',
+  'Kowalski',
+  'Santos',
+  'Rahimi',
+  'Oduya',
+  'Fischer',
+  'Montgomery-Hale',
+  'Ito',
+  'Mensah',
+  'Petrov',
+  'Ruiz',
+  'Karimi',
+  'Lund',
+  'Achterberg',
+] as const;
+
+/**
+ * More people for the full-room variant, after the base and stress casts: as many as the room
+ * holds (`ROOM_CAPACITY`). Names vary in length, as a real roster's do.
+ */
+export const FULL_ROOM_CAST: readonly ExamplePersona[] = Object.freeze(
+  FULL_ROOM_FIRST.map((first, index) => ({
+    id: `full-${first.toLowerCase()}`,
+    name: `${first} ${FULL_ROOM_LAST[(index * 5) % FULL_ROOM_LAST.length]}`,
+    role: 'participant' as const,
+  })),
+);
+
 export const FACILITATOR_ID = FACILITATOR;
 export const PARTICIPANT_IDS = BASE_CAST.filter((persona) => persona.role === 'participant').map(
   (persona) => persona.id,

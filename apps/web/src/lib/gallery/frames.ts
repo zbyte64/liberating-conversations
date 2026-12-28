@@ -8,7 +8,7 @@
 import {
   findStructureExample,
   runExample,
-  stressExample,
+  variantExample,
   type ExamplePersona,
   type ExampleVariant,
   type Frame,
@@ -26,7 +26,7 @@ export interface ExampleCache {
 
 const cache = new Map<string, ExampleCache | null>();
 
-/** The base or stress example frame set for a structure, memoized per structure and variant. */
+/** A structure's example frame set in one variant, memoized per structure and variant. */
 export function exampleFor(
   structureId: string,
   variant: ExampleVariant = 'base',
@@ -39,7 +39,7 @@ export function exampleFor(
     cache.set(key, null);
     return undefined;
   }
-  const example = variant === 'stress' ? stressExample(base) : base;
+  const example = variantExample(base, variant);
   const frames = runExample(example);
   const entry: ExampleCache = { example, structure, frames };
   cache.set(key, entry);

@@ -2,7 +2,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { findStructureExample, runExample } from '../packages/examples/src/index.js';
+import {
+  findStructureExample,
+  parseExampleVariant,
+  runExample,
+} from '../packages/examples/src/index.js';
 import { STRUCTURES } from '../packages/structures/src/index.js';
 
 /**
@@ -221,6 +225,10 @@ const FOLD_ONLY = new Set(
 );
 
 /** `FOLD_DEVICES=phone,tablet` limits the fold check to those devices' viewports. */
+/** Which example variant the fold and card checks sweep: `FOLD_VARIANT=full` for a full room. */
+const FOLD_VARIANT = parseExampleVariant(process.env['FOLD_VARIANT'] ?? null);
+const VARIANT_QUERY = FOLD_VARIANT === 'base' ? '' : `?variant=${FOLD_VARIANT}`;
+
 const FOLD_DEVICES = new Set(
   (process.env['FOLD_DEVICES'] ?? '')
     .split(',')
@@ -242,7 +250,7 @@ test.describe('fold check', () => {
     const screens = structures.flatMap((structure) => {
       const example = findStructureExample(structure.id);
       if (example === undefined) return [];
-      return runExample(example).map(
+      return runExample(example, { variant: FOLD_VARIANT }).map(
         (frame) => `${structure.id}/${frame.stepIndex}.${frame.round}`,
       );
     });
@@ -270,7 +278,9 @@ test.describe('fold check', () => {
       }, viewport.simple);
       for (const frameId of screens) {
         const screenId = `${frameId}/participant-${viewport.device}-light${viewport.simple ? ' (simple view)' : ''}`;
-        await page.goto(`/gallery/frame/${frameId}/participant-${viewport.device}-light`);
+        await page.goto(
+          `/gallery/frame/${frameId}/participant-${viewport.device}-light${VARIANT_QUERY}`,
+        );
         await expect(page.locator('html')).toHaveAttribute('data-gallery-ready', '', {
           timeout: 30_000,
         });
@@ -563,7 +573,7 @@ test.describe('card check', () => {
     const screens = structures.flatMap((structure) => {
       const example = findStructureExample(structure.id);
       if (example === undefined) return [];
-      return runExample(example).map(
+      return runExample(example, { variant: FOLD_VARIANT }).map(
         (frame) => `${structure.id}/${frame.stepIndex}.${frame.round}`,
       );
     });
@@ -581,7 +591,9 @@ test.describe('card check', () => {
       for (const frameId of screens) {
         for (const viewer of viewers) {
           const screenId = `${frameId}/${viewer}-${viewport.device}-light${viewport.simple ? ' (simple view)' : ''}`;
-          await page.goto(`/gallery/frame/${frameId}/${viewer}-${viewport.device}-light`);
+          await page.goto(
+            `/gallery/frame/${frameId}/${viewer}-${viewport.device}-light${VARIANT_QUERY}`,
+          );
           await expect(page.locator('html')).toHaveAttribute('data-gallery-ready', '', {
             timeout: 30_000,
           });
