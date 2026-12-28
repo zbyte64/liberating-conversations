@@ -24,8 +24,18 @@
   const noteLabel = $derived(`Note colour: ${INK_NAMES[ink] ?? INK_NAMES[0]}`);
 
   let open = $state(false);
+  /** The popover opens towards the start when opening to the end would cross its scroll area. */
+  let alignEnd = $state(false);
   let rootEl = $state<HTMLDivElement | null>(null);
   let triggerEl = $state<HTMLButtonElement | null>(null);
+
+  /** The right edge the popover must stay inside: its nearest clipping ancestor, else the page. */
+  function boundaryRight(node: HTMLElement): number {
+    for (let el = node.parentElement; el !== null; el = el.parentElement) {
+      if (getComputedStyle(el).overflowX !== 'visible') return el.getBoundingClientRect().right;
+    }
+    return document.documentElement.clientWidth;
+  }
 
   function close(): void {
     open = false;
@@ -34,8 +44,16 @@
 
   function toggle(): void {
     open = !open;
-    if (open)
-      void tick().then(() => rootEl?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+    if (!open) return;
+    alignEnd = false;
+    void tick().then(() => {
+      // Before the first paint: a composer whose swatch trails its row would open off the board.
+      const pop = rootEl?.querySelector<HTMLElement>('.ink-pop');
+      if (pop && rootEl && pop.getBoundingClientRect().right > boundaryRight(rootEl)) {
+        alignEnd = true;
+      }
+      rootEl?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    });
   }
 
   function key(event: KeyboardEvent): void {
@@ -58,7 +76,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions (Escape from anywhere in the menu closes it) -->
-<div class="ink-menu" class:palette bind:this={rootEl} onkeydown={key}>
+<div class="ink-menu" class:palette class:align-end={alignEnd} bind:this={rootEl} onkeydown={key}>
   <button
     type="button"
     class="ink-trigger"
@@ -163,7 +181,7 @@
 
   /* A card's palette sits at the card's right edge: open the popover inwards so it never
      widens the board's scroll area. */
-  .ink-menu.palette .ink-pop {
+  .ink-menu:is(.palette, .align-end) .ink-pop {
     left: auto;
     right: 0;
   }

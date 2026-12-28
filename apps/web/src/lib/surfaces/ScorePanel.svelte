@@ -401,7 +401,15 @@
 </section>
 
 <style>
-  /* Status tones for a named colour level: its wash, its fill and its readable text. */
+  /* Status tones for a named colour level: its wash, its fill and its readable text. A hue's
+     word on its own wash leans a little toward the ground's ink (`--tone-text`): the day amber
+     alone read 4.2:1 on its wash. */
+  [data-tone] {
+    --tone-text: color-mix(in oklab, var(--tone) 80%, var(--color-base-content));
+  }
+  :global(.note-face) [data-tone] {
+    --tone-text: color-mix(in oklab, var(--tone) 80%, var(--color-ink-text));
+  }
   [data-tone='error'] {
     --tone: var(--color-error);
     --tone-content: var(--color-error-content);
@@ -466,7 +474,7 @@
     padding: 0.05rem 0.45rem;
     border-radius: 999px;
     background: color-mix(in oklab, var(--tone) 14%, transparent);
-    color: var(--tone);
+    color: var(--tone-text);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -570,7 +578,7 @@
   .score-level[data-tone] {
     border-color: color-mix(in oklab, var(--tone) 65%, transparent);
     background: color-mix(in oklab, var(--tone) 14%, transparent);
-    color: var(--tone);
+    color: var(--tone-text);
   }
   /* Hover firms the ring and keeps the resting wash: a deeper wash under the hue's own text
      drops below AA (and a tap leaves a touch screen's hover behind). */
@@ -599,7 +607,7 @@
     padding: 0.02rem 0.4rem;
     border-radius: 999px;
     background: color-mix(in oklab, var(--tone, var(--color-base-content)) 12%, transparent);
-    color: var(--tone, inherit);
+    color: var(--tone-text, inherit);
     font-weight: 600;
     white-space: nowrap;
   }

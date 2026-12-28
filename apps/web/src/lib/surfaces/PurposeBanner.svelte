@@ -5,6 +5,8 @@
   // into the edit field on the card) or clears it with the × in the card's corner, a value that
   // arrived carried from an earlier structure too; everyone else waits or reads it.
   import { build } from '@libcon/engine';
+  import { untrack } from 'svelte';
+
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
@@ -61,6 +63,16 @@
   // facilitator's newest value is the one pinned.
   const pinned = $derived(candidates.at(-1));
   let draft = $state('');
+  // An unsent first value belongs to its sitting (`structureIndex:stepId:round`, like the step
+  // composer's drafts): the banner stays mounted across the steps that show it, so a new
+  // sitting clears the field rather than offering last step's words.
+  const sitting = $derived(`${view.structureIndex}:${view.stepId}:${view.round}`);
+  let draftSitting = untrack(() => sitting);
+  $effect.pre(() => {
+    if (sitting === draftSitting) return;
+    draftSitting = sitting;
+    draft = '';
+  });
   /** What the card is, for its edit and clear names ("challenge"). */
   const subject = $derived(label.replace(/:$/, '').toLowerCase());
 
