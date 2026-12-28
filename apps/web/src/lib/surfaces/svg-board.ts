@@ -105,9 +105,17 @@ export function boardAspect(svg: string): number {
   return viewBox.width / viewBox.height;
 }
 
+/**
+ * The frame's document once it has a root. While the frame swaps documents (a fresh `srcdoc`
+ * after a reload or a board change) its document has no `documentElement` yet; every reader
+ * treats that frame as not loaded rather than reading sizes off a null root.
+ */
 function safeDocument(frame: HTMLIFrameElement): Document | null {
   try {
-    return frame.contentDocument;
+    const doc = frame.contentDocument;
+    // lib.dom types `documentElement` as never null; a document mid-swap has none.
+    const root: HTMLElement | null = doc?.documentElement ?? null;
+    return root === null ? null : doc;
   } catch {
     return null;
   }

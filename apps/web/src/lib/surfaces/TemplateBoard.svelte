@@ -884,19 +884,26 @@
      the label, and 0.75rem text in a 32px pill (44px on a phone or in the column view) keeps
      it legible and easy to hit. Unlayered, so it sets the size over daisyUI's button sizes. */
   /* The strip's controls are the card's own answer pills (`.note-choice`); the pill over the
-     diagram (a zone's chip) and the first-steps buttons keep a solid field ground so the
-     board's lines never run through their words. */
+     diagram (a zone's chip) keeps a solid field ground so the board's lines never run through
+     its words. The first-steps buttons sit on the card, so they keep the card's ink (the note
+     face's own control tint): the page's field ground is dark in the night theme, under ink
+     text that stays dark. */
   .template-surface :global(:is(.zone-chip, .first-steps-bar .btn)) {
     min-height: 2rem;
     padding-inline: 0.7rem;
     font-size: 0.75rem;
     line-height: 1.1;
+  }
+  .template-surface :global(.zone-chip) {
     background-color: var(--color-base-100);
   }
-  .template-surface
-    :global(:is(.zone-chip[aria-expanded='true'], .first-steps-bar .btn[aria-expanded='true'])) {
+  .template-surface :global(.zone-chip[aria-expanded='true']) {
     background-color: color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100));
     border-color: var(--color-base-content);
+  }
+  .template-surface :global(.first-steps-bar .btn[aria-expanded='true']) {
+    background-color: color-mix(in oklab, var(--color-ink-text) 14%, transparent);
+    border-color: var(--color-ink-text);
   }
   /* A pill that opens something (a folded pile) fills with ink while open, like a chosen
      answer pill. Both stay one width across states so toggling never reflows the row. */

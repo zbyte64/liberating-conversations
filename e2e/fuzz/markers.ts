@@ -848,11 +848,9 @@ export function observeSize(
       current.context === 'placed' ||
       (previous.context === 'column' && current.context === 'flow') ||
       (previous.context === 'flow' && current.context === 'column');
-    if (
-      !exempt &&
-      (Math.abs(previous.width - current.width) > 2 ||
-        Math.abs(previous.height - current.height) > 2)
-    ) {
+    // Width only, for now: a step can add or drop the card's own row (reaction buttons, an
+    // answer row, a leading tag), which changes its height without the note itself moving.
+    if (!exempt && Math.abs(previous.width - current.width) > 2) {
       const check: NoteCheck = viewerWho === marker.who ? 'size-own' : 'size-others';
       const subject =
         viewerWho === marker.who

@@ -670,11 +670,13 @@
     gap: 0.625rem;
     min-width: 0;
   }
+  /* The inline padding holds a tilted note's corners (up to 2deg, `tiltOf`) when a column is
+     narrower than the note: a full-width tall card would otherwise overhang the list. */
   .statement-cards {
     display: grid;
     gap: 0.75rem;
     margin: 0;
-    padding: 0;
+    padding: 0 0.5rem;
     list-style: none;
   }
   .statement-card {

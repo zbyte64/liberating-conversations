@@ -110,7 +110,12 @@
 
 <div class="own-card-body" data-testid="composer-card" data-note={card.noteId}>
   {#if editing}
-    <form class="own-card-editor flex min-w-0 flex-col gap-2" onsubmit={saveCardEdit}>
+    <!-- The edit field and its controls are the note's own edit tools (DESIGN.md The Face
+      Rule), like `NoteCard`'s and `FaceText`'s, not step widgets loose on the face. -->
+    <form
+      class="own-card-editor note-edit-tools flex min-w-0 flex-col gap-2"
+      onsubmit={saveCardEdit}
+    >
       <div class="flex flex-wrap items-center gap-1">
         <label class="min-w-0 w-full">
           <span class="sr-only">Edit {artifact.label}</span>
