@@ -70,8 +70,19 @@
       if (node !== null && rootEl?.contains(node)) return;
       open = false;
     };
+    // Escape closes it from anywhere, not only from inside the menu: focus can leave the
+    // swatches (a tap elsewhere that is not a press, a screen reader's cursor) while it is open.
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      open = false;
+    };
     document.addEventListener('pointerdown', onPointer, true);
-    return () => document.removeEventListener('pointerdown', onPointer, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('keydown', onKey);
+    };
   });
 </script>
 

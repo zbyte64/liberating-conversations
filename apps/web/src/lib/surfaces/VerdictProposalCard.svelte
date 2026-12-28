@@ -106,7 +106,7 @@
         <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
       {/if}
       {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
-        <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+        <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
           {#if card.showVersion}
             <span class="note-meta" data-testid="proposal-version">version {card.version}</span>
           {/if}

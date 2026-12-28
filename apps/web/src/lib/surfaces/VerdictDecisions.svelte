@@ -83,7 +83,7 @@
                   <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
                 {/if}
                 {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
-                  <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+                  <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
                     {#if isResolveStep && card.version !== undefined && card.version > 1}
                       <span class="note-meta">version {card.version}</span>
                     {/if}

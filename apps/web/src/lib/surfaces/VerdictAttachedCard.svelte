@@ -91,7 +91,7 @@
         <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
       {/if}
       {#if card.review !== undefined || card.rule === 'lazy-consent'}
-        <p class="flex flex-wrap gap-x-2 text-xs text-base-content/75">
+        <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
           {#if card.review !== undefined}
             <span class="note-meta" data-testid="proposal-review-line">review {card.review}</span>
           {/if}

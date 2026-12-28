@@ -326,10 +326,14 @@
 
   /** The names hidden where they would print over another name or my dot (`owner:axis`). */
   let crowded = $state<ReadonlySet<string>>(new Set());
-  /** Everything that moves a dot or its name: a change re-measures where the names land. */
+  /**
+   * Everything that moves a dot or its name, or prints the names at all (a reveal turns the
+   * visibility to everyone's): a change re-measures where the names land.
+   */
   const nameLayoutKey = $derived(
     JSON.stringify([
-      others.map((person) => axes.map((axis) => valueOf(person, axis))),
+      view.visibility,
+      others.map((person) => [person.ownerName, axes.map((axis) => valueOf(person, axis))]),
       axes.map((axis) => myValue(axis)),
       zoomed,
       boardApi.epoch,
