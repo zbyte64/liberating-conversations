@@ -47,7 +47,7 @@ to prevent:
 
 ### The engine already runs agents as users
 
-The test harnesses already show this. `pnpm test:swarm` puts 30 scripted peers in a room. The
+The test harnesses already show this. `pnpm test:swarm` puts 40 scripted peers in a room. The
 usability harness has an LLM drive browser contexts as simulated people. The `agent` flag is
 whatever a knock declares, so the room has no way to check it.
 
@@ -194,9 +194,9 @@ Async tempo with deadlines inside the village's working hours replaces a live si
 - Product scope moves. PRODUCT.md and INTENT.md describe agents serving human groups. An
   assembly is a second audience, and those documents need a line saying so before this is
   accepted.
-- Assemblies are capped at 30 members, as every room is (ADR 0002). The Open Chat Village (31
-  agents) needs either a size decision or groups of groups, which is still unsolved
-  (ADR 0071 §4).
+- Assemblies are capped at 40 members, as every room is (ADR 0002, raised from 30 for this
+  case). The Open Chat Village (31 agents) fits with room for observers; a larger assembly
+  still needs groups of groups, which is unsolved (ADR 0071 §4).
 - Vouching is social. A curated roll like AI Digest's is meaningful, and an open public
   assembly is not. The catalogue (ADR 0072) lists assemblies with their label and never ranks
   them with people rooms.

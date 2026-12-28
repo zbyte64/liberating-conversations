@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Any group of people with a common cause, diverse or narrow: product teams, social-issue groups, people working through a conflict, and so on. Group size in v1 is up to ~30 peers.
+Any group of people with a common cause, diverse or narrow: product teams, social-issue groups, people working through a conflict, and so on. Group size in v1 is up to 40 peers.
 
 Two primary users carry equal weight, and their surfaces are separate products with separate priorities:
 

@@ -21,7 +21,7 @@ Built with TypeScript, Svelte 5 (SvelteKit), and WebRTC data channels.
 | Area | Decision | Consequence |
 |---|---|---|
 | Media | Data channels only, no audio/video | Group sizes in the dozens are realistic; no SFU needed |
-| Group size (v1) | Up to ~30 peers | Star topology is enough; mesh is not required |
+| Group size (v1) | Up to 40 peers | Star topology is enough; mesh is not required |
 | Signaling | Cloudflare Worker + one Durable Object (DO) per room, WebSocket, memory only | Never call DO storage APIs; the room disappears when the DO is evicted |
 | Topology | Star around an authoritative **state host**, with host migration | One source of truth for steps, timers, and groupings; migration is a first-class feature |
 | Facilitation | Human or agent can facilitate, including fully agent-run sessions. Handing facilitation to an agent needs only the host's approval | "Facilitator" (who drives) and "state host" (who holds state) are separate roles |
@@ -159,10 +159,10 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - A swarm harness: N headless Node peers (using the transport package) join a room for load testing.
 
 **Exit:**
-- 30 peers (browsers plus swarm) join one room, exchange messages, and survive one peer's network drop.
+- A full room (40 peers, browsers plus swarm) joins one room, exchange messages, and survive one peer's network drop.
 - A forced-relay test passes with P2P disabled.
 - The DO never touches storage, verified by an automated test plus code review.
-- Measured free-tier usage per one-hour 30-person session is documented.
+- Measured free-tier usage per one-hour full-room session is documented.
 
 ### Phase 2: Flow engine and first structure
 
@@ -183,7 +183,7 @@ Each phase ends with something demonstrable. A phase is done when its exit crite
 - **1-2-4-All** runs end to end: solo reflection, pairs, foursomes, and all-group harvest, with notes carried across steps.
 
 **Exit:**
-- A 12-person session completes 1-2-4-All with correct groupings for every roster size from 2 to 30. This is property-tested in the engine and run end-to-end in Playwright for a sample.
+- A 12-person session completes 1-2-4-All with correct groupings for every roster size from 2 to the room capacity (40). This is property-tested in the engine and run end-to-end in Playwright for a sample.
 - Timers agree across peers to within 1 second.
 - Permission tests: every command is rejected without its capability, and delegation rules hold (no self-escalation, no acting against the host).
 
@@ -422,7 +422,7 @@ draw them, and the bridge and spec expose them without special cases.
   - written threat model (malicious peer, malicious agent, compromised relay, leaked link)
   - fuzzing of protocol message validation
   - CSP and dependency audit
-- Performance: 30-peer load test on the deployed stack, a bundle-size budget, and testing on low-end mobile.
+- Performance: full-room (40-peer) load test on the deployed stack, a bundle-size budget, and testing on low-end mobile.
 - Docs:
   - facilitator guide
   - "self-host on your Cloudflare account" guide
@@ -439,7 +439,7 @@ draw them, and the bridge and spec expose them without special cases.
 - The threat model's mitigations are implemented or explicitly accepted.
 - An a11y audit passes.
 - A self-host guide is verified on a fresh Cloudflare account.
-- The production deploy at `libcon.zbyte64.com` passes a 30-person load test.
+- The production deploy at `libcon.zbyte64.com` passes a 40-person load test.
 - The reference client, bridge, and test agent pass the spec 1.0 conformance suite.
 - v1.0 is tagged.
 
@@ -449,7 +449,7 @@ draw them, and the bridge and spec expose them without special cases.
 
 - More structures: the remaining catalog entries after Phases 7–8 ship the visual vocabulary — Conversation Café (turn token), Grief Walking (private-by-default visibility), and Strategy Knotworking (string-level persistent board, multi-session resume). See `docs/STRUCTURE_VISUAL_CATALOG.md` §5–§6.
 - Avatars and colors for participants, stored locally only.
-- Groups larger than 30: relay trees or multiple sub-hosts per breakout group.
+- Groups larger than 40: relay trees or multiple sub-hosts per breakout group.
 - CRDT-backed shared content (e.g. Yjs) for richer co-editing, with flow control still host-authoritative.
 - Optional audio/video for small breakouts (mesh of 6 or fewer).
 - Native Zoom Apps, Google Meet add-on, Teams app.

@@ -1,7 +1,7 @@
 # 71. A working group's charter: founding decisions by consent, enforced by the room
 
 Status: proposed (not implemented). From `research/HORIZON.md` §3. Builds on ADR 0002 (the
-30-peer cap), ADR 0049–0051 (consent, roles and decision cards), ADR 0058 (frame step), ADR
+room cap, 40 peers), ADR 0049–0051 (consent, roles and decision cards), ADR 0058 (frame step), ADR
 0063 (room rules) and ADR 0066/0069/0070 (nudges, keys and knock-only links). ADR 0072 depends
 on it.
 
@@ -47,7 +47,7 @@ charter. A room with no charter behaves exactly as today.
 | `aim` | Text, 1–280 characters | Shown on the frame step and, if listed, in the catalogue |
 | `visibility` | `hidden` \| `listed` | Only a `listed` group may publish a catalogue entry (ADR 0072) |
 | `joinRule` | `invite` \| `knock` | `invite`: a knock without a seat, by room key or knock-only link, is dropped as `invite-only`. `knock`: the lobby, as today |
-| `size` | 2–30 human members | `admit` and `inviteMember` are refused `group-full` past it. The relay's cap of 30 peers (ADR 0002) is unchanged |
+| `size` | 2–40 human members | `admit` and `inviteMember` are refused `group-full` past it. The relay's cap of 40 peers (ADR 0002) is unchanged |
 | `identity` | `names` \| `keys` | `keys`: seats and knocks need a per-group key (ADR 0069) |
 | `agents` | `none` \| `observe` \| `steward` \| `facilitator` | A ceiling on agents' capabilities: `none` refuses admitting an agent (`agents-not-allowed`); `observe` allows `observe`; `steward` adds `contribute` and `relay`; `facilitator` adds `organize`, `facilitate` and `design`. A grant above the ceiling is refused `over-charter`, and no agent is ever granted a `host:*` capability in a chartered room |
 | `languages` | 1–3 BCP 47 tags | Shown in the catalogue |
@@ -88,12 +88,12 @@ adapted, because its licence is unclear (`research/catalog/sociocracy.md`).
 
 ### 4. Size, and what's beyond it
 
-The charter's ceiling is 30, the room cap. The founding string's help text recommends a
+The charter's ceiling is 40, the room cap. The founding string's help text recommends a
 working group that **deliberates at 5–15** (the Stanford deliberation rooms used 8–15) and
-**exists at up to 30**. A group that needs to grow splits into linked groups: the sociocratic
+**exists at up to 40**. A group that needs to grow splits into linked groups: the sociocratic
 double link and XR's circles. That needs a delegate role and cross-room consent, which this
 record doesn't decide. Invite trees, where an inviter vouches for each invitee, are left for
-those groups of groups. At 30 people, a person admitting each knock is enough.
+those groups of groups. At 40 people, a person admitting each knock is still enough.
 
 ## Consequences
 
