@@ -120,10 +120,12 @@ export class RoomAdmissions {
       flow.receive(knock.peerId, {
         type: 'flow-knock',
         requested: [],
-        agent: knock.kind === 'bridge',
+        agent: knock.kind === 'bridge' || knock.agent === true,
         kind: 'mirror',
         name: knock.name,
         ...(knock.resume !== undefined ? { seat: knock.resume } : {}),
+        ...(knock.model !== undefined ? { model: knock.model } : {}),
+        ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
       });
     }
   }

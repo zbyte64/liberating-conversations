@@ -141,6 +141,7 @@ export function sessionTransport(
     // a reconnect already carries it; this keeps an explicit knock in step too.
     setName: (next) => participant.setDisplayName(next),
     setResume: (seat) => participant.setResume(seat),
+    setAgent: (declared) => participant.setAgent(declared),
     knock: () => participant.knock(),
     app: (topic, payload) => participant.app(topic, payload),
     // A participant addresses the hub by default; a promoted host needs both the room-wide

@@ -1011,6 +1011,11 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     return created;
   }
 
+  // The door shows the admitter this agent's model before the socket is let in (ADR 0073 §4).
+  participant.setAgent({
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.operator !== undefined ? { operator: options.operator } : {}),
+  });
   const joined = await participant.connect();
   heldPeerId = joined.peerId;
   // The transport-level knock (the lobby's door): the relay carries it sealed, the Hub records

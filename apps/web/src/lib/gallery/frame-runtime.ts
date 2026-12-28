@@ -80,6 +80,7 @@ function galleryControls(): RoomControls {
     restored: null,
     exportStatus: '',
     setName(): void {},
+    setAgentKnock(): void {},
     chooseRole(): void {},
     startForm(): void {},
     admit(): void {},

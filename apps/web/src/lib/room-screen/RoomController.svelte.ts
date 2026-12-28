@@ -28,6 +28,7 @@ import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/ident
 import { EMPTY_TALLY } from '#lib/prompt-answers';
 import type {
   AdoptedDraft,
+  AgentKnockForm,
   GuestLink,
   GuestReadBack,
   PersonalLink,
@@ -45,7 +46,13 @@ import {
   type RejoinContext,
   type RoleView,
 } from '#lib/room-runtime.js';
-import { initialState, type RoomPhase, type RoomSession, type RoomState } from '#lib/room-session';
+import {
+  initialState,
+  type AgentDeclaration,
+  type RoomPhase,
+  type RoomSession,
+  type RoomState,
+} from '#lib/room-session';
 import { claimSeat } from '#lib/seat-claim.js';
 import { buildGuestInviteUrl, buildPersonalInviteUrl, insecureContextMessage } from '#lib/urls';
 import type { AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
@@ -103,6 +110,8 @@ export class RoomController implements RoomControls {
   isHost = $state(false);
   name = $state('');
   nameMissing = $state(false);
+  agentKnock = $state<AgentKnockForm>({ agent: false, model: '', operator: '' });
+  modelMissing = $state(false);
   inviteArrival = $state(false);
   inviteUrl = $state('');
   personalLinks = $state<readonly PersonalLink[]>([]);
@@ -343,7 +352,9 @@ export class RoomController implements RoomControls {
     // own admission and the host's flow hears it only once it is listening.
     if (justAdmitted && !next.isHost && this.#flow) {
       const flow = this.#flow;
-      flow.knock([]);
+      const declared = this.#agentDeclaration();
+      const knockOptions = declared === null ? {} : { agent: true, ...declared };
+      flow.knock([], knockOptions);
       flow.resync();
       clearInterval(this.#knockRetry ?? undefined);
       let attempts = 0;
@@ -358,7 +369,7 @@ export class RoomController implements RoomControls {
           this.#knockRetry = null;
           return;
         }
-        this.#flow.knock([]);
+        this.#flow.knock([], knockOptions);
       }, 300);
     }
     if (next.admitted && this.#flow && next.door) this.#admissions.completeAdmissions();
@@ -561,6 +572,25 @@ export class RoomController implements RoomControls {
     this.name = value;
   }
 
+  /** The knock form's agent declaration changed (ADR 0073 §4). */
+  setAgentKnock(patch: Partial<AgentKnockForm>): void {
+    this.agentKnock = { ...this.agentKnock, ...patch };
+  }
+
+  /**
+   * What this browser declares when it knocks: null for a person or a host, else the trimmed
+   * model and operator (an empty field is left out).
+   */
+  #agentDeclaration(): AgentDeclaration | null {
+    if (this.isHost || !this.agentKnock.agent) return null;
+    const model = this.agentKnock.model.trim();
+    const operator = this.agentKnock.operator.trim();
+    return {
+      ...(model !== '' ? { model } : {}),
+      ...(operator !== '' ? { operator } : {}),
+    };
+  }
+
   /** The role buttons: this page's choice, also told to the session before it starts. */
   chooseRole(role: boolean): void {
     this.isHost = role;
@@ -571,9 +601,15 @@ export class RoomController implements RoomControls {
   async startForm(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     this.nameMissing = this.name.trim() === '';
-    if (this.nameMissing) return;
+    // An assembly admits an agent only with a declared model (ADR 0073 §4): say so here
+    // rather than leave the knock to be refused at the door.
+    const declared = this.#agentDeclaration();
+    this.modelMissing =
+      declared !== null && this.environment.assembly === 'agents' && declared.model === undefined;
+    if (this.nameMissing || this.modelMissing) return;
     this.#session?.setRole(this.isHost);
     this.#session?.setName(this.name);
+    this.#session?.setAgent(declared);
     await this.#session?.start(this.isHost);
   }
 

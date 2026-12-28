@@ -1,7 +1,7 @@
 import type { DegradationView, FlowView, OwnerAwayView } from '@libcon/agent-peer';
 import type { SequencedEvent, SessionState } from '@libcon/engine';
 
-import type { RoomControls } from '#lib/room-controls';
+import type { AgentKnockForm, RoomControls } from '#lib/room-controls';
 import type { RoomActions } from '#lib/room-actions';
 import type { AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
 
@@ -48,6 +48,10 @@ export interface RoomScreenProps {
   readonly isHost?: boolean;
   readonly name?: string;
   readonly nameMissing?: boolean;
+  /** The knock form's agent declaration (ADR 0073 §4). */
+  readonly agentKnock?: AgentKnockForm;
+  /** True when an assembly knock declares an agent without a model. */
+  readonly modelMissing?: boolean;
   readonly inviteArrival?: boolean;
   readonly agentThreads?: Readonly<Record<string, readonly AgentThreadEntry[]>>;
 }

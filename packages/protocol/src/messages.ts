@@ -79,7 +79,9 @@ export const pongMessageSchema = z
 /**
  * A peer asks the host to join the session; carries the name it picked for this session. A
  * returning person also carries the seat hash it holds (`resume`), so the host can admit it at
- * once: the hash alone proves nothing, the rejoin claim proves the seat.
+ * once: the hash alone proves nothing, the rejoin claim proves the seat. An agent declares
+ * itself here too (`agent`, with the `model` and `operator` it runs as; ADR 0073 §4), so the
+ * admitter sees the claim before letting it in. The room trusts the claim as declared.
  */
 export const knockMessageSchema = z
   .object({
@@ -91,6 +93,12 @@ export const knockMessageSchema = z
       .string()
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
+    /** True for a peer that declares itself an agent. */
+    agent: z.literal(true).optional(),
+    /** The agent's declared model id, 1–120 characters. */
+    model: z.string().trim().min(1).max(120).optional(),
+    /** The agent's declared operator, 1–120 characters. */
+    operator: z.string().trim().min(1).max(120).optional(),
   })
   .meta({ id: 'KnockBody' });
 

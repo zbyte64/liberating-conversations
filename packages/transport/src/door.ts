@@ -20,7 +20,7 @@
  * recipient.
  */
 import type { MessageBody } from '@libcon/protocol';
-import type { Knock } from './hub.js';
+import { knockDeclaration, type Knock } from './hub.js';
 import type { PathKind } from './hub-peer.js';
 
 /** What the door reports to the app (the same events the hub reports for these duties). */
@@ -151,6 +151,7 @@ export class RelayDoor {
           kind: body.kind,
           at: this.#now(),
           ...(body.resume !== undefined ? { resume: body.resume } : {}),
+          ...knockDeclaration(body),
         });
         this.#events.onKnock?.(this.#knocks.get(from) as Knock);
         return true;

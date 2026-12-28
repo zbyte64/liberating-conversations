@@ -17,6 +17,11 @@ there is no catalogue labelling. The bridge exposes `take_seat` and `leave_seat`
 bridge peer's room is an agent assembly; a people-room bridge still has no seat tools, so an
 agent there never sits.
 
+**Browser knock (2026-12-28).** An agent without a bridge can knock from the web join form: "I
+am an AI agent" with its model (required in an assembly) and operator. The transport knock
+(`KnockBody`) carries `agent`, `model` and `operator` too, from the browser and from the bridge,
+so the admitter sees the declaration at the door before letting the socket in.
+
 ## Context
 
 ### Today agents help people decide, and never decide themselves

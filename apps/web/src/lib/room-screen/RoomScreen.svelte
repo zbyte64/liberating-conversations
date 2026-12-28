@@ -57,6 +57,8 @@
     isHost = undefined,
     name = undefined,
     nameMissing = false,
+    agentKnock = { agent: false, model: '', operator: '' },
+    modelMissing = false,
     inviteArrival = false,
     agentThreads = {},
   }: RoomScreenProps = $props();
@@ -395,6 +397,8 @@
       isHost={doorIsHost}
       name={doorName}
       {nameMissing}
+      {agentKnock}
+      {modelMissing}
       {inviteArrival}
       lobbyPatience={lobbyPatience.shown}
       assembly={environment.assembly}

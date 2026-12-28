@@ -22,6 +22,26 @@ export interface Knock {
   readonly at: number;
   /** The seat hash of a returning person, when its knock carries one. */
   readonly resume?: string;
+  /** True when the knocker declares itself an agent (ADR 0073 §4). */
+  readonly agent?: true;
+  /** The agent's declared model id. */
+  readonly model?: string;
+  /** The agent's declared operator. */
+  readonly operator?: string;
+}
+
+/** The agent declaration a knock body carries, copied onto the lobby entry. */
+export function knockDeclaration(body: {
+  readonly agent?: true;
+  readonly model?: string;
+  readonly operator?: string;
+}): Pick<Knock, 'agent' | 'model' | 'operator'> {
+  if (body.agent !== true) return {};
+  return {
+    agent: true,
+    ...(body.model !== undefined ? { model: body.model } : {}),
+    ...(body.operator !== undefined ? { operator: body.operator } : {}),
+  };
 }
 
 /** Hub options. */
@@ -561,6 +581,7 @@ export class Hub {
         kind: typed.kind,
         at: this.#now(),
         ...(typed.resume !== undefined ? { resume: typed.resume } : {}),
+        ...knockDeclaration(typed),
       });
       this.#events.onKnock?.(this.#knocks.get(from) as Knock);
       return;

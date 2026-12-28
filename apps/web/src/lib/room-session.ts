@@ -34,6 +34,18 @@ export interface KnockEntry {
   readonly kind: string;
   /** The seat hash a returning person knocks with: the host admits a match at once. */
   readonly resume?: string;
+  /** True when the knocker declares itself an agent (ADR 0073 §4). */
+  readonly agent?: true;
+  /** The agent's declared model id. */
+  readonly model?: string;
+  /** The agent's declared operator. */
+  readonly operator?: string;
+}
+
+/** What a browser that declares itself an agent knocks with (ADR 0073 §4). */
+export interface AgentDeclaration {
+  readonly model?: string;
+  readonly operator?: string;
 }
 
 /** One chat line on screen. `from` is the sender's peer id; the page resolves it to a name. */
@@ -106,6 +118,8 @@ export interface RoomTransport {
   setName?(name: string): void;
   /** Set the seat hash a returning participant knocks with. */
   setResume?(seat: string): void;
+  /** Declare this participant an agent in its knock (null: no declaration). */
+  setAgent?(declared: AgentDeclaration | null): void;
   /** Both. */
   chat(text: string): Promise<void>;
   /** Hosts only. */
@@ -192,6 +206,8 @@ export type AppListener = (
 export class RoomSession {
   #state: RoomState;
   #transport: RoomTransport | null = null;
+  /** The agent declaration this browser knocks with (ADR 0073 §4); null for a person. */
+  #agent: AgentDeclaration | null = null;
   readonly #host: RoomHost;
   readonly #listeners = new Set<Listener>();
   /** Application-body listeners (the page's flow session). */
@@ -252,6 +268,11 @@ export class RoomSession {
     this.#update({ name });
   }
 
+  /** Knock as a declared agent (ADR 0073 §4), or as a person with null. Set before `start`. */
+  setAgent(declared: AgentDeclaration | null): void {
+    this.#agent = declared;
+  }
+
   /** A link without its key: the room cannot be opened and says why. */
   setKeyMissing(): void {
     this.#update({
@@ -287,6 +308,7 @@ export class RoomSession {
       // knock with an empty name is rejected by every receiver's schema.
       transport.setName?.(name);
       if (resume !== undefined) transport.setResume?.(resume);
+      if (!isHost) transport.setAgent?.(this.#agent);
       if (isHost) {
         const joined = await transport.connect();
         // A returning host whose room still holds people: the hub it had died with its old
@@ -320,6 +342,7 @@ export class RoomSession {
     try {
       participant.setName?.(name);
       participant.setResume?.(resume);
+      participant.setAgent?.(this.#agent);
       await this.#knockWith(participant, true);
     } catch (error) {
       this.#fail(participant, error);

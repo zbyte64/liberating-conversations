@@ -234,6 +234,20 @@
         "resume": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "agent": {
+          "type": "boolean",
+          "const": true
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "operator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
         }
       },
       "required": [

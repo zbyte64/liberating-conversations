@@ -127,6 +127,7 @@ export class Participant {
   #hubPeerId: string | null = null;
   /** The seat hash a returning person knocks with (see `setResume`). */
   #resume: string | undefined;
+  #agent: { readonly model?: string; readonly operator?: string } | null = null;
   #connection: RtcConnection | null = null;
   #dataChannel: {
     readonly channel: { readyState: number; send(data: string): void };
@@ -396,6 +397,25 @@ export class Participant {
   }
 
   /**
+   * Declare this peer an agent in its knock, with the model and operator it runs as
+   * (ADR 0073 §4); null knocks without a declaration.
+   */
+  setAgent(declared: { readonly model?: string; readonly operator?: string } | null): void {
+    if (declared === null) {
+      this.#agent = null;
+      return;
+    }
+    // An empty field is left out: the knock schema refuses an empty string, and a refused
+    // knock never reaches the lobby.
+    const model = declared.model?.trim() ?? '';
+    const operator = declared.operator?.trim() ?? '';
+    this.#agent = {
+      ...(model !== '' ? { model } : {}),
+      ...(operator !== '' ? { operator } : {}),
+    };
+  }
+
+  /**
    * Simulate a network cut for this peer: the relay socket dies and the data channel is torn
    * down. Reconnection is then the transport's own job, exactly as after a real outage.
    *
@@ -445,6 +465,13 @@ export class Participant {
       name: name === '' ? 'anonymous' : name,
       kind: this.#options.kind ?? 'browser',
       ...(this.#resume !== undefined ? { resume: this.#resume } : {}),
+      ...(this.#agent !== null
+        ? {
+            agent: true as const,
+            ...(this.#agent.model !== undefined ? { model: this.#agent.model } : {}),
+            ...(this.#agent.operator !== undefined ? { operator: this.#agent.operator } : {}),
+          }
+        : {}),
     });
   }
 

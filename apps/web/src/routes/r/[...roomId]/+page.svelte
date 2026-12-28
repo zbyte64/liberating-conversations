@@ -54,6 +54,8 @@
       isHost={controller.isHost}
       name={controller.name}
       nameMissing={controller.nameMissing}
+      agentKnock={controller.agentKnock}
+      modelMissing={controller.modelMissing}
       inviteArrival={controller.inviteArrival}
       agentThreads={controller.agentThreads}
     />

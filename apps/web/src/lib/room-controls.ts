@@ -12,6 +12,16 @@ import type { Ledger } from '@libcon/structures';
 import type { BuilderDraft } from '#lib/builder/model';
 import type { RestoredSession } from '#lib/rejoin.js';
 
+/** The knock form's agent declaration (ADR 0073 §4): free text, sent only on submit. */
+export interface AgentKnockForm {
+  /** True when the knocker says it is an AI agent. */
+  readonly agent: boolean;
+  /** The model id it runs as. */
+  readonly model: string;
+  /** Who runs it (optional). */
+  readonly operator: string;
+}
+
 /** A personal link minted on this host page (shown once, then kept for this visit). */
 export interface PersonalLink {
   readonly id: number;
@@ -60,6 +70,8 @@ export interface RoomControls {
 
   /** The name field changed (free text, per session; the session hears it on submit). */
   setName(name: string): void;
+  /** The knock form's agent declaration changed (ADR 0073 §4); the session hears it on submit. */
+  setAgentKnock(patch: Partial<AgentKnockForm>): void;
   /** The role buttons: this page's choice, also told to the session before it starts. */
   chooseRole(isHost: boolean): void;
   /** Submit the name/role form: validate, tell the session, open the room. */

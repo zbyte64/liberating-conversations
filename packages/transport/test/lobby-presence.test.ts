@@ -221,3 +221,35 @@ describe('a knock carries a readable name', () => {
     hub.close();
   });
 });
+
+describe('lobby: an agent declares itself in its knock (ADR 0073 §4)', () => {
+  it('shows the declared model and operator, and leaves out an empty field', async () => {
+    const { hub, factory, roomKey, roomId, relayUrl } = await roomWithHost(null);
+    const options = { roomId, roomKey, relayUrl, forceRelay: true, webSocket: factory };
+    const agent = new Participant({ ...options, displayName: 'Agent' }, {});
+    const blank = new Participant({ ...options, displayName: 'Blank' }, {});
+    const person = new Participant({ ...options, displayName: 'Ada' }, {});
+    try {
+      agent.setAgent({ model: ' claude-opus-5-6 ', operator: 'AI Digest' });
+      // An empty model is not sent: the knock schema would refuse it, and the knock with it.
+      blank.setAgent({ model: '  ', operator: '' });
+      for (const peer of [agent, blank, person]) {
+        await peer.connect();
+        await peer.knock();
+      }
+      await waitFor(() => hub.lobby.length === 3, 'three knocks');
+      const byName = new Map(hub.lobby.map((knock) => [knock.name, knock]));
+      expect(byName.get('Agent')).toMatchObject({
+        agent: true,
+        model: 'claude-opus-5-6',
+        operator: 'AI Digest',
+      });
+      expect(byName.get('Blank')).toMatchObject({ agent: true });
+      expect(byName.get('Blank')).not.toHaveProperty('model');
+      expect(byName.get('Ada')).not.toHaveProperty('agent');
+    } finally {
+      for (const peer of [agent, blank, person]) peer.close();
+      hub.close();
+    }
+  });
+});

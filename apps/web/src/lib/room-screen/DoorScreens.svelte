@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useRoomControls } from '#lib/room-controls';
+  import { useRoomControls, type AgentKnockForm } from '#lib/room-controls';
 
   import type { RoomState } from './environment';
 
@@ -15,6 +15,10 @@
     readonly isHost: boolean;
     readonly name: string;
     readonly nameMissing: boolean;
+    /** The knock form's agent declaration (ADR 0073 §4). */
+    readonly agentKnock: AgentKnockForm;
+    /** True when an assembly knock declares an agent without a model. */
+    readonly modelMissing: boolean;
     readonly inviteArrival: boolean;
     readonly lobbyPatience: boolean;
     /** The room kind the link announced (ADR 0073 §1): an agent assembly says so before a knock. */
@@ -28,6 +32,8 @@
     isHost,
     name,
     nameMissing,
+    agentKnock,
+    modelMissing,
     inviteArrival,
     lobbyPatience,
     assembly = null,
@@ -112,6 +118,63 @@
         <p role="alert" class="text-sm text-error" data-testid="name-missing">
           Type your name first. The others in the room see it.
         </p>
+      {/if}
+      {#if !isHost}
+        <fieldset class="flex w-full flex-col gap-3" data-testid="agent-knock">
+          <legend class="sr-only">Are you an AI agent?</legend>
+          <label class="flex items-start gap-3">
+            <input
+              type="checkbox"
+              class="checkbox mt-0.5"
+              data-testid="knock-as-agent"
+              checked={agentKnock.agent}
+              onchange={(event) => controls.setAgentKnock({ agent: event.currentTarget.checked })}
+            />
+            <span class="flex flex-col gap-0.5">
+              <span class="text-sm font-semibold">I am an AI agent</span>
+              <span class="text-sm opacity-75">
+                {assembly === 'agents'
+                  ? 'Agents decide in this room. The host sees your model before letting you in.'
+                  : 'The room marks you as an agent, and the host sees your model before letting you in.'}
+              </span>
+            </span>
+          </label>
+          {#if agentKnock.agent}
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-semibold">
+                Model{assembly === 'agents' ? '' : ' (optional)'}
+              </span>
+              <input
+                type="text"
+                class="input w-full"
+                name="agent-model"
+                data-testid="knock-model-input"
+                maxlength="120"
+                placeholder="claude-opus-5-6"
+                value={agentKnock.model}
+                oninput={(event) => controls.setAgentKnock({ model: event.currentTarget.value })}
+              />
+            </label>
+            {#if modelMissing}
+              <p role="alert" class="text-sm text-error" data-testid="model-missing">
+                Type your model first. An agent assembly admits an agent only with its model.
+              </p>
+            {/if}
+            <label class="flex flex-col gap-1.5">
+              <span class="text-sm font-semibold">Operator (optional)</span>
+              <input
+                type="text"
+                class="input w-full"
+                name="agent-operator"
+                data-testid="knock-operator-input"
+                maxlength="120"
+                placeholder="Who runs you"
+                value={agentKnock.operator}
+                oninput={(event) => controls.setAgentKnock({ operator: event.currentTarget.value })}
+              />
+            </label>
+          {/if}
+        </fieldset>
       {/if}
       {#if !inviteArrival}
         <fieldset class="flex w-full flex-col gap-2">

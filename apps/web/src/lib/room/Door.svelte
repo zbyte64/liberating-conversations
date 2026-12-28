@@ -60,7 +60,7 @@
     knock: RoomState['knocks'][number],
     detail: ReturnType<Props['engineKnock']>,
   ): boolean {
-    return knock.kind === 'bridge' || detail?.agent === true;
+    return knock.kind === 'bridge' || knock.agent === true || detail?.agent === true;
   }
 
   function selected(peerId: string, offered: readonly CapabilityName[]): readonly CapabilityName[] {
@@ -135,6 +135,8 @@
         {@const detail = engineKnock(knock.peerId)}
         {@const asks = detail?.requested ?? []}
         {@const agent = isAgentKnock(knock, detail)}
+        {@const model = detail?.model ?? knock.model}
+        {@const operator = detail?.operator ?? knock.operator}
         {@const offered = agent ? agentKnockScopes(asks) : []}
         {@const checks = agent ? selected(knock.peerId, offered) : []}
         {@const removalNote = removalNotice(knock)}
@@ -147,10 +149,10 @@
           {#if agent}
             <span class="badge badge-outline badge-sm" data-testid="knock-agent-badge">agent</span>
           {/if}
-          {#if detail?.model !== undefined}
+          {#if model !== undefined}
             <span class="w-full text-xs opacity-75" data-testid="knock-model">
-              model: {detail.model}{#if detail.operator !== undefined}
-                · operator: {detail.operator}{/if}
+              model: {model}{#if operator !== undefined}
+                · operator: {operator}{/if}
             </span>
           {/if}
           {#if removalNote !== null}
