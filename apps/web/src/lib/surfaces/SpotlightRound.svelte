@@ -284,13 +284,16 @@
 {/if}
 
 <style>
+  /* A full room offers dozens of names: they scroll inside the list, not off the screen. */
   .spot-invites {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 0.5rem;
+    max-height: min(14rem, 35dvh);
     margin: 0;
-    padding: 0;
+    padding: 0.125rem;
+    overflow-y: auto;
     list-style: none;
   }
   .spot-observers {

@@ -96,9 +96,23 @@
       : [],
   );
 
-  /** "Ben", "Ben and Ana", "Ben, Ana and Kim": plain words for the screen reader. */
+  /**
+   * Chips shown before the rest fold into "+N": a whole-room step puts everyone in my group,
+   * and forty dots would push the step's answers off a phone screen.
+   */
+  const COMPANY_SHOWN = 5;
+  const shownCompany = $derived(
+    company.length > COMPANY_SHOWN + 1 ? company.slice(0, COMPANY_SHOWN) : company,
+  );
+  const hiddenCompany = $derived(company.length - shownCompany.length);
+
+  /**
+   * "Ben", "Ben and Ana", "Ben, Ana and Kim", or "Ben, Ana, … and 30 others": plain words for
+   * the screen reader.
+   */
   const companyLabel = $derived.by(() => {
-    const names = company.map((member) => member.name.trim()).filter((name) => name !== '');
+    const names = shownCompany.map((member) => member.name.trim()).filter((name) => name !== '');
+    if (hiddenCompany > 0) return `${names.join(', ')} and ${hiddenCompany} others`;
     if (names.length === 0) return '';
     if (names.length === 1) return names[0] ?? '';
     if (names.length === 2) return `${names[0]} and ${names[1]}`;
@@ -439,7 +453,7 @@
       {#if company.length > 0}
         <p class="company" data-testid="my-group">
           <span class="sr-only">With {companyLabel}</span>
-          {#each company as member (member.peer)}
+          {#each shownCompany as member (member.peer)}
             <span class="company-chip" style:--chip-ink={inkOf(member.peer)} aria-hidden="true">
               <span
                 class="ink-dot"
@@ -450,6 +464,11 @@
               <span class="company-name">{member.name}</span>
             </span>
           {/each}
+          {#if hiddenCompany > 0}
+            <span class="company-chip company-more" aria-hidden="true" data-testid="my-group-more">
+              +{hiddenCompany}
+            </span>
+          {/if}
         </p>
       {/if}
 
@@ -808,6 +827,14 @@
     .company-name {
       display: none;
     }
+    .company-chip.company-more {
+      margin-left: 0.25rem;
+      font-size: 0.8125rem;
+    }
+  }
+  .company-chip.company-more {
+    background-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    padding: 0.125rem 0.5rem;
   }
   :global(.stage[data-column]) .fold-toggle {
     width: 2.75rem;

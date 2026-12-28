@@ -122,7 +122,8 @@
 
 /* A long role (or many roles) scrolls inside the legend instead of crushing the map: the map
  * keeps its square and the legend never sits on the ring labels. */
-.nm-map > .nm-legend {
+.nm-map > .nm-legend,
+.nm-side-by-side > .nm-legend {
   max-height: 6rem;
   overflow-y: auto;
 }
