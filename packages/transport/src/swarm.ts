@@ -2,7 +2,7 @@
  * Swarm harness: N headless Node peers that join a room through `packages/transport`.
  *
  * Runs in two ways:
- * - `pnpm swarm <room-url> [--peers 30] [--force-relay] [--duration 30]` against any running
+ * - `pnpm swarm <room-url> [--peers 40] [--force-relay] [--duration 30]` against any running
  *   signaling Worker (handy for a manual load test);
  * - imported by `swarm/run.ts` (the `pnpm test:swarm` entry point), which starts workerd
  *   itself, drives the drop/reconnect and forced-relay phases, and writes the usage report.
@@ -34,7 +34,7 @@ export interface SwarmOptions {
   readonly roomId?: string;
   /** Room key; a random one is generated when absent. */
   readonly roomKey?: string;
-  /** Number of participants, host included in the total (default 30). */
+  /** Number of participants, host included in the total (default ROOM_CAPACITY). */
   readonly peers?: number;
   /** Run every peer on the relay path (P2P disabled). */
   readonly forceRelay?: boolean;

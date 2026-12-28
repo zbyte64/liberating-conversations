@@ -1,11 +1,12 @@
 /**
- * Exhaustive 1-2-4-All sessions (Phase 2 exit criterion 2.1): every roster size from 2 to 30
+ * Exhaustive 1-2-4-All sessions (Phase 2 exit criterion 2.1): every roster size from 2 to the room capacity
  * runs the structure from solo reflection to the all-group harvest on the engine, and every
  * grouping is checked. The 12-person session is also checked step by step in detail, because
  * that is the size the exit criterion names.
  */
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
+import { ROOM_CAPACITY } from '@libcon/protocol';
 
 import {
   fixedClock,
@@ -103,9 +104,9 @@ function runToEnd(host: SessionHost, log: SequencedEvent[]): void {
 const groupMembers = (groups: readonly { readonly members: readonly string[] }[]): string[][] =>
   groups.map((group) => [...group.members]);
 
-describe('1-2-4-All completes for every roster size from 2 to 30', () => {
+describe('1-2-4-All completes for every roster size from 2 to the room capacity', () => {
   it('runs solo → pairs → foursomes → all with a partition at every step', () => {
-    for (let size = 2; size <= 30; size += 1) {
+    for (let size = 2; size <= ROOM_CAPACITY; size += 1) {
       const { host, peers, log } = session(size);
       const everyone = [...peers].sort();
 
@@ -163,7 +164,7 @@ describe('1-2-4-All completes for every roster size from 2 to 30', () => {
   });
 
   it('carries every person’s solo note all the way to the All step', () => {
-    for (let size = 2; size <= 30; size += 1) {
+    for (let size = 2; size <= ROOM_CAPACITY; size += 1) {
       const { host, peers } = session(size);
       runToEnd(host, []);
       const notes = host.state.artifacts.filter((artifact) => artifact.artifactId === 'notes');

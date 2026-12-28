@@ -10,8 +10,10 @@
  *
  * Usage:
  *   pnpm swarm 'http://127.0.0.1:8788/r/<roomId>#k=<key>' \
- *     [--peers 30] [--force-relay] [--duration 30] [--interval 500] [--no-p2p] [--quiet]
+ *     [--peers 40] [--force-relay] [--duration 30] [--interval 500] [--no-p2p] [--quiet]
  */
+import { ROOM_CAPACITY } from '@libcon/protocol';
+
 import { Hub } from './hub.js';
 import { Participant } from './participant.js';
 import { nodeSocketFactory } from './node-socket.js';
@@ -30,7 +32,7 @@ interface Options {
 
 function parseArgs(argv: readonly string[]): Options {
   const positional: string[] = [];
-  let peers = 30;
+  let peers = ROOM_CAPACITY;
   let forceRelay = false;
   let durationSeconds = 10;
   let intervalMs = 500;
@@ -49,7 +51,7 @@ function parseArgs(argv: readonly string[]): Options {
     else positional.push(arg);
   }
   const invite = positional[0];
-  if (!invite) throw new Error('usage: pnpm swarm <room-url#k=key> [--peers 30] [--force-relay]');
+  if (!invite) throw new Error('usage: pnpm swarm <room-url#k=key> [--peers 40] [--force-relay]');
   if (!Number.isInteger(peers) || peers < 2) throw new Error('--peers must be an integer >= 2');
   return { invite, peers, forceRelay, durationSeconds, intervalMs, loopback, quiet };
 }

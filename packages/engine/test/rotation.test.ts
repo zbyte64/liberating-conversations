@@ -16,13 +16,14 @@
  * The rules:
  *
  * 1. every round is a partition of the roster into pairs, or one trio for an odd count;
- * 2. for every even roster size 4–30, n − 1 rounds repeat no partnership;
+ * 2. for every even roster size from 4 to the room capacity, n − 1 rounds repeat no partnership;
  * 3. the answer depends only on the seats and turn: same inputs, same grouping, and groupings
  *    of earlier steps are irrelevant;
  * 4. a newcomer joins without breaking the round, and thereafter the rotation is repeat-free;
  * 5. a departure leaves a round without repeats where the rosters allow it;
  * 6. more rounds than partnerships the roster allows repeats as few as it can, never hangs.
  */
+import { ROOM_CAPACITY } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { pairingsOfCircle, rotationRound, seatRotation } from '../src/index.js';
@@ -63,7 +64,7 @@ describe('rotation: turn 0 is the circle pairing of the seats', () => {
 });
 
 describe('rotation: shape of a round', () => {
-  for (const size of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 25, 30]) {
+  for (const size of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 20, 25, 30, ROOM_CAPACITY]) {
     it(`size ${size}: a partition into pairs, or a trio for an odd count`, () => {
       const people = roster(size);
       for (let turn = 0; turn < Math.min(size, 4); turn += 1) {
@@ -83,8 +84,8 @@ describe('rotation: shape of a round', () => {
 });
 
 describe('rotation: no repeated partnership inside an epoch', () => {
-  // Every even roster size the roadmap's v1 promises (2–30; below 4 there is one pair).
-  for (const size of [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]) {
+  // Every even roster size up to the room capacity (below 4 there is one pair).
+  for (const size of Array.from({ length: ROOM_CAPACITY / 2 - 1 }, (_, index) => 2 * index + 4)) {
     it(`size ${size}: ${size - 1} rounds, each new, each a partition`, () => {
       const people = roster(size);
       const seen: [string, string][] = [];

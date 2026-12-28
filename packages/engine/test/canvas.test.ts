@@ -3,6 +3,7 @@
  * the current step, a drawing mark, and the undo that takes the last mark back. The refusals
  * here are the ones a session must hold to whatever the page shows.
  */
+import { ROOM_CAPACITY } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -205,8 +206,10 @@ describe('the drawings of a full room', () => {
       rateLimit: { burst: 1_000_000, perSecond: 1_000_000 },
     });
     host.addMember(ALICE);
-    // The relay admits 30 sockets to a room (workers/signaling ROOM_CAPACITY).
-    const people = ['alice', ...Array.from({ length: 29 }, (_, index) => `p${index}`)];
+    const people = [
+      'alice',
+      ...Array.from({ length: ROOM_CAPACITY - 1 }, (_, index) => `p${index}`),
+    ];
     for (const peer of people.slice(1)) {
       host.knock({ peer, name: peer });
       host.run('alice', { type: 'admit', peer, capabilities: ['contribute'] });
@@ -227,7 +230,7 @@ describe('the drawings of a full room', () => {
       }
     }
     const inked = host.state.outputs.filter((artifact) => artifact.artifactId.startsWith('draft'));
-    expect(inked).toHaveLength(60);
+    expect(inked).toHaveLength(2 * ROOM_CAPACITY);
     // Sealing base64-encodes the ciphertext: 4/3 of the JSON, plus the envelope's own fields.
     const sealed = (JSON.stringify(snapshotOf(host.state, 0)).length * 4) / 3 + 1_024;
     expect(sealed).toBeLessThan(256 * 1024);

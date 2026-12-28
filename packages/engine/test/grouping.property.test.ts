@@ -3,9 +3,10 @@
  *
  * Grouping is where a session quietly goes wrong (somebody in two groups, a group of one in a
  * pair step, a foursome that split a pair), so these tests are properties over every roster
- * size from 2 to 30 and many random rosters and histories rather than a handful of examples.
+ * size from 2 to the room capacity and many random rosters and histories rather than a handful of examples.
  */
 import fc from 'fast-check';
+import { ROOM_CAPACITY } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -29,10 +30,12 @@ import {
 const roster = (size: number): string[] =>
   Array.from({ length: size }, (_, index) => `p${String(index + 1).padStart(2, '0')}`);
 
-/** A random roster arb: 2 to 30 distinct names, shuffled. */
+/** A random roster arb: 2 to ROOM_CAPACITY distinct names, shuffled. */
 const rosterArb = fc
-  .integer({ min: 2, max: 30 })
-  .chain((size) => fc.shuffledSubarray(roster(30), { minLength: size, maxLength: size }));
+  .integer({ min: 2, max: ROOM_CAPACITY })
+  .chain((size) =>
+    fc.shuffledSubarray(roster(ROOM_CAPACITY), { minLength: size, maxLength: size }),
+  );
 
 const sizes = (groups: readonly (readonly string[])[]): number[] => groups.map((g) => g.length);
 
@@ -70,8 +73,8 @@ function namesOf(key: string): [string, string] {
 }
 
 describe('pairs (odd counts make a trio)', () => {
-  it('partitions every roster size from 3 to 30, with a trio for odd counts', () => {
-    for (let size = 3; size <= 30; size += 1) {
+  it('partitions every roster size from 3 to the room capacity, with a trio for odd counts', () => {
+    for (let size = 3; size <= ROOM_CAPACITY; size += 1) {
       const people = roster(size);
       const groups = pairs(people);
       expectPartition(groups, people);
@@ -126,7 +129,7 @@ describe('pairs (odd counts make a trio)', () => {
 
 describe('merge (pair → quad, keeping pairs intact)', () => {
   it('turns pairs into foursomes without splitting any pair', () => {
-    for (let size = 2; size <= 30; size += 1) {
+    for (let size = 2; size <= ROOM_CAPACITY; size += 1) {
       const people = roster(size);
       const pairsOf = pairs(people);
       const merged = merge(pairsOf, 4);
@@ -157,8 +160,8 @@ describe('merge (pair → quad, keeping pairs intact)', () => {
     expect(sizes(merge(pairs(roster(12)), 4))).toEqual([4, 4, 4]);
   });
 
-  it('never leaves anybody alone, for every size 2..30', () => {
-    for (let size = 2; size <= 30; size += 1) {
+  it('never leaves anybody alone, for every size from 2 to the room capacity', () => {
+    for (let size = 2; size <= ROOM_CAPACITY; size += 1) {
       for (const count of sizes(merge(pairs(roster(size)), 4))) {
         expect(count, `size ${size}`).toBeGreaterThanOrEqual(2);
       }
@@ -203,7 +206,7 @@ describe('groupsOf(n, min, max) with balanced remainders', () => {
       [6, 9],
       [10, 10],
     ] as const) {
-      for (let size = min; size <= 30; size += 1) {
+      for (let size = min; size <= ROOM_CAPACITY; size += 1) {
         const people = roster(size);
         const groups = groupsOf(people, min, max);
         expectPartition(groups, people);
@@ -279,8 +282,8 @@ describe('groupsOf(n, min, max) with balanced remainders', () => {
 });
 
 describe('the circle method (pairingsOfCircle)', () => {
-  it('partitions every roster size from 3 to 30 into pairs, with a trio for an odd count', () => {
-    for (let size = 3; size <= 30; size += 1) {
+  it('partitions every roster size from 3 to the room capacity into pairs, with a trio for an odd count', () => {
+    for (let size = 3; size <= ROOM_CAPACITY; size += 1) {
       const people = roster(size);
       const groups = pairingsOfCircle(people);
       expectPartition(groups, people);
@@ -313,8 +316,8 @@ function sortedGroups(groups: readonly (readonly string[])[]): string[][] {
 }
 
 describe('rotatePairs (minimising repeats)', () => {
-  it('pairs everybody for every size 3..30, with pairs or one trio', () => {
-    for (let size = 3; size <= 30; size += 1) {
+  it('pairs everybody for every size from 3 to the room capacity, with pairs or one trio', () => {
+    for (let size = 3; size <= ROOM_CAPACITY; size += 1) {
       const people = roster(size);
       const groups = rotatePairs(people, [], 'session');
       expectPartition(groups, people);
@@ -330,7 +333,7 @@ describe('rotatePairs (minimising repeats)', () => {
   });
 
   it('gives n - 1 repeat-free rounds for an even roster', () => {
-    for (const size of [4, 6, 8, 12, 30]) {
+    for (const size of [4, 6, 8, 12, 30, ROOM_CAPACITY]) {
       const people = roster(size);
       const history: Array<[string, string]> = [];
       const seen = new Set<string>();

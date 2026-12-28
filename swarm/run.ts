@@ -3,7 +3,7 @@
  * **read-only**: it never touches a tracked file.
  *
  * 1. starts the signaling Worker in real workerd (`wrangler dev`), told to count one room;
- * 2. a state host plus participants totalling thirty join one room: headless Node peers
+ * 2. a state host plus participants filling the room (`ROOM_CAPACITY`, or `SWARM_PEERS`) join it: headless Node peers
  *    through `packages/transport`, with Playwright browser participants when Chromium is
  *    available (they are skipped, and the reason printed, when it is not);
  * 3. they exchange messages, and the clock-sync estimate is checked against a simulated skew;
@@ -19,7 +19,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { generateRoomKey } from '@libcon/protocol';
+import { generateRoomKey, ROOM_CAPACITY } from '@libcon/protocol';
 import {
   SwarmHost,
   SwarmPeer,
@@ -32,7 +32,7 @@ import {
 
 /** Repo root: set by the runner, with the bundled entry's own location as a fallback. */
 const ROOT = path.resolve(process.env['LIBCON_ROOT'] ?? path.resolve(import.meta.dirname, '..'));
-const TOTAL_PEERS = Number(process.env['SWARM_PEERS'] ?? 30);
+const TOTAL_PEERS = Number(process.env['SWARM_PEERS'] ?? ROOM_CAPACITY);
 const BROWSERS = Number(process.env['SWARM_BROWSERS'] ?? 2);
 const SKEW_MS = Number(process.env['SWARM_SKEW_MS'] ?? 30_000);
 const REPORT = path.join(ROOT, 'docs/FREE_TIER_USAGE.md');
@@ -314,7 +314,7 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
     // Headless peers = everyone but the host; browser participants (when Chromium runs) are
     // counted in `TOTAL_PEERS` alongside them, so every headless peer gets a distinct name.
     const headless = TOTAL_PEERS - 1;
-    // Joining is cheap, but thirty simultaneous WebSocket upgrades on one SocketHibernation
+    // Joining is cheap, but a roomful of simultaneous WebSocket upgrades on one SocketHibernation
     // object make workerd stack several hibernation wakeups per socket and drop frames; a
     // short stagger keeps that deterministic without weakening what is measured.
     const joinStaggerMs = Number(process.env['SWARM_JOIN_STAGGER_MS'] ?? 60);
@@ -520,12 +520,12 @@ async function runPhase(forceRelay: boolean, port: number): Promise<PhaseReport>
 
 /** Extrapolate a measured window to a one-hour session. */
 /**
- * Extrapolate a measured phase to a one-hour, 30-participant session.
+ * Extrapolate a measured phase to a one-hour session of `TOTAL_PEERS` participants.
  *
  * The relay keeps a sliding one-minute window of frame counts. The measured rate is
  * `framesInPerMinute` / 1 minute; a one-hour session is that rate × 60 — the window is a
  * *rate over one minute*, not a duration to divide by. The result describes the whole room
- * (all 30 participants), not one peer.
+ * (every participant), not one peer.
  */
 function extrapolate(report: PhaseReport): { in: number; out: number; windowMs: number } {
   const windowMs = report.relay.recent.windowMs || 60_000;
@@ -563,23 +563,23 @@ function renderReport(reports: PhaseReport[]): string {
     (hour, index) => {
       if (!hour) return '';
       const label = index === 0 ? 'P2P enabled' : 'forced relay';
-      const billed = Math.ceil(hour.in / 20) + 30;
+      const billed = Math.ceil(hour.in / 20) + TOTAL_PEERS;
       const sessions = Math.floor(100_000 / billed);
       return (
         `- **${label}:** ${hour.in} frames in and ${hour.out} out for one hour of the whole room ` +
-        `(= ${Math.round(hour.in / 30)} / ${Math.round(hour.out / 30)} per participant). Billed ` +
-        `as ${hour.in} / 20 + 30 upgrades ≈ **${billed} Durable Object requests**, so the free ` +
+        `(= ${Math.round(hour.in / TOTAL_PEERS)} / ${Math.round(hour.out / TOTAL_PEERS)} per participant). Billed ` +
+        `as ${hour.in} / 20 +  upgrades ≈ **${billed} Durable Object requests**, so the free ` +
         `plan's 100,000 requests per day hold roughly **${sessions} one-hour sessions per day**. ` +
         `The ${hour.out} outgoing frames are free.`
       );
     },
   );
 
-  const content = `# Free-tier usage: one-hour, 30-person session
+  const content = `# Free-tier usage: one-hour, -person session
 
 **This is a local measurement plus an extrapolation, not a production measurement.** The
 numbers come from \`pnpm test:swarm\` (\`swarm/run.ts\`), which starts the signaling Worker in
-workerd on this machine, joins thirty participants to one room (headless Node peers plus, when
+workerd on this machine, joins  participants to one room (headless Node peers plus, when
 Chromium is available, Playwright browsers), exchanges messages, drops one peer's network and
 lets it reconnect, and then repeats the run with P2P disabled. No Cloudflare account was
 involved and no deploy happened (see the user's standing instruction to validate locally).
@@ -607,8 +607,8 @@ involved and no deploy happened (see the user's standing instruction to validate
 ${rows}
 
 Extrapolation: the relay's sliding one-minute window (\`${reports[0]?.relay.recent.windowMs ?? 60_000} ms\`)
-is a **rate** — frames per minute across the thirty-participant room — and a one-hour session
-is that rate × 60. The result is for the whole room, not per peer: divide by 30 for a rough
+is a **rate** — frames per minute across the -participant room — and a one-hour session
+is that rate × 60. The result is for the whole room, not per peer: divide by  for a rough
 per-participant figure. The upgrades column is the number of sockets that were actually
 accepted during the phase (peers connect in the join phase, which is counted separately from
 the settled window).
@@ -651,13 +651,13 @@ local run cannot fetch Cloudflare's pages. Re-read the links before relying on a
 
 ${comparison.join('\n')}
 
-- **Upgrades** are Workers requests on the app's own origin: one per participant socket (30
+- **Upgrades** are Workers requests on the app's own origin: one per participant socket (
   here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
 - **Where the difference comes from.** In relay-only mode every chat line, clock ping and
   lobby message travels through the Worker in both directions. With P2P enabled, chat moves to
   the data channels between peers and the room only sees joining, presence and signaling —
   the frames column drops by the ratio shown above.
-- **Duration.** A room holds one Durable Object for as long as anyone is connected. Thirty
+- **Duration.** A room holds one Durable Object for as long as anyone is connected. 
   participants for an hour keeps one object warm; there is no storage work to pay for.
 - **Where the headroom is.** Self-hosting keeps all of this on the organiser's account; the
   relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits"). The

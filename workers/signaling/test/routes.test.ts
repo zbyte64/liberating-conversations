@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
  */
 const workerSource = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
 const roomSource = readFileSync(new URL('../src/room.ts', import.meta.url), 'utf8');
-const limitSource = readFileSync(new URL('../src/limits.ts', import.meta.url), 'utf8');
 
 describe('signaling Worker routes', () => {
   it('exports the Room Durable Object for the wrangler binding', () => {
@@ -26,10 +25,6 @@ describe('signaling Worker routes', () => {
     expect(workerSource).toContain('env.ROOMS.idFromName(roomId)');
     // The request is forwarded as-is; no header or body is read or copied.
     expect(workerSource).toContain('.fetch(request)');
-  });
-
-  it('keeps the v1 group-size target', () => {
-    expect(limitSource).toMatch(/export const ROOM_CAPACITY = 30;/);
   });
 
   it('never logs and never formats a payload into an error', () => {

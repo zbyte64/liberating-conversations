@@ -6,7 +6,8 @@
   "license": "CC-BY-SA-4.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./capacity": "./src/capacity.ts"
   },
   "types": "./src/index.ts",
   "files": [

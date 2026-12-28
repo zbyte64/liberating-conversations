@@ -1,4 +1,9 @@
-import { generateRoomKey } from '@libcon/protocol';
+import {
+  generateRoomKey,
+  RATE_LIMIT_BURST,
+  RATE_LIMIT_PER_SECOND,
+  ROOM_CAPACITY,
+} from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { Hub } from '../src/hub.js';
@@ -7,7 +12,7 @@ import { loopbackWebRtcHub } from '../src/webrtc.js';
 import { fakeRoom } from './fake-relay.js';
 
 /**
- * Lobby handshakes at swarm scale. Thirty participants join at once, the host admits them
+ * Lobby handshakes at swarm scale. A full room (the host plus ROOM_CAPACITY − 1 participants) joins at once, the host admits them
  * all, and everyone chats. The join and chat bursts must stay inside the relay's per-socket
  * budget (the Room DO's token bucket), because a peer that exhausts it is told
  * `rate_limited` and its frames are dropped — which is exactly what made the swarm's drop
@@ -16,8 +21,8 @@ import { fakeRoom } from './fake-relay.js';
  * The fake room here models the Worker's token bucket with the real constants.
  */
 
-const RATE_LIMIT_BURST = 300;
-const RATE_LIMIT_PER_SECOND = 60;
+/** Participants besides the host: a full room. */
+const PARTICIPANTS = ROOM_CAPACITY - 1;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -29,8 +34,8 @@ async function waitFor(predicate: () => boolean, what: string, timeoutMs = 10_00
   }
 }
 
-describe('lobby at swarm scale (30 participants)', () => {
-  it('admits thirty participants and lets every one of them chat without rate limiting', async () => {
+describe('lobby at swarm scale (a full room)', () => {
+  it('admits a full room and lets every one of them chat without rate limiting', async () => {
     const { factory } = fakeRoom();
     const roomKey = generateRoomKey();
     const webrtc = loopbackWebRtcHub();
@@ -52,7 +57,7 @@ describe('lobby at swarm scale (30 participants)', () => {
     await hub.connect();
 
     // A client-side model of the DO's token bucket, one per socket: every frame a socket
-    // sends takes a token; 60/s refills it. A client that ignores it would flood the room.
+    // sends takes a token; RATE_LIMIT_PER_SECOND refills it. A client that ignores it would flood the room.
     const buckets = new Map<string, { tokens: number; at: number }>();
     const take = (peerId: string): boolean => {
       const now = Date.now();
@@ -77,7 +82,7 @@ describe('lobby at swarm scale (30 participants)', () => {
     // The participants the host has let in, by name: what the join burst must finish before the
     // chat part of the test starts measuring.
     const admitted = new Set<string>();
-    for (let index = 0; index < 30; index += 1) {
+    for (let index = 0; index < PARTICIPANTS; index += 1) {
       const entry = {
         chats: [] as string[],
         paths: [] as string[],
@@ -109,11 +114,11 @@ describe('lobby at swarm scale (30 participants)', () => {
       await entry.participant.connect();
       await entry.participant.knock();
     }
-    await waitFor(() => hub.lobby.length === 30, 'thirty knocks');
+    await waitFor(() => hub.lobby.length === PARTICIPANTS, 'every knock');
 
     // The host admits everyone; each admit + roster is a body to each participant.
     for (const knock of [...hub.lobby]) await hub.admit(knock.peerId);
-    expect(hub.roster).toHaveLength(30);
+    expect(hub.roster).toHaveLength(PARTICIPANTS);
 
     // Let the join burst settle before measuring chat — waited for, not slept through. The
     // condition is the one a chat line depends on: every participant has been admitted. A
@@ -156,7 +161,7 @@ describe('lobby at swarm scale (30 participants)', () => {
     }
     await sleep(200);
 
-    // Every line reached the host and the 29 non-senders exactly once, and never the sender.
+    // Every line reached the host and every non-sender exactly once, and never the sender.
     // Each `own` list is built per peer from that peer's *slot*: lines 0–9 of every round
     // were said by peers 0–9 respectively.
     const SENDER_SLOTS = SENDERS;

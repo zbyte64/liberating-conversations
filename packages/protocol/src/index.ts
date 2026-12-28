@@ -58,6 +58,7 @@ export {
   type ServerFrame,
   type WelcomeFrame,
 } from './frames.js';
+export { RATE_LIMIT_BURST, RATE_LIMIT_PER_SECOND, ROOM_CAPACITY } from './capacity.js';
 export {
   admitMessageSchema,
   chatMessageSchema,
