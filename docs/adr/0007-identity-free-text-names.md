@@ -1,5 +1,9 @@
 # 7. Identity: free-text display names only
 
+Proposed amendment in ADR 0069: a working group may choose per-group keys derived from a
+passkey. Names stay free text per session, and rooms without that charter decision are
+unchanged.
+
 ## Context
 
 Accounts, profiles and persistent identities would create a store of personal data and

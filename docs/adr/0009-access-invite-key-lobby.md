@@ -1,5 +1,8 @@
 # 9. Access: invite link with a URL-fragment secret, E2E encryption, lobby
 
+Proposed amendment in ADR 0070: a knock-only link (`#n=`) can knock but can't read. Room-key
+links are unchanged.
+
 ## Context
 
 Rooms must be safe to share in a chat, and the relay must not be able to read anything.

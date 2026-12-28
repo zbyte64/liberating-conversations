@@ -34,7 +34,7 @@ capability and is open to human and agent facilitators.
 |---|---|
 | `to` | The speaker. Only a human member. |
 | `about` | Optional reference to the card the guess responds to: `{ artifactId, noteId }`. The referenced card must be visible to the sender. Guesses are refused on `agents-excluded` steps for agents and on solo or pair content the sender can't read. |
-| `needs` | One to three entries from the shared needs list (ADR 0059 plus the NVC study's short list). |
+| `needs` | One to three entries from the shared `NEEDS` list (ADR 0067). |
 | `text` | Optional and short (≤ 200 characters). Phrased as a question, "Is it that you need …?", never as a statement about the person. |
 
 The guess is stored like author-only content:

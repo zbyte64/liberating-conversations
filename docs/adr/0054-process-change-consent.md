@@ -2,6 +2,13 @@
 
 Partly superseded by ADR 0062: a member's process-change answer may arrive by relay.
 
+Proposed new kinds:
+
+- `replies-off` and `return-note` (ADR 0064);
+- `remove-member`, `renew-removal` and `lift-removal`, which are room-scoped and exclude the
+  person concerned (ADR 0065);
+- `rebind-seat` (ADR 0069).
+
 ## Context
 
 The sociocracy study (`research/catalog/sociocracy.md` §10) names two smaller gaps left after

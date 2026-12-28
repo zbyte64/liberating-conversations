@@ -1,5 +1,7 @@
 # 41. Note ink and reply stacks
 
+Proposed amendment in ADR 0063: a room rule can set replies to `reflect` or `off`.
+
 ## Context
 
 Participant feedback on 2026-12-20 said the surfaces feel plain, that sticky notes are hard to

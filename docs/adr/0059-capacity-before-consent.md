@@ -1,7 +1,8 @@
 # 59. Capacity before consent: a needs check-in that offers the room async time
 
 Status: proposed (not implemented). Follows PRODUCT.md principle 7. Builds on ADR 0056 (one-tap
-answers, counts only) and ADR 0058 (frame step).
+answers, counts only) and ADR 0058 (frame step). ADR 0067 (proposed) makes the six needs here
+part of the shared `NEEDS` list.
 
 ## Context
 

@@ -1,5 +1,7 @@
 # 2. Group size (v1): up to ~30 peers
 
+Proposed in ADR 0071: a working group chooses its own size by consent, within this cap.
+
 ## Context
 
 The star topology puts the authoritative state host at the centre. Every additional peer

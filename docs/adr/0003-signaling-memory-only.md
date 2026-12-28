@@ -1,5 +1,8 @@
 # 3. Signaling: Worker + one Durable Object per room, memory only
 
+Proposed extension in ADR 0072: a second memory-only object, the `Directory`, holds the
+public catalogue under the same no-storage rule.
+
 ## Context
 
 Peers need a rendezvous point to exchange SDP/ICE and, when P2P fails, a relay. The project
