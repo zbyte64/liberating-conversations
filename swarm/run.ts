@@ -568,18 +568,18 @@ function renderReport(reports: PhaseReport[]): string {
       return (
         `- **${label}:** ${hour.in} frames in and ${hour.out} out for one hour of the whole room ` +
         `(= ${Math.round(hour.in / TOTAL_PEERS)} / ${Math.round(hour.out / TOTAL_PEERS)} per participant). Billed ` +
-        `as ${hour.in} / 20 +  upgrades ≈ **${billed} Durable Object requests**, so the free ` +
+        `as ${hour.in} / 20 + ${TOTAL_PEERS} upgrades ≈ **${billed} Durable Object requests**, so the free ` +
         `plan's 100,000 requests per day hold roughly **${sessions} one-hour sessions per day**. ` +
         `The ${hour.out} outgoing frames are free.`
       );
     },
   );
 
-  const content = `# Free-tier usage: one-hour, -person session
+  const content = `# Free-tier usage: one-hour, ${TOTAL_PEERS}-person session
 
 **This is a local measurement plus an extrapolation, not a production measurement.** The
 numbers come from \`pnpm test:swarm\` (\`swarm/run.ts\`), which starts the signaling Worker in
-workerd on this machine, joins  participants to one room (headless Node peers plus, when
+workerd on this machine, joins ${TOTAL_PEERS} participants to one room (headless Node peers plus, when
 Chromium is available, Playwright browsers), exchanges messages, drops one peer's network and
 lets it reconnect, and then repeats the run with P2P disabled. No Cloudflare account was
 involved and no deploy happened (see the user's standing instruction to validate locally).
@@ -607,8 +607,8 @@ involved and no deploy happened (see the user's standing instruction to validate
 ${rows}
 
 Extrapolation: the relay's sliding one-minute window (\`${reports[0]?.relay.recent.windowMs ?? 60_000} ms\`)
-is a **rate** — frames per minute across the -participant room — and a one-hour session
-is that rate × 60. The result is for the whole room, not per peer: divide by  for a rough
+is a **rate** — frames per minute across the ${TOTAL_PEERS}-participant room — and a one-hour session
+is that rate × 60. The result is for the whole room, not per peer: divide by ${TOTAL_PEERS} for a rough
 per-participant figure. The upgrades column is the number of sockets that were actually
 accepted during the phase (peers connect in the join phase, which is counted separately from
 the settled window).
@@ -651,14 +651,14 @@ local run cannot fetch Cloudflare's pages. Re-read the links before relying on a
 
 ${comparison.join('\n')}
 
-- **Upgrades** are Workers requests on the app's own origin: one per participant socket (
+- **Upgrades** are Workers requests on the app's own origin: one per participant socket (${TOTAL_PEERS}
   here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
 - **Where the difference comes from.** In relay-only mode every chat line, clock ping and
   lobby message travels through the Worker in both directions. With P2P enabled, chat moves to
   the data channels between peers and the room only sees joining, presence and signaling —
   the frames column drops by the ratio shown above.
-- **Duration.** A room holds one Durable Object for as long as anyone is connected. 
-  participants for an hour keeps one object warm; there is no storage work to pay for.
+- **Duration.** A room holds one Durable Object for as long as anyone is connected. ${TOTAL_PEERS}
+  participants for an hour keep one object warm; there is no storage work to pay for.
 - **Where the headroom is.** Self-hosting keeps all of this on the organiser's account; the
   relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits"). The
   extrapolation is the busiest case (everyone talks every round), not a typical meeting.

@@ -1,8 +1,8 @@
-# Free-tier usage: one-hour, 30-person session
+# Free-tier usage: one-hour, 40-person session
 
 **This is a local measurement plus an extrapolation, not a production measurement.** The
 numbers come from `pnpm test:swarm` (`swarm/run.ts`), which starts the signaling Worker in
-workerd on this machine, joins thirty participants to one room (headless Node peers plus, when
+workerd on this machine, joins 40 participants to one room (headless Node peers plus, when
 Chromium is available, Playwright browsers), exchanges messages, drops one peer's network and
 lets it reconnect, and then repeats the run with P2P disabled. No Cloudflare account was
 involved and no deploy happened (see the user's standing instruction to validate locally).
@@ -27,12 +27,12 @@ involved and no deploy happened (see the user's standing instruction to validate
 
 | Phase | Relay frames in / out (measured, whole phase) | Successful upgrades | Extrapolated for a one-hour session (whole room) | Messages received by peers (measured) |
 | --- | --- | --- | --- | --- |
-| P2P enabled | 60 in / 177 out | 30 | 3600 in / 10620 out | 1067 |
-| forced relay (P2P disabled) | 1185 in / 1302 out | 30 | 71100 in / 78120 out | 1067 |
+| P2P enabled | 70 in / 226 out | 40 | 4200 in / 13560 out | 1827 |
+| forced relay (P2P disabled) | 1965 in / 2121 out | 40 | 117900 in / 127260 out | 1827 |
 
 Extrapolation: the relay's sliding one-minute window (`60000 ms`)
-is a **rate** — frames per minute across the thirty-participant room — and a one-hour session
-is that rate × 60. The result is for the whole room, not per peer: divide by 30 for a rough
+is a **rate** — frames per minute across the 40-participant room — and a one-hour session
+is that rate × 60. The result is for the whole room, not per peer: divide by 40 for a rough
 per-participant figure. The upgrades column is the number of sockets that were actually
 accepted during the phase (peers connect in the join phase, which is counted separately from
 the settled window).
@@ -41,7 +41,7 @@ A real one-hour session with people taking turns is *not* the same load: the har
 every participant talk in every round, which is the busiest case, so treat the extrapolation
 as an upper bound for a chatty session and an overestimate for a real one.
 
-## Comparing with Cloudflare's free tier (as recorded 2026-11-30)
+## Comparing with Cloudflare's free tier (as recorded 2026-12-28)
 
 Cloudflare's free-plan limits, as understood when this file was generated:
 
@@ -73,17 +73,17 @@ local run cannot fetch Cloudflare's pages. Re-read the links before relying on a
 
 ## Reading the comparison
 
-- **P2P enabled:** 3600 frames in and 10620 out for one hour of the whole room (= 120 / 354 per participant). Billed as 3600 / 20 + 30 upgrades ≈ **210 Durable Object requests**, so the free plan's 100,000 requests per day hold roughly **476 one-hour sessions per day**. The 10620 outgoing frames are free.
-- **forced relay:** 71100 frames in and 78120 out for one hour of the whole room (= 2370 / 2604 per participant). Billed as 71100 / 20 + 30 upgrades ≈ **3585 Durable Object requests**, so the free plan's 100,000 requests per day hold roughly **27 one-hour sessions per day**. The 78120 outgoing frames are free.
+- **P2P enabled:** 4200 frames in and 13560 out for one hour of the whole room (= 105 / 339 per participant). Billed as 4200 / 20 + 40 upgrades ≈ **250 Durable Object requests**, so the free plan's 100,000 requests per day hold roughly **400 one-hour sessions per day**. The 13560 outgoing frames are free.
+- **forced relay:** 117900 frames in and 127260 out for one hour of the whole room (= 2948 / 3182 per participant). Billed as 117900 / 20 + 40 upgrades ≈ **5935 Durable Object requests**, so the free plan's 100,000 requests per day hold roughly **16 one-hour sessions per day**. The 127260 outgoing frames are free.
 
-- **Upgrades** are Workers requests on the app's own origin: one per participant socket (30
+- **Upgrades** are Workers requests on the app's own origin: one per participant socket (40
   here), plus whatever the pages themselves fetch. That is far below 100,000 per day.
 - **Where the difference comes from.** In relay-only mode every chat line, clock ping and
   lobby message travels through the Worker in both directions. With P2P enabled, chat moves to
   the data channels between peers and the room only sees joining, presence and signaling —
   the frames column drops by the ratio shown above.
-- **Duration.** A room holds one Durable Object for as long as anyone is connected. Thirty
-  participants for an hour keeps one object warm; there is no storage work to pay for.
+- **Duration.** A room holds one Durable Object for as long as anyone is connected. 40
+  participants for an hour keep one object warm; there is no storage work to pay for.
 - **Where the headroom is.** Self-hosting keeps all of this on the organiser's account; the
   relay fallback is the expensive path by design (ROADMAP §7 "Free-tier limits"). The
   extrapolation is the busiest case (everyone talks every round), not a typical meeting.
