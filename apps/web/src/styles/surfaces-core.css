@@ -754,10 +754,13 @@
 }
 
 /* The author's text is the card's one control for editing: a plain button, so Enter and Space
- * edit it natively and the dot, tear and other controls stay separate Tab stops. */
+ * edit it natively and the dot, tear and other controls stay separate Tab stops. A one-line
+ * text is 22px tall; the button keeps the 24px target floor, so the colour popover's swatches
+ * opening beside it never crowd it below the spacing exception. */
 .note-body {
   display: block;
   width: 100%;
+  min-height: 1.5rem;
   margin: 0;
   padding: 0;
   border: 0;

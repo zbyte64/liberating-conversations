@@ -62,6 +62,8 @@ export interface PlacementCardView {
   readonly text: string;
   readonly owner: string;
   readonly ownerName: string;
+  /** The ink the author chose for this card (0–5); absent means their own roster ink. */
+  readonly ink?: number;
   readonly placements: readonly PlacementEntry[];
   readonly spread: Readonly<Record<string, PlacementSpread>>;
   /** My (or my group's) placement of this card, absent until we have placed it. */
@@ -121,6 +123,8 @@ export interface ChoiceCardView {
   readonly text: string;
   readonly owner: string;
   readonly ownerName: string;
+  /** The ink the author chose for this card (0–5); absent means their own roster ink. */
+  readonly ink?: number;
   readonly tallies: readonly ChoiceOptionTally[];
   /** The option I picked for this card, or null before I choose one. */
   readonly mine: string | null;
@@ -431,6 +435,7 @@ export function placementViews(ctx: PrimitiveContext): PlacementView[] {
             text: card.text,
             owner: card.owner,
             ownerName: ctx.nameOfOwner(card.owner),
+            ...(card.ink !== undefined ? { ink: card.ink } : {}),
             placements,
             spread,
             mine: placed === undefined ? null : { ...placed },
@@ -577,6 +582,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
           text: card.text,
           owner: card.owner,
           ownerName: ctx.nameOfOwner(card.owner),
+          ...(card.ink !== undefined ? { ink: card.ink } : {}),
           tallies,
           mine,
           ...(outcome !== undefined ? { outcome } : {}),

@@ -1007,6 +1007,19 @@ describe('democratic primitives in the agent-peer view', () => {
     expect(p1.view().sealed.some((entry) => entry.artifactId === 'verdict')).toBe(false);
   });
 
+  it("keeps a card's chosen ink on the placement board", () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.command(build.startString(primitivePlan()));
+    agreeFrame(host);
+    p1.saveNote('ideas', 'Inked', undefined, undefined, { ink: 5 });
+    p1.saveNote('ideas', 'Plain');
+    const cards = p1.view().placements.find((placement) => placement.artifactId === 'map')?.cards;
+    expect(cards?.find((card) => card.text === 'Inked')?.ink).toBe(5);
+    expect(cards?.find((card) => card.text === 'Plain')).not.toHaveProperty('ink');
+  });
+
   it('hides held placements, then reports the spread extremes across everyone', () => {
     const sessions = roomOf(2);
     const host = session(sessions, 'host');

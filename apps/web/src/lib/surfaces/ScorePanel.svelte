@@ -496,8 +496,9 @@
     font-size: 1rem;
     font-weight: 600;
   }
+  /* Softened, never below AA: 55% read 4.0:1 on the light theme's raised ground. */
   .score-question-number {
-    color: color-mix(in oklab, var(--color-base-content) 55%, transparent);
+    color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
   }
   .score-question-spread-line {
     margin: 0;
