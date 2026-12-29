@@ -15,8 +15,6 @@ import {
   redactForAgent,
   SessionHost,
   type CatalogueKeypair,
-  type Charter,
-  type Command,
   type LsStringPlan,
   type StructurePlan,
 } from '../src/index.js';
@@ -403,7 +401,6 @@ describe('catalogue keypair in room state (ADR 0072 §2)', () => {
       name: 'Bot',
       capabilities: ['observe'],
       agent: true,
-      joinedAt: 1,
     });
     flow.run('host', { type: 'start', string: stringOf(consentPlan()) });
     expect(flow.state.frame?.status).toBe('open');

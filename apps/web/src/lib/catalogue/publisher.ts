@@ -150,6 +150,7 @@ export class CataloguePublisher {
   #publishedId: string | null = null;
   #lastSigned: SignedCatalogueEntry | null = null;
   #lastSignature = '';
+  #lastQuickSignature = '';
   #withdrawnIds = new Set<string>();
   #stopped = false;
 
@@ -308,6 +309,24 @@ export class CataloguePublisher {
     const visibility = charterOf(state)?.visibility ?? null;
     const listed = visibility === 'listed';
     const elected = listed && this.#isOwnElection(state);
+    const online = state.roster.filter(
+      (member) =>
+        member.agent !== true &&
+        !(member.kind === 'guest' && member.guest !== undefined) &&
+        (member.peer === this.#ownPeerId || this.#present(member.peer)),
+    ).length;
+    const quickSignature = JSON.stringify({
+      visibility,
+      elected,
+      key: state.catalogue?.publicKey ?? null,
+      charter: charterOf(state),
+      assembly: state.assembly ?? null,
+      knockEpoch: state.knockEpoch ?? 0,
+      roomKey: this.#getRoomKey(),
+      online,
+    });
+    if (reason === 'update' && quickSignature === this.#lastQuickSignature) return;
+    this.#lastQuickSignature = quickSignature;
 
     if (!listed) {
       // A hidden decision drops the keypair; withdraw the old signed entry if we still hold it.
@@ -335,6 +354,7 @@ export class CataloguePublisher {
       // bridges never reach here as elected).
       this.#elected = false;
       this.#clearTimer();
+      this.#needsToken = false;
       this.#emit();
       return;
     }
@@ -343,12 +363,6 @@ export class CataloguePublisher {
 
     const keypair = state.catalogue;
     if (keypair === undefined) return;
-    const online = state.roster.filter(
-      (member) =>
-        member.agent !== true &&
-        !(member.kind === 'guest' && member.guest !== undefined) &&
-        (member.peer === this.#ownPeerId || this.#present(member.peer)),
-    ).length;
     const entry = await catalogueEntryForRoom({
       state,
       online,

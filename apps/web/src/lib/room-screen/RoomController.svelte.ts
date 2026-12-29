@@ -382,6 +382,7 @@ export class RoomController implements RoomControls {
   #onSessionChange(next: RoomState): void {
     const wasAdmitted = this.room.phase === 'admitted';
     this.#applyRoom(next);
+    this.#catalogue?.update();
     // `isHost` follows the role this browser chose: the page's own decision, never the
     // session's neutral default.
     if (next.phase === 'admitted' && !next.isHost) this.isHost = false;
