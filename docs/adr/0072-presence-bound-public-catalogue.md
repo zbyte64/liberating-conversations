@@ -211,7 +211,7 @@ window.
   listing panel; a `turnstile_required` answer (for example after the Directory's 120-second
   expiry) asks for a fresh token. It withdraws the cached signed body on a `hidden` decision
   and, with `keepalive` on `pagehide`/`beforeunload`, when the last human leaves cleanly.
-- **Listing panel.** The members-only Lobby sheet carries `CataloguePanel`
+- **Listing panel.** The members-only Lobby and You sheets carry `CataloguePanel`
   (`apps/web/src/lib/room/CataloguePanel.svelte`): it renders the exact listing object the
   publish response returned, its last refresh, the Turnstile widget while a first publish
   needs one, and the plain note that the operator can read those fields. The site key comes
