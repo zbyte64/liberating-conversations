@@ -1129,6 +1129,23 @@ export class FlowHost {
     // the host its own commands and requests like any other body, and the sender is the room's
     // own address.
     if (from === this.#self && body['type'] === 'flow-event') return;
+    // A listed visibility decision needs an async catalogue keypair before validation
+    // (ADR 0072 §2). Handle that one command here, outside the per-case validation below.
+    if (body['type'] === 'flow-command') {
+      const parsed = commandSchema.safeParse(body['payload']);
+      if (parsed.success && this.#host.needsCatalogueKey(from, parsed.data)) {
+        return this.runRemote(from, parsed.data).then((outcome) => {
+          if (outcome.accepted) return;
+          this.sendTo(from, {
+            type: 'flow-refusal',
+            command: String(parsed.data.type ?? ''),
+            reason: outcome.reason,
+            detail: outcome.detail,
+            ...refusedCard(parsed.data),
+          });
+        });
+      }
+    }
     switch (body['type']) {
       case 'flow-challenge-request': {
         this.#issueChallenge(from);
