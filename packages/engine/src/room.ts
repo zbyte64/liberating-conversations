@@ -30,6 +30,7 @@ import {
   charterAgentDefaults,
   charterDeniedCapabilities,
   charterGroupFull,
+  charterInviteKnockRefusal,
   charterOf,
   COMMAND_CAPABILITY,
   DEFAULT_MEMBER_CAPABILITIES,
@@ -569,6 +570,10 @@ export class FlowHost {
       return;
     }
     const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
+    if (knock !== undefined) {
+      const inviteRefusal = charterInviteKnockRefusal(this.#host.state, knock);
+      if (inviteRefusal !== undefined) return;
+    }
     const admittingAgent = options.agent ?? knock?.agent ?? false;
     // Assembly admission is the vouch (ADR 0073 §4): validate the declared model and the
     // oneSeatPerModel rule even on the room's own direct admission path.
@@ -1298,14 +1303,18 @@ export class FlowHost {
         : typeof seat === 'string'
           ? ('seat' as const)
           : ('key' as const);
-    // An invite-only charter drops any seatless knock — room key or knock-only — before
-    // the lobby (ADR 0071 §1); the sender sees why.
-    if (charterOf(this.#host.state)?.joinRule === 'invite' && via !== 'seat') {
+    // An invite-only charter drops any seatless knock or knock whose seat is not already on
+    // the roster — room key or knock-only — before the lobby (ADR 0071 §1); the sender sees why.
+    const inviteRefusal = charterInviteKnockRefusal(this.#host.state, {
+      via,
+      ...(typeof seat === 'string' ? { seat } : {}),
+    });
+    if (inviteRefusal !== undefined) {
       this.sendTo(from, {
         type: 'flow-refusal',
         command: 'flow-knock',
-        reason: 'invite-only',
-        detail: 'this group admits members by invitation only',
+        reason: inviteRefusal.reason,
+        detail: inviteRefusal.detail,
       });
       return;
     }

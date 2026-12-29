@@ -38,6 +38,14 @@ function boardNoteOf(state: SessionState, boardId: string, noteId: string): Arti
   );
 }
 
+/** A carried rule or charter card is retired only by consent, not by its owner. */
+function isCarriedConsentCard(card: Artifact): boolean {
+  return (
+    card.provenance === undefined &&
+    (card.rule !== undefined || card.roomRule !== undefined || card.charter !== undefined)
+  );
+}
+
 /** Write a note on a string-level side board (ADR 0035 §5), any time the room carries it. */
 export function postBoardNote(
   state: SessionState,
@@ -167,6 +175,9 @@ export function deleteBoardNote(
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (isCarriedConsentCard(card)) {
+    return reject('invalid', 'a consented rule is changed only by a consent decision');
+  }
   if (card.decision !== undefined) {
     return reject('invalid', 'a recorded decision cannot be deleted');
   }
@@ -328,6 +339,9 @@ export function keepBoardNote(
   if (typeof command.keep !== 'boolean') return reject('invalid', 'keep is true or false');
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (isCarriedConsentCard(card)) {
+    return reject('invalid', 'a consented rule is changed only by a consent decision');
+  }
   if (card.decision !== undefined && !command.keep) {
     return reject('invalid', 'an agreed decision is the group’s record and stays kept');
   }

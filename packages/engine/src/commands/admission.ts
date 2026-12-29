@@ -12,6 +12,7 @@ import {
   charterAgentDefaults,
   charterDeniedCapabilities,
   charterGroupFull,
+  charterInviteKnockRefusal,
   charterOf,
 } from '../charter.js';
 import type {
@@ -296,6 +297,8 @@ export function admit(
 ): CommandResult {
   const knock = state.lobby.find((entry) => entry.peer === command.peer);
   if (!knock) return reject('unknown-peer', `${command.peer} is not waiting in the lobby`);
+  const inviteRefusal = charterInviteKnockRefusal(state, knock);
+  if (inviteRefusal !== undefined) return reject(inviteRefusal.reason, inviteRefusal.detail);
   // Assembly admission is the vouch (ADR 0073 §4): a knock must declare a model, and when
   // oneSeatPerModel is set a second member with the same model is refused.
   const model = knock.model?.trim();

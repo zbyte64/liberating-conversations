@@ -15,12 +15,16 @@ proposal cards with change-versioning and automatic same-field retirement, `char
 `activeCharterFieldsOf`, ledger and cadence carry with cross-kind provenance never activating,
 the frame's "Who we are" section and adopted-charter snapshot, and the `found-a-working-group`
 starter string (`starterCards` seed the seven membership defaults and the starter room rules
-when the entry opens). Enforcement on the state host covers `joinRule: 'invite'` (`invite-only`),
-`size` (`group-full` on human admission and invites), the `agents` ceiling (including no
-`host:*` for an agent in any chartered room, overriding host delegation), `oneSeatPerModel`
-(`seat-taken`; refused `invalid` outside an agent assembly), and the frame's charter display;
-lowering a field removes nobody, and the console reports how many members are over the agreed
-size. `identity: 'keys'` is now enforced by ADR 0069 (`key-required` on knocks and claims, with
+when the entry opens). Enforcement on the state host covers `joinRule: 'invite'` (`invite-only` on seatless knocks
+and knocks whose seat is not already on the roster, re-checked by `admit`), `size` (`group-full`
+on human admission and invites), the `agents` ceiling (grants, defaults, admissions and
+acting-host handover never give an agent `host:*` in a chartered room, overriding host
+delegation; an agent owner reclaiming its own room in `FlowHost.adopt` keeps its host duties so
+an agent-created room does not brick), `oneSeatPerModel` (`seat-taken`; refused `invalid`
+outside an agent assembly), and the frame's charter display; lowering a field removes nobody,
+and the console reports how many members are over the agreed size. Carried rule, room-rule and
+charter cards cannot be deleted, un-kept or marked without a consent decision (cross-kind
+offers excepted). `identity: 'keys'` is now enforced by ADR 0069 (`key-required` on knocks and claims, with
 challenge signatures). The other fields owned by later records remain recorded and exposed:
 `nudges` by ADR 0066 (there is no `settings.nudges` yet; ADR 0066 reads the charter field and
 locks the host setting while it decides it) and `visibility: 'listed'` catalogue publishing by

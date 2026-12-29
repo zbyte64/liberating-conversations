@@ -434,7 +434,7 @@ describe('charter held in the frame, ledger and cadence (ADR 0071 §2)', () => {
 });
 
 describe('charter enforcement on the state host (ADR 0071 §1)', () => {
-  it('drops seatless knocks as invite-only when joinRule is invite', () => {
+  it('drops seatless and unknown-seat knocks as invite-only when joinRule is invite', () => {
     const sent: Array<Record<string, unknown>> = [];
     const flow = new FlowHost({
       sessionId: 'charter-room',
@@ -471,16 +471,136 @@ describe('charter enforcement on the state host (ADR 0071 §1)', () => {
       sent.filter((body) => body['type'] === 'flow-refusal' && body['reason'] === 'invite-only'),
     ).toHaveLength(2);
     flow.receive({
+      from: 'bogus',
+      body: {
+        type: 'flow-knock',
+        requested: [],
+        name: 'Bogus',
+        agent: false,
+        seat: 'ab'.repeat(32),
+      },
+    });
+    expect(flow.state.lobby).toEqual([]);
+    expect(
+      sent.filter((body) => body['type'] === 'flow-refusal' && body['reason'] === 'invite-only'),
+    ).toHaveLength(3);
+    // A seat already on the roster (invited or seated) is still accepted.
+    const seat = 'cd'.repeat(32);
+    const invited = flow.run('host', { type: 'inviteMember', name: 'Seated', seat });
+    expect(invited.accepted).toBe(true);
+    flow.receive({
       from: 'seated',
       body: {
         type: 'flow-knock',
         requested: [],
         name: 'Seated',
         agent: false,
-        seat: 'ab'.repeat(32),
+        seat,
       },
     });
-    expect(flow.state.lobby.map((knock) => knock.peer)).toEqual(['seated']);
+    expect(flow.state.roster.find((member) => member.peer === 'seated')).toMatchObject({ seat });
+    expect(
+      sent.filter((body) => body['type'] === 'flow-refusal' && body['reason'] === 'invite-only'),
+    ).toHaveLength(3);
+  });
+
+  it('refuses admitting a lobby knock that is not a verified seat under invite', () => {
+    const host = makeHost({ ledger: ledgerOfCharter({ field: 'joinRule', value: 'invite' }) });
+    host.knock({ peer: 'keyer', name: 'Keyer', agent: false, via: 'key' });
+    expect(refusal(host, 'host', { type: 'admit', peer: 'keyer' })).toBe('invite-only');
+    host.knock({
+      peer: 'bogus',
+      name: 'Bogus',
+      agent: false,
+      via: 'seat',
+      seat: 'ab'.repeat(32),
+    });
+    expect(refusal(host, 'host', { type: 'admit', peer: 'bogus' })).toBe('invite-only');
+    const seat = 'ef'.repeat(32);
+    host.addMember({
+      peer: 'roster-seat',
+      name: 'Seated',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 1,
+      seat,
+    });
+    host.knock({ peer: 'returning', name: 'Seated', agent: false, via: 'seat', seat });
+    expect(host.run('host', { type: 'admit', peer: 'returning' }).accepted).toBe(true);
+  });
+
+  it('refuses deleting or un-keeping carried consent cards without a consent decision', () => {
+    const ledger: Ledger = {
+      format: 'libcon.ledger',
+      version: '0.1',
+      roomId: 'charter-room',
+      exportedAt: NOW,
+      boards: [
+        {
+          id: 'decisions',
+          label: 'Decisions',
+          entries: [
+            {
+              text: 'Lazy consent card',
+              by: { name: 'Ada', peer: 'ada' },
+              at: NOW,
+              rule: 'lazy-consent',
+            },
+            {
+              text: 'Rule card',
+              by: { name: 'Ada', peer: 'ada' },
+              at: NOW,
+              roomRule: {
+                id: 'short',
+                text: 'Short notes.',
+                kind: 'length',
+                max: 80,
+                action: 'refuse',
+              },
+            },
+            {
+              text: 'Charter card',
+              by: { name: 'Ada', peer: 'ada' },
+              at: NOW,
+              charter: { field: 'aim', value: 'Short.' },
+            },
+          ],
+        },
+      ],
+      commitments: [],
+    };
+    const host = makeHost({ members: ['ada'], ledger });
+    agreeFrame(host);
+    host.addMember({
+      peer: 'bot',
+      name: 'Bot',
+      capabilities: ['facilitate', ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: true,
+      joinedAt: 5,
+    });
+    for (const text of ['Lazy consent card', 'Rule card', 'Charter card']) {
+      const card = host.state.artifacts.find(
+        (artifact) => artifact.stepId === '@board' && artifact.text === text,
+      );
+      if (card?.noteId === undefined) throw new Error(`${text} was not seeded`);
+      for (const from of ['ada', 'host', 'bot']) {
+        expect(
+          refusal(host, from, {
+            type: 'deleteBoardNote',
+            boardId: 'decisions',
+            noteId: card.noteId,
+          }),
+        ).toBe('invalid');
+      }
+      expect(
+        refusal(host, 'ada', {
+          type: 'keepBoardNote',
+          boardId: 'decisions',
+          noteId: card.noteId,
+          keep: false,
+        }),
+      ).toBe('invalid');
+    }
   });
 
   it('lowers size by consent without removing anyone and refuses the next admission', () => {
@@ -528,6 +648,23 @@ describe('charter enforcement on the state host (ADR 0071 §1)', () => {
     expect(host.state.roster.some((member) => member.peer === 'bot')).toBe(true);
     host.knock({ peer: 'bot3', name: 'Bot 3', agent: true, model: 'm3' });
     expect(refusal(host, 'host', { type: 'admit', peer: 'bot3' })).toBe('agents-not-allowed');
+  });
+
+  it('keeps host:* grants and handover refused to agents in a chartered room', () => {
+    const host = makeHost({
+      ledger: ledgerOfCharter({ field: 'agents', value: 'facilitator' }),
+    });
+    agreeFrame(host);
+    host.knock({ peer: 'bot', name: 'Bot', agent: true, model: 'm1' });
+    must(host, 'host', { type: 'admit', peer: 'bot' });
+    expect(
+      refusal(host, 'host', { type: 'grant', peer: 'bot', capabilities: ['host:admit'] }),
+    ).toBe('over-charter');
+    expect(
+      refusal(host, 'host', { type: 'grant', peer: 'bot', capabilities: ['host:settings'] }),
+    ).toBe('over-charter');
+    expect(host.actingFor('bot')).toBeNull();
+    expect(host.actingCandidate(() => true)).not.toBe('bot');
   });
 
   it('never grants host:* to an agent in a chartered room without an agents ceiling', () => {

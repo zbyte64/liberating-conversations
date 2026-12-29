@@ -16,7 +16,7 @@ import {
 } from '@libcon/protocol';
 export type { CharterFieldName } from '@libcon/protocol';
 
-import type { Artifact, SessionState } from './model.js';
+import type { Artifact, PendingKnock, SessionState } from './model.js';
 
 /** What reading the charter needs from the session state. */
 export type CharterState = Pick<SessionState, 'roster' | 'outputs' | 'artifacts'>;
@@ -204,6 +204,25 @@ export function humanMemberCount(state: Pick<SessionState, 'roster'>): number {
 export function charterGroupFull(state: SessionState): boolean {
   const size = charterOf(state)?.size;
   return size !== undefined && humanMemberCount(state) >= size;
+}
+
+/** Whether an invite-only knock may proceed: only a seat already on the roster passes. */
+export function charterInviteKnockRefusal(
+  state: SessionState,
+  knock: Pick<PendingKnock, 'via' | 'seat'>,
+): { readonly reason: 'invite-only'; readonly detail: string } | undefined {
+  if (charterOf(state)?.joinRule !== 'invite') return undefined;
+  if (
+    knock.via === 'seat' &&
+    knock.seat !== undefined &&
+    state.roster.some((member) => member.seat === knock.seat)
+  ) {
+    return undefined;
+  }
+  return {
+    reason: 'invite-only',
+    detail: 'this group admits members by invitation only',
+  };
 }
 
 /** The refusal an agent admission gets from the charter, or undefined when it may proceed. */

@@ -16,7 +16,8 @@ read-only `libcon://rules` MCP resource and the Markdown export. Two notes: the 
 kind now takes effect with ADR 0064 §2 (`min` distinct people naming the same need withhold a
 card, default 2); and no separate frame command edits a room rule: a rule changes or drops only
 through a Consent Round decision (including its `retires` list), while the frame re-adopts the
-rules already in force.
+rules already in force. Carried rule and charter cards cannot be deleted, un-kept or marked
+without a consent decision (cross-kind offers excepted).
 
 ## Context
 
