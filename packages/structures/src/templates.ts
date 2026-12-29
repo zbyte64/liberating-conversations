@@ -819,6 +819,17 @@ export function templateLanguages(languages?: readonly string[]): readonly strin
 }
 
 /**
+ * The founding string's first sitting carries a name proposal beside the aim drafts
+ * (ADR 0071 §3, ADR 0072): the catalogue's name comes from the charter, so the group agrees it.
+ */
+export function foundingNameProposal(): StarterCard {
+  return {
+    artifactId: 'proposals',
+    text: 'We propose the group’s name, as it would appear in any public catalogue: “Our working group”. Amend it until everyone can live with it.',
+    charter: { field: 'name', value: 'Our working group' },
+  };
+}
+
  * The seven prefilled membership proposal cards of the founding string (ADR 0071 §3): one per
  * field, each with its conservative default. The language card carries the browser's language
  * when the template is instantiated.
@@ -897,8 +908,9 @@ const foundAWorkingGroup: TemplateSpec = {
       structureId: CONSENT_ROUND_ID,
       async: true,
       invitation:
-        'Sitting 1 — Aim: agree the aim as the group’s charter aim. Carry the draft from Proposal Forming and tag it as the charter aim before consent.',
+        'Sitting 1 — Name and aim: agree the group’s public name and its aim as charter fields. Carry the aim draft from Proposal Forming, amend the name proposal, and tag the aim as the charter aim before consent.',
       carries: [{ from: 'proposals', to: 'proposals', scope: 'own' }],
+      starterCards: () => [foundingNameProposal()],
     },
     {
       structureId: CONSENT_ROUND_ID,

@@ -58,6 +58,8 @@ export interface CatalogueKnock {
 export interface CatalogueEntryInput {
   readonly name: string;
   readonly aim: string;
+  /** True for an agent assembly (ADR 0073 §6): listed with a label, never ranked with people rooms. */
+  readonly assembly: boolean;
   readonly languages: readonly string[];
   readonly members: number;
   readonly cap: number;
@@ -71,6 +73,7 @@ export interface CatalogueListing {
   readonly id: string;
   readonly name: string;
   readonly aim: string;
+  readonly assembly: boolean;
   readonly languages: readonly string[];
   readonly members: number;
   readonly cap: number;
@@ -203,6 +206,7 @@ export function parseCatalogueEntryInput(raw: unknown): CatalogueEntryInput | nu
     !assertNoExtraKeys(raw, [
       'name',
       'aim',
+      'assembly',
       'languages',
       'members',
       'cap',
@@ -213,9 +217,10 @@ export function parseCatalogueEntryInput(raw: unknown): CatalogueEntryInput | nu
   ) {
     return null;
   }
-  const { name, aim, languages, members, cap, joinRule, online, knock } = raw;
+  const { name, aim, assembly, languages, members, cap, joinRule, online, knock } = raw;
   if (typeof name !== 'string' || name.trim() === '') return null;
   if (typeof aim !== 'string' || aim.trim() === '') return null;
+  if (typeof assembly !== 'boolean') return null;
   if (codePointLength(name) > CATALOGUE_NAME_MAX) return null;
   if (codePointLength(aim) > CATALOGUE_AIM_MAX) return null;
   if (!Array.isArray(languages)) return null;
@@ -266,6 +271,7 @@ export function parseCatalogueEntryInput(raw: unknown): CatalogueEntryInput | nu
   return {
     name,
     aim,
+    assembly,
     languages: parsedLanguages,
     members,
     cap,
@@ -281,6 +287,7 @@ export function catalogueListing(entry: CatalogueEntry): CatalogueListing {
     id: entry.id,
     name: entry.name,
     aim: entry.aim,
+    assembly: entry.assembly,
     languages: [...entry.languages],
     members: entry.members,
     cap: entry.cap,
@@ -314,6 +321,7 @@ export function canonicalCatalogueEntryBytes(entry: CatalogueEntryInput, id: str
     id,
     name: entry.name,
     aim: entry.aim,
+    assembly: entry.assembly,
     languages: [...entry.languages],
     members: entry.members,
     cap: entry.cap,

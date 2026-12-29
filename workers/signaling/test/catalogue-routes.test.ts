@@ -76,6 +76,7 @@ function input(overrides: Partial<CatalogueEntryInput> = {}): CatalogueEntryInpu
   return {
     name: 'Neighbourhood Circle',
     aim: 'Decide how the shared garden is looked after.',
+    assembly: false,
     languages: ['en'],
     members: 4,
     cap: 12,

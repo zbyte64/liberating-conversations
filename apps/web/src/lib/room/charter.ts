@@ -7,6 +7,7 @@ import {
 
 /** Human labels for the charter fields in the frame and console (ADR 0071). */
 export const CHARTER_FIELD_LABELS: Readonly<Record<CharterFieldName, string>> = {
+  name: 'Name',
   aim: 'Aim',
   visibility: 'Visibility',
   joinRule: 'Who may join',

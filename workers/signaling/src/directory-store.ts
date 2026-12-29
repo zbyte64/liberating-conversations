@@ -83,6 +83,7 @@ export class DirectoryStore {
       id,
       name: input.name,
       aim: input.aim,
+      assembly: input.assembly,
       languages: [...input.languages],
       members: input.members,
       cap: input.cap,

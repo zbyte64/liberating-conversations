@@ -30,6 +30,7 @@ function input(overrides: Partial<CatalogueEntryInput> = {}): CatalogueEntryInpu
   return {
     name: 'Neighbourhood Circle',
     aim: 'Decide how the shared garden is looked after.',
+    assembly: false,
     languages: ['en'],
     members: 4,
     cap: 12,
@@ -53,6 +54,14 @@ describe('catalogue entry validation', () => {
         input({ joinRule: 'knock', knock: { roomId: ROOM_ID, knockKey: KNOCK_KEY } }),
       ),
     ).toEqual(input({ joinRule: 'knock', knock: { roomId: ROOM_ID, knockKey: KNOCK_KEY } }));
+  });
+
+  it('labels agent assemblies and rejects a non-boolean assembly flag', () => {
+    expect(parseCatalogueEntryInput(input({ assembly: true }))).toEqual(
+      input({ assembly: true }),
+    );
+    expect(parseCatalogueEntryInput(input({ assembly: 'yes' as unknown as boolean }))).toBeNull();
+    expect(parseCatalogueEntryInput(input({ assembly: 1 as unknown as boolean }))).toBeNull();
   });
 
   it('rejects length, language and numeric limit violations', () => {
@@ -191,7 +200,12 @@ describe('catalogue signing', () => {
     };
     const listing = catalogueListing(entry);
     expect(listing).not.toHaveProperty('knock');
-    expect(listing).toMatchObject({ id: 'entry-id', refreshedAt: 1234, joinRule: 'knock' });
+    expect(listing).toMatchObject({
+      id: 'entry-id',
+      refreshedAt: 1234,
+      joinRule: 'knock',
+      assembly: false,
+    });
   });
 
   it('builds the knock-only link (ADR 0070)', () => {

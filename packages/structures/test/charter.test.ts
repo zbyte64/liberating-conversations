@@ -17,6 +17,7 @@ import {
 } from '../src/index.js';
 
 const validFields = [
+  { field: 'name', value: 'Garden Circle' },
   { field: 'aim', value: 'Keep the garden growing.' },
   { field: 'visibility', value: 'hidden' },
   { field: 'joinRule', value: 'invite' },
@@ -34,6 +35,10 @@ describe('charter schema (ADR 0071)', () => {
     for (const entry of validFields)
       expect(charterSchema.safeParse(entry).success, entry.field).toBe(true);
 
+    expect(charterSchema.safeParse({ field: 'name', value: '' }).success).toBe(false);
+    expect(charterSchema.safeParse({ field: 'name', value: '   ' }).success).toBe(false);
+    expect(charterSchema.safeParse({ field: 'name', value: 'x'.repeat(61) }).success).toBe(false);
+    expect(charterSchema.safeParse({ field: 'name', value: 'x'.repeat(60) }).success).toBe(true);
     expect(charterSchema.safeParse({ field: 'aim', value: '' }).success).toBe(false);
     expect(charterSchema.safeParse({ field: 'aim', value: 'x'.repeat(281) }).success).toBe(false);
     expect(charterSchema.safeParse({ field: 'aim', value: '   ' }).success).toBe(false);
@@ -67,7 +72,15 @@ describe('charter schema (ADR 0071)', () => {
     }
   });
 
-  it('prefills the seven membership defaults and starts from the browser language', () => {
+  it('offers the group name in the first sitting and prefills the seven membership defaults', () => {
+    const template = findTemplate(FOUND_A_WORKING_GROUP_TEMPLATE_ID);
+    if (!template) throw new Error('found-a-working-group missing');
+    const built = buildTemplate(template, { languages: ['ja'] });
+    expect(built.steps[1]?.starterCards?.map((card) => card.charter)).toEqual([
+      { field: 'name', value: 'Our working group' },
+    ]);
+    expect(built.steps[1]?.invitation).toContain('Name and aim');
+
     const cards = foundingCharterProposals(['de-AT']);
     expect(cards.map((card) => card.charter)).toEqual([
       { field: 'joinRule', value: 'invite' },
@@ -80,11 +93,7 @@ describe('charter schema (ADR 0071)', () => {
     ]);
     expect(templateLanguages(['fr', 'not a tag', 'fr', 'es', 'de'])).toEqual(['fr', 'es', 'de']);
     expect(templateLanguages([])).toEqual(['en']);
-    const template = findTemplate(FOUND_A_WORKING_GROUP_TEMPLATE_ID);
-    if (!template) throw new Error('found-a-working-group missing');
-    expect(
-      buildTemplate(template, { languages: ['ja'] }).steps[2]?.starterCards?.[5]?.charter,
-    ).toEqual({
+    expect(built.steps[2]?.starterCards?.[5]?.charter).toEqual({
       field: 'languages',
       value: ['ja'],
     });

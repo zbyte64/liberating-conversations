@@ -568,6 +568,25 @@
           "properties": {
             "field": {
               "type": "string",
+              "const": "name"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "NameField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
               "const": "aim"
             },
             "value": {

@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 /** The charter fields, in the order views and exports list them (ADR 0071 §1). */
 export const CHARTER_FIELDS = [
+  'name',
   'aim',
   'visibility',
   'joinRule',
@@ -40,6 +41,7 @@ export type CharterAgentCeiling = (typeof CHARTER_AGENT_CEILINGS)[number];
 export const CHARTER_NUDGES = ['offer', 'off', 'person'] as const;
 export type CharterNudges = (typeof CHARTER_NUDGES)[number];
 
+export const CHARTER_NAME_MAX = 60;
 export const CHARTER_AIM_MAX = 280;
 export const CHARTER_SIZE_MIN = 2;
 export const CHARTER_SIZE_MAX = 40;
@@ -65,6 +67,18 @@ const languageTagSchema = z
 /** One closed charter decision (ADR 0071 §1). */
 export const charterSchema = z
   .discriminatedUnion('field', [
+    z
+      .strictObject({
+        field: z.literal('name'),
+        value: z
+          .string()
+          .min(1)
+          .refine(
+            (value) => value.trim().length >= 1 && [...value].length <= CHARTER_NAME_MAX,
+            { message: 'a name needs 1 to 60 characters' },
+          ),
+      })
+      .meta({ title: 'NameField' }),
     z
       .strictObject({
         field: z.literal('aim'),

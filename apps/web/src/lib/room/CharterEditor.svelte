@@ -23,6 +23,7 @@
   let { value, onChange, testIdPrefix = 'charter' }: Props = $props();
 
   const FIELD_LABELS: Readonly<Record<CharterFieldName, string>> = {
+    name: 'Name',
     aim: 'Aim',
     visibility: 'Visibility',
     joinRule: 'Who may join',
@@ -36,6 +37,8 @@
 
   function defaultFor(field: CharterFieldName): Charter {
     switch (field) {
+      case 'name':
+        return { field, value: '' };
       case 'aim':
         return { field, value: '' };
       case 'visibility':
@@ -69,7 +72,7 @@
 
   function setString(raw: string): void {
     if (value === null) return;
-    if (value.field === 'aim') onChange({ field: 'aim', value: raw });
+    if (value.field === 'aim' || value.field === 'name') onChange({ field: value.field, value: raw });
   }
 
   function setNumber(raw: string): void {
@@ -116,7 +119,19 @@
           {/each}
         </select>
       </label>
-      {#if value.field === 'aim'}
+      {#if value.field === 'name'}
+        <label class="flex min-w-0 flex-col gap-1">
+          <span class="label-caps text-base-content/70">Name (1–60 characters)</span>
+          <input
+            type="text"
+            class="input input-sm w-full"
+            maxlength="60"
+            data-testid={`${testIdPrefix}-name`}
+            value={value.value}
+            oninput={(event) => setString((event.currentTarget as HTMLInputElement).value)}
+          />
+        </label>
+      {:else if value.field === 'aim'}
         <label class="flex min-w-0 flex-col gap-1">
           <span class="label-caps text-base-content/70">Aim (1–280 characters)</span>
           <input

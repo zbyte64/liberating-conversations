@@ -41,6 +41,7 @@ export type ActiveCharterField = WithMeta<Charter>;
 
 /** The active value of each charter field; absent fields are unset. */
 export interface CharterValues {
+  readonly name?: string;
   readonly aim?: string;
   readonly visibility?: 'hidden' | 'listed';
   readonly joinRule?: 'invite' | 'knock';

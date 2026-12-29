@@ -19,6 +19,7 @@ function input(overrides: Partial<CatalogueEntryInput> = {}): CatalogueEntryInpu
   return {
     name: 'Neighbourhood Circle',
     aim: 'Decide how the shared garden is looked after.',
+    assembly: false,
     languages: ['en'],
     members: 4,
     cap: 12,
@@ -43,6 +44,7 @@ describe('DirectoryStore', () => {
     expect(published?.refreshedAt).toBe(1_000_000);
     expect(store.exists(id(1))).toBe(true);
     expect(store.get(id(1))?.knock).toEqual({ roomId: ROOM_ID, knockKey: KNOCK_KEY });
+    expect(store.get(id(1))?.assembly).toBe(false);
 
     const page = store.list();
     expect(page.entries).toHaveLength(1);
