@@ -225,6 +225,11 @@
         <code data-testid="you-room-id">{environment.roomId}</code>
       </p>
     </section>
+    <CataloguePanel
+      snapshot={controls.catalogue}
+      siteKey={environment.turnstileSiteKey}
+      onToken={(token) => controls.setCatalogueToken(token)}
+    />
     <section class="flex flex-col gap-2" aria-labelledby="you-theme-heading">
       <h3 id="you-theme-heading" class="label-caps opacity-75">Theme</h3>
       <ThemeSwitch storage={environment.localStorage} />

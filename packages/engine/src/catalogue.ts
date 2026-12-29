@@ -62,7 +62,9 @@ export function onlineHumanCount(
   return state.roster.filter(
     (member) =>
       member.agent !== true &&
-      !(member.kind === 'guest' && member.guest !== undefined) &&
+      member.invited !== true &&
+      member.kind !== 'guest' &&
+      member.guest === undefined &&
       present(member.peer),
   ).length;
 }

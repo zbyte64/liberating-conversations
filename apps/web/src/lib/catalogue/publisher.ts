@@ -15,7 +15,6 @@ import {
   catalogueEntryId,
   signCatalogueEntry,
   type CatalogueEntryInput,
-  type CatalogueKeypair,
   type CatalogueListing,
   type SignedCatalogueEntry,
 } from '@libcon/protocol';
@@ -312,7 +311,9 @@ export class CataloguePublisher {
     const online = state.roster.filter(
       (member) =>
         member.agent !== true &&
-        !(member.kind === 'guest' && member.guest !== undefined) &&
+        member.invited !== true &&
+        member.kind !== 'guest' &&
+        member.guest === undefined &&
         (member.peer === this.#ownPeerId || this.#present(member.peer)),
     ).length;
     const quickSignature = JSON.stringify({
