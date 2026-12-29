@@ -44,6 +44,8 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   next.lobby = [];
   next.banned = [];
   delete next.suspensions;
+  // The catalogue keypair never reaches an agent (ADR 0072 §2): it signs publishes for the room.
+  delete next.catalogue;
   // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
   // same boundary as its live view, including held ballots.
   const keep = (artifact: Artifact): boolean =>

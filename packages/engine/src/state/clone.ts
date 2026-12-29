@@ -84,6 +84,7 @@ export function cloneState(state: SessionState): SessionState {
     settings: {
       ...state.settings,
     },
+    ...(state.catalogue !== undefined ? { catalogue: { ...state.catalogue } } : {}),
     clusters: state.clusters.map((entry) => ({
       stepId: entry.stepId,
       artifactId: entry.artifactId,

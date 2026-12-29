@@ -9,6 +9,7 @@
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
 import { charterCardActive } from './charter.js';
+import type { CatalogueKeypair } from '@libcon/protocol';
 import type {
   Artifact,
   ArtifactPlan,
@@ -407,6 +408,8 @@ export interface AgreedDecisionInput {
   readonly roomRule?: RoomRule;
   /** A consented charter field recorded with this decision (ADR 0071 §1). */
   readonly charter?: Charter;
+  /** The catalogue keypair a `visibility: 'listed'` decision carries (ADR 0072 §2). */
+  readonly catalogueKey?: CatalogueKeypair;
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
   readonly retires?: readonly RetireTarget[];
   /** The deciding members whose agreement recorded this decision (ADR 0073 §6). */
@@ -598,7 +601,11 @@ export function recordAgreedDecision(
     ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };
-  events.push({ type: 'artifactPosted', artifact });
+  events.push({
+    type: 'artifactPosted',
+    artifact,
+    ...(input.catalogueKey !== undefined ? { catalogueKey: input.catalogueKey } : {}),
+  });
   return { ok: true, events, artifact, boardId: board.id, noteId };
 }
 

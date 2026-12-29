@@ -23,6 +23,7 @@ import type {
   StructurePlan,
 } from '../model.js';
 import { memberOf } from '../state/index.js';
+import type { CatalogueKeypair } from '@libcon/protocol';
 
 /**
  * Take one presenter's station card down, so that presenter listens (`makeListener`). Only a
@@ -158,6 +159,10 @@ export function decisionEventsFor(
   const events: Event[] = [];
   for (const card of newAgreed) {
     const noteId = decisionCardId(card.noteId, card.version);
+    const catalogueKey: CatalogueKeypair | undefined =
+      card.charter?.field === 'visibility' && card.charter.value === 'listed'
+        ? context.catalogueKey
+        : undefined;
     if (board !== undefined) {
       const outcome = recordAgreedDecision(state, {
         text: card.text,
@@ -169,6 +174,7 @@ export function decisionEventsFor(
         ...(card.rule !== undefined ? { rule: card.rule } : {}),
         ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
         ...(card.charter !== undefined ? { charter: card.charter } : {}),
+        ...(catalogueKey !== undefined ? { catalogueKey } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
         agreedBy: [...card.agree],
       });
@@ -218,6 +224,7 @@ export function decisionEventsFor(
           },
           updatedAt: context.now,
         },
+        ...(catalogueKey !== undefined ? { catalogueKey } : {}),
       });
     }
   }

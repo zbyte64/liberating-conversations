@@ -403,8 +403,17 @@ export class HostFailover {
     this.#heartbeat = setInterval(() => {
       // Evaluate the current async step's gate on the host clock: cheap when nothing is due,
       // and the events it numbers are published and replicated like any host command.
-      const events = host.tick();
-      if (events.length > 0) this.#announce();
+      if (host.tickNeedsCatalogueKey()) {
+        void host
+          .tickAsync()
+          .then((events) => {
+            if (events.length > 0) this.#announce();
+          })
+          .catch(() => undefined);
+      } else {
+        const events = host.tick();
+        if (events.length > 0) this.#announce();
+      }
       this.#beat();
       this.#trackDuty();
       this.#dropIneligibleDeputy();

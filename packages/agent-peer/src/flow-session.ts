@@ -1046,6 +1046,20 @@ export class FlowSession {
       // One refusal speaks for one command: the host path owns the view's answer, and it must
       // not keep the previous one when this command succeeds.
       this.#refusal = '';
+      // Recording a listed charter decision generates an Ed25519 catalogue keypair first
+      // (ADR 0072 §2), so that one command path is asynchronous; normal commands stay sync.
+      if (this.#host.needsCatalogueKey(this.#ownPeerId, command)) {
+        void this.#host.runAsync(this.#ownPeerId, command).then((result) => {
+          trace('host-command', {
+            command: command.type,
+            accepted: result.accepted,
+            reason: result.accepted ? '' : result.reason,
+          });
+          if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
+          this.#announce();
+        });
+        return;
+      }
       const result = this.#host.run(this.#ownPeerId, command);
       trace('host-command', {
         command: command.type,

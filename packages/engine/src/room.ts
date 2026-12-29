@@ -73,6 +73,14 @@ function malformedCommandName(body: Record<string, unknown>): string {
   return named.slice(0, 64);
 }
 
+/** Remove the catalogue keypair from an event on its way to an agent (ADR 0072 §2). */
+function withoutCatalogueKey(sequenced: SequencedEvent): SequencedEvent {
+  const event = sequenced.event;
+  if (event.type !== 'artifactPosted' || event.catalogueKey === undefined) return sequenced;
+  const { catalogueKey: _key, ...rest } = event;
+  return { ...sequenced, event: rest };
+}
+
 /** The card ids a refused command named, carried back for a surface's rollback. */
 function refusedCard(command: Command): { readonly artifactId?: string; readonly noteId?: string } {
   const artifactId =
@@ -562,6 +570,19 @@ export class FlowHost {
     return events;
   }
 
+  /** True when the next tick would record a listed decision and need a new catalogue keypair. */
+  tickNeedsCatalogueKey(): boolean {
+    return this.#host.tickNeedsCatalogueKey();
+  }
+
+  /** Evaluate the gate/cadence asynchronously, generating a catalogue keypair when due. */
+  async tickAsync(): Promise<SequencedEvent[]> {
+    const events = await this.#host.tickAsync();
+    if (events.length === 0) return [];
+    this.publish(events);
+    return events;
+  }
+
   /**
    * Broadcast events to every peer.
    *
@@ -593,6 +614,32 @@ export class FlowHost {
     const result = this.#host.run(from, parsed.data);
     if (result.accepted) {
       if (options.commit === false) return { accepted: true };
+      this.publish(result.events);
+      return { accepted: true };
+    }
+    return { accepted: false, reason: result.reason, detail: result.detail };
+  }
+
+  /** True when `command` would record a listed decision and need a fresh catalogue keypair. */
+  needsCatalogueKey(from: string, command: Command): boolean {
+    const parsed = commandSchema.safeParse(command);
+    return parsed.success && this.#host.needsCatalogueKey(from, parsed.data);
+  }
+
+  /**
+   * Run a command asynchronously, generating the catalogue keypair when a
+   * `visibility: 'listed'` decision is recorded (ADR 0072 §2) and publishing the events.
+   */
+  async runAsync(
+    from: string,
+    command: Command,
+  ): Promise<{ readonly accepted: boolean; readonly reason?: string; readonly detail?: string }> {
+    const parsed = commandSchema.safeParse(command);
+    if (!parsed.success) {
+      return { accepted: false, reason: 'invalid', detail: 'the command payload is malformed' };
+    }
+    const result = await this.#host.runAsync(from, parsed.data);
+    if (result.accepted) {
       this.publish(result.events);
       return { accepted: true };
     }
@@ -659,8 +706,16 @@ export class FlowHost {
     if (this.#host.state.assembly !== 'agents' && member.agent === true) {
       return redactForAgent(this.#host.state, peer);
     }
-    if (!hasAnonymousScore(this.#host.state) || this.#rawFor(peer)) return this.#host.state;
-    return redactStateForViewer(this.#host.state, peer);
+    const state =
+      !hasAnonymousScore(this.#host.state) || this.#rawFor(peer)
+        ? this.#host.state
+        : redactStateForViewer(this.#host.state, peer);
+    // The catalogue keypair stays out of every agent's snapshot, assemblies included (ADR 0072 §2).
+    if (member.agent === true && state.catalogue !== undefined) {
+      const { catalogue: _catalogue, ...rest } = state;
+      return rest;
+    }
+    return state;
   }
 
   /** The events a member may receive, with other people's anonymous answers redacted. */
@@ -722,8 +777,17 @@ export class FlowHost {
     }
     const anonymous = hasAnonymousScore(this.#host.state);
     if (this.#host.state.roster.some((member) => isGuestMember(member))) this.#guestMode = true;
+    const agentPeers = new Set(
+      this.#host.state.roster
+        .filter((member) => member.agent === true && !isGuestMember(member))
+        .map((member) => member.peer),
+    );
+    const hasCatalogueKey = events.some(
+      (sequenced) =>
+        sequenced.event.type === 'artifactPosted' && sequenced.event.catalogueKey !== undefined,
+    );
     let sent: unknown;
-    if (this.#guestMode || anonymous) {
+    if (this.#guestMode || anonymous || (hasCatalogueKey && agentPeers.size > 0)) {
       // A guest socket must never receive a room-wide event batch, and an anonymous survey's
       // raw answers must never reach a member other than the host and its standby. Fan events
       // out peer by peer, redacting each non-raw member's copy.
@@ -739,7 +803,10 @@ export class FlowHost {
         if (member.peer === this.#host.state.stateHost || member.peer === this.#self) continue;
         this.sendTo(member.peer, {
           type: 'flow-event',
-          events: this.#eventsFor(member.peer, events, anonymous),
+          events:
+            member.agent === true
+              ? this.#eventsFor(member.peer, events, anonymous).map(withoutCatalogueKey)
+              : this.#eventsFor(member.peer, events, anonymous),
         });
         // A release opens held values whose writing was redacted from this member's events
         // while they were held (`released` itself carries no writing). Hand back the redacted
@@ -758,7 +825,9 @@ export class FlowHost {
         if (this.#host.state.roster.some((member) => member.peer === peer)) continue;
         this.sendTo(peer, {
           type: 'flow-event',
-          events: this.#eventsFor(peer, events, anonymous),
+          events: agentPeers.has(peer)
+            ? this.#eventsFor(peer, events, anonymous).map(withoutCatalogueKey)
+            : this.#eventsFor(peer, events, anonymous),
         });
       }
     } else {
@@ -855,7 +924,7 @@ export class FlowHost {
         readonly detail?: string;
       }
   > {
-    const result = this.#host.run(from, command);
+    const result = await this.#host.runAsync(from, command);
     if (!result.accepted) {
       return { accepted: false, reason: result.reason, detail: result.detail };
     }

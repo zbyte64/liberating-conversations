@@ -1,6 +1,7 @@
 /**
  * Shared command vocabulary: the context a command carries, refusals, relay policy, and the running entry/step lookups every command module asks.
  */
+import type { CatalogueKeypair } from '@libcon/protocol';
 import type {
   Command,
   CommandResult,
@@ -53,6 +54,11 @@ export interface CommandContext {
   readonly now: number;
   /** The agent or member that relayed a named person's command (ADR 0062). */
   readonly relayedBy?: string;
+  /**
+   * The keypair a newly recorded `visibility: 'listed'` decision carries (ADR 0072 §2). The
+   * state host generates it before validating; the reducer stays deterministic from the event.
+   */
+  readonly catalogueKey?: CatalogueKeypair;
 }
 
 export function structureOfPlan(state: SessionState, id: string): StructurePlan | undefined {

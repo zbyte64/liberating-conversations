@@ -76,6 +76,12 @@ export {
   expansionConsentOf,
   type ExpansionConsentState,
 } from './expansion.js';
+export {
+  catalogueEntryOf,
+  onlineHumanCount,
+  type CatalogueEntryOptions,
+} from './catalogue.js';
+export type { CatalogueKeypair } from '@libcon/protocol';
 export { plannedStringOf } from './state/index.js';
 export {
   FRAME_OPTIONS,

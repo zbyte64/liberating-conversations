@@ -13,12 +13,14 @@
  * the next number, and the composed snapshot carries the last number. A peer that receives a
  * number it did not expect knows it missed something and asks for a snapshot.
  */
+import { generateCatalogueKeypair, type CatalogueKeypair } from '@libcon/protocol';
 import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands/index.js';
 import { tickRemovalHearings } from './commands/process.js';
 import { tickDueReviews } from './ledger.js';
 import { timeRuleLimitOf } from './room-rules.js';
 import { applyEvent, cloneState, createSession, isGuestMember } from './state/index.js';
 import { holds } from './capabilities.js';
+import { BOARD_STEP_ID } from './model.js';
 import type {
   Command,
   Event,
@@ -105,6 +107,18 @@ const CONTENT_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'editBoardNote',
 ]);
 
+/** True when any event records a `visibility: 'listed'` charter decision without a keypair yet. */
+function eventsNeedCatalogueKey(events: readonly Event[]): boolean {
+  return events.some(
+    (event) =>
+      event.type === 'artifactPosted' &&
+      event.catalogueKey === undefined &&
+      (event.artifact.decision !== undefined || event.artifact.stepId === BOARD_STEP_ID) &&
+      event.artifact.charter?.field === 'visibility' &&
+      event.artifact.charter.value === 'listed',
+  );
+}
+
 export class SessionHost {
   #state: SessionState;
   readonly #clock: Clock;
@@ -129,6 +143,8 @@ export class SessionHost {
   readonly #contentStamps = new Map<string, number[]>();
   /** A host-runtime check run before the engine validates a command (e.g. plan checks). */
   readonly #checkCommand: ((state: SessionState, command: Command) => string | undefined) | null;
+  /** Web Crypto Ed25519 key generation for ADR 0072's catalogue keypair (injectable in tests). */
+  readonly #generateCatalogueKey: () => Promise<CatalogueKeypair>;
 
   constructor(options: {
     readonly sessionId: string;
@@ -143,12 +159,15 @@ export class SessionHost {
     readonly rateLimit?: RateLimit;
     /** Host-runtime validation before the engine's own command check. */
     readonly checkCommand?: (state: SessionState, command: Command) => string | undefined;
+    /** Catalogue key generator (defaults to Web Crypto Ed25519; tests may pin it). */
+    readonly generateCatalogueKey?: () => Promise<CatalogueKeypair>;
   }) {
     this.#state = createSession(options);
     this.#clock = options.clock;
     this.#onNumbered = options.onNumbered ?? null;
     this.#rateLimit = options.rateLimit ?? DEFAULT_RATE_LIMIT;
     this.#checkCommand = options.checkCommand ?? null;
+    this.#generateCatalogueKey = options.generateCatalogueKey ?? generateCatalogueKeypair;
   }
 
   get state(): SessionState {
@@ -167,8 +186,65 @@ export class SessionHost {
    * returned for broadcast. On refusal nothing changes and the reason travels back to the
    * sender only: a refusal is not an event, it is nobody else's business.
    */
-  run(from: string, command: Command): HostResult {
+  run(
+    from: string,
+    command: Command,
+    options: { readonly catalogueKey?: CatalogueKeypair } = {},
+  ): HostResult {
     const now = this.#clock.now();
+    const blocked = this.#beforeCommand(from, command, now);
+    if (blocked !== null) return blocked;
+    const result = validateCommand(this.#state, from, command, {
+      now,
+      ...(options.catalogueKey !== undefined ? { catalogueKey: options.catalogueKey } : {}),
+    });
+    if (!result.ok) {
+      return { accepted: false, reason: result.reason, detail: result.detail, state: this.#state };
+    }
+    if (eventsNeedCatalogueKey(result.events)) {
+      return this.#keyRefusal();
+    }
+    return this.#numberCommand(from, command, result.events, now);
+  }
+
+  /**
+   * Run one command asynchronously, generating the Ed25519 catalogue keypair when the command
+   * records a `visibility: 'listed'` decision (ADR 0072 §2). Every other command behaves exactly
+   * like {@link run}; the state host's own command paths call this once they know a key is due.
+   */
+  async runAsync(from: string, command: Command): Promise<HostResult> {
+    const now = this.#clock.now();
+    const blocked = this.#beforeCommand(from, command, now);
+    if (blocked !== null) return blocked;
+    let result = validateCommand(this.#state, from, command, { now });
+    if (result.ok && eventsNeedCatalogueKey(result.events)) {
+      let catalogueKey: CatalogueKeypair;
+      try {
+        catalogueKey = await this.#generateCatalogueKey();
+      } catch {
+        return {
+          accepted: false,
+          reason: 'invalid',
+          detail: 'the catalogue key could not be generated',
+          state: this.#state,
+        };
+      }
+      result = validateCommand(this.#state, from, command, { now, catalogueKey });
+    }
+    if (!result.ok) {
+      return { accepted: false, reason: result.reason, detail: result.detail, state: this.#state };
+    }
+    return this.#numberCommand(from, command, result.events, now);
+  }
+
+  /** True when running `command` now would record a listed decision and need a new keypair. */
+  needsCatalogueKey(from: string, command: Command): boolean {
+    const result = validateCommand(this.#state, from, command, { now: this.#clock.now() });
+    return result.ok && eventsNeedCatalogueKey(result.events);
+  }
+
+  /** Rate limits, content rules and host-runtime checks shared by sync and async runs. */
+  #beforeCommand(from: string, command: Command, now: number): HostResult | null {
     // The state host's own UI is trusted: double-clicks and rapid advances should never be
     // refused. Remote peers (including agents) still pass through the token bucket.
     if (from !== this.#state.stateHost && !this.#takeToken(from, now)) {
@@ -202,13 +278,29 @@ export class SessionHost {
     if (checked !== undefined) {
       return { accepted: false, reason: 'invalid', detail: checked, state: this.#state };
     }
-    const result = validateCommand(this.#state, from, command, { now });
-    if (!result.ok) {
-      return { accepted: false, reason: result.reason, detail: result.detail, state: this.#state };
-    }
+    return null;
+  }
+
+  /** Refuse a synchronous listed decision that could not generate its keypair. */
+  #keyRefusal(): HostResult {
+    return {
+      accepted: false,
+      reason: 'invalid',
+      detail: 'recording a listed decision needs the async catalogue key generator',
+      state: this.#state,
+    };
+  }
+
+  /** Number and apply one command's events, plus the run-start review check. */
+  #numberCommand(
+    from: string,
+    command: Command,
+    commandEvents: readonly Event[],
+    now: number,
+  ): HostResult {
     const events: SequencedEvent[] = [];
     let state = this.#state;
-    const emit = (event: Parameters<typeof applyEvent>[1]): void => {
+    const emit = (event: Event): void => {
       const seq = state.seq + 1;
       state = { ...applyEvent(state, event, now), seq };
       const sequenced: SequencedEvent = { seq, at: now, by: from, event };
@@ -217,7 +309,7 @@ export class SessionHost {
       // command produces several events at once.
       this.#onNumbered?.(sequenced);
     };
-    for (const event of result.events) emit(event);
+    for (const event of commandEvents) emit(event);
     // A run start surfaces the kept entries whose review date has already passed (ADR 0051).
     if (command.type === 'start' || command.type === 'startNextRun') {
       for (const event of tickDueReviews(state, { now })) emit(event);
@@ -231,30 +323,59 @@ export class SessionHost {
    * artifacts (and advance when the gate does not wait for a facilitator's hand) when something
    * is due. Nothing is numbered when no gate is open or none of its rules is met.
    */
-  tick(): SequencedEvent[] {
+  tick(options: { readonly catalogueKey?: CatalogueKeypair } = {}): SequencedEvent[] {
     const now = this.#clock.now();
-    const gateEvents = tickGate(this.#state, { now });
+    const events = this.#tickEvents(now, options.catalogueKey);
+    if (events.length === 0) return [];
+    if (eventsNeedCatalogueKey(events)) {
+      // A sync tick cannot await key generation; the async tick is the path the host uses.
+      return [];
+    }
+    return this.#numberEvents(events, now);
+  }
+
+  /** Tick asynchronously, generating a catalogue keypair if a listed decision is due. */
+  async tickAsync(): Promise<SequencedEvent[]> {
+    const now = this.#clock.now();
+    let events = this.#tickEvents(now);
+    if (eventsNeedCatalogueKey(events)) {
+      const catalogueKey = await this.#generateCatalogueKey();
+      events = this.#tickEvents(now, catalogueKey);
+    }
+    return events.length === 0 ? [] : this.#numberEvents(events, now);
+  }
+
+  /** True when the next tick would record a listed decision and need a new keypair. */
+  tickNeedsCatalogueKey(): boolean {
+    return eventsNeedCatalogueKey(this.#tickEvents(this.#clock.now()));
+  }
+
+  #tickEvents(now: number, catalogueKey?: CatalogueKeypair): Event[] {
+    const context = { now, ...(catalogueKey !== undefined ? { catalogueKey } : {}) };
+    const gateEvents = tickGate(this.#state, context);
     const afterGate =
       gateEvents.length === 0
         ? this.#state
         : gateEvents.reduce((current, event) => applyEvent(current, event, now), this.#state);
-    const cadenceEvents = tickCadence(afterGate, { now });
+    const cadenceEvents = tickCadence(afterGate, context);
     const afterCadence =
       cadenceEvents.length === 0
         ? afterGate
         : cadenceEvents.reduce((current, event) => applyEvent(current, event, now), afterGate);
-    const removalEvents = tickRemovalHearings(afterCadence, { now });
+    const removalEvents = tickRemovalHearings(afterCadence, context);
     const afterRemovals =
       removalEvents.length === 0
         ? afterCadence
         : removalEvents.reduce((current, event) => applyEvent(current, event, now), afterCadence);
-    const events = [
+    return [
       ...gateEvents,
       ...cadenceEvents,
       ...removalEvents,
       ...tickDueReviews(afterRemovals, { now }),
     ];
-    if (events.length === 0) return [];
+  }
+
+  #numberEvents(events: readonly Event[], now: number): SequencedEvent[] {
     const sequenced: SequencedEvent[] = [];
     let state = this.#state;
     for (const event of events) {

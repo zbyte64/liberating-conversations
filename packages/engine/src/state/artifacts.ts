@@ -3,7 +3,7 @@
  */
 import { recorded, upsertArtifact } from './session.js';
 import { type Draft, type EventReducers, unique } from './shared.js';
-import type { Artifact, Event } from '../model.js';
+import { BOARD_STEP_ID, type Artifact, type Event } from '../model.js';
 
 /** Reduce `artifactPosted`. */
 function reduceArtifactPosted(
@@ -13,6 +13,19 @@ function reduceArtifactPosted(
 ): void {
   next.artifacts = upsertArtifact(next.artifacts, event.artifact);
   next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
+  // A visibility *decision* is the only source of the catalogue keypair (ADR 0072 §2): a
+  // proposal card merely offers a field and changes nothing.
+  const decision =
+    event.artifact.decision !== undefined || event.artifact.stepId === BOARD_STEP_ID;
+  if (decision && event.artifact.charter?.field === 'visibility') {
+    if (event.artifact.charter.value === 'hidden') {
+      delete next.catalogue;
+    } else if (event.catalogueKey !== undefined) {
+      next.catalogue = { ...event.catalogueKey };
+    }
+  } else if (event.catalogueKey !== undefined) {
+    next.catalogue = { ...event.catalogueKey };
+  }
   return;
 }
 
