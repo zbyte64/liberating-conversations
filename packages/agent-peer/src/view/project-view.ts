@@ -468,7 +468,9 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
       ...(value.driver !== undefined ? { driver: value.driver } : {}),
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
+      ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
+      ...(value.reflection === true ? { reflection: true as const } : {}),
       ...(value.version !== undefined ? { version: value.version } : {}),
       ...(value.confirmedVersion !== undefined ? { confirmedVersion: value.confirmedVersion } : {}),
       ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
@@ -622,6 +624,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           : undefined;
       const bornStructure = value !== undefined ? bornStructureOf(value) : undefined;
       const placeholder = value !== undefined && isWithheldPlaceholder(value, ownPeer);
+      const withheld = value !== undefined ? withheldViewFor(state, value, ownPeer) : undefined;
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
