@@ -19,6 +19,7 @@ import {
   redactStateForViewer,
   replay,
   snapshotOf,
+  type Artifact,
   type Command,
   type LsStringPlan,
   type SequencedEvent,
@@ -1263,5 +1264,51 @@ describe('session export: a later run does not carry an earlier run’s private 
     expect(parsed.events).not.toHaveLength(0);
     expect(parsed.events.every((entry) => entry.seq >= runTwoSeq)).toBe(true);
     expect(parsed.events[0]?.event.type).toBe('sessionStarted');
+  });
+});
+
+describe('session export: the catalogue private key stays out of the JSON (ADR 0072)', () => {
+  it('drops state.catalogue and artifactPosted.catalogueKey from Download JSON', () => {
+    const keypair = { publicKey: 'catalogue-public-key', privateKey: 'catalogue-SECRET-key' };
+    const artifact = {
+      stepId: '@board',
+      artifactId: 'decisions',
+      owner: 'p0',
+      scope: 'participant',
+      text: 'We agree the name.',
+      noteId: 'decision-name',
+      kept: true,
+      charter: { field: 'name', value: 'Garden Circle' },
+      decision: { proposal: 'proposal-1', version: 1 },
+    } as unknown as Artifact;
+    const base = createSession({ sessionId: ROOM, stateHost: 'p0' });
+    const state: SessionState = {
+      ...base,
+      outputs: [artifact],
+      artifacts: [artifact],
+      catalogue: keypair,
+    };
+    const events: SequencedEvent[] = [
+      {
+        seq: 1,
+        at: 1_000,
+        by: 'p0',
+        event: { type: 'artifactPosted', artifact, catalogueKey: keypair },
+      },
+    ];
+
+    const json = exportSessionJson({
+      roomId: ROOM,
+      state,
+      events,
+      exportedAt: 2_000,
+      viewer: 'p0',
+    });
+    expect(json).not.toContain(keypair.privateKey);
+    expect(json).not.toContain(keypair.publicKey);
+    expect(json).not.toContain('catalogueKey');
+    const parsed = JSON.parse(json) as SessionFile;
+    expect(parsed.snapshot.state).not.toHaveProperty('catalogue');
+    expect(parsed.events[0]?.event).not.toHaveProperty('catalogueKey');
   });
 });

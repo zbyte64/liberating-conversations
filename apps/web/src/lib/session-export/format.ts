@@ -11,6 +11,7 @@ import {
   type SequencedEvent,
   type SessionState,
   type Snapshot,
+  type Event as SessionEvent,
 } from '@libcon/engine';
 import {
   migrateLegacyTempoOverrides,
@@ -38,6 +39,15 @@ export interface SessionFile {
   readonly events: readonly SequencedEvent[];
 }
 
+/** Remove the catalogue signing keypair from any exported event (ADR 0072 §2). */
+function withoutCatalogueKey(event: SessionEvent): SessionEvent {
+  const record = event as unknown as Record<string, unknown>;
+  if (!('catalogueKey' in record)) return event;
+  const { catalogueKey: _catalogueKey, ...rest } = record;
+  void _catalogueKey;
+  return rest as unknown as SessionEvent;
+}
+
 /** The JSON document for a session, with key order fixed so the bytes are stable. */
 export function exportSessionJson(options: {
   readonly roomId: string;
@@ -48,7 +58,9 @@ export function exportSessionJson(options: {
   readonly viewer?: string | null;
 }): string {
   const viewer = options.viewer ?? null;
-  const state = redactStateForViewer(options.state, viewer);
+  const redacted = redactStateForViewer(options.state, viewer);
+  const { catalogue: _catalogue, ...state } = redacted;
+  void _catalogue;
   const run = options.state.run ?? 1;
   const sorted = [...options.events].sort((first, second) => first.seq - second.seq);
   // Earlier runs' events leave live state, so the current state cannot redact them: keep
@@ -72,7 +84,7 @@ export function exportSessionJson(options: {
     snapshot: snapshotOf(state, options.state.updatedAt),
     events: events.map((entry) => ({
       ...entry,
-      event: redactEventForViewer(options.state, entry.event, viewer),
+      event: withoutCatalogueKey(redactEventForViewer(options.state, entry.event, viewer)),
     })),
   };
   return JSON.stringify(file, null, 2);

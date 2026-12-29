@@ -10,6 +10,8 @@ import {
   type CatalogueListing,
 } from '@libcon/protocol';
 
+import { readKnockKeyFromHash } from '#lib/urls';
+
 export interface GroupsPageData {
   readonly disabled: boolean;
   readonly entries: readonly CatalogueListing[];
@@ -64,6 +66,25 @@ export function parseCatalogueListing(raw: unknown): CatalogueListing | null {
     online,
     refreshedAt,
   };
+}
+
+/**
+ * Check the catalogue's returned join link before navigating (ADR 0072 §3): it must be on
+ * this origin, a `/r/<roomId>` room path, and carry a well-formed `#n=` knock key.
+ */
+export function validateKnockReturnUrl(raw: string, origin: string): string | null {
+  let url: URL;
+  let expected: URL;
+  try {
+    url = new URL(raw);
+    expected = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== expected.origin) return null;
+  if (!/^\/r\/[A-Za-z0-9_-]+$/.test(url.pathname)) return null;
+  if (readKnockKeyFromHash(url.hash) === null) return null;
+  return url.toString();
 }
 
 /** Read the page, language and limit the `/groups` query names. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FlowSession } from '@libcon/agent-peer';
-import { fixedClock } from '@libcon/engine';
+import { fixedClock, type Artifact, type SequencedEvent } from '@libcon/engine';
 
 import { memoryHistoryStore, type HistoryStore } from '#lib/history';
 import { memoryOwnerStateStore } from '#lib/owner-state';
@@ -178,5 +178,62 @@ describe('SessionHistory', () => {
     history.onViewChange(flow, false);
     await Promise.resolve();
     expect(saved).toEqual([ROOM_ID]);
+  });
+
+  it('does not save the catalogue private key to the history cache', async () => {
+    const environment = memoryRoomEnvironment({ roomId: ROOM_ID, roomKey: ROOM_KEY });
+    const historyStore = memoryHistoryStore();
+    const { flow: real } = await attachedHostFlow();
+    const keypair = { publicKey: 'history-public-key', privateKey: 'history-SECRET-key' };
+    const artifact = {
+      stepId: '@board',
+      artifactId: 'decisions',
+      owner: 'host',
+      scope: 'participant',
+      text: 'We agree the name.',
+      noteId: 'decision-name',
+      kept: true,
+      charter: { field: 'name', value: 'Garden Circle' },
+      decision: { proposal: 'proposal-1', version: 1 },
+    } as unknown as Artifact;
+    const state = {
+      ...real.state,
+      outputs: [...real.state.outputs, artifact],
+      artifacts: [...real.state.artifacts, artifact],
+      catalogue: keypair,
+    };
+    const log: SequencedEvent[] = [
+      ...real.log,
+      {
+        seq: (real.log.at(-1)?.seq ?? 0) + 1,
+        at: 2_000,
+        by: 'host',
+        event: { type: 'artifactPosted', artifact, catalogueKey: keypair },
+      },
+    ];
+    const flow = {
+      get state() {
+        return state;
+      },
+      get log() {
+        return log;
+      },
+      get ownPeerId() {
+        return real.ownPeerId;
+      },
+      view: () => real.view(),
+    } as unknown as FlowSession;
+    const history = new SessionHistory({
+      environment: { ...environment, historyStore },
+      clock: fixedClock(2_000),
+      flow: () => flow,
+    });
+    history.restoreOn = true;
+
+    await history.saveHistory();
+    const entry = historyStore.entries.get(ROOM_ID)?.[0];
+    expect(JSON.stringify(entry)).not.toContain(keypair.privateKey);
+    expect(JSON.stringify(entry)).not.toContain('catalogueKey');
+    expect(entry?.file.snapshot.state).not.toHaveProperty('catalogue');
   });
 });

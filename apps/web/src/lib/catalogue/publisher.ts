@@ -6,9 +6,10 @@
  *
  * The publisher signs only the entry `catalogueEntryForRoom` builds from the charter, roster,
  * presence and knock link. It refuses to publish anything when the charter is not `listed`.
- * The first publish of an entry id carries the Turnstile token from the listing panel; every
- * refresh carries none. It withdraws the entry when the group decides `hidden`, and on a clean
- * `pagehide`/`beforeunload` when the last human member leaves.
+ * It tries a token-less publish first: a refresh of an existing id succeeds without Turnstile,
+ * and the Directory's `turnstile_required` asks for the listing panel's token before a new
+ * entry's first publish. It withdraws the entry when the group decides `hidden`, and on a
+ * clean `pagehide`/`beforeunload` when the last human member leaves.
  */
 import {
   CATALOGUE_REFRESH_MS,
@@ -343,6 +344,8 @@ export class CataloguePublisher {
         this.#publishedId = null;
       }
       this.#status = 'idle';
+      this.#needsToken = false;
+      this.#token = null;
       this.#emit();
       return;
     }
@@ -358,6 +361,10 @@ export class CataloguePublisher {
     }
     this.#elected = true;
     this.#startTimer();
+    if (reason !== 'token' && this.#needsToken) {
+      // A token-less attempt already asked for Turnstile; wait for the widget's token.
+      return;
+    }
 
     const keypair = state.catalogue;
     if (keypair === undefined) return;
@@ -385,21 +392,7 @@ export class CataloguePublisher {
       // Only presence counts moved; the 60-second refresh will carry them.
       return;
     }
-    if (reason === 'tick' && !sameId) {
-      // Waiting for the first-publish Turnstile token; the widget will trigger it.
-      return;
-    }
-
-    // First publish of this id needs a Turnstile token; refreshes carry none.
-    if (!sameId) {
-      if (this.#token === null) {
-        this.#needsToken = true;
-        this.#lastSignature = signature;
-        this.#emit();
-        return;
-      }
-    }
-    const token = sameId ? null : this.#token;
+    const token = this.#token;
     const signed = await this.#sign(entry, keypair);
     this.#lastSignature = signature;
     this.#status = 'publishing';
@@ -424,12 +417,20 @@ export class CataloguePublisher {
       readonly error?: unknown;
     } | null;
     if (!response.ok || data?.ok !== true || data.entry === undefined) {
-      this.#status = 'error';
       const code = typeof data?.error === 'string' ? data.error : `http-${response.status}`;
+      if (code === 'turnstile_required') {
+        // A new id or an expired entry needs Turnstile: ask for a token without an error line.
+        this.#publishedId = null;
+        this.#needsToken = true;
+        this.#token = null;
+        this.#status = 'idle';
+        this.#error = '';
+        this.#emit();
+        return;
+      }
+      this.#status = 'error';
       this.#error = code;
-      if (code === 'turnstile_required' || code === 'turnstile_failed') {
-        // The Directory expired the entry or rejected the token: ask for a fresh first-publish
-        // token and let the widget trigger the next attempt.
+      if (code === 'turnstile_failed') {
         this.#publishedId = null;
         this.#needsToken = true;
         this.#token = null;

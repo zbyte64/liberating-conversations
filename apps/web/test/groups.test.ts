@@ -4,7 +4,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { loadGroupsData, parseCatalogueListing, parseGroupsQuery } from '#lib/catalogue/groups';
+import {
+  loadGroupsData,
+  parseCatalogueListing,
+  parseGroupsQuery,
+  validateKnockReturnUrl,
+} from '#lib/catalogue/groups';
 
 const ENTRY = {
   id: 'entry-1',
@@ -107,5 +112,31 @@ describe('/groups data loading (ADR 0072 §3)', () => {
       page: 1,
       limit: 50,
     });
+  });
+
+  it('only returns a same-origin /r/ knock link with a #n= fragment', () => {
+    const knockKey = 'A'.repeat(43);
+    expect(
+      validateKnockReturnUrl(
+        `https://app.test/r/rAbCdEfGhIjKlMnOpQrStUv#n=${knockKey}`,
+        'https://app.test',
+      ),
+    ).toBe(`https://app.test/r/rAbCdEfGhIjKlMnOpQrStUv#n=${knockKey}`);
+    expect(
+      validateKnockReturnUrl(
+        `https://evil.test/r/rAbCdEfGhIjKlMnOpQrStUv#n=${knockKey}`,
+        'https://app.test',
+      ),
+    ).toBeNull();
+    expect(
+      validateKnockReturnUrl(`https://app.test/groups#n=${knockKey}`, 'https://app.test'),
+    ).toBeNull();
+    expect(
+      validateKnockReturnUrl(
+        'https://app.test/r/rAbCdEfGhIjKlMnOpQrStUv#k=room-key',
+        'https://app.test',
+      ),
+    ).toBeNull();
+    expect(validateKnockReturnUrl('not a url', 'https://app.test')).toBeNull();
   });
 });

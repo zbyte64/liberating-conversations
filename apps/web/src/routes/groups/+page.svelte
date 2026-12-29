@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { validateKnockReturnUrl } from '#lib/catalogue/groups';
   import TurnstileWidget from '#lib/catalogue/TurnstileWidget.svelte';
   import PageShell from '#lib/ui/PageShell.svelte';
   import type { PageData } from './$types';
@@ -71,9 +72,19 @@
         return;
       }
       if (action.kind === 'join') {
-        const url = typeof body.url === 'string' ? body.url : '';
-        if (url === '') {
+        const raw = typeof body.url === 'string' ? body.url : '';
+        if (raw === '') {
           actionError = { id: action.id, message: 'The catalogue did not return a join link.' };
+          pending = null;
+          busy = false;
+          return;
+        }
+        const url = validateKnockReturnUrl(raw, window.location.origin);
+        if (url === null) {
+          actionError = {
+            id: action.id,
+            message: 'The catalogue returned a join link that cannot be opened safely.',
+          };
           pending = null;
           busy = false;
           return;

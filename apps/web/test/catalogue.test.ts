@@ -146,6 +146,7 @@ function fakeServer() {
   const calls: FetchCall[] = [];
   let now = NOW;
   let lastListing: CatalogueListing | null = null;
+  const publishedKeys = new Set<string>();
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString();
     const body =
@@ -161,7 +162,14 @@ function fakeServer() {
       const entry = signed.entry;
       expect(signed.publicKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
       expect(signed.signature).toMatch(/^[A-Za-z0-9_-]{86}$/);
+      if (!publishedKeys.has(signed.publicKey) && body.turnstileToken === undefined) {
+        return new Response(JSON.stringify({ ok: false, error: 'turnstile_required' }), {
+          status: 403,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       lastListing = responseFor('entry-id', entry, now);
+      publishedKeys.add(signed.publicKey);
       return new Response(JSON.stringify({ ok: true, entry: lastListing }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -304,17 +312,18 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     });
     publisher.update();
     await publisher.flush();
-    // First publish waits for a token and sends nothing yet.
-    expect(server.calls).toHaveLength(0);
+    // A token-less attempt is made first; the Directory asks for Turnstile on a new id.
+    expect(server.calls).toHaveLength(1);
+    expect(server.calls[0]?.body['turnstileToken']).toBeUndefined();
     expect(publisher.snapshot().needsToken).toBe(true);
 
     publisher.setToken('token-first');
     await publisher.flush();
-    expect(server.calls).toHaveLength(1);
-    const firstBody = server.calls[0]?.body as unknown as SignedCatalogueEntry & {
+    expect(server.calls).toHaveLength(2);
+    const firstBody = server.calls[1]?.body as unknown as SignedCatalogueEntry & {
       turnstileToken?: string;
     };
-    expect(server.calls[0]?.url).toBe('https://app.test/catalogue/publish');
+    expect(server.calls[1]?.url).toBe('https://app.test/catalogue/publish');
     expect(firstBody.turnstileToken).toBe('token-first');
     expect(firstBody.entry).toEqual({
       name: 'Garden Circle',
@@ -338,8 +347,8 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     // 60 seconds later the refresh carries no Turnstile token.
     await vi.advanceTimersByTimeAsync(CATALOGUE_REFRESH_MS);
     await publisher.flush();
-    expect(server.calls).toHaveLength(2);
-    const refreshBody = server.calls[1]?.body as unknown as SignedCatalogueEntry & {
+    expect(server.calls).toHaveLength(3);
+    const refreshBody = server.calls[2]?.body as unknown as SignedCatalogueEntry & {
       turnstileToken?: string;
     };
     expect(refreshBody.turnstileToken).toBeUndefined();
@@ -348,8 +357,8 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     state = { ...state, knockEpoch: 1 };
     publisher.update();
     await publisher.flush();
-    expect(server.calls).toHaveLength(3);
-    const rotated = server.calls[2]?.body as unknown as SignedCatalogueEntry;
+    expect(server.calls).toHaveLength(4);
+    const rotated = server.calls[3]?.body as unknown as SignedCatalogueEntry;
     expect(rotated.entry.knock).toBeDefined();
     expect(rotated.entry.knock?.knockKey).not.toBe(firstBody.entry.knock?.knockKey);
 
@@ -357,8 +366,8 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     state = charterDecision(state, 'name', 'New Garden Name');
     publisher.update();
     await publisher.flush();
-    expect(server.calls).toHaveLength(4);
-    expect((server.calls[3]?.body as unknown as SignedCatalogueEntry).entry.name).toBe(
+    expect(server.calls).toHaveLength(5);
+    expect((server.calls[4]?.body as unknown as SignedCatalogueEntry).entry.name).toBe(
       'New Garden Name',
     );
     publisher.stop();
@@ -381,7 +390,11 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     await publisher.flush();
     publisher.setToken('token-1');
     await publisher.flush();
-    expect(server.calls.filter((call) => call.url.endsWith('/publish'))).toHaveLength(1);
+    expect(
+      server.calls.filter(
+        (call) => call.url.endsWith('/publish') && call.body['turnstileToken'] === 'token-1',
+      ),
+    ).toHaveLength(1);
 
     // Hidden decision: the keypair is gone; the cached signed body still withdraws the id.
     state = hiddenState(keys);
@@ -484,9 +497,66 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     host.update();
     await host.flush();
     expect(host.elected).toBe(true);
+    expect(host.snapshot().needsToken).toBe(true);
     host.setToken('token-human');
     await host.flush();
-    expect(server2.calls.filter((call) => call.url.endsWith('/publish'))).toHaveLength(1);
+    expect(
+      server2.calls.filter(
+        (call) => call.url.endsWith('/publish') && call.body['turnstileToken'] === 'token-human',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('keeps refreshing an existing listing without Turnstile when the publisher reloads or hands over', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const keys = await generateCatalogueKeypair();
+    const state = listedState(keys);
+    const server = fakeServer();
+    const first = new CataloguePublisher({
+      origin: 'https://app.test',
+      roomId: ROOM_ID,
+      ownPeerId: 'host',
+      getState: () => state,
+      present: () => true,
+      getRoomKey: () => ROOM_KEY,
+      fetch: server.fetch,
+    });
+    first.update();
+    await first.flush();
+    expect(first.snapshot().needsToken).toBe(true);
+    first.setToken('token-first');
+    await first.flush();
+    expect(first.snapshot().status).toBe('published');
+    expect(server.calls.filter((call) => call.url.endsWith('/publish'))).toHaveLength(2);
+    first.stop();
+
+    // A fresh publisher takes over while the entry still exists at the Directory.
+    const handover = new CataloguePublisher({
+      origin: 'https://app.test',
+      roomId: ROOM_ID,
+      ownPeerId: 'ada',
+      getState: () => state,
+      present: (peer) => peer === 'ada',
+      getRoomKey: () => ROOM_KEY,
+      fetch: server.fetch,
+    });
+    handover.update();
+    await handover.flush();
+    expect(handover.elected).toBe(true);
+    expect(handover.snapshot().needsToken).toBe(false);
+    expect(handover.snapshot().status).toBe('published');
+    const afterHandover = server.calls.filter((call) => call.url.endsWith('/publish'));
+    expect(afterHandover).toHaveLength(3);
+    expect(afterHandover[2]?.body['turnstileToken']).toBeUndefined();
+
+    // Its normal 60-second refresh also needs no token.
+    await vi.advanceTimersByTimeAsync(CATALOGUE_REFRESH_MS);
+    await handover.flush();
+    const afterRefresh = server.calls.filter((call) => call.url.endsWith('/publish'));
+    expect(afterRefresh).toHaveLength(4);
+    expect(afterRefresh[3]?.body['turnstileToken']).toBeUndefined();
+    handover.stop();
   });
 });
 
