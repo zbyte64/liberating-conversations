@@ -21,10 +21,11 @@ binding = "ASSETS"
 [observability]
 enabled = true
 
-# Same origin as the app: `/room/:roomId` is handed to the signaling Worker through this
-# binding, so a browser's WebSocket to `ws(s)://<app origin>/room/<roomId>` reaches the
-# room's Durable Object without any second hostname. `SIGNALING_BASE` tells the proxy
-# which request paths belong to it; it is a path, never a host.
+# Same origin as the app: `/room/:roomId` and the catalogue API (`/catalogue*`, ADR 0072) are
+# handed to the signaling Worker through this binding, so a browser's WebSocket to
+# `ws(s)://<app origin>/room/<roomId>` reaches the room's Durable Object without any second
+# hostname. `SIGNALING_BASE` tells the proxy which room paths belong to it; it is a path,
+# never a host.
 #
 # Local development points the same proxy at a separately started signaling emulator with
 # `SIGNALING_ORIGIN` (see `playwright.config.ts`; `docs/adr/0025-same-origin-signaling-and-local-origins.md`
@@ -34,8 +35,9 @@ binding = "SIGNALING"
 service = "libcon-signaling"
 
 [vars]
-# The path prefix the signaling Worker owns on this origin (ROADMAP §2 "Frontend": one
-# deployment, one origin, one TLS certificate).
+# The path prefix the room endpoints own on this origin (ROADMAP §2 "Frontend": one
+# deployment, one origin, one TLS certificate). The catalogue API stays at `/catalogue`
+# (ADR 0072), so the catalogue page can live at `/groups`.
 SIGNALING_BASE = "/room/"
 
 # No origin `[vars]` on purpose: `PUBLIC_ORIGIN` is supplied per deployment

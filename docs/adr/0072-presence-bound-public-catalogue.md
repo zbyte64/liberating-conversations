@@ -1,6 +1,7 @@
 # 72. A presence-bound public catalogue that lists groups, never their contents
 
-Status: proposed (not implemented). From `research/HORIZON.md` §5. Builds on ADR 0003
+Status: proposed (server half implemented 2026-12-29; client half pending ADR 0071). From
+`research/HORIZON.md` §5. Builds on ADR 0003
 (memory-only signalling), ADR 0070 (knock-only links) and ADR 0071 (the charter). It extends
 the operator's footprint, and the privacy statement must change with it.
 
@@ -134,3 +135,44 @@ The listing panel in the room shows exactly what's published.
   - fingerprint blocks;
   - `CATALOGUE=off`;
   - the listing panel matching the published entry.
+
+## Implementation note (2026-12-29)
+
+The server half has landed; the client half stays open until ADR 0071's charter exists. What
+is implemented:
+
+- `packages/protocol/src/catalogue.ts` (also exported as the dependency-free
+  `@libcon/protocol/catalogue` subpath so the Worker bundle stays Zod-free): `CatalogueEntry`
+  and listing types, field limits, entry id = SHA-256 fingerprint of the Ed25519 public key,
+  canonical domain-separated signing bytes, `generateCatalogueKeypair` /
+  `signCatalogueEntry` / `verifyCatalogueEntry` on Web Crypto Ed25519, and the pure publish
+  rules (length, no URLs/email, ADR 0063's case-folded Unicode-normalised word/phrase list
+  with literal matching and no regular expressions) plus deploy-variable parsers.
+- The memory-only `Directory` Durable Object (`workers/signaling/src/directory.ts`, backed by
+  the pure `DirectoryStore` in `directory-store.ts`): one per deployment, no `ctx.storage`,
+  SQL or alarms (covered by the storage-throws test), lazy 120-second expiry on every read
+  and write, 50-per-page listings, and report counting. `workers/signaling/wrangler.toml`
+  adds the `DIRECTORY` binding and a `v2` migration.
+- The Worker routes in `workers/signaling/src/catalogue.ts`: `GET /catalogue`,
+  `POST /catalogue/publish`, `POST /catalogue/withdraw`, `POST /catalogue/:id/knock` and
+  `POST /catalogue/:id/report`. `CATALOGUE=off` returns 404 for all of them. Turnstile is
+  verified through Cloudflare's siteverify endpoint with `TURNSTILE_SECRET`: a token is
+  required on the first publish of an entry id and on every knock/report; a signed refresh of
+  an existing id needs none. `CATALOGUE_WORD_LIST` and `CATALOGUE_BLOCKED_FINGERPRINTS` are
+  deploy variables; the local/e2e default secret is Cloudflare's always-pass test key.
+- App-origin forwarding: `apps/web/src/lib/signaling-proxy.ts`/`hooks.server.ts` hand
+  `/catalogue` and `/catalogue/*` to the same signaling Worker target as `/room/*`; the
+  Playwright test server routes them the same way. `/groups` remains free for the catalogue
+  page.
+
+Details left to the client half (charter keypair sealed in room state, publishing and the
+60-second presence refresh only while a human is online, withdraw on `hidden`/last leave, the
+`/groups` catalogue page, the in-room listing panel, and the privacy statement in ROADMAP §4).
+Design details worth knowing: `refreshedAt` is stamped by the Directory and is not part of
+the signature; withdraw sends the same signed entry body as publish; `GET /catalogue` takes
+`language`, `page` (1-based) and `limit` (default 20, capped at 50) and returns
+`{ entries, page, limit, total, hasMore }`; `/knock` returns `{ url }` with the ADR 0070
+`/r/<roomId>#n=<knockKey>` link only for a visible `knock` group; report sessions are
+identified by the SHA-256 hash of the verified Turnstile token so a repeated session is not
+counted twice, and a hidden entry still needs its 120-second refresh to outlive its presence
+window.

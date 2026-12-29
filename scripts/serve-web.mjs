@@ -8,8 +8,9 @@
  *
  * Extra CLI arguments are forwarded (`--port 4173 --strictPort --host 127.0.0.1`).
  * Set `PUBLIC_ORIGIN` to exercise a specific origin (it is runtime configuration).
- * Set `SIGNALING_ORIGIN` to point `/room/*` at a running signaling Worker (the app forwards
- * there through `SIGNALING_ORIGIN`, see `apps/web/src/lib/signaling-proxy.ts`).
+ * Set `SIGNALING_ORIGIN` to point `/room/*` and `/catalogue*` at a running signaling Worker
+ * (the app forwards there through `SIGNALING_ORIGIN`, see
+ * `apps/web/src/lib/signaling-proxy.ts`).
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';

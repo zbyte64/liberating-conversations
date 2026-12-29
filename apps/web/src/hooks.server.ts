@@ -16,7 +16,8 @@ import { resolvePublicOrigin } from '#lib/urls';
  *
  * Signaling arrives through the `SIGNALING` service binding (deployments and the local
  * Workers runtime) or, where two Workers cannot run together, through `SIGNALING_ORIGIN`;
- * `SIGNALING_BASE` is the path prefix the rooms live under.
+ * `SIGNALING_BASE` is the path prefix the rooms live under. The catalogue API (`/catalogue*`,
+ * ADR 0072) uses the same target and keeps its fixed path.
  */
 export interface PlatformEnv extends Record<string, unknown> {
   PUBLIC_ORIGIN?: string;
@@ -64,9 +65,10 @@ export async function handle({
   const configured = text(platformEnv['PUBLIC_ORIGIN']) ?? text(platformEnv['ORIGIN']);
   event.locals.publicOrigin = resolvePublicOrigin(configured, event.url);
 
-  // Signaling lives on this same origin: hand `/room/:roomId` to the signaling Worker before
-  // SvelteKit routes it. The browser never learns a second hostname, and the room key stays
-  // in the fragment (which is not part of the request at all).
+  // Signaling and the catalogue live on this same origin: hand `/room/:roomId` and
+  // `/catalogue*` to the signaling Worker before SvelteKit routes them. The browser never
+  // learns a second hostname, and the room key stays in the fragment (which is not part of
+  // the request at all).
   const prefix = text(platformEnv['SIGNALING_BASE']) ?? SIGNALING_PATH_PREFIX;
   if (isSignalingPath(event.url.pathname, prefix)) {
     const response = await forwardSignaling(event.request, signalingTarget(platformEnv));

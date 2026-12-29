@@ -2,19 +2,27 @@
  * Signaling Worker entry point.
  *
  * Routes:
- *   GET  /health             → liveness + PUBLIC_ORIGIN echo (no secrets, no counters)
- *   GET  /room/:roomId       → WebSocket upgrade, forwarded to the room's Durable Object
- *   GET  /metrics            → summed room counters (numbers only; used by the swarm harness)
+ *   GET  /health                    → liveness + PUBLIC_ORIGIN echo (no secrets, no counters)
+ *   GET  /room/:roomId              → WebSocket upgrade, forwarded to the room's Durable Object
+ *   GET  /metrics                   → summed room counters (numbers only; used by the swarm harness)
+ *   GET  /catalogue                 → public listings, filtered and paged (no knock field)
+ *   POST /catalogue/publish         → signed presence refresh; Turnstile on an entry's first publish
+ *   POST /catalogue/withdraw        → signed immediate removal
+ *   POST /catalogue/:id/knock       → Turnstile-checked knock-only link for a knock group
+ *   POST /catalogue/:id/report      → Turnstile-checked report; five distinct sessions hide 24 h
  *
- * Nothing here persists anything, and no route logs a message. The Worker holds no state
- * between requests; rate limits and per-IP protections arrive in Phase 10 at this layer.
+ * `CATALOGUE=off` makes every `/catalogue*` route a 404. Nothing here persists anything, and
+ * no route logs a message or body. The Worker holds no state between requests; rate limits
+ * and per-IP protections arrive in Phase 10 at this layer.
  */
+import { handleCatalogue } from './catalogue.js';
+import { DirectoryDurableObject } from './directory.js';
 import { SIGNALING_VERSION, type Env } from './env.js';
 import { ROOM_ID_PATTERN } from './limits.js';
 import { RoomDurableObject } from './room.js';
 import type { RoomMetrics } from './room.js';
 
-export { RoomDurableObject };
+export { DirectoryDurableObject, RoomDurableObject };
 
 const ROOM_PATH = new RegExp(`^/room/([A-Za-z0-9_-]{16,64})(/metrics)?$`);
 
@@ -99,6 +107,10 @@ export default {
       });
     }
 
+    if (url.pathname === '/catalogue' || url.pathname.startsWith('/catalogue/')) {
+      return handleCatalogue(request, env);
+    }
+
     if (url.pathname === '/metrics') {
       if (request.method === 'POST') {
         // Harness helper: restart the counters so a measurement starts from zero.
@@ -118,6 +130,10 @@ export default {
         return json({ ok: true });
       }
       return json(await readUsage(env));
+    }
+
+    if (url.pathname.startsWith('/catalogue')) {
+      return json({ ok: false, error: 'not_found' }, 404);
     }
 
     const match = ROOM_PATH.exec(url.pathname);

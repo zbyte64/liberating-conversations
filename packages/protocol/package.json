@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./catalogue": "./src/catalogue.ts",
     "./capacity": "./src/capacity.ts"
   },
   "types": "./src/index.ts",

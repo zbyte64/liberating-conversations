@@ -190,10 +190,29 @@ interface RoomLike {
   peerIds: string[];
 }
 
+interface DirectoryLike {
+  fetch(request: Request): Promise<Response>;
+}
+
 interface HarnessModule {
   RoomDurableObject: new (ctx: DurableObjectHarness, env: { ROOMS: unknown }) => RoomLike;
+  DirectoryDurableObject?: new (
+    ctx: DurableObjectHarness,
+    env: { ROOMS?: unknown; DIRECTORY?: unknown },
+  ) => DirectoryLike;
   default: {
-    fetch(request: Request, env: { ROOMS: unknown; PUBLIC_ORIGIN: string }): Promise<Response>;
+    fetch(
+      request: Request,
+      env: {
+        ROOMS: unknown;
+        PUBLIC_ORIGIN: string;
+        DIRECTORY?: unknown;
+        CATALOGUE?: string;
+        TURNSTILE_SECRET?: string;
+        CATALOGUE_WORD_LIST?: string;
+        CATALOGUE_BLOCKED_FINGERPRINTS?: string;
+      },
+    ): Promise<Response>;
   };
 }
 
@@ -504,6 +523,76 @@ describe('Room Durable Object never touches storage', () => {
 
     const woken = roomWith(sockets);
     expect(woken.peerIds).toEqual(['p7']);
+    expect(violations).toEqual([]);
+  });
+});
+
+describe('Directory Durable Object never touches storage', () => {
+  let directoryModule: HarnessModule;
+
+  beforeAll(async () => {
+    directoryModule = await loadWorkerSource(path.join(WORKER_SRC, 'directory.ts'));
+  });
+
+  beforeEach(() => {
+    violations.length = 0;
+  });
+
+  it('loads the real Directory DO source against the throwing storage harness', () => {
+    expect(directoryModule.DirectoryDurableObject).toBeTypeOf('function');
+  });
+
+  afterAll(() => {
+    expect(violations).toEqual([]);
+  });
+
+  it('publishes, lists, reports and withdraws without any storage access', async () => {
+    const Directory = directoryModule.DirectoryDurableObject;
+    expect(Directory).toBeTypeOf('function');
+    const directory = new Directory!(harnessContext(), {});
+    const id = 'A'.repeat(43);
+    const entry = {
+      name: 'Neighbourhood Circle',
+      aim: 'Decide how the shared garden is looked after.',
+      languages: ['en'],
+      members: 4,
+      cap: 12,
+      joinRule: 'invite',
+      online: 2,
+    };
+
+    const post = (path: string, body: unknown) =>
+      directory.fetch(
+        new Request(`https://directory.internal${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    const published = await post('/publish', { id, entry });
+    expect(published.status).toBe(200);
+    expect((await published.json()) as unknown).toMatchObject({ id, name: 'Neighbourhood Circle' });
+
+    const stored = await directory.fetch(new Request(`https://directory.internal/stored/${id}`));
+    expect((await stored.json()) as unknown).toMatchObject({ exists: true });
+
+    const listed = await directory.fetch(new Request('https://directory.internal/entries'));
+    const page = (await listed.json()) as { entries: Array<Record<string, unknown>> };
+    expect(page.entries).toHaveLength(1);
+    expect(page.entries[0]).not.toHaveProperty('knock');
+
+    for (const session of ['s1', 's2', 's3', 's4', 's5']) {
+      const reported = await post(`/report/${id}`, { session });
+      expect(reported.status).toBe(200);
+    }
+    const hidden = await directory.fetch(new Request(`https://directory.internal/entries/${id}`));
+    expect(hidden.status).toBe(404);
+
+    const withdrawn = await post('/withdraw', { id });
+    expect(withdrawn.status).toBe(200);
+    const gone = await directory.fetch(new Request(`https://directory.internal/stored/${id}`));
+    expect((await gone.json()) as unknown).toEqual({ exists: false });
     expect(violations).toEqual([]);
   });
 });

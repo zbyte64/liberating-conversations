@@ -4,8 +4,8 @@
  *
  * Stage (in the gitignored `.cache/test-server/`):
  * - the app's build output, next to it;
- * - a worker entry ({@link TEST_WORKER}) that hands `/room/:roomId` to the signaling Worker's
- *   room class and everything else to the built app;
+ * - a worker entry ({@link TEST_WORKER}) that hands `/room/:roomId` and `/catalogue*` to the
+ *   signaling Worker's code and everything else to the built app;
  * - one wrangler config built from **both** deployed configs: the app's (`apps/web`) for
  *   assets, vars and compatibility, and the room's (`workers/signaling`) for the Durable
  *   Object class, its migration and its vars — plus the `SIGNALING` Durable Object binding.
@@ -117,15 +117,27 @@ const config = {
     // Deployed variables of both Workers, with this instance's origin.
     PUBLIC_ORIGIN: origin,
     SIGNALING_BASE: tomlValue(appConfig, 'SIGNALING_BASE') ?? '/room/',
+    // Public catalogue (ADR 0072): local/e2e Turnstile uses Cloudflare's always-pass test
+    // secret (`1x0000000000000000000000000000000AA`); the word list stays empty here.
+    CATALOGUE: tomlValue(signalingConfig, 'CATALOGUE') ?? 'on',
+    TURNSTILE_SECRET:
+      tomlValue(signalingConfig, 'TURNSTILE_SECRET') ?? '1x0000000000000000000000000000000AA',
+    CATALOGUE_WORD_LIST: '',
+    CATALOGUE_BLOCKED_FINGERPRINTS: '',
   },
-  // The room: the signaling Worker's class, migration tag and config, unchanged.
+  // The signaling Worker's classes, migration tags and bindings, unchanged.
   durable_objects: {
-    bindings: [{ name: 'SIGNALING', class_name: 'RoomDurableObject' }],
+    bindings: [
+      { name: 'SIGNALING', class_name: 'RoomDurableObject' },
+      { name: 'DIRECTORY', class_name: 'DirectoryDurableObject' },
+    ],
   },
-  migrations: [{ tag: 'v1', new_sqlite_classes: ['RoomDurableObject'] }],
+  migrations: [
+    { tag: 'v1', new_sqlite_classes: ['RoomDurableObject'] },
+    { tag: 'v2', new_sqlite_classes: ['DirectoryDurableObject'] },
+  ],
   observability: { enabled: true },
 };
-void signalingConfig;
 writeFileSync(path.join(STAGE, 'wrangler.json'), JSON.stringify(config, null, 2));
 
 const wrangler = spawnSync(

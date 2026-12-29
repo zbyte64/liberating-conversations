@@ -75,8 +75,16 @@ Everything is deploy-time configuration; the domain is not in the code.
    (`libcon-signaling`), so the app deploy fails with error 10143 until this Worker exists:
 
    ```bash
-   pnpm --filter @libcon/signaling exec wrangler deploy --var PUBLIC_ORIGIN:https://your.domain
+   pnpm --filter @libcon/signaling exec wrangler deploy \
+     --var PUBLIC_ORIGIN:https://your.domain \
+     --var TURNSTILE_SECRET:...
    ```
+
+   The signalling Worker's `wrangler.toml` defaults use Cloudflare's always-pass Turnstile
+   test secret for local/e2e runs; a deployment should pass its real `TURNSTILE_SECRET` (or
+   set `--var CATALOGUE:off` to disable the public catalogue API, ADR 0072). The operator
+   moderation vars `CATALOGUE_WORD_LIST` and `CATALOGUE_BLOCKED_FINGERPRINTS` are documented
+   in `workers/signaling/wrangler.toml`.
 
 3. Build, then deploy the app with the same variable:
 

@@ -1,10 +1,10 @@
 # Cloudflare config for the signaling Worker (free tier only).
 #
 # - Durable Objects on the free plan require SQLite-backed classes, hence
-#   `new_sqlite_classes`. The Room DO still never calls storage APIs: the class is
-#   allocated as SQLite-backed because the plan demands it, not because we persist
-#   (`test/durable-object.test.ts` runs the class against a storage object that throws on
-#   any access, and proves no frame ever reaches it).
+#   `new_sqlite_classes`. Neither the Room DO nor the Directory DO (ADR 0072) calls storage
+#   APIs: the classes are allocated as SQLite-backed because the plan demands it, not because
+#   we persist (`test/durable-object.test.ts` runs both against a storage object that throws
+#   on any access and proves nothing ever reaches it).
 # - `workers_dev = false` keeps the same code bindable to any hostname; the public origin
 #   is deployment configuration (`PUBLIC_ORIGIN`), never code.
 # - Workers Logs (`observability`) keep message bodies out: the Worker and DO never log a
@@ -20,15 +20,23 @@ enabled = true
 head_sampling_rate = 1.0
 
 [durable_objects]
-bindings = [{ name = "ROOMS", class_name = "RoomDurableObject" }]
+bindings = [
+  { name = "ROOMS", class_name = "RoomDurableObject" },
+  { name = "DIRECTORY", class_name = "DirectoryDurableObject" },
+]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDurableObject"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["DirectoryDurableObject"]
+
 # The web Worker mounts this Worker under its own origin with a service binding: a request
-# for `/room/:roomId` on the app's origin is handed to this fetch handler unchanged, so the
-# browser's WebSocket to `ws(s)://<app origin>/room/<roomId>` reaches this room object.
+# for `/room/:roomId` or the catalogue API (`/catalogue*`, ADR 0072) on the app's origin is
+# handed to this fetch handler unchanged, so the browser's WebSocket to
+# `ws(s)://<app origin>/room/<roomId>` reaches this room object.
 #
 #   [[services]]          binding = "SIGNALING", service = "libcon-signaling"
 #
@@ -44,3 +52,21 @@ new_sqlite_classes = ["RoomDurableObject"]
 # Local development default. Production and preview values are supplied by the deploy
 # step (`wrangler deploy --var PUBLIC_ORIGIN:...`) and are not stored in this repo.
 PUBLIC_ORIGIN = "http://localhost:5173"
+
+# Public catalogue (ADR 0072). Set `off` to turn every `/catalogue*` route into a 404; any
+# other value (or unset) leaves it on.
+CATALOGUE = "on"
+
+# Cloudflare Turnstile server-side verification (first publish of an entry id, `/knock` and
+# `/report`). The local/e2e default is Cloudflare's always-pass *test* secret; a deployment
+# supplies the real one with `--var TURNSTILE_SECRET:...`. The matching always-pass test site
+# key is `1x00000000000000000000AA` (the always-fail pair is `2x00000000000000000000AA` /
+# `2x0000000000000000000000000000000AA`). See README for the deploy command.
+TURNSTILE_SECRET = "1x0000000000000000000000000000000AA"
+
+# Operator moderation (ADR 0072 §4). `CATALOGUE_WORD_LIST` is ADR 0063's `words` rule as
+# JSON, e.g. {"match":"word","list":["spam","buy now"]}; empty means no words.
+# `CATALOGUE_BLOCKED_FINGERPRINTS` is a comma- or whitespace-separated list of entry ids
+# (SHA-256 fingerprints of catalogue public keys).
+CATALOGUE_WORD_LIST = ""
+CATALOGUE_BLOCKED_FINGERPRINTS = ""

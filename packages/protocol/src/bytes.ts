@@ -96,5 +96,5 @@ export function utf8(text: string): Uint8Array {
 
 /** UTF-8 decode that rejects malformed input. */
 export function fromUtf8(bytes: Uint8Array): string {
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
 }

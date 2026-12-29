@@ -35,7 +35,16 @@ describe('Room Durable Object is memory only', () => {
     const files = sources.map((source) => source.file);
     // The files that exist today…
     expect(files).toEqual(
-      expect.arrayContaining(['env.ts', 'index.ts', 'limits.ts', 'protocol.ts', 'room.ts']),
+      expect.arrayContaining([
+        'catalogue.ts',
+        'directory-store.ts',
+        'directory.ts',
+        'env.ts',
+        'index.ts',
+        'limits.ts',
+        'protocol.ts',
+        'room.ts',
+      ]),
     );
     // …and every one of them was read, not just listed.
     for (const source of sources) expect(source.code.length, source.file).toBeGreaterThan(0);

@@ -1,2 +1,8 @@
 # Local only (gitignored). Copy to .dev.vars and set your instance origin.
 PUBLIC_ORIGIN=http://localhost:5173
+# Optional catalogue overrides (ADR 0072). The wrangler.toml defaults use Cloudflare's
+# always-pass Turnstile test secret; set CATALOGUE=off to hide the catalogue API.
+# CATALOGUE=off
+# TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+# CATALOGUE_WORD_LIST={"match":"word","list":[]}
+# CATALOGUE_BLOCKED_FINGERPRINTS=

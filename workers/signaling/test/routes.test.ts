@@ -11,14 +11,17 @@ const workerSource = readFileSync(new URL('../src/index.ts', import.meta.url), '
 const roomSource = readFileSync(new URL('../src/room.ts', import.meta.url), 'utf8');
 
 describe('signaling Worker routes', () => {
-  it('exports the Room Durable Object for the wrangler binding', () => {
-    expect(workerSource).toMatch(/export \{ RoomDurableObject \}/);
+  it('exports the Room and Directory Durable Objects for the wrangler bindings', () => {
+    expect(workerSource).toMatch(/export \{ DirectoryDurableObject, RoomDurableObject \}/);
   });
 
-  it('serves /health and /room/:roomId', () => {
+  it('serves /health, /room/:roomId and the catalogue routes', () => {
     expect(workerSource).toContain("url.pathname === '/health'");
     expect(workerSource).toContain('/room/');
     expect(workerSource).toContain("request.headers.get('Upgrade')?.toLowerCase() !== 'websocket'");
+    expect(workerSource).toContain("url.pathname === '/catalogue'");
+    expect(workerSource).toContain("url.pathname.startsWith('/catalogue/')");
+    expect(workerSource).toContain('handleCatalogue(request, env)');
   });
 
   it('hands the Durable Object nothing but the room name', () => {
@@ -28,7 +31,9 @@ describe('signaling Worker routes', () => {
   });
 
   it('never logs and never formats a payload into an error', () => {
-    for (const source of [workerSource, roomSource]) {
+    const catalogueSource = readFileSync(new URL('../src/catalogue.ts', import.meta.url), 'utf8');
+    const directorySource = readFileSync(new URL('../src/directory.ts', import.meta.url), 'utf8');
+    for (const source of [workerSource, roomSource, catalogueSource, directorySource]) {
       expect(source).not.toMatch(/\bconsole\.(log|info|warn|error|debug)\b/);
     }
   });
