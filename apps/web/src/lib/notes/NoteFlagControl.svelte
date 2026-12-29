@@ -72,7 +72,7 @@
 </script>
 
 {#if canFlag}
-  <!-- svelte-ignore a11y_no_static_element_interactions (Escape from anywhere in the menu closes it) -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape from anywhere in the menu closes it) -->
   <div class="note-flag" role="group" aria-label="Need flag" bind:this={menuEl} onkeydown={key}>
     <button
       type="button"
