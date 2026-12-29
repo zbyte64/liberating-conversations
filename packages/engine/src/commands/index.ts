@@ -24,6 +24,7 @@ import {
   inviteMember,
   kick,
   revoke,
+  rotateKnockLink,
   settings,
 } from './admission.js';
 import { writeStep } from './artifacts.js';
@@ -78,6 +79,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   giveConsent: null,
   admit: 'host:admit',
   deny: 'host:admit',
+  rotateKnockLink: 'host:admit',
   grant: 'host:grant',
   revoke: 'host:grant',
   kick: 'host:kick',
@@ -214,6 +216,7 @@ const HANDLERS: CommandHandlers = {
     giveConsent(context.author, context, context.relayedBy),
   admit: (state, command, context) => admit(state, context.sender, command),
   deny: (state, command) => deny(state, command),
+  rotateKnockLink: (state) => rotateKnockLink(state),
   grant: (state, command, context) => grant(state, context.sender, command),
   revoke: (state, command, context) => revoke(state, context.sender, command),
   kick: (state, command, context) => kick(state, context.sender, command, context),

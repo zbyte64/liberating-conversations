@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   appMessageSchema,
+  commandSchema,
   FLOW_TOPIC,
   flowCommandMessageSchema,
   flowElectionMessageSchema,
@@ -16,6 +17,7 @@ import {
   flowReplicateMessageSchema,
   flowSnapshotMessageSchema,
   flowSnapshotRequestMessageSchema,
+  flowWelcomeMessageSchema,
   messageBodySchema,
   parseMessageBody,
 } from '../src/index.js';
@@ -307,5 +309,61 @@ describe('resilience bodies (Phase 4)', () => {
     expect(
       flowHandoffMessageSchema.safeParse({ type: 'flow-handoff', seq: 1, clock, term: 3 }).success,
     ).toBe(false);
+  });
+});
+
+describe('knock-only flow bodies (ADR 0070)', () => {
+  const clock = { offset: 0, age: 0 };
+  const ephemeralKey = 'A'.repeat(87);
+
+  it('accepts a knock-key flow-knock with its ephemeral key and via', () => {
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
+        requested: ['observe'],
+        name: 'Lin',
+        via: 'knock',
+        ephemeralKey,
+      }).success,
+    ).toBe(true);
+    expect(
+      flowKnockMessageSchema.safeParse({
+        type: 'flow-knock',
+        seq: 0,
+        clock,
+        requested: [],
+        ephemeralKey: 'short',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a flow-welcome ciphertext and the rotateKnockLink command', () => {
+    expect(
+      flowWelcomeMessageSchema.safeParse({
+        type: 'flow-welcome',
+        seq: 0,
+        clock,
+        welcome: { ephemeralKey, iv: 'A'.repeat(16), ct: 'ciphertext' },
+      }).success,
+    ).toBe(true);
+    expect(
+      flowWelcomeMessageSchema.safeParse({
+        type: 'flow-welcome',
+        seq: 0,
+        clock,
+        welcome: { ephemeralKey, iv: 'short', ct: 'ciphertext' },
+      }).success,
+    ).toBe(false);
+    expect(commandSchema.safeParse({ type: 'rotateKnockLink' }).success).toBe(true);
+    expect(
+      parseMessageBody({
+        type: 'flow-welcome',
+        seq: 0,
+        clock,
+        welcome: { ephemeralKey, iv: 'A'.repeat(16), ct: 'x' },
+      }),
+    ).toMatchObject({ type: 'flow-welcome' });
   });
 });

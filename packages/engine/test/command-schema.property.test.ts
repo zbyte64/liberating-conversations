@@ -39,6 +39,7 @@ const VALID_COMMANDS = [
   { type: 'giveConsent', relayFor: 'g1' },
   { type: 'admit', peer: 'p2', capabilities: ['contribute'] },
   { type: 'deny', peer: 'p2' },
+  { type: 'rotateKnockLink' },
   { type: 'grant', peer: 'p2', capabilities: ['facilitate'] },
   { type: 'revoke', peer: 'p2', capabilities: ['facilitate'] },
   { type: 'kick', peer: 'p2' },

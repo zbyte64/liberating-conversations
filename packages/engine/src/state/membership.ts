@@ -386,6 +386,16 @@ function reduceSettingsChanged(
   return;
 }
 
+/** Reduce `knockLinkRotated` (ADR 0070): a new knock epoch retires the old knock-only link. */
+function reduceKnockLinkRotated(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'knockLinkRotated' }>,
+  _at: number,
+): void {
+  next.knockEpoch = event.epoch;
+  return;
+}
+
 /** Reduce `rosterChanged`. */
 function reduceRosterChanged(
   next: Draft,
@@ -556,6 +566,7 @@ export const membershipReducers = {
   capabilitiesGranted: reduceCapabilitiesGranted,
   capabilitiesRevoked: reduceCapabilitiesRevoked,
   settingsChanged: reduceSettingsChanged,
+  knockLinkRotated: reduceKnockLinkRotated,
   rosterChanged: reduceRosterChanged,
   reachRecorded: reduceReachRecorded,
   askerSet: reduceAskerSet,
@@ -581,6 +592,7 @@ export const membershipReducers = {
   | 'capabilitiesGranted'
   | 'capabilitiesRevoked'
   | 'settingsChanged'
+  | 'knockLinkRotated'
   | 'rosterChanged'
   | 'reachRecorded'
   | 'askerSet'

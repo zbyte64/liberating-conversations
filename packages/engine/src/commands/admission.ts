@@ -287,6 +287,14 @@ export function deny(
   return { ok: true, events: [{ type: 'lobbyDenied', peer: command.peer, name: knock.name }] };
 }
 
+/** Rotate the knock-only link (ADR 0070 §4): the next knock epoch retires every `#n=` link. */
+export function rotateKnockLink(state: SessionState): CommandResult {
+  return {
+    ok: true,
+    events: [{ type: 'knockLinkRotated', epoch: (state.knockEpoch ?? 0) + 1 }],
+  };
+}
+
 function isHost(member: SessionMember): boolean {
   return holds(member, 'host:settings');
 }

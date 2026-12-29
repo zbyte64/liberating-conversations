@@ -107,22 +107,46 @@ The engine's messages travel on the sealed `app` topic `flow`. Phase 2 defined c
 events, snapshots, knocks and refusals; Phase 4 adds the resilience set (ADR 0026), which
 carries the state host, its deputy and the rest of the room through a host loss.
 
-| `type`                  | Fields                                  | Sent by                     | Meaning                                                                                                         |
-| ----------------------- | --------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `flow-command`          | `command`, `payload`                    | peer → state host           | Run one command. `payload` is a `Command` object (see below), validated at the boundary.                        |
-| `flow-event`            | `events: [SequencedEvent]`              | state host → room           | Committed events, in seq order.                                                                                 |
-| `flow-snapshot-request` | `afterSeq`                              | peer → state host           | "Send me the state; I am behind."                                                                               |
-| `flow-snapshot`         | `snapshot: { seq, at, state }`          | state host → peer / room    | The whole state.                                                                                                |
-| `flow-knock`            | `requested`, `name?`, `kind?`, `agent?` | peer → state host           | A lobby fact (not a command). `agent: true` badges the peer as an agent and requests the scopes in `requested`. |
-| `flow-refusal`          | `command`, `reason`, `detail`           | state host → sender         | A command was refused; refusals are not events.                                                                 |
-| `flow-replicate`        | `snapshot?`, `events`                   | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                          |
-| `flow-replica-ack`      | `throughSeq`                            | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.**       |
-| `flow-replica-snapshot` | `snapshot`                              | deputy → state host         | What the replica already holds, when a new host asks.                                                           |
-| `flow-replica-gap`      | `afterSeq`                              | deputy → state host         | The stream skipped a number; resend after `afterSeq`.                                                           |
-| `flow-identity`         | `previous`, `peer`, `name?`             | rejoining peer → state host | "I am the person you knew as `previous`, now on this socket." The host records `identityChanged`.               |
-| `flow-election`         | `deputy`, `term`, `heartbeatAt`         | state host → room           | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                      |
-| `flow-handoff`          | `term`, `snapshot`                      | state host → deputy         | Voluntary handoff: the deputy becomes the state host for `term`.                                                |
-| `flow-host-elected`     | `peer`, `term`                          | promoted deputy → room      | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                         |
+| `type`                  | Fields                                                           | Sent by                     | Meaning                                                                                                                                                                                       |
+| ----------------------- | ---------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flow-command`          | `command`, `payload`                                             | peer → state host           | Run one command. `payload` is a `Command` object (see below), validated at the boundary.                                                                                                      |
+| `flow-event`            | `events: [SequencedEvent]`                                       | state host → room           | Committed events, in seq order.                                                                                                                                                               |
+| `flow-snapshot-request` | `afterSeq`                                                       | peer → state host           | "Send me the state; I am behind."                                                                                                                                                             |
+| `flow-snapshot`         | `snapshot: { seq, at, state }`                                   | state host → peer / room    | The whole state.                                                                                                                                                                              |
+| `flow-knock`            | `requested`, `name?`, `kind?`, `agent?`, `ephemeralKey?`, `via?` | peer → state host           | A lobby fact (not a command). `agent: true` badges the peer as an agent and requests the scopes in `requested`. A knock-only frame carries its ephemeral P-256 public key and `via: 'knock'`. |
+| `flow-welcome`          | `welcome: { ephemeralKey, iv, ct }`                              | state host → knocker        | The room key and current epochs, encrypted to the knocker's ephemeral key and bound to both ephemeral public keys (ADR 0070 §2).                                                              |
+| `flow-refusal`          | `command`, `reason`, `detail`                                    | state host → sender         | A command was refused; refusals are not events; `reason: 'lobby-full'` answers a knock past the pending cap.                                                                                  |
+| `flow-replicate`        | `snapshot?`, `events`                                            | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                                                                                                        |
+| `flow-replica-ack`      | `throughSeq`                                                     | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.**                                                                                     |
+| `flow-replica-snapshot` | `snapshot`                                                       | deputy → state host         | What the replica already holds, when a new host asks.                                                                                                                                         |
+| `flow-replica-gap`      | `afterSeq`                                                       | deputy → state host         | The stream skipped a number; resend after `afterSeq`.                                                                                                                                         |
+| `flow-identity`         | `previous`, `peer`, `name?`                                      | rejoining peer → state host | "I am the person you knew as `previous`, now on this socket." The host records `identityChanged`.                                                                                             |
+| `flow-election`         | `deputy`, `term`, `heartbeatAt`                                  | state host → room           | Heartbeat: "I am alive, and this is my deputy." Silence past the window starts a takeover.                                                                                                    |
+| `flow-handoff`          | `term`, `snapshot`                                               | state host → deputy         | Voluntary handoff: the deputy becomes the state host for `term`.                                                                                                                              |
+| `flow-host-elected`     | `peer`, `term`                                                   | promoted deputy → room      | "I am the state host now." Peers address their commands to `peer` and reconcile by seq.                                                                                                       |
+
+**Knock-only link (ADR 0070).** `/r/<roomId>#n=<knock key>` carries a 43-character base64url
+key derived as `HKDF-SHA-256(room key, empty salt, info "libcon knock v1:" + knockEpoch, 32
+bytes)`; `knockEpoch` is a non-negative integer in room state (starting at 0, incremented by
+the `rotateKnockLink` command, `host:admit`). HKDF is one-way, so the knock key reveals nothing
+about the room key. A holder of only the knock key may send exactly one frame type,
+`flow-knock`, sealed under the knock key, carrying `name`, `requested` and an ephemeral ECDH
+P-256 public key (`ephemeralKey`, 65-byte raw point, base64url). The state host ignores every
+other frame sealed under the knock key and never broadcasts room content under it.
+
+When a `host:admit` holder admits a knock-only knocker, the state host sends `flow-welcome`
+sealed under the knock key. Its inner `welcome` is AES-256-GCM ciphertext encrypted with
+`HKDF-SHA-256(ECDH-P-256(knocker ephemeral private, host ephemeral public))` (empty salt,
+info `libcon welcome v1`) and AAD
+`libcon-welcome|<length of roomId>:<roomId>|<knocker ephemeral public>|<host ephemeral public>`;
+the plaintext is the JSON `{ roomKey, epoch, knockEpoch }`. Anyone else holding the knock key
+sees only that a welcome happened; only the ephemeral private key holder reads the room key.
+The ephemeral key is single use: a welcome replay is refused and a repeated knock with the same
+key is ignored. A denied knock gets nothing. The state host keeps at most 20 pending
+knock-only knocks; a new one beyond the cap gets `flow-refusal { command: 'flow-knock', reason:
+'lobby-full' }` sealed under the knock key. Room-key and seat knocks do not count against the
+cap. Test vectors for the knock key derivation and welcome encryption are in
+[`knock-vectors.json`](knock-vectors.json).
 
 **The commit rule.** An event enters the host's log, is replicated to the deputy, and is
 broadcast to the room only after `flow-replica-ack` names it. A command from another peer is
@@ -456,6 +480,12 @@ base64url> }`.
   broadcast. A relay that flips a sender, recipient or sequence number makes decryption fail.
 - The same envelope is used on WebRTC data channels, so the threat model does not change
   when a path falls back to the relay or when TURN is involved.
+- A **knock-only link** (`/r/<roomId>#n=<knock key>`) uses `knockKey = HKDF-SHA-256(room
+key, empty salt, info "libcon knock v1:" + knockEpoch, 32 bytes)`; its frames are sealed
+  with the same envelope scheme using the knock key in place of the room key. The welcome's
+  inner ciphertext uses ECDH P-256 then HKDF-SHA-256 with info `libcon welcome v1` and
+  AES-GCM-256 with 12-byte random nonce and the AAD described in §3.1. Vectors:
+  [`knock-vectors.json`](knock-vectors.json).
 
 ## 6. What the relay can observe
 

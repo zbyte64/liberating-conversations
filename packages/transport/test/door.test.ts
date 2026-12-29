@@ -1,4 +1,4 @@
-import { generateRoomKey } from '@libcon/protocol';
+import { generateRoomKey, knockKeyOf } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import type { SocketFactory } from '../src/envelope-box.js';
@@ -155,6 +155,50 @@ describe('a door on a promoted state host', () => {
       await waitFor(() => cy.participant.clockEstimate !== null, 'the pong');
     } finally {
       for (const member of [ann, bob, cy]) member.participant.close();
+    }
+  });
+
+  it('welcomes a knock-only knocker from a door on a promoted state host (ADR 0070)', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const knockKey = await knockKeyOf(roomKey, 0);
+    const roomKeys: string[] = [];
+    let admitted = false;
+    const cy = new Participant(
+      {
+        roomId: ROOM,
+        knockKey,
+        knockRequested: ['observe'],
+        relayUrl: RELAY,
+        displayName: 'Cy',
+        webSocket: factory,
+        forceRelay: true,
+      },
+      {
+        onRoomKey: (key) => roomKeys.push(key),
+        onAdmitted: () => {
+          admitted = true;
+        },
+      },
+    );
+    try {
+      const annId = ann.participant.peerId as string;
+      const bobId = bob.participant.peerId as string;
+      bob.participant.setHostAddress(annId);
+      const knocks: Knock[] = [];
+      const door = ann.participant.openDoor([{ peerId: bobId, name: 'Bob' }], {
+        onKnock: (knock) => knocks.push(knock),
+      });
+      await cy.connect();
+      await cy.knock();
+      await waitFor(() => knocks.length === 1, 'the knock-key knock at the door');
+      expect(knocks[0]).toMatchObject({ name: 'Cy', via: 'knock', requested: ['observe'] });
+      await door.admit(knocks[0]?.peerId as string);
+      await waitFor(() => admitted && roomKeys.length === 1, 'the welcome and admit');
+      expect(roomKeys[0]).toBe(roomKey);
+      expect(cy.knockOnly).toBe(false);
+    } finally {
+      cy.close();
+      for (const member of [ann, bob]) member.participant.close();
     }
   });
 

@@ -302,6 +302,7 @@ export class SessionHost {
     readonly agent?: boolean;
     readonly requested?: readonly string[];
     readonly kind?: string;
+    readonly via?: 'knock' | 'key' | 'seat';
     readonly seat?: string;
     readonly model?: string;
     readonly operator?: string;
@@ -316,6 +317,7 @@ export class SessionHost {
           requested: [...(knock.requested ?? [])],
           at: this.#clock.now(),
           ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
+          ...(knock.via !== undefined ? { via: knock.via } : {}),
           ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
           ...(knock.model !== undefined ? { model: knock.model } : {}),
           ...(knock.operator !== undefined ? { operator: knock.operator } : {}),

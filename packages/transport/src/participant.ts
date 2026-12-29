@@ -11,10 +11,18 @@
  *    asks for a resync; nothing about the room is stored, so rejoining starts from welcome.
  */
 import {
+  generateEphemeralKeyPair,
+  knockKeyOf,
+  openWelcome,
   PROTOCOL_VERSION,
   type ChatBody,
+  type EphemeralKeyPair,
+  type FlowKnockBody,
+  type FlowRefusalBody,
+  type FlowWelcomeBody,
   type MessageBody,
   type SignalBody,
+  type WelcomePlaintext,
 } from '@libcon/protocol';
 
 import { Backoff, DEFAULT_BACKOFF, delay } from './backoff.js';
@@ -44,8 +52,19 @@ import {
 export interface ParticipantOptions {
   /** Room ID (public: the relay needs it). */
   readonly roomId: string;
-  /** Room key from the invite fragment. Never leaves the browser/devices. */
-  readonly roomKey: string;
+  /**
+   * Room key from the invite fragment. Never leaves the browser/devices. Absent for a
+   * knock-only visitor (ADR 0070): it holds only `knockKey` until a welcome delivers the room
+   * key to its ephemeral key.
+   */
+  readonly roomKey?: string;
+  /** The knock key from a `#n=` link (ADR 0070). Mutually exclusive with `roomKey` for a
+   * knock-only visitor; ignored when `roomKey` is given. */
+  readonly knockKey?: string;
+  /** The scopes a knock-only knock asks for (default none; the host still decides). */
+  readonly knockRequested?: readonly string[];
+  /** Current room knock epoch at construction (for a host running the door; default 0). */
+  readonly knockEpoch?: number;
   /** `ws(s)://…/room/<roomId>`. */
   readonly relayUrl: string;
   /** Display name for this session (free text, stored locally by the app). */
@@ -106,6 +125,10 @@ export interface ParticipantEvents {
   readonly onDisconnected?: (retryInMs: number) => void;
   /** The relay leg reconnected after a drop. */
   readonly onReconnected?: (info: { peerId: string; downtimeMs: number }) => void;
+  /** A knock-only welcome delivered the room key (ADR 0070); the peer is now a normal member. */
+  readonly onRoomKey?: (roomKey: string) => void;
+  /** A knock-key reply refused the knock (`lobby-full`, ADR 0070 §3). */
+  readonly onKnockRefusal?: (reason: string) => void;
   readonly onError?: (code: string, message: string) => void;
 }
 
@@ -113,7 +136,24 @@ export class Participant {
   readonly #options: ParticipantOptions;
   readonly #events: ParticipantEvents;
   readonly #now: () => number;
-  readonly #box: EnvelopeBox;
+  /** Room key once known; null while this peer is a knock-only visitor. */
+  #roomKey: string | null;
+  /** Knock key from `#n=` while knocking; cleared once a welcome delivers the room key. */
+  #knockKey: string | null;
+  /** The knock key's epoch while knocking, and the epoch this host accepts (for a door). */
+  #knockEpoch: number;
+  readonly #knockRequested: readonly string[];
+  /** The outbound box: knock-key while knocking, room-key once admitted. */
+  #box: EnvelopeBox;
+  /** The knocker's ephemeral key pair (one per knock journey, used once by a welcome). */
+  #ephemeral: EphemeralKeyPair | null = null;
+  #ephemeralUsed = false;
+  /** Inbound envelopes are processed one at a time, so a welcome settles before its admit. */
+  #envelopeQueue: Promise<void> = Promise.resolve();
+  /** True when this peer started from a knock-only link: its welcome must settle first. */
+  readonly #knockOnlyJourney: boolean;
+  /** Knock-epoch boxes for a promoted host running the door. */
+  readonly #doorKnockBoxes = new Map<number, EnvelopeBox>();
   readonly #backoff: Backoff;
   readonly #dedupe = new DeDuplicator();
   readonly #clock = new ClockSync();
@@ -153,12 +193,46 @@ export class Participant {
     this.#options = options;
     this.#events = events;
     this.#now = options.now ?? Date.now;
-    this.#box = new EnvelopeBox(options.roomKey, options.roomId);
+    this.#roomKey = options.roomKey ?? null;
+    this.#knockKey = this.#roomKey === null ? (options.knockKey ?? null) : null;
+    if (this.#roomKey === null && this.#knockKey === null) {
+      throw new Error('a participant needs a room key or a knock-only key');
+    }
+    this.#knockEpoch = options.knockEpoch ?? 0;
+    this.#knockRequested = [...(options.knockRequested ?? [])];
+    this.#knockOnlyJourney = this.#roomKey === null;
+    this.#box = new EnvelopeBox(
+      this.#roomKey ?? (this.#knockKey as string),
+      options.roomId,
+      'unjoined',
+    );
     this.#backoff = new Backoff({ ...DEFAULT_BACKOFF, ...options.backoff });
   }
 
   get peerId(): string | null {
     return this.#peerId;
+  }
+
+  /** True while this peer holds only a knock key and is waiting for a welcome (ADR 0070). */
+  get knockOnly(): boolean {
+    return this.#roomKey === null;
+  }
+
+  /** The room key, once known (a knock-only visitor learns it from its welcome). */
+  get roomKey(): string | null {
+    return this.#roomKey;
+  }
+
+  /**
+   * Change the knock epoch this host accepts (and seals knock replies under). Used by the
+   * page when the state host rotates the knock-only link (ADR 0070 §4).
+   */
+  setKnockEpoch(epoch: number): void {
+    if (!Number.isInteger(epoch) || epoch < 0) {
+      throw new RangeError('knock epoch must be a non-negative integer');
+    }
+    this.#knockEpoch = epoch;
+    this.#door?.setKnockEpoch(epoch);
   }
 
   /** Whether the relay leg can carry a frame right now (diagnostics and harnesses). */
@@ -445,7 +519,7 @@ export class Participant {
     }
   }
 
-  /** Knock in the lobby, sealed with the room key. */
+  /** Knock in the lobby, sealed with the room key (or the knock key for a `#n=` link). */
   async knock(): Promise<void> {
     // The identity body of a fresh socket goes first, so the hub always knows this
     // participant's current address before it hears the knock — and both wait until the
@@ -458,6 +532,32 @@ export class Participant {
     // page sets the typed name after the participant exists, and a knock with an empty name
     // is refused by every receiver's body schema (the lobby would stay silent forever).
     const name = (this.#options as { displayName: string }).displayName.trim();
+    const agentFields =
+      this.#agent !== null
+        ? {
+            agent: true as const,
+            ...(this.#agent.model !== undefined ? { model: this.#agent.model } : {}),
+            ...(this.#agent.operator !== undefined ? { operator: this.#agent.operator } : {}),
+          }
+        : {};
+    if (this.#roomKey === null) {
+      // A knock-only visitor sends exactly one frame type, `flow-knock`, sealed under the knock
+      // key, carrying its name, requested scope and ephemeral P-256 public key (ADR 0070 §1).
+      const ephemeral = this.#ephemeral ?? (this.#ephemeral = await generateEphemeralKeyPair());
+      const body: FlowKnockBody = {
+        type: 'flow-knock',
+        seq: 0,
+        clock: this.#stamp(0),
+        requested: [...this.#knockRequested],
+        name: name === '' ? 'anonymous' : name,
+        kind: this.#options.kind ?? 'browser',
+        agent: this.#agent !== null,
+        ...agentFields,
+        ephemeralKey: ephemeral.publicKey,
+      };
+      await this.#sendKnockFrame(body);
+      return;
+    }
     await this.#send({
       type: 'knock',
       seq: 0,
@@ -465,14 +565,16 @@ export class Participant {
       name: name === '' ? 'anonymous' : name,
       kind: this.#options.kind ?? 'browser',
       ...(this.#resume !== undefined ? { resume: this.#resume } : {}),
-      ...(this.#agent !== null
-        ? {
-            agent: true as const,
-            ...(this.#agent.model !== undefined ? { model: this.#agent.model } : {}),
-            ...(this.#agent.operator !== undefined ? { operator: this.#agent.operator } : {}),
-          }
-        : {}),
+      ...agentFields,
     });
+  }
+
+  /** Seal one knock-key `flow-knock` broadcast (the knocker has no host address yet). */
+  async #sendKnockFrame(body: FlowKnockBody): Promise<void> {
+    await this.#legOpen(false);
+    const envelope = await this.#box.seal('relay', body);
+    const leg = await this.#currentLeg(10_000);
+    leg.send({ type: 'chat', envelope });
   }
 
   /** Send a chat line (sealed, over the fastest live path). */
@@ -578,6 +680,17 @@ export class Participant {
       members: members.filter((member) => member.peerId !== this.#peerId),
       now: this.#now,
       events,
+      ...(this.#roomKey !== null ? { roomKey: this.#roomKey } : {}),
+      roomId: this.#options.roomId,
+      knockEpoch: this.#knockEpoch,
+      sendKnock: async (peerId, body, epoch) => {
+        if (this.#roomKey === null) return false;
+        await this.#legOpen(false);
+        const box = await this.#knockBoxFor(epoch);
+        const envelope = await box.seal('relay', body, peerId);
+        const leg = await this.#currentLeg(10_000);
+        return leg.deliver({ type: 'chat', envelope }).delivered;
+      },
       send: async (peerId, body) => {
         await this.#legOpen(false);
         const envelope = await this.#box.seal('relay', body, peerId);
@@ -591,6 +704,18 @@ export class Participant {
   /** Stop running the door (another state host leads the room now). */
   closeDoor(): void {
     this.#door = null;
+  }
+
+  /** One envelope box for the knock key of `epoch`, sealed as this socket (ADR 0070). */
+  async #knockBoxFor(epoch: number): Promise<EnvelopeBox> {
+    const cached = this.#doorKnockBoxes.get(epoch);
+    if (cached) return cached;
+    const roomKey = this.#roomKey;
+    if (roomKey === null) throw new Error('a knock-only peer has no room key to derive a door');
+    const key = await knockKeyOf(roomKey, epoch);
+    const box = new EnvelopeBox(key, this.#options.roomId, this.#peerId ?? 'unjoined');
+    this.#doorKnockBoxes.set(epoch, box);
+    return box;
   }
 
   /** The door this socket runs, if it runs one. */
@@ -640,6 +765,7 @@ export class Participant {
         const peerId = typed.peerId ?? '';
         this.#peerId = peerId;
         this.#box.setPeerId(peerId);
+        for (const box of this.#doorKnockBoxes.values()) box.setPeerId(peerId);
         // A new socket means a new relay address. The hub's own ID is not the one this
         // participant was admitted under, so the rest of this connection learns it from the
         // hub's answer (see the identity exchange in `#onSocketReady`).
@@ -679,7 +805,13 @@ export class Participant {
         }
         return;
       case 'chat':
-        void this.#onEnvelope(typed.envelope);
+        if (this.#knockOnlyJourney) {
+          this.#envelopeQueue = this.#envelopeQueue
+            .then(() => this.#onEnvelope(typed.envelope))
+            .catch(() => undefined);
+        } else {
+          void this.#onEnvelope(typed.envelope);
+        }
         return;
       default:
         return; // Unknown frames are ignored (minor-version compatibility).
@@ -712,7 +844,9 @@ export class Participant {
       // 2. the fresh knock (sent by the caller, or here when a reconnect started it).
       // The `welcome` of this socket comes before either: it names the address both must be
       // sealed with, and only a fresh `welcome` proves the relay accepted this socket.
-      const announce = this.#welcomeOnCurrentSocket().then(() => this.#sendIdentity());
+      const announce = this.#welcomeOnCurrentSocket().then(() =>
+        this.#roomKey === null ? undefined : this.#sendIdentity(),
+      );
       this.#announcing = announce.catch(() => undefined);
       if (this.#reconnecting) {
         await this.#announcing;
@@ -764,7 +898,15 @@ export class Participant {
    * A hub that has already re-admitted it ignores a repeat knock.
    */
   #reintroduce(peers: readonly string[]): void {
-    if (!this.#readmitPending || this.#door || this.#closed || this.#peerId === null) return;
+    if (
+      !this.#readmitPending ||
+      this.#door ||
+      this.#closed ||
+      this.#peerId === null ||
+      this.#roomKey === null
+    ) {
+      return;
+    }
     const own = this.#peerId;
     const arrived = peers.filter((peer) => peer !== own && !this.#introducedTo.has(peer));
     if (arrived.length === 0) return;
@@ -777,6 +919,18 @@ export class Participant {
   async #onEnvelope(raw: unknown): Promise<void> {
     const opened = await this.#box.open(raw);
     if (!opened) {
+      // A promoted state host running the door accepts knock-only frames sealed under the
+      // room's current knock key, but only `flow-knock` (ADR 0070 §1).
+      if (this.#roomKey !== null && this.#door !== null) {
+        const knockOpened = await this.#openDoorKnockFrame(raw);
+        if (knockOpened) {
+          const body = knockOpened.body as MessageBody;
+          if (knockOpened.envelope.type === 'relay' && body.type === 'flow-knock') {
+            await this.#door.receiveKnockKey(knockOpened.envelope.from, body);
+          }
+          return;
+        }
+      }
       this.#noteDrop('open-failed');
       return;
     } // Not addressed to us, tampered, or unreadable: dropped.
@@ -785,6 +939,21 @@ export class Participant {
       this.#noteDrop('own-frame');
       return;
     } // Our own frame, echoed by the hub.
+    if (this.#roomKey === null) {
+      // Before a welcome only the knock key is held: `flow-welcome` delivers the room key and
+      // `flow-refusal` reports a full lobby; every other body under the knock key is ignored.
+      if (envelope.type !== 'relay') return;
+      const message = body as MessageBody;
+      if (message.type === 'flow-welcome') {
+        await this.#acceptWelcome(message as FlowWelcomeBody);
+        return;
+      }
+      if (message.type === 'flow-refusal') {
+        const refusal = message as FlowRefusalBody;
+        if (refusal.command === 'flow-knock') this.#events.onKnockRefusal?.(refusal.reason);
+      }
+      return;
+    }
     if (envelope.type === 'signal') {
       // The door stays on the relay: a member's offer is never answered by this socket.
       if (this.#door) return;
@@ -799,6 +968,50 @@ export class Participant {
     if (this.#door?.receive(envelope.from, body as MessageBody, 'relay')) return;
     if (!this.#door) this.#hubPeerId = this.#hubPeerId ?? envelope.from;
     this.#onBody(envelope.from, body as MessageBody, 'relay');
+  }
+
+  /** Try opening an envelope with the current knock key for the door; null when not one. */
+  async #openDoorKnockFrame(raw: unknown): Promise<{
+    readonly envelope: { readonly from: string; readonly type: string };
+    readonly body: unknown;
+  } | null> {
+    const box = await this.#knockBoxFor(this.#knockEpoch);
+    return box.open(raw);
+  }
+
+  /**
+   * Open a knock-only welcome and switch this participant to the room key it carries
+   * (ADR 0070 §2). The welcome is bound to this knock's ephemeral key and accepted once: a
+   * replayed welcome is refused.
+   */
+  async #acceptWelcome(body: FlowWelcomeBody): Promise<void> {
+    if (this.#ephemeralUsed || this.#ephemeral === null || this.#roomKey !== null) {
+      this.#noteDrop('welcome-replayed');
+      return;
+    }
+    let delivered: WelcomePlaintext;
+    try {
+      delivered = await openWelcome(
+        body.welcome,
+        this.#ephemeral.privateKey,
+        this.#ephemeral.publicKey,
+        this.#options.roomId,
+      );
+    } catch {
+      this.#noteDrop('welcome-unreadable');
+      return;
+    }
+    this.#ephemeralUsed = true;
+    this.#ephemeral = null;
+    this.#roomKey = delivered.roomKey;
+    this.#knockKey = null;
+    this.#knockEpoch = delivered.knockEpoch;
+    this.#box = new EnvelopeBox(
+      delivered.roomKey,
+      this.#options.roomId,
+      this.#peerId ?? 'unjoined',
+    );
+    this.#events.onRoomKey?.(delivered.roomKey);
   }
 
   /**
@@ -893,7 +1106,7 @@ export class Participant {
   }
 
   async #onSignal(body: SignalBody): Promise<void> {
-    if (this.#options.forceRelay || !this.#options.webrtc) return;
+    if (this.#options.forceRelay || !this.#options.webrtc || this.#roomKey === null) return;
     if (body.description?.type === 'offer') {
       // One connection per peer. Renegotiation (the host re-probing a dead path) reuses the
       // existing one; creating a second would take the next end of an in-process stack and
@@ -910,11 +1123,7 @@ export class Participant {
         // The remote offer now carries a data-channel m-line (the offerer creates the channel
         // before createOffer); create our channel before createAnswer so the answer negotiates it.
         const channel = connection.createChannel(CHANNEL.data);
-        const box = new EnvelopeBox(
-          this.#options.roomKey,
-          this.#options.roomId,
-          this.#peerId ?? 'unjoined',
-        );
+        const box = this.#newDataBox();
         this.#dataChannel = { channel, box };
         channel.addEventListener?.(
           'message',
@@ -941,6 +1150,9 @@ export class Participant {
   // ---------------------------------------------------------------- transport
 
   async #send(body: MessageBody): Promise<void> {
+    // A knock-only visitor holds only the knock key: it may send nothing except `flow-knock`,
+    // which `knock()` seals on its own path (ADR 0070 §1).
+    if (this.#roomKey === null) return;
     // An application line waits until the transport can carry it *and* the host can be
     // addressed again (a reconnect clears the host's address until the host re-admits this
     // participant). Lobby traffic and `identity` must never wait for admission: the knock is
@@ -979,17 +1191,24 @@ export class Participant {
   }
 
   async #sendSignal(body: SignalBody): Promise<void> {
-    if (!this.#leg?.isOpen) return;
+    if (!this.#leg?.isOpen || this.#roomKey === null) return;
     this.#leg.send({
       type: 'chat',
       envelope: await this.#box.seal('signal', body, this.#hubPeerId ?? undefined),
     });
   }
 
+  /** A data-channel envelope box over the room key (only a peer that holds it has channels). */
+  #newDataBox(): EnvelopeBox {
+    const roomKey = this.#roomKey;
+    if (roomKey === null) throw new Error('a knock-only participant has no room key for a channel');
+    return new EnvelopeBox(roomKey, this.#options.roomId, this.#peerId ?? 'unjoined');
+  }
+
   /** Participant side of the star: offer to the hub, or stay on the relay. */
   async #startOffer(): Promise<void> {
     const factory = this.#options.webrtc;
-    if (this.#options.forceRelay || !factory || this.#connection) {
+    if (this.#options.forceRelay || !factory || this.#connection || this.#roomKey === null) {
       this.#events.onPath?.('relay');
       return;
     }
@@ -1004,11 +1223,7 @@ export class Participant {
       // Chromium refuses `setLocalDescription` with `max-bundle configured but session
       // description has no BUNDLE group`.
       const channel = connection.createChannel(CHANNEL.data);
-      const box = new EnvelopeBox(
-        this.#options.roomKey,
-        this.#options.roomId,
-        this.#peerId ?? 'unjoined',
-      );
+      const box = this.#newDataBox();
       this.#dataChannel = { channel, box };
       channel.addEventListener?.(
         'message',
@@ -1055,11 +1270,7 @@ export class Participant {
     if (typeof sync !== 'function') return false;
     const answer = sync.call(connection, { type: 'offer', sdp });
     const channel = connection.createChannel(CHANNEL.data);
-    const box = new EnvelopeBox(
-      this.#options.roomKey,
-      this.#options.roomId,
-      this.#peerId ?? 'unjoined',
-    );
+    const box = this.#newDataBox();
     this.#dataChannel = { channel, box };
     channel.addEventListener?.(
       'message',
@@ -1086,11 +1297,7 @@ export class Participant {
     });
     connection.onChannel((name, channel) => {
       if (name !== CHANNEL.data || this.#dataChannel) return;
-      const box = new EnvelopeBox(
-        this.#options.roomKey,
-        this.#options.roomId,
-        this.#peerId ?? 'unjoined',
-      );
+      const box = this.#newDataBox();
       this.#dataChannel = { channel, box };
       channel.addEventListener?.(
         'message',
@@ -1189,6 +1396,9 @@ export class Participant {
     this.#leg = null;
     this.socket = null;
     this.#teardownP2p();
+    // A fresh socket is a fresh knock journey: a welcome the dead socket never received must
+    // not consume the ephemeral key the next knock uses (ADR 0070 single use).
+    if (this.#roomKey === null) this.#ephemeral = null;
     this.#disconnectedAt ??= this.#now();
     const retryInMs = this.#backoff.next(this.#now());
     this.#events.onDisconnected?.(retryInMs);

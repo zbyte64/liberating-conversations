@@ -149,6 +149,10 @@ export class FlowHost {
    * anonymous survey records to take over; every other non-host member is redacted.
    */
   #deputy: string | null = null;
+  /** Listeners told when the knock-only link changes (ADR 0070), e.g. a catalogue to republish. */
+  readonly #knockLinkListeners = new Set<(epoch: number) => void>();
+  /** The knock epoch last reported to listeners, so one change fires once. */
+  #knockLinkEpoch = 0;
 
   /** The events the state host produced, in order. */
   get log(): readonly SequencedEvent[] {
@@ -247,6 +251,22 @@ export class FlowHost {
     return this.#host.state;
   }
 
+  /**
+   * Subscribe to knock-only link changes (ADR 0070 §4). Fires with the new knock epoch
+   * whenever the room rotates the link (including when a promoted host adopts a newer state).
+   * A later catalogue (ADR 0072) republishes the knock key on this.
+   */
+  onKnockLinkChanged(listener: (epoch: number) => void): () => void {
+    this.#knockLinkListeners.add(listener);
+    return () => this.#knockLinkListeners.delete(listener);
+  }
+
+  #notifyKnockLink(epoch: number): void {
+    if (epoch === this.#knockLinkEpoch) return;
+    this.#knockLinkEpoch = epoch;
+    for (const listener of this.#knockLinkListeners) listener(epoch);
+  }
+
   /** Tell the host who holds the standby (full-state) copy of an anonymous survey. */
   setDeputy(peer: string | null): void {
     this.#deputy = peer;
@@ -273,6 +293,7 @@ export class FlowHost {
     options: { readonly name?: string; readonly ownerReclaim?: boolean } = {},
   ): void {
     this.#host.adopt(state);
+    this.#notifyKnockLink(state.knockEpoch ?? 0);
     // The log is the events this node saw; adopting a state *newer* than the log would leave
     // the promoted host without the history it must now replicate. Take the adopted state's
     // seq as the floor: everything up to it is inside the snapshot itself.
@@ -676,6 +697,11 @@ export class FlowHost {
    * event that bans it before its connection is closed.
    */
   #broadcastEvents(events: readonly SequencedEvent[]): void {
+    for (const sequenced of events) {
+      if (sequenced.event.type === 'knockLinkRotated') {
+        this.#notifyKnockLink(sequenced.event.epoch);
+      }
+    }
     const anonymous = hasAnonymousScore(this.#host.state);
     if (this.#host.state.roster.some((member) => isGuestMember(member))) this.#guestMode = true;
     let sent: unknown;
@@ -876,6 +902,15 @@ export class FlowHost {
         const seat = body['seat'];
         const model = body['model'];
         const operator = body['operator'];
+        // How this knock reached the host (ADR 0070): a knock-key frame is marked by the
+        // transport; a room-key knock is a seat knock when it carries one.
+        const claimedVia = body['via'];
+        const via =
+          claimedVia === 'knock'
+            ? ('knock' as const)
+            : typeof seat === 'string'
+              ? ('seat' as const)
+              : ('key' as const);
         // A knock carrying a removed or suspended seat is dropped before it reaches the
         // lobby (ADR 0065 §2, §3).
         if (typeof seat === 'string' && seatBarredAt(this.#host.state, seat, this.#host.now())) {
@@ -927,6 +962,7 @@ export class FlowHost {
           name: typeof name === 'string' && name.trim() !== '' ? name : from,
           requested: list,
           agent: body['agent'] === true,
+          via,
           ...(typeof kind === 'string' ? { kind } : {}),
           ...(typeof seat === 'string' ? { seat } : {}),
           ...(typeof model === 'string' ? { model } : {}),

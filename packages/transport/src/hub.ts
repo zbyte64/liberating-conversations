@@ -12,7 +12,19 @@ import { EnvelopeBox, RelayLeg, defaultSocketFactory, type SocketFactory } from 
 import { Backoff, DEFAULT_BACKOFF } from './backoff.js';
 import { DeDuplicator } from './ordering.js';
 import { LegHeartbeat } from './leg-heartbeat.js';
-import type { MessageBody, SignalBody } from '@libcon/protocol';
+import {
+  countPendingKnockOnly,
+  knockOnlyEntry,
+  lobbyFullRefusal,
+  MAX_PENDING_KNOCKS,
+  welcomeBody,
+} from './knock.js';
+import {
+  knockKeyOf,
+  type FlowKnockBody,
+  type MessageBody,
+  type SignalBody,
+} from '@libcon/protocol';
 
 /** One knock, kept in the hub's memory until admitted or denied. */
 export interface Knock {
@@ -22,6 +34,14 @@ export interface Knock {
   readonly at: number;
   /** The seat hash of a returning person, when its knock carries one. */
   readonly resume?: string;
+  /** The scopes a knock-only `flow-knock` asks for (ADR 0070); absent for a plain knock. */
+  readonly requested?: readonly string[];
+  /** How the knock arrived (ADR 0070): knock-only link, room key, or a seat. */
+  readonly via?: 'knock' | 'key' | 'seat';
+  /** The knocker's ephemeral P-256 public key, for a knock-only knock. */
+  readonly ephemeralKey?: string;
+  /** The knock epoch the knock arrived under, so rotation cannot mis-address its welcome. */
+  readonly knockEpoch?: number;
   /** True when the knocker declares itself an agent (ADR 0073 §4). */
   readonly agent?: true;
   /** The agent's declared model id. */
@@ -55,6 +75,8 @@ export interface HubOptions {
   readonly webrtc?: WebRtcFactory | null;
   readonly webSocket?: SocketFactory;
   readonly now?: () => number;
+  /** The room's initial knock epoch (ADR 0070; default 0). */
+  readonly knockEpoch?: number;
 }
 
 /** Hub events (the UI renders lobby and roster from these). */
@@ -103,6 +125,12 @@ export class Hub {
   readonly #knownPeers = new Map<string, string>();
   /** Last name each knocking socket gave, so a refusal can still name a pruned knock. */
   readonly #knockNames = new Map<string, string>();
+  /** The room's current knock epoch (ADR 0070); rotation retires the old `#n=` link. */
+  #knockEpoch = 0;
+  /** One envelope box per knock epoch, keyed by the epoch's derived knock key. */
+  readonly #knockBoxes = new Map<number, Promise<EnvelopeBox>>();
+  /** Ephemeral keys already sent a welcome (single use; a replayed knock is ignored). */
+  readonly #welcomedEphemerals = new Set<string>();
   /** Highest `seq` seen per participant, across both paths (see `#onEnvelope`). */
   readonly #dedupe = new DeDuplicator();
   #leg: RelayLeg | null = null;
@@ -129,6 +157,15 @@ export class Hub {
     this.#events = events;
     this.#now = options.now ?? Date.now;
     this.#box = new EnvelopeBox(options.roomKey, options.roomId);
+    if (options.knockEpoch !== undefined) this.#knockEpoch = options.knockEpoch;
+  }
+
+  /** Change the knock epoch the hub accepts knocks under (ADR 0070 §4). */
+  setKnockEpoch(epoch: number): void {
+    if (!Number.isInteger(epoch) || epoch < 0) {
+      throw new RangeError('knock epoch must be a non-negative integer');
+    }
+    this.#knockEpoch = epoch;
   }
 
   get peerId(): string | null {
@@ -247,6 +284,21 @@ export class Hub {
       throw new Error(`${name} was removed from the room`);
     }
     this.#knocks.delete(peerId);
+    if (knock.via === 'knock') {
+      if (knock.ephemeralKey === undefined) throw new Error(`no knock-only key from ${peerId}`);
+      if (this.#welcomedEphemerals.has(knock.ephemeralKey)) {
+        throw new Error(`no knock from ${peerId}`);
+      }
+      const epoch = knock.knockEpoch ?? this.#knockEpoch;
+      const welcome = await welcomeBody({
+        roomKey: this.#options.roomKey,
+        roomId: this.#options.roomId,
+        knockEpoch: this.#knockEpoch,
+        knockerEphemeralKey: knock.ephemeralKey,
+      });
+      await this.#sendKnock(epoch, peerId, welcome);
+      this.#welcomedEphemerals.add(knock.ephemeralKey);
+    }
     if (knock.kind === 'guest') this.#guestPeers.add(peerId);
     // A peer adopted through `presence` (a reconnected participant) already has its slot;
     // admitting it fills in the name rather than replacing the star connection.
@@ -315,9 +367,11 @@ export class Hub {
     void this.#broadcastRoster();
   }
 
-  /** Refuse a knock. */
+  /** Refuse a knock. A knock-only knocker gets nothing (it cannot read room-key frames). */
   async deny(peerId: string): Promise<void> {
+    const knock = this.#knocks.get(peerId);
     this.#knocks.delete(peerId);
+    if (knock?.via === 'knock') return;
     await this.#sendTo(peerId, {
       type: 'deny',
       seq: this.#seq++,
@@ -486,6 +540,9 @@ export class Hub {
         this.#peerId = peerId;
         this.#welcomePeers = peers;
         this.#box.setPeerId(peerId);
+        for (const box of this.#knockBoxes.values()) {
+          void box.then((opened) => opened.setPeerId(peerId)).catch(() => undefined);
+        }
         this.#backoff.resetIfStable(this.#now());
         if (timer) clearTimeout(timer);
         this.#joinTimer = null;
@@ -526,8 +583,15 @@ export class Hub {
   lastDropReason = '';
 
   async #onEnvelope(raw: unknown): Promise<void> {
-    const opened = await this.#box.open(raw);
+    let opened = await this.#box.open(raw);
     if (!opened) {
+      // Not a room-key frame: maybe a knock-only frame sealed under the knock key. Only a
+      // `flow-knock` is ever accepted there; every other body under that key is ignored.
+      const knockOpened = await this.#openKnockFrame(raw);
+      if (knockOpened) {
+        await this.#onKnockKeyFrame(knockOpened.envelope, knockOpened.body);
+        return;
+      }
       this.lastDropReason = 'unreadable';
       return;
     }
@@ -581,6 +645,7 @@ export class Hub {
         kind: typed.kind,
         at: this.#now(),
         ...(typed.resume !== undefined ? { resume: typed.resume } : {}),
+        via: typed.resume !== undefined ? 'seat' : 'key',
         ...knockDeclaration(typed),
       });
       this.#events.onKnock?.(this.#knocks.get(from) as Knock);
@@ -603,6 +668,90 @@ export class Hub {
     // once — so both entry points call it and neither fans out itself.
     if (!this.#dedupe.accept(from, envelope.seq)) return;
     peer.relayed(typed);
+  }
+
+  /** The knock-key envelope box for `epoch`, deriving its key once. */
+  async #knockBoxFor(epoch: number): Promise<EnvelopeBox> {
+    const cached = this.#knockBoxes.get(epoch);
+    if (cached) return cached;
+    const deriving = (async () => {
+      const key = await knockKeyOf(this.#options.roomKey, epoch);
+      return new EnvelopeBox(key, this.#options.roomId, this.#peerId ?? 'unjoined');
+    })();
+    this.#knockBoxes.set(epoch, deriving);
+    deriving.catch(() => this.#knockBoxes.delete(epoch));
+    return deriving;
+  }
+
+  /** Try opening an envelope with the room's current knock key; null when it is not one. */
+  async #openKnockFrame(
+    raw: unknown,
+  ): Promise<{ envelope: { from: string; type: string }; body: unknown } | null> {
+    const box = await this.#knockBoxFor(this.#knockEpoch);
+    return box.open(raw);
+  }
+
+  /** Send one body sealed under a knock epoch's key, targeted at one socket. */
+  async #sendKnock(epoch: number, peerId: string, body: MessageBody): Promise<boolean> {
+    if (!this.#leg?.isOpen) return false;
+    const box = await this.#knockBoxFor(epoch);
+    const envelope = await box.seal('relay', body, peerId);
+    this.#relay(envelope);
+    return true;
+  }
+
+  /**
+   * Handle one frame that opened under the knock key. Only `flow-knock` with an ephemeral key
+   * is accepted (ADR 0070 §1); anything else under that key is ignored, as are a removed
+   * peer's knock, a replayed ephemeral key and a knock beyond the 20 pending knock-only cap.
+   */
+  async #onKnockKeyFrame(
+    envelope: { readonly from: string; readonly type: string },
+    body: unknown,
+  ): Promise<void> {
+    if (envelope.type !== 'relay') return;
+    const typed = body as MessageBody;
+    if (typed.type !== 'flow-knock') {
+      this.lastDropReason = 'knock-key-ignored';
+      return;
+    }
+    const knockBody = typed as FlowKnockBody;
+    const ephemeralKey = knockBody.ephemeralKey;
+    if (ephemeralKey === undefined) {
+      this.lastDropReason = 'knock-key-ignored';
+      return;
+    }
+    const from = envelope.from;
+    if (from === this.#peerId || this.#removedPeers.has(from)) return;
+    const name = knockBody.name?.trim() ?? '';
+    if (name !== '' && this.#removedNames.has(name)) return;
+    if (this.#welcomedEphemerals.has(ephemeralKey)) {
+      this.lastDropReason = 'knock-replayed';
+      return;
+    }
+    if (this.#peers.has(from)) return;
+    const alreadyPending = this.#knocks.get(from);
+    if (alreadyPending?.via === 'knock' && alreadyPending.ephemeralKey !== ephemeralKey) {
+      // A fresh knock key on the same socket replaces the pending entry (a re-knock).
+      this.#knocks.delete(from);
+    } else if (
+      [...this.#knocks.values()].some(
+        (knock) => knock.peerId !== from && knock.ephemeralKey === ephemeralKey,
+      )
+    ) {
+      this.lastDropReason = 'knock-replayed';
+      return;
+    }
+    const pending = [...this.#knocks.values()].filter((knock) => knock.peerId !== from);
+    if (countPendingKnockOnly(pending) >= MAX_PENDING_KNOCKS) {
+      this.lastDropReason = 'lobby-full';
+      await this.#sendKnock(this.#knockEpoch, from, lobbyFullRefusal());
+      return;
+    }
+    const knock = knockOnlyEntry(from, knockBody, this.#now(), this.#knockEpoch);
+    this.#knockNames.set(from, knock.name);
+    this.#knocks.set(from, knock);
+    this.#events.onKnock?.(knock);
   }
 
   /** Handle a body from an admitted peer, whichever path it arrived on. */

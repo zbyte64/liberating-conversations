@@ -19,9 +19,16 @@
  * as the hub does. There is no direct path: every body travels on the relay, sealed for its one
  * recipient.
  */
-import type { MessageBody } from '@libcon/protocol';
+import type { FlowKnockBody, MessageBody } from '@libcon/protocol';
 import { knockDeclaration, type Knock } from './hub.js';
 import type { PathKind } from './hub-peer.js';
+import {
+  countPendingKnockOnly,
+  knockOnlyEntry,
+  lobbyFullRefusal,
+  MAX_PENDING_KNOCKS,
+  welcomeBody,
+} from './knock.js';
 
 /** What the door reports to the app (the same events the hub reports for these duties). */
 export interface DoorEvents {
@@ -60,6 +67,16 @@ export class RelayDoor {
   readonly #removedNames = new Set<string>();
   /** Last name each knocking socket gave, so a refusal can still name a pruned knock. */
   readonly #knockNames = new Map<string, string>();
+  /** Room key and Id for welcome encryption (a promoted state host holds the room key). */
+  readonly #roomKey: string | undefined;
+  readonly #roomId: string | undefined;
+  /** Seal one body under the knock key of `epoch`; provided by the participant's socket. */
+  readonly #sendKnock:
+    ((peerId: string, body: MessageBody, knockEpoch: number) => Promise<boolean>) | undefined;
+  /** The room's current knock epoch, read live so a rotation retires the old link. */
+  #knockEpoch: number;
+  /** Ephemeral keys already sent a welcome (single use). */
+  readonly #welcomedEphemerals = new Set<string>();
 
   constructor(options: {
     readonly members: readonly {
@@ -70,14 +87,35 @@ export class RelayDoor {
     readonly send: DoorSend;
     readonly now?: () => number;
     readonly events?: DoorEvents;
+    /** The room key a promoted state host holds, for sealing the welcome payload (ADR 0070). */
+    readonly roomKey?: string;
+    /** The room ID bound into a welcome's AAD. */
+    readonly roomId?: string;
+    /** Seal and send one body under the knock key of `epoch` (knock-inbox replies). */
+    readonly sendKnock?: (
+      peerId: string,
+      body: MessageBody,
+      knockEpoch: number,
+    ) => Promise<boolean>;
+    /** Current knock epoch at opening (default 0). */
+    readonly knockEpoch?: number;
   }) {
     this.#send = options.send;
     this.#now = options.now ?? Date.now;
     this.#events = options.events ?? {};
+    this.#roomKey = options.roomKey;
+    this.#roomId = options.roomId;
+    this.#sendKnock = options.sendKnock;
+    this.#knockEpoch = options.knockEpoch ?? 0;
     for (const member of options.members) {
       this.#members.set(member.peerId, member.name);
       if (member.guest === true) this.#guestMembers.add(member.peerId);
     }
+  }
+
+  /** Change the knock epoch accepted for new knock-only knocks (ADR 0070 §4). */
+  setKnockEpoch(epoch: number): void {
+    this.#knockEpoch = epoch;
   }
 
   /** Members, in admission order. */
@@ -151,6 +189,7 @@ export class RelayDoor {
           kind: body.kind,
           at: this.#now(),
           ...(body.resume !== undefined ? { resume: body.resume } : {}),
+          via: body.resume !== undefined ? 'seat' : 'key',
           ...knockDeclaration(body),
         });
         this.#events.onKnock?.(this.#knocks.get(from) as Knock);
@@ -185,6 +224,41 @@ export class RelayDoor {
     }
   }
 
+  /**
+   * Handle one frame that opened under the knock key (ADR 0070). Only a `flow-knock` with an
+   * ephemeral key is accepted; anything else is ignored, as are a removed peer, a replayed
+   * ephemeral key and a knock beyond the 20 pending knock-only cap (answered `lobby-full`).
+   */
+  async receiveKnockKey(
+    from: string,
+    body: FlowKnockBody,
+    knockEpoch = this.#knockEpoch,
+  ): Promise<void> {
+    if (this.#removedPeers.has(from)) return;
+    const ephemeralKey = body.ephemeralKey;
+    if (ephemeralKey === undefined) return;
+    const name = body.name?.trim() ?? '';
+    if (name !== '' && this.#removedNames.has(name)) return;
+    if (this.#members.has(from)) return;
+    if (this.#welcomedEphemerals.has(ephemeralKey)) return;
+    if (
+      [...this.#knocks.values()].some(
+        (knock) => knock.peerId !== from && knock.ephemeralKey === ephemeralKey,
+      )
+    ) {
+      return;
+    }
+    const pending = [...this.#knocks.values()].filter((knock) => knock.peerId !== from);
+    if (countPendingKnockOnly(pending) >= MAX_PENDING_KNOCKS) {
+      await this.#sendKnock?.(from, lobbyFullRefusal(), this.#knockEpoch);
+      return;
+    }
+    const knock = knockOnlyEntry(from, body, this.#now(), knockEpoch);
+    this.#knockNames.set(from, knock.name);
+    this.#knocks.set(from, knock);
+    this.#events.onKnock?.(knock);
+  }
+
   /** Let a knock in: it hears its admission (and so its host address), then everyone the roster. */
   async admit(peerId: string): Promise<void> {
     const knock = this.#knocks.get(peerId);
@@ -202,6 +276,25 @@ export class RelayDoor {
       throw new Error(`${knock.name} was removed from the room`);
     }
     this.#knocks.delete(peerId);
+    if (knock.via === 'knock') {
+      if (knock.ephemeralKey === undefined) throw new Error(`no knock-only key from ${peerId}`);
+      if (this.#welcomedEphemerals.has(knock.ephemeralKey))
+        throw new Error(`no knock from ${peerId}`);
+      const roomKey = this.#roomKey;
+      const roomId = this.#roomId;
+      if (roomKey === undefined || roomId === undefined || this.#sendKnock === undefined) {
+        throw new Error('this door cannot welcome a knock-only knocker');
+      }
+      const welcome = await welcomeBody({
+        roomKey,
+        roomId,
+        knockEpoch: this.#knockEpoch,
+        knockerEphemeralKey: knock.ephemeralKey,
+      });
+      const epoch = knock.knockEpoch ?? this.#knockEpoch;
+      await this.#sendKnock(peerId, welcome, epoch);
+      this.#welcomedEphemerals.add(knock.ephemeralKey);
+    }
     if (knock.kind === 'guest') this.#guestMembers.add(peerId);
     this.#members.set(peerId, knock.name);
     await this.#send(peerId, { type: 'admit', seq: 0, clock: STAMP, peer: peerId });
@@ -209,9 +302,11 @@ export class RelayDoor {
     this.#events.onAdmitted?.({ peerId, name: knock.name });
   }
 
-  /** Refuse a knock. */
+  /** Refuse a knock. A knock-only knocker gets nothing (it cannot read room-key frames). */
   async deny(peerId: string): Promise<void> {
+    const knock = this.#knocks.get(peerId);
     this.#knocks.delete(peerId);
+    if (knock?.via === 'knock') return;
     await this.#send(peerId, { type: 'deny', seq: 0, clock: STAMP, peer: peerId });
   }
 

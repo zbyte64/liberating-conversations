@@ -890,6 +890,12 @@ export interface SessionState {
   readonly roster: readonly SessionMember[];
   /** Pending knocks, in arrival order (host-only decisions). */
   readonly lobby: readonly PendingKnock[];
+  /**
+   * The room's knock-only link epoch (ADR 0070), starting at 0. The knock key is derived as
+   * `knockKeyOf(roomKey, knockEpoch)`; `rotateKnockLink` increments it so a published `#n=`
+   * link stops working without changing the room key.
+   */
+  readonly knockEpoch: number;
   /** Which entry of the string is running, or null before the session starts. */
   readonly stringIndex: number | null;
   /** The current structure step, or null before the session starts. */
@@ -1237,6 +1243,9 @@ export interface SummaryState {
   readonly last: boolean;
 }
 
+/** How a knock reached the room (ADR 0070): knock-only link, room key, or a seat. */
+export type KnockVia = 'knock' | 'key' | 'seat';
+
 /** A peer waiting in the lobby. Admitted peers never appear here. */
 export interface PendingKnock {
   readonly peer: string;
@@ -1246,6 +1255,8 @@ export interface PendingKnock {
   readonly at: number;
   /** The knock's `kind` (`browser`, `node`, `bridge`), kept so admission can record it. */
   readonly kind?: string;
+  /** How the knock arrived (ADR 0070): a knock-only link, the room key, or a seat. */
+  readonly via?: KnockVia;
   /** The seat hash the knock presented (see `seat.ts`), carried into the admitted member. */
   readonly seat?: string;
   /** An assembly member's declared model id (ADR 0073 §4). */
@@ -1430,6 +1441,8 @@ export type Event =
       readonly capabilities: readonly string[];
     }
   | { readonly type: 'settingsChanged'; readonly settings: SessionSettings }
+  /** The knock-only link was rotated (ADR 0070): `knockEpoch` moves to `epoch`. */
+  | { readonly type: 'knockLinkRotated'; readonly epoch: number }
   /**
    * The session started: its string is chosen and the built-in frame step is open (ADR 0058).
    * Entry 0 starts later, when the room agrees the frame (`stepStarted` from `start`).

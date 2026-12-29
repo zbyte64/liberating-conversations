@@ -13,15 +13,36 @@ export interface WebCryptoKey {
   readonly type: string;
 }
 
+/** A JWK object, passed through to WebCrypto untouched (used for deterministic test vectors). */
+export type JsonWebKeyLike = Readonly<Record<string, unknown>>;
+
+export interface WebCryptoKeyPair {
+  readonly publicKey: WebCryptoKey;
+  readonly privateKey: WebCryptoKey;
+}
+
 export interface WebCryptoLike {
   readonly subtle: {
     importKey(
       format: 'raw',
       keyData: Uint8Array,
-      algorithm: 'HKDF' | 'AES-GCM',
+      algorithm: 'HKDF' | 'AES-GCM' | { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
       extractable: boolean,
       keyUsages: string[],
     ): Promise<WebCryptoKey>;
+    importKey(
+      format: 'jwk',
+      keyData: JsonWebKeyLike,
+      algorithm: { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
+      extractable: boolean,
+      keyUsages: string[],
+    ): Promise<WebCryptoKey>;
+    generateKey(
+      algorithm: { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
+      extractable: boolean,
+      keyUsages: string[],
+    ): Promise<WebCryptoKeyPair>;
+    exportKey(format: 'raw' | 'jwk', key: WebCryptoKey): Promise<ArrayBuffer | JsonWebKeyLike>;
     deriveBits(algorithm: object, baseKey: WebCryptoKey, length: number): Promise<ArrayBuffer>;
     encrypt(algorithm: object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;
     decrypt(algorithm: object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;

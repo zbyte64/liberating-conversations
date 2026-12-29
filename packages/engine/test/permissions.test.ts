@@ -307,6 +307,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   giveConsent: { type: 'giveConsent' },
   admit: { type: 'admit', peer: 'knocker', capabilities: [] },
   deny: { type: 'deny', peer: 'knocker' },
+  rotateKnockLink: { type: 'rotateKnockLink' },
   grant: { type: 'grant', peer: 'mate', capabilities: ['facilitate'] },
   // `mate` holds `facilitate` in the seed, so revoking it from `mate` is a valid revoke
   // for a sender that holds `facilitate` and `host:grant`.

@@ -1,0 +1,47 @@
+{
+  "note": "ADR 0070 knock derivation and welcome encryption vectors. Knock keys derive HKDF-SHA-256(roomKey, info=\"libcon knock v1:\"+knockEpoch, 32 bytes), base64url. A welcome encrypts JSON {roomKey, epoch, knockEpoch} with AES-256-GCM under HKDF-SHA-256(ECDH-P-256(knocker, host), info=\"libcon welcome v1\") and AAD \"libcon-welcome|\" + roomId.length + \":\" + roomId + \"|\" + knockerPublicKey + \"|\" + hostPublicKey.",
+  "knock": [
+    {
+      "roomKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "knockEpoch": 0,
+      "knockKey": "LUawsz2OAFNDRur1vAz74ie2e_a4d3AT6NTtqbAz96U"
+    },
+    {
+      "roomKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "knockEpoch": 1,
+      "knockKey": "VAoPkoV0yJWGp8YZv4Qjn36jRsCKvsKd7b0oRWyYoG8"
+    }
+  ],
+  "welcome": {
+    "roomId": "rvector_knock_0001",
+    "roomKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "epoch": 1,
+    "knockEpoch": 2,
+    "knockerPublicKey": "BNZmTJ5LxuL0MLX3s6Ge52ncB9aCMPnWX9OxUrlMQLENe3qw9szxzhpyQsZ-qYr6j0HzIAV-5jF_9eB4vP2YLXg",
+    "knockerPrivateJwk": {
+      "key_ops": ["deriveBits"],
+      "ext": true,
+      "kty": "EC",
+      "x": "1mZMnkvG4vQwtfezoZ7nadwH1oIw-dZf07FSuUxAsQ0",
+      "y": "e3qw9szxzhpyQsZ-qYr6j0HzIAV-5jF_9eB4vP2YLXg",
+      "crv": "P-256",
+      "d": "LWMjrXzNUIRHOsPb_JkZLrDCJ-mdjUHy96Ak-I17Rek"
+    },
+    "hostPublicKey": "BIus5O5LUKTtzuEjdqbBLJxNgSvYtPpg4VX4cDA9cXPUIg_rq-jwLBuT5wIZM4daevcPD3uUF3dIPglnFoy3ok4",
+    "hostPrivateJwk": {
+      "key_ops": ["deriveBits"],
+      "ext": true,
+      "kty": "EC",
+      "x": "i6zk7ktQpO3O4SN2psEsnE2BK9i0-mDhVfhwMD1xc9Q",
+      "y": "Ig_rq-jwLBuT5wIZM4daevcPD3uUF3dIPglnFoy3ok4",
+      "crv": "P-256",
+      "d": "bRSTqbLoL20CO6Yd1_VOVm827--dPwuS7lHAd2heLkc"
+    },
+    "iv": "AAECAwQFBgcICQoL",
+    "ciphertext": {
+      "ephemeralKey": "BIus5O5LUKTtzuEjdqbBLJxNgSvYtPpg4VX4cDA9cXPUIg_rq-jwLBuT5wIZM4daevcPD3uUF3dIPglnFoy3ok4",
+      "iv": "AAECAwQFBgcICQoL",
+      "ct": "p6nV-pTSfrV999Z2h8ZBAujMi4mosyyLlWgqDEtCTWkF20Cyy-yMYWQnp9V5lefV1l7eA05St5H3y9OWszczrhiyISPILQP5ocJP3c8g4R6gWe3aupN_ZePzr48ep_kaN9M"
+    }
+  }
+}

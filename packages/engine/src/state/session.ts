@@ -58,6 +58,7 @@ export function createSession(options: {
     acting: null,
     roster: [],
     lobby: [],
+    knockEpoch: 0,
     stringIndex: null,
     current: null,
     reached: [],

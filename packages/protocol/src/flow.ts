@@ -14,7 +14,9 @@
 import { z } from 'zod';
 
 import { commandSchema } from './commands.js';
+import { EPHEMERAL_KEY_PATTERN } from './crypto.js';
 import { senderClockSchema, peerIdSchema } from './frames.js';
+import { BASE64URL_PATTERN, NONCE_LENGTH } from './sealed.js';
 /** A seat secret or its hash: 64 lowercase hex digits (see the engine's `seat.ts`). */
 const SEAT_VALUE = /^[0-9a-f]{64}$/;
 
@@ -123,8 +125,43 @@ export const flowKnockMessageSchema = z
     model: z.string().max(120).optional(),
     /** An assembly member's declared operator (ADR 0073 §4). */
     operator: z.string().max(120).optional(),
+    /**
+     * A knock-only link's ephemeral ECDH P-256 public key (ADR 0070), base64url raw point.
+     * Present only when the knock was sealed under the knock key; the welcome's key material is
+     * encrypted to it and bound to it.
+     */
+    ephemeralKey: z.string().regex(EPHEMERAL_KEY_PATTERN).optional(),
+    /**
+     * How a knock reached the host (ADR 0070.5 / ADR 0071): through the knock-only link, the
+     * room key, or a seat. The host's transport sets this for a knock-key frame; a room-key
+     * knock derives it from `seat`.
+     */
+    via: z.enum(['knock', 'key', 'seat']).optional(),
   })
   .meta({ id: 'FlowKnockBody' });
+
+/** The sealed inner welcome ciphertext (ADR 0070): readable only with the knocker's key. */
+export const welcomeCiphertextSchema = z
+  .object({
+    ephemeralKey: z.string().regex(EPHEMERAL_KEY_PATTERN),
+    iv: z.string().regex(BASE64URL_PATTERN).length(NONCE_LENGTH),
+    ct: z.string().regex(BASE64URL_PATTERN).max(1_000_000),
+  })
+  .meta({ id: 'WelcomeCiphertext' });
+
+/**
+ * State host → admitted knock-only knocker: the room key encrypted to the knocker's ephemeral
+ * key (ADR 0070 §2). The outer body is sealed under the knock key, so any knock-key holder
+ * sees that a welcome happened; only the ephemeral key holder reads its contents.
+ */
+export const flowWelcomeMessageSchema = z
+  .object({
+    type: z.literal('flow-welcome'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    welcome: welcomeCiphertextSchema,
+  })
+  .meta({ id: 'FlowWelcomeBody' });
 
 /** The state host tells a peer its command was refused, and why. */
 export const flowRefusalMessageSchema = z
@@ -157,6 +194,7 @@ export type FlowGuestBody = z.infer<typeof flowGuestMessageSchema>;
 export type FlowSnapshotRequestBody = z.infer<typeof flowSnapshotRequestMessageSchema>;
 export type FlowSnapshotBody = z.infer<typeof flowSnapshotMessageSchema>;
 export type FlowKnockBody = z.infer<typeof flowKnockMessageSchema>;
+export type FlowWelcomeBody = z.infer<typeof flowWelcomeMessageSchema>;
 export type FlowRefusalBody = z.infer<typeof flowRefusalMessageSchema>;
 export type SequencedEventWire = z.infer<typeof sequencedEventSchema>;
 
@@ -319,6 +357,7 @@ export const flowMessageSchemas = [
   flowSnapshotRequestMessageSchema,
   flowSnapshotMessageSchema,
   flowKnockMessageSchema,
+  flowWelcomeMessageSchema,
   flowRefusalMessageSchema,
   flowReplicateMessageSchema,
   flowReplicaAckMessageSchema,

@@ -61,6 +61,9 @@
           "$ref": "#/$defs/FlowKnockBody"
         },
         {
+          "$ref": "#/$defs/FlowWelcomeBody"
+        },
+        {
           "$ref": "#/$defs/FlowRefusalBody"
         },
         {
@@ -650,6 +653,18 @@
           "required": [
             "type",
             "peer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "rotateKnockLink"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -4570,6 +4585,18 @@
         "operator": {
           "type": "string",
           "maxLength": 120
+        },
+        "ephemeralKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{87}$"
+        },
+        "via": {
+          "type": "string",
+          "enum": [
+            "knock",
+            "key",
+            "seat"
+          ]
         }
       },
       "required": [
@@ -4581,6 +4608,57 @@
     "CapabilityName": {
       "type": "string",
       "pattern": "^(observe|contribute|organize|facilitate|design|relay|host:(admit|grant|kick|settings))$"
+    },
+    "FlowWelcomeBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-welcome"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "welcome": {
+          "$ref": "#/$defs/WelcomeCiphertext"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "welcome"
+      ]
+    },
+    "WelcomeCiphertext": {
+      "type": "object",
+      "properties": {
+        "ephemeralKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{87}$"
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_-]*$"
+        },
+        "ct": {
+          "type": "string",
+          "maxLength": 1000000,
+          "pattern": "^[A-Za-z0-9_-]*$"
+        }
+      },
+      "required": [
+        "ephemeralKey",
+        "iv",
+        "ct"
+      ]
     },
     "FlowRefusalBody": {
       "type": "object",

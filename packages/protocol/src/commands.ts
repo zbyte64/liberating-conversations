@@ -346,6 +346,8 @@ const admitCommandSchema = z.object({
 
 const denyCommandSchema = z.object({ type: z.literal('deny'), peer: f.peer });
 
+const rotateKnockLinkCommandSchema = z.object({ type: z.literal('rotateKnockLink') });
+
 const grantCommandSchema = z.object({
   type: z.literal('grant'),
   peer: f.peer,
@@ -835,6 +837,7 @@ export const commandSchema = z
     giveConsentCommandSchema,
     admitCommandSchema,
     denyCommandSchema,
+    rotateKnockLinkCommandSchema,
     grantCommandSchema,
     revokeCommandSchema,
     kickCommandSchema,

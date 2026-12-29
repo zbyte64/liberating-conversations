@@ -48,6 +48,7 @@ export {
 export { Hub, type HubEvents, type HubOptions, type Knock } from './hub.js';
 export { Participant, type ParticipantEvents, type ParticipantOptions } from './participant.js';
 export { RelayDoor, type DoorEvents, type DoorSend } from './door.js';
+export { MAX_PENDING_KNOCKS, knockOnlyEntry, lobbyFullRefusal, welcomeBody } from './knock.js';
 export { nodeSocketFactory, normaliseSocket } from './node-socket.js';
 export { LoopbackConnection, loopbackWebRtcHub } from './webrtc.js';
 export {

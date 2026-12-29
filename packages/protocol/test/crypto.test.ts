@@ -1,16 +1,58 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   deriveRoomKey,
+  generateEphemeralKeyPair,
   generateRoomKey,
+  importEphemeralPrivateKey,
+  knockKeyOf,
   open,
+  openWelcome,
   parseRoomKey,
   routingAad,
   seal,
+  sealWelcome,
+  sealWelcomeWithKey,
   b64urlDecode,
   b64urlEncode,
+  type JsonWebKeyLike,
   type RoutingMetadata,
+  type WelcomeCiphertext,
 } from '../src/index.js';
+
+interface KnockVectorFile {
+  readonly knock: readonly {
+    readonly roomKey: string;
+    readonly knockEpoch: number;
+    readonly knockKey: string;
+  }[];
+  readonly welcome: {
+    readonly roomId: string;
+    readonly roomKey: string;
+    readonly epoch: number;
+    readonly knockEpoch: number;
+    readonly knockerPublicKey: string;
+    readonly knockerPrivateJwk: JsonWebKeyLike;
+    readonly hostPublicKey: string;
+    readonly hostPrivateJwk: JsonWebKeyLike;
+    readonly iv: string;
+    readonly ciphertext: WelcomeCiphertext;
+  };
+}
+
+const vectors = JSON.parse(
+  readFileSync(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../spec/protocol/knock-vectors.json',
+    ),
+    'utf8',
+  ),
+) as KnockVectorFile;
 
 const meta: RoutingMetadata = {
   v: '0.1',
@@ -89,5 +131,81 @@ describe('HKDF + AES-GCM', () => {
     const first = await seal(aead, 'same', routingAad(meta));
     const second = await seal(aead, 'same', routingAad(meta));
     expect(first.iv).not.toBe(second.iv);
+  });
+});
+
+describe('knock-only key derivation (ADR 0070)', () => {
+  it('matches the published HKDF test vectors', async () => {
+    for (const vector of vectors.knock) {
+      expect(await knockKeyOf(vector.roomKey, vector.knockEpoch)).toBe(vector.knockKey);
+    }
+  });
+
+  it('changes with the epoch and reveals nothing that opens the room', async () => {
+    const roomKey = generateRoomKey();
+    const zero = await knockKeyOf(roomKey, 0);
+    const one = await knockKeyOf(roomKey, 1);
+    expect(zero).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(zero).not.toBe(one);
+    expect(() => parseRoomKey(zero)).not.toThrow();
+    // One-wayness in practice: a frame sealed under the knock key cannot be opened with the
+    // room key, and a room frame cannot be opened with the knock key.
+    const roomAead = await deriveRoomKey(roomKey, meta.roomId, 1);
+    const knockAead = await deriveRoomKey(zero, meta.roomId, 1);
+    const knockFrame = await seal(knockAead, 'knock', routingAad(meta));
+    await expect(open(roomAead, knockFrame, routingAad(meta))).rejects.toThrow();
+    const roomFrame = await seal(roomAead, 'secret', routingAad(meta));
+    await expect(open(knockAead, roomFrame, routingAad(meta))).rejects.toThrow();
+  });
+
+  it('refuses a negative or fractional epoch', async () => {
+    await expect(knockKeyOf(generateRoomKey(), -1)).rejects.toThrow(/non-negative/);
+    await expect(knockKeyOf(generateRoomKey(), 1.5)).rejects.toThrow(/non-negative/);
+  });
+});
+
+describe('welcome encryption to the knocker ephemeral key (ADR 0070)', () => {
+  it('matches the published welcome vector and decrypts only with the ephemeral key', async () => {
+    const vector = vectors.welcome;
+    const privateKey = await importEphemeralPrivateKey(vector.knockerPrivateJwk);
+    const sealed = await sealWelcomeWithKey({
+      roomKey: vector.roomKey,
+      epoch: vector.epoch,
+      knockEpoch: vector.knockEpoch,
+      roomId: vector.roomId,
+      knockerPublicKey: vector.knockerPublicKey,
+      hostPublicKey: vector.hostPublicKey,
+      hostPrivateKey: await importEphemeralPrivateKey(vector.hostPrivateJwk),
+      iv: b64urlDecode(vector.iv),
+    });
+    expect(sealed).toEqual(vector.ciphertext);
+    expect(
+      await openWelcome(vector.ciphertext, privateKey, vector.knockerPublicKey, vector.roomId),
+    ).toEqual({
+      roomKey: vector.roomKey,
+      epoch: vector.epoch,
+      knockEpoch: vector.knockEpoch,
+    });
+
+    // Another knock-key holder has the public welcome but not the ephemeral private key.
+    const other = await generateEphemeralKeyPair();
+    await expect(
+      openWelcome(vector.ciphertext, other.privateKey, vector.knockerPublicKey, vector.roomId),
+    ).rejects.toThrow();
+  });
+
+  it('round-trips a fresh welcome and rejects a wrong room binding', async () => {
+    const roomKey = generateRoomKey();
+    const knocker = await generateEphemeralKeyPair();
+    const welcome = await sealWelcome(roomKey, 1, 3, meta.roomId, knocker.publicKey);
+    expect(welcome.ephemeralKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect(await openWelcome(welcome, knocker.privateKey, knocker.publicKey, meta.roomId)).toEqual({
+      roomKey,
+      epoch: 1,
+      knockEpoch: 3,
+    });
+    await expect(
+      openWelcome(welcome, knocker.privateKey, knocker.publicKey, 'room_other'),
+    ).rejects.toThrow();
   });
 });
