@@ -72,6 +72,10 @@ and marking the old one superseded; decisions are not edited away.
 | 64  | A working group's charter, founding decisions by consent enforced by the room                             | [0071](0071-working-group-charter.md)                                                                                         |
 | 65  | A presence-bound public catalogue in memory that lists groups, never contents                             | [0072](0072-presence-bound-public-catalogue.md)                                                                               |
 | 66  | Agent assembly, a room kind fixed at creation where agents are the members who decide                     | [0073](0073-agent-assembly-room-kind.md)                                                                                      |
+| 68  | Proposed: linked groups, where a subgroup holds one seat in a parent group                                | [0075](0075-linked-groups-subgroup-seats.md)                                                                                  |
+| 69  | Proposed: self-selected breakouts over a structure                                                        | [0076](0076-self-selected-breakouts.md)                                                                                       |
+| 70  | Proposed: join policies, and free-forming overflow rooms behind a public door                             | [0077](0077-join-policies-and-free-forming-overflow.md)                                                                       |
+| 71  | Proposed: personal block lists, kept on the person's own device                                           | [0078](0078-personal-block-lists.md)                                                                                          |
 
 ## Format
 

@@ -122,6 +122,8 @@ working group that **deliberates at 5–15** (the Stanford deliberation rooms us
 double link and XR's circles. That needs a delegate role and cross-room consent, which this
 record doesn't decide. Invite trees, where an inviter vouches for each invitee, are left for
 those groups of groups. At 40 people, a person admitting each knock is still enough.
+(Proposed: ADR 0075 decides linked groups, and ADR 0077 adds join policies, the interface
+that invite trees would plug into.)
 
 ## Consequences
 

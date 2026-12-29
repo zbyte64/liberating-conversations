@@ -1,7 +1,8 @@
 # 2. Group size (v1): up to 40 peers
 
 Amended 2026-12-28: the cap went from 30 to 40 (see "Amendment" below). Proposed in ADR 0071:
-a working group chooses its own size by consent, within this cap.
+a working group chooses its own size by consent, within this cap. Proposed in ADR 0077: past
+the cap a group becomes more rooms, so relay trees and sub-hosts are no longer planned.
 
 ## Context
 
