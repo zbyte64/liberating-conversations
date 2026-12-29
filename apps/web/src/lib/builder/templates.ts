@@ -3,7 +3,7 @@
  * rather than dropping a file on the planner, while keeping a title or invitation the planner
  * already typed.
  */
-import { TEMPLATES, buildTemplate } from '@libcon/structures';
+import { TEMPLATES, buildTemplate, templateLanguages } from '@libcon/structures';
 
 import { draftOf } from './import.js';
 import { DEFAULT_INVITATION, DEFAULT_TITLE, newBuilder, type BuilderDraft } from './model.js';
@@ -13,18 +13,34 @@ import { DEFAULT_INVITATION, DEFAULT_TITLE, newBuilder, type BuilderDraft } from
  * dropping a file on the planner. The templates are built from the shipped definitions
  * (`buildTemplate`), so a picker entry always matches what the library can run.
  */
+/** The browser's preferred languages, as BCP 47 tags for a charter default (ADR 0071 §3). */
+export function browserLanguages(): readonly string[] {
+  if (typeof navigator === 'undefined') return ['en'];
+  const raw =
+    Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages
+      : navigator.language !== undefined && navigator.language !== ''
+        ? [navigator.language]
+        : [];
+  return templateLanguages(raw);
+}
+
 export function templateDrafts(): readonly {
   readonly id: string;
   readonly title: string;
   /** The one-line situation the recipe is for. */
   readonly summary: string;
+  /** A short help line the picker shows, when the template has one. */
+  readonly help?: string;
   readonly draft: BuilderDraft;
 }[] {
+  const languages = browserLanguages();
   return TEMPLATES.map((template) => ({
     id: template.id,
     title: template.title,
     summary: template.summary,
-    draft: draftOf(buildTemplate(template)),
+    ...(template.help !== undefined ? { help: template.help } : {}),
+    draft: draftOf(buildTemplate(template, { languages })),
   }));
 }
 

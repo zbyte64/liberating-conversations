@@ -22,7 +22,7 @@
  */
 import { isAssemblyMember } from './assembly.js';
 import { holds } from './capabilities.js';
-import type { RoomRule } from '@libcon/protocol';
+import type { Charter, RoomRule } from '@libcon/protocol';
 import type {
   Artifact,
   ArtifactPlan,
@@ -366,6 +366,8 @@ export interface ConsentCardState {
   readonly rule?: 'lazy-consent';
   /** The room rule this proposal card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** The charter field this proposal card carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   readonly version: number;
   readonly status: ProposalConsentStatus;
   readonly agree: readonly string[];
@@ -690,6 +692,7 @@ export function consentStateOf(
       ...(card.review !== undefined ? { review: card.review } : {}),
       ...(card.rule !== undefined ? { rule: card.rule } : {}),
       ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+      ...(card.charter !== undefined ? { charter: card.charter } : {}),
       version,
       status,
       agree: tally.agree,

@@ -320,6 +320,11 @@ export const artifactKindSchema = z
          */
         roomRules: z.literal(true).optional(),
         /**
+         * Proposal cards of this artifact may carry a consented charter field
+         * (`Artifact.charter`, ADR 0071 §1). The Consent Round's proposals declare it.
+         */
+        charter: z.literal(true).optional(),
+        /**
          * Proposal cards of this artifact may declare earlier board entries their decision
          * retires (`Artifact.retires`, ADR 0049, ADR 0051); versioned with the card.
          */

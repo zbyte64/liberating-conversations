@@ -30,6 +30,7 @@ import {
   votesOf,
   type Artifact,
   type ArtifactPlan,
+  type Charter,
   type FlagNeed,
   type GridCellValue,
   type RoomRule,
@@ -195,6 +196,8 @@ export interface ChoiceCardView {
   readonly rule?: 'lazy-consent';
   /** A consented room rule this card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field this card carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   /** Set while the card is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
   /** A proposal card's version (1 when absent; ADR 0049). */
@@ -276,6 +279,8 @@ export interface BoardNoteView {
   readonly rule?: 'lazy-consent';
   /** A consented room rule this note carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field this note carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   /** Set while the note is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
   /** True once its author marked it Keep for the ledger (ADR 0046). */
@@ -656,6 +661,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
           ...(!placeholder && card.ink !== undefined ? { ink: card.ink } : {}),
           ...(card.rule !== undefined && !placeholder ? { rule: card.rule } : {}),
           ...(card.roomRule !== undefined && !placeholder ? { roomRule: card.roomRule } : {}),
+          ...(card.charter !== undefined && !placeholder ? { charter: card.charter } : {}),
           ...(withheld !== undefined ? { withheld } : {}),
           tallies,
           mine,
@@ -1301,6 +1307,7 @@ export function boardViews(
           ...(card.zone !== undefined ? { zone: card.zone } : {}),
           ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
           ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+          ...(!placeholder && card.charter !== undefined ? { charter: card.charter } : {}),
           ...(withheld !== undefined ? { withheld } : {}),
           ...(!placeholder && options.ownPeerId !== undefined
             ? (() => {

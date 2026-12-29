@@ -57,6 +57,9 @@ export function toStringInput(draft: BuilderDraft): unknown {
         : {}),
       run: 'full' as const,
       carryOver: entry.carryOver.map((carry) => ({ ...carry })),
+      ...(entry.starterCards !== undefined && entry.starterCards.length > 0
+        ? { starterCards: entry.starterCards.map((card) => ({ ...card })) }
+        : {}),
     })),
   };
 }

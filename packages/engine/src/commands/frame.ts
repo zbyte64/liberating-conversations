@@ -6,6 +6,7 @@ import { applyEvents } from './gates.js';
 import { type CommandContext, reject } from './shared.js';
 import { firstEntryEvents } from './string-flow.js';
 import { isAssemblyMember } from '../assembly.js';
+import { activeCharterFieldsOf } from '../charter.js';
 import { consentEligiblePeers } from '../consent.js';
 import { FRAME_STEP_ID } from '../model.js';
 import type {
@@ -132,11 +133,13 @@ export function frameAgreedEvents(state: SessionState, context: CommandContext):
   if (frame === null || frame === undefined || frame.status !== 'open') return [];
   const tally = frameTallyOf(state);
   if (tally.status !== 'agreed') return [];
+  const adoptedCharter = activeCharterFieldsOf(state);
   const events: Event[] = [
     {
       type: 'frameAgreed',
       at: context.now,
       agreedBy: [...tally.agree],
+      ...(adoptedCharter.length > 0 ? { charter: [...adoptedCharter] } : {}),
     },
   ];
   let next = applyEvents(state, events, context.now);

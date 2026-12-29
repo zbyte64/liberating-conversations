@@ -9,7 +9,9 @@ import {
   traceTail,
 } from '@libcon/agent-peer';
 import {
+  activeCharterFieldsOf,
   cadenceStatusOf,
+  charterOf,
   ledgerOf,
   processChangeCost,
   processChangeLabel,
@@ -150,6 +152,24 @@ export function registerResources(ctx: McpContext): void {
       mimeType: 'application/json',
     },
     async (uri) => json(uri.href, { rules: roomRulesOf(servedState()) }),
+  );
+
+  server.registerResource(
+    'charter',
+    'libcon://charter',
+    {
+      title: 'Working group charter',
+      description:
+        'The working group’s charter in force (ADR 0071): the active value of each field (aim, visibility, joinRule, size, identity, agents, languages, nudges, oneSeatPerModel), who agreed each and its review date. Read-only; fields change only by consent.',
+      mimeType: 'application/json',
+    },
+    async (uri) => {
+      const state = servedState();
+      return json(uri.href, {
+        charter: charterOf(state),
+        fields: activeCharterFieldsOf(state),
+      });
+    },
   );
 
   server.registerResource(

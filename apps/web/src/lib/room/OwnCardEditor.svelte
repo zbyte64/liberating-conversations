@@ -13,6 +13,7 @@
     type ProposalExtras,
   } from '#lib/room/composer';
   import { proposalMetadataChanged } from '#lib/room/step-composer-model.js';
+  import CharterEditor from '#lib/room/CharterEditor.svelte';
   import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
@@ -198,6 +199,15 @@
                 value={extra.roomRule}
                 onChange={(roomRule) => (extra = { ...extra, roomRule })}
                 testIdPrefix="proposal-edit-room-rule"
+              />
+            </div>
+          {/if}
+          {#if artifact.charterProposals === true}
+            <div class="col-span-full">
+              <CharterEditor
+                value={extra.charter ?? null}
+                onChange={(charter) => (extra = { ...extra, charter })}
+                testIdPrefix="proposal-edit-charter"
               />
             </div>
           {/if}

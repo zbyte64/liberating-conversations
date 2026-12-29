@@ -36,8 +36,9 @@ describe('generated structure and string JSON Schemas', () => {
     }
   });
 
-  it('declare the six schemas the spec README promises', () => {
+  it('declare the seven schemas the spec README promises', () => {
     expect(Object.keys(generated).sort()).toEqual([
+      'charter.schema.json',
       'expanded-string.schema.json',
       'ledger.schema.json',
       'room-rule.schema.json',
@@ -45,7 +46,7 @@ describe('generated structure and string JSON Schemas', () => {
       'structure-plan.schema.json',
       'structure.schema.json',
     ]);
-    expect(schemaEntries).toHaveLength(6);
+    expect(schemaEntries).toHaveLength(7);
   });
 
   it('describe the grouping rules agents can read', () => {

@@ -34,6 +34,9 @@
         <span class="line-clamp-4 text-sm leading-snug opacity-75 md:line-clamp-none">
           {template.summary}
         </span>
+        {#if template.help}
+          <span class="text-xs leading-snug opacity-65">{template.help}</span>
+        {/if}
       </button>
     {/each}
   </div>

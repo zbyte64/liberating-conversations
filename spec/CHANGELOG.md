@@ -3,6 +3,28 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 2026-12-29 — a working group's charter
+
+Additive for conforming peers, no version bump (ADR 0071). Structure schema gains `charter` on
+notes artifacts; string entries gain optional `starterCards`; new `charter.schema.json`; ledger
+schema gains `charter`.
+
+- **Charter fields.** `Charter` is a closed union on `field`: `aim` (1–280 characters),
+  `visibility` (`hidden | listed`), `joinRule` (`invite | knock`), `size` (2–40 human members),
+  `identity` (`names | keys`), `agents` (`none | observe | steward | facilitator`), `languages`
+  (1–3 BCP 47 tags), `nudges` (`offer | off | person`) and `oneSeatPerModel: true` (valid only
+  in an agent assembly). `postNote`/`editNote` accept `charter` only on a versioned notes
+  artifact declaring `charter: true`; `postBoardNote` refuses it; `markBoardNote` cannot retire
+  a charter card. `LedgerEntry` gains optional `charter`. Refusals gain `invite-only`,
+  `group-full`, `agents-not-allowed` and `over-charter`. `SessionState.assemblyOptions` is
+  removed: `oneSeatPerModel` and the `agents` ceiling are charter fields.
+- **Frame and exports.** The frame carries `charter` (fields in force with review dates) and
+  `adoptedCharter`; the flow view carries `charter` values and `charterFields`; the Markdown
+  export lists the charter; MCP gains read-only `libcon://charter`.
+- **Starter cards.** A string entry may carry `starterCards` (notes cards the state host posts
+  when the entry opens), and the `found-a-working-group` starter string prefills its membership
+  charter and starter-rule proposals. The frame and the room rules display them as described in
+  ADR 0063/0071; charter fields stay in force before the frame is agreed and are adopted by it.
 
 ## 2026-12-29 — need flags, returns and heat counts
 

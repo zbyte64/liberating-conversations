@@ -7,6 +7,7 @@
  * election, guests, `agents-excluded`, relay) stay keyed on the agent flag (see the audit
  * comments at each site).
  */
+import { charterOf } from './charter.js';
 import type {
   ArtifactPlan,
   LsStringPlan,
@@ -83,11 +84,12 @@ export const ASSEMBLY_MODEL_MAX = 120;
 
 /**
  * Why a knock cannot be admitted to this room (ADR 0073 §4): in an assembly an agent member
- * must declare a model (1–120 characters), and with `oneSeatPerModel` a second member with
- * the same declared model is refused `seat-taken`. Undefined when admission may proceed.
+ * must declare a model (1–120 characters), and with the charter's `oneSeatPerModel` a second
+ * member with the same declared model is refused `seat-taken`. Undefined when admission may
+ * proceed.
  */
 export function assemblyAdmissionIssue(
-  state: Pick<SessionState, 'assembly' | 'assemblyOptions' | 'roster'>,
+  state: Pick<SessionState, 'assembly' | 'roster' | 'outputs' | 'artifacts'>,
   knock: Pick<PendingKnock, 'peer' | 'agent' | 'model'>,
 ): { readonly reason: 'invalid' | 'seat-taken'; readonly detail: string } | undefined {
   if (!isAgentAssembly(state) || knock.agent !== true) return undefined;
@@ -99,7 +101,7 @@ export function assemblyAdmissionIssue(
     };
   }
   if (
-    state.assemblyOptions?.oneSeatPerModel === true &&
+    charterOf(state)?.oneSeatPerModel === true &&
     state.roster.some(
       (member) =>
         member.peer !== knock.peer && member.agent === true && member.model?.trim() === model,

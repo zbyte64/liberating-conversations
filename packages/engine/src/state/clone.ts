@@ -1,6 +1,7 @@
 /**
  * Deep copies of session state, so no caller or snapshot ever shares mutable lists with another.
  */
+import type { ActiveCharterField } from '../charter.js';
 import type {
   CohortNode,
   CohortSpan,
@@ -83,9 +84,6 @@ export function cloneState(state: SessionState): SessionState {
     settings: {
       ...state.settings,
     },
-    ...(state.assemblyOptions !== undefined
-      ? { assemblyOptions: { ...state.assemblyOptions } }
-      : {}),
     clusters: state.clusters.map((entry) => ({
       stepId: entry.stepId,
       artifactId: entry.artifactId,
@@ -181,7 +179,22 @@ function cloneFrame(frame: SessionState['frame']): SessionState['frame'] {
         }
       : {}),
     ...(frame.agreedBy !== undefined ? { agreedBy: [...frame.agreedBy] } : {}),
+    ...(frame.adoptedCharter !== undefined
+      ? { adoptedCharter: cloneCharterFields(frame.adoptedCharter) }
+      : {}),
   };
+}
+
+/** Copy charter field rows so snapshots share no mutable list. */
+function cloneCharterFields(fields: readonly ActiveCharterField[]): ActiveCharterField[] {
+  return fields.map(
+    (field) =>
+      ({
+        ...field,
+        ...(field.agreedBy !== undefined ? { agreedBy: [...field.agreedBy] } : {}),
+        ...(field.field === 'languages' ? { value: [...field.value] } : {}),
+      }) as ActiveCharterField,
+  );
 }
 
 export function cloneGroups(groups: readonly Group[]): Group[] {

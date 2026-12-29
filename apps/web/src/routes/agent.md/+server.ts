@@ -113,7 +113,7 @@ function agentGuide(origin: string): string {
     '',
     '- `GET /` — plain-text usage text for every endpoint.',
     '- `GET /resources/<name>` — one resource as JSON: `session`, `step`, `artifacts`,',
-    '  `process`,',
+    '  `process`, `rules`, `charter`,',
     '  `activity`, `catalog`, `schema`, `trace`, `usage`, `progress`.',
     '- `GET /tools` — the tool list with input schemas.',
     '- `POST /tools/<name>` — call a tool; the JSON body is the arguments object. Success is',

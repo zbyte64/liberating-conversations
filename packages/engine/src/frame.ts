@@ -5,6 +5,7 @@
  * The helpers here are shared by the command path, the view, the exports and the MCP bridge.
  */
 import { agreementPhrase, isAgentAssembly } from './assembly.js';
+import { charterLines } from './charter.js';
 import { processChangeNameOf, tallyAnswers, type ProcessChangeTally } from './process.js';
 import type { FrameOption, SessionState } from './model.js';
 
@@ -55,6 +56,12 @@ export function frameLines(state: SessionState): string[] {
       ? '- Decision rule: every consent step needs each eligible agent’s answer; silence never agrees.'
       : '- Decision rule: every consent step needs each eligible human’s answer; silence never agrees.',
   );
+  const charter = charterLines(state);
+  if (charter.length > 0) {
+    lines.push(
+      `- Charter: ${charter.length} ${charter.length === 1 ? 'field' : 'fields'} adopted.`,
+    );
+  }
   if (frame.lazyConsent !== undefined) {
     const scope =
       frame.lazyConsent.scope === undefined || frame.lazyConsent.scope.trim() === ''

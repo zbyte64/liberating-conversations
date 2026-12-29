@@ -14,7 +14,9 @@
 import { z } from 'zod';
 
 import { structurePlanSchema } from './plan.js';
+import { charterSchema } from './charter.js';
 import { roomRuleSchema } from './room-rules.js';
+import { starterCardSchema } from './starter-cards.js';
 import { tempoSchema, topicOutcomeSchema, zoneSchema } from './structure-schema.js';
 
 /** Why a need flag is raised (ADR 0064 §2): what the flagger needs, not what the author is. */
@@ -106,6 +108,8 @@ const stringEntrySchema = z
     tempo: z.record(z.string(), tempoSchema).optional(),
     run: z.enum(['full', 'next-step']),
     carryOver: z.array(carryOverSchema).readonly(),
+    /** Note cards the entry opens with (ADR 0071 §3), posted by the state host. */
+    starterCards: z.array(starterCardSchema).max(30).readonly().optional(),
   })
   .meta({ id: 'StringEntry' });
 
@@ -139,6 +143,8 @@ const ledgerEntrySchema = z
     rule: z.literal('lazy-consent').optional(),
     /** A consented room rule carried as an entry (ADR 0063). */
     roomRule: roomRuleSchema.optional(),
+    /** A consented charter field carried as an entry (ADR 0071). */
+    charter: charterSchema.optional(),
     provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })
   .meta({ id: 'LedgerEntry' });
@@ -202,8 +208,6 @@ const sessionSettingsSchema = z
     disableLocalSaving: z.boolean().optional(),
     /** Present only to be refused (ADR 0073 §1): the room kind is fixed at creation. */
     assembly: z.literal('agents').optional(),
-    /** Present only to be refused (ADR 0073 §1, §4): creation-time options are fixed too. */
-    assemblyOptions: z.object({ oneSeatPerModel: z.boolean().optional() }).optional(),
   })
   .meta({ id: 'SessionSettings' });
 
@@ -272,6 +276,7 @@ export const commandFields = {
   driver: z.string(),
   rule: z.enum(['lazy-consent']),
   roomRule: roomRuleSchema,
+  charter: charterSchema,
   option: z.string(),
   structureId: z.string(),
   relayFor: z.string(),
@@ -527,6 +532,7 @@ const postNoteCommandSchema = z.object({
   driver: f.driver.optional(),
   rule: f.rule.optional(),
   roomRule: f.roomRule.optional(),
+  charter: f.charter.optional(),
   retires: f.retires.optional(),
   slot: f.slot.optional(),
   zone: f.zone.optional(),
@@ -548,6 +554,7 @@ const editNoteCommandSchema = z.object({
   driver: f.driver.nullable().optional(),
   rule: f.rule.nullable().optional(),
   roomRule: f.roomRule.nullable().optional(),
+  charter: f.charter.nullable().optional(),
   retires: f.retires.optional(),
   relayFor: f.relayFor.optional(),
 });
@@ -670,6 +677,8 @@ const postBoardNoteCommandSchema = z.object({
   rule: f.rule.optional(),
   /** Accepted at the wire boundary only to be refused by the engine (ADR 0063 §2). */
   roomRule: f.roomRule.optional(),
+  /** Accepted at the wire boundary only to be refused by the engine (ADR 0071 §1). */
+  charter: f.charter.optional(),
 });
 
 const editBoardNoteCommandSchema = z.object({

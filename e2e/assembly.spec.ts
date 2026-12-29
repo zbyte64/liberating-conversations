@@ -104,7 +104,6 @@ test('an agent assembly runs Proposal Forming into Consent Round over HTTP only'
     name: 'Host Agent',
     model: 'host-model',
     operator: 'AI Digest',
-    oneSeatPerModel: true,
   });
   const a1 = await joinAssemblyAgent(host.invite, { name: 'Agent One', model: 'opus' });
   const a2 = await joinAssemblyAgent(host.invite, { name: 'Agent Two', model: 'sonnet' });

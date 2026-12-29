@@ -176,6 +176,9 @@
         "roomRule": {
           "$ref": "#/$defs/RoomRule"
         },
+        "charter": {
+          "$ref": "#/$defs/Charter"
+        },
         "provenance": {
           "type": "string",
           "enum": [
@@ -557,6 +560,208 @@
         }
       ],
       "description": "One consented room rule (ADR 0063): the group’s text and its deterministic check."
+    },
+    "Charter": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "aim"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "AimField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "visibility"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "hidden",
+                "listed"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "VisibilityField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "joinRule"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "invite",
+                "knock"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "JoinRuleField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "size"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "SizeField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "identity"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "names",
+                "keys"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "IdentityField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "agents"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "none",
+                "observe",
+                "steward",
+                "facilitator"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "AgentsField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "languages"
+            },
+            "value": {
+              "minItems": 1,
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 35
+              }
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "LanguagesField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "nudges"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "offer",
+                "off",
+                "person"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "NudgesField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "oneSeatPerModel"
+            },
+            "value": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "OneSeatPerModelField"
+        }
+      ],
+      "description": "One consent decision about the working group itself (ADR 0071): a closed field and its value."
     },
     "LedgerCommitment": {
       "type": "object",

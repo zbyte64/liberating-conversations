@@ -1,9 +1,28 @@
 # 71. A working group's charter: founding decisions by consent, enforced by the room
 
-Status: proposed (not implemented). From `research/HORIZON.md` §3. Builds on ADR 0002 (the
+Status: accepted (implemented 2026-12-29). From `research/HORIZON.md` §3. Builds on ADR 0002 (the
 room cap, 40 peers), ADR 0049–0051 (consent, roles and decision cards), ADR 0058 (frame step), ADR
 0063 (room rules) and ADR 0066/0069/0070 (nudges, keys and knock-only links). ADR 0072 depends
 on it.
+
+**Implementation note (2026-12-29).** Implemented end to end: the closed `Charter` schema
+(canonical in `@libcon/protocol`, re-exported from `@libcon/structures` and generated as
+`spec/schemas/charter.schema.json`), `charter: true` on the Consent Round proposals, charter
+proposal cards with change-versioning and automatic same-field retirement, `charterOf` /
+`activeCharterFieldsOf`, ledger and cadence carry with cross-kind provenance never activating,
+the frame's "Who we are" section and adopted-charter snapshot, and the `found-a-working-group`
+starter string (`starterCards` seed the seven membership defaults and the starter room rules
+when the entry opens). Enforcement on the state host covers `joinRule: 'invite'` (`invite-only`),
+`size` (`group-full` on human admission and invites), the `agents` ceiling (including no
+`host:*` for an agent in any chartered room, overriding host delegation), `oneSeatPerModel`
+(`seat-taken`; refused `invalid` outside an agent assembly), and the frame's charter display;
+lowering a field removes nobody, and the console reports how many members are over the agreed
+size. Three fields are recorded and exposed now, with their enforcement owned by later records:
+`identity: 'keys'` by ADR 0069 (`key-required`), `nudges` by ADR 0066 (there is no
+`settings.nudges` yet; ADR 0066 reads the charter field and locks the host setting while it
+decides it), and `visibility: 'listed'` catalogue publishing by ADR 0072's client half. As with
+room rules (ADR 0063), a frame amendment does not edit charter fields directly: they change
+only by a Consent Round decision, and agreeing the amended frame re-adopts the fields in force.
 
 ## Context
 

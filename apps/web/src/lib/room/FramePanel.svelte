@@ -8,6 +8,7 @@
   import { build } from '@libcon/engine';
   import { diffStrings } from '#lib/proposal-diff';
   import Proposals from '#lib/room/Proposals.svelte';
+  import { frameCharterRows } from '#lib/room/charter';
   import { frameRuleRows } from '#lib/room/room-rules';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -37,6 +38,7 @@
   let editing = $state(false);
 
   const ruleRows = $derived(frameRuleRows(view.roomRules));
+  const charterRows = $derived(frameCharterRows(frame?.charter ?? []));
   const offered = $derived(
     frame?.offer !== null &&
       frame?.offer !== undefined &&
@@ -102,6 +104,27 @@
         </ul>
       {/if}
     </section>
+
+    {#if charterRows.length > 0}
+      <section class="flex flex-col gap-1" aria-labelledby="frame-charter-heading">
+        <h2 id="frame-charter-heading" class="label-caps opacity-80">Who we are</h2>
+        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-charter">
+          {#each charterRows as row (row.field)}
+            <li data-testid="frame-charter-field" data-charter-field={row.field}>
+              <span class="font-semibold">{row.label}:</span>
+              <span>{row.value}</span>
+              {#if row.meta !== ''}
+                <span class="opacity-75">({row.meta})</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <p class="text-xs opacity-75" data-testid="frame-charter-note">
+          Charter fields are in force from the start of this session and change only by consent;
+          agreeing the frame adopts them.
+        </p>
+      </section>
+    {/if}
 
     {#if view.roomRules.length > 0}
       <section class="flex flex-col gap-1" aria-labelledby="frame-rules-heading">

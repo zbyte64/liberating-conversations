@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-import { roomRuleSchema, zoneSchema } from '@libcon/protocol';
+import { charterSchema, roomRuleSchema, zoneSchema } from '@libcon/protocol';
 
 /** True for a real calendar date written `YYYY-MM-DD`. */
 function isCalendarDate(value: string): boolean {
@@ -70,6 +70,8 @@ export const ledgerEntrySchema = z
     rule: z.literal('lazy-consent').optional(),
     /** A consented room rule carried as an entry (ADR 0063 §2). */
     roomRule: roomRuleSchema.optional(),
+    /** A consented charter field carried as an entry (ADR 0071). */
+    charter: charterSchema.optional(),
     /** Cross-kind provenance (ADR 0073 §6): "agreed by an agent assembly" or "agreed by people". */
     provenance: z.enum(['agreed by an agent assembly', 'agreed by people']).optional(),
   })

@@ -145,6 +145,7 @@ describe('composer card rules', () => {
       review: '2027-01-15',
       rule: true,
       roomRule: null,
+      charter: null,
     });
 
     const extras = {
@@ -152,6 +153,7 @@ describe('composer card rules', () => {
       review: '2027-01-15',
       rule: true,
       roomRule: null,
+      charter: null,
     };
     expect(proposalAddOptions(proposal, extras)).toEqual({
       driver: 'Keep meetings short',

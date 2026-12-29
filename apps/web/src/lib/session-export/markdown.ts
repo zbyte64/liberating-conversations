@@ -4,6 +4,7 @@
 import {
   BOARD_STEP_ID,
   boardNoteLine,
+  charterLines,
   commitmentLine,
   frameLines,
   isVisibleTo,
@@ -66,6 +67,11 @@ export function exportSessionMarkdown(options: {
   if (frame.length > 0) {
     blocks.push('## Frame');
     blocks.push(frame.join('\n'));
+  }
+  const charter = charterLines(state);
+  if (charter.length > 0) {
+    blocks.push('## Charter');
+    blocks.push(charter.join('\n'));
   }
   const rules = roomRuleLines(state);
   if (rules.length > 0) {

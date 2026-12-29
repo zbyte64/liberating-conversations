@@ -3,8 +3,10 @@
  * event log become the `FlowView` the room page renders. No session object, no mutation.
  */
 import {
+  activeCharterFieldsOf,
   activeRepliesMode,
   advanceHold,
+  charterOf,
   advanceWarning,
   activeProcessChangesOf,
   heatOf,
@@ -111,6 +113,7 @@ function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
     driver: _driver,
     rule: _rule,
     roomRule: _roomRule,
+    charter: _charter,
     relayedBy: _relayedBy,
     attachedTo: _attachedTo,
     replyTo: _replyTo,
@@ -157,6 +160,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const agentBounded = !isAssembly && meAgent;
   const state = stateForViewer(sourceState, ownPeer);
   const roomRules = roomRulesOf(sourceState);
+  const charter = charterOf(sourceState);
+  const charterFields = activeCharterFieldsOf(sourceState);
   const iAmDeciding = me !== undefined && isAssemblyMember(state, me);
   /** Each member's last command time (never content), for an assembly's frame (ADR 0073 §5). */
   const lastActiveAt = new Map<string, number>();
@@ -483,6 +488,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.driver !== undefined ? { driver: value.driver } : {}),
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
       ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
+      ...(value.charter !== undefined ? { charter: value.charter } : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
       ...ownFlag,
       ...(value.reflection === true ? { reflection: true as const } : {}),
@@ -709,6 +715,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.driver !== undefined ? { driver: value.driver } : {}),
         ...(value?.rule !== undefined ? { rule: value.rule } : {}),
         ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),
+        ...(value?.charter !== undefined && !placeholder ? { charter: value.charter } : {}),
         ...(withheld !== undefined ? { withheld } : {}),
         ...(placeholder ? {} : ownFlagOf(value)),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
@@ -724,6 +731,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(artifact.driver === true ? { driverLine: true } : {}),
         ...(artifact.rules !== undefined ? { rules: [...artifact.rules] } : {}),
         ...(artifact.roomRules === true ? { roomRules: true as const } : {}),
+        ...(artifact.charter === true ? { charterProposals: true as const } : {}),
         ...(!placeholder && value?.relayedBy !== undefined
           ? { relayedBy: nameOfOwner(value.relayedBy) }
           : {}),
@@ -1142,6 +1150,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       previous,
       sameAsLastTime,
       agreedBy: frameState.agreedBy ?? [],
+      charter: charterFields,
+      adoptedCharter: frameState.adoptedCharter ?? [],
       members: state.roster.map((member) => ({
         peer: member.peer,
         name: member.name,
@@ -1252,6 +1262,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     myNotes: overview ? '' : ownNotes.join('\n\n'),
     myNotesBoard: overview ? [] : myNotesBoard,
     roomRules,
+    charter,
+    charterFields,
     ...(activeRepliesMode(state) !== undefined ? { replyMode: activeRepliesMode(state) } : {}),
     myCard: overview ? null : myCard,
     myScore: overview ? null : myScore,

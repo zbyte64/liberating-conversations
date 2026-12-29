@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 
-import { consentTempoIssue, tempoSchema, zoneSchema } from '@libcon/protocol';
+import { consentTempoIssue, starterCardSchema, tempoSchema, zoneSchema } from '@libcon/protocol';
 
 import {
   MAX_STRING_BOARD_BYTES,
@@ -172,6 +172,8 @@ export const stringStepSchema = z
     run: z.enum(['full', 'next-step']).default('full'),
     /** Carries from the previous entry. Empty for the first. */
     carryOver: z.array(carryOverSchema).max(8).default([]),
+    /** Note cards the entry opens with (ADR 0071 §3), posted by the state host. */
+    starterCards: z.array(starterCardSchema).max(30).optional(),
   })
   .meta({ id: 'StringStep' });
 

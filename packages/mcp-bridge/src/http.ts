@@ -26,6 +26,8 @@ const RESOURCE_NAMES = [
   'progress',
   'artifacts',
   'board',
+  'rules',
+  'charter',
   'ledger',
   'activity',
   'catalog',

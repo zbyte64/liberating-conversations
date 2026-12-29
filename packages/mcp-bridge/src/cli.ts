@@ -69,8 +69,6 @@ interface CliOptions {
   readonly ledger?: string;
   /** Create an agent assembly (ADR 0073 §1): `--assembly agents`. */
   readonly assembly?: 'agents';
-  /** Aggregate `model` uniqueness at creation: `--one-seat-per-model` (ADR 0073 §4). */
-  readonly oneSeatPerModel: boolean;
   /** Join an existing assembly as an agent member (ADR 0073 §7). */
   readonly assemblyMember: boolean;
   /** The declared model id for an assembly member (ADR 0073 §4). */
@@ -102,7 +100,6 @@ function usage(): string {
     '  --key-file <path>    room key file for --state (default: <state>.key, mode 0600)',
     '  --ledger <path>      plain JSON room ledger: seeds a new session, rewritten as it changes',
     '  --assembly <kind>    create an agent assembly (only `agents`) with --host/--headless',
-    '  --one-seat-per-model refuse a second assembly member declaring the same model',
     '  --assembly-member    join an agent assembly as an agent member (needs --model)',
     '  --model <id>         the declared model id of this agent (assembly member, max 120)',
     '  --operator <name>    the declared operator of this agent (optional)',
@@ -126,7 +123,6 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let keyFile: string | undefined;
   let ledger: string | undefined;
   let assembly: 'agents' | undefined;
-  let oneSeatPerModel = false;
   let assemblyMember = false;
   let model: string | undefined;
   let operator: string | undefined;
@@ -188,9 +184,6 @@ function parseArgs(argv: readonly string[]): CliOptions {
         assembly = 'agents';
         break;
       }
-      case '--one-seat-per-model':
-        oneSeatPerModel = true;
-        break;
       case '--assembly-member':
         assemblyMember = true;
         break;
@@ -266,10 +259,6 @@ function parseArgs(argv: readonly string[]): CliOptions {
     process.stderr.write('bridge: --assembly-member needs --model <id>\n');
     process.exit(2);
   }
-  if (oneSeatPerModel && assembly !== 'agents') {
-    process.stderr.write('bridge: --one-seat-per-model needs --assembly agents\n');
-    process.exit(2);
-  }
   if (state !== undefined && (!host || invite !== undefined)) {
     process.stderr.write('bridge: --state works only with --host or --headless, not an invite\n');
     process.exit(2);
@@ -293,7 +282,6 @@ function parseArgs(argv: readonly string[]): CliOptions {
     ...(keyFile !== undefined ? { keyFile } : {}),
     ...(ledger !== undefined ? { ledger } : {}),
     ...(assembly !== undefined ? { assembly } : {}),
-    oneSeatPerModel,
     assemblyMember,
     ...(model !== undefined ? { model } : {}),
     ...(operator !== undefined ? { operator } : {}),
@@ -425,13 +413,6 @@ async function run(): Promise<void> {
     ...(durable !== undefined ? { persistence: durable.persistence } : {}),
     ...(ledger !== undefined ? { ledger } : {}),
     ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
-    ...(options.assembly !== undefined || options.oneSeatPerModel
-      ? {
-          assemblyOptions: {
-            ...(options.oneSeatPerModel ? { oneSeatPerModel: true } : {}),
-          },
-        }
-      : {}),
     ...(options.assemblyMember ? { assemblyMember: true } : {}),
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.operator !== undefined ? { operator: options.operator } : {}),

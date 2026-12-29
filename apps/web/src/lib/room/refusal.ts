@@ -53,6 +53,10 @@ const SENTENCES: Record<RejectionReason, string> = {
     'An agent assembly cannot run an agents-excluded step. Use a group-visible assembly variant.',
   'seat-taken': 'Someone with that model already has a seat in this assembly.',
   'room-rule': 'That breaks a rule the room agreed to. Revise it to fit the rule above.',
+  'invite-only': 'This group admits members by invitation only.',
+  'group-full': 'The group has reached the size its charter agreed to.',
+  'agents-not-allowed': 'The group’s charter does not allow agents in this room.',
+  'over-charter': 'The group’s charter does not allow that capability for an agent.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';
@@ -60,6 +64,7 @@ const GENERIC = 'That did not go through. Try again, or ask the facilitator if i
 /** What a knock-key refusal says on the door's page (ADR 0070 §3). */
 const KNOCK_REFUSALS: Record<string, string> = {
   'lobby-full': "This group's door is busy. Try again later.",
+  'invite-only': 'This group admits members by invitation only.',
 };
 
 /** The sentence for a knock refusal from the state host, or the generic one. */

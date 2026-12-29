@@ -180,6 +180,8 @@ export const artifactPlanSchema = z.object({
     .optional(),
   /** Proposal cards of this notes artifact may carry a consented room rule (ADR 0063). */
   roomRules: z.literal(true).optional(),
+  /** Proposal cards of this notes artifact may carry a consented charter field (ADR 0071). */
+  charter: z.literal(true).optional(),
   retires: z.boolean().optional(),
   grid: gridPlanSchema.optional(),
 });

@@ -115,6 +115,13 @@
           "items": {
             "$ref": "#/$defs/CarryOver"
           }
+        },
+        "starterCards": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StarterCard"
+          }
         }
       },
       "required": [
@@ -253,6 +260,596 @@
         "fromArtifact",
         "toArtifact"
       ]
+    },
+    "StarterCard": {
+      "type": "object",
+      "properties": {
+        "artifactId": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "driver": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "review": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "roomRule": {
+          "$ref": "#/$defs/RoomRule"
+        },
+        "charter": {
+          "$ref": "#/$defs/Charter"
+        }
+      },
+      "required": [
+        "artifactId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "description": "Stable id of an artifact within one structure."
+    },
+    "RoomRule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "length"
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 2000
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "refuse",
+                "withhold"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "max",
+            "action"
+          ],
+          "additionalProperties": false,
+          "title": "LengthRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "links"
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "refuse",
+                "withhold"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "max",
+            "action"
+          ],
+          "additionalProperties": false,
+          "title": "LinksRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "repeat"
+            },
+            "within": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "refuse",
+                "withhold"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "within",
+            "action"
+          ],
+          "additionalProperties": false,
+          "title": "RepeatRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "words"
+            },
+            "list": {
+              "minItems": 1,
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              }
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "word",
+                "phrase"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "refuse",
+                "withhold"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "list",
+            "match",
+            "action"
+          ],
+          "additionalProperties": false,
+          "title": "WordsRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "replies"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "on",
+                "reflect",
+                "off"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "refuse",
+                "withhold"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "mode",
+            "action"
+          ],
+          "additionalProperties": false,
+          "title": "RepliesRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "rate"
+            },
+            "perMinute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "perMinute"
+          ],
+          "additionalProperties": false,
+          "title": "RateRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "slow-mode"
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            "perMinute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "minutes",
+            "perMinute"
+          ],
+          "additionalProperties": false,
+          "title": "SlowModeRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "flags"
+            },
+            "min": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 10
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "min"
+          ],
+          "additionalProperties": false,
+          "title": "FlagsRule"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            },
+            "kind": {
+              "type": "string",
+              "const": "removal"
+            },
+            "mode": {
+              "type": "string",
+              "const": "by-consent"
+            },
+            "hearingHours": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            }
+          },
+          "required": [
+            "id",
+            "text",
+            "kind",
+            "mode"
+          ],
+          "additionalProperties": false,
+          "title": "RemovalRule"
+        }
+      ],
+      "description": "One consented room rule (ADR 0063): the group’s text and its deterministic check."
+    },
+    "Charter": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "aim"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 280
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "AimField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "visibility"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "hidden",
+                "listed"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "VisibilityField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "joinRule"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "invite",
+                "knock"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "JoinRuleField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "size"
+            },
+            "value": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 40
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "SizeField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "identity"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "names",
+                "keys"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "IdentityField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "agents"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "none",
+                "observe",
+                "steward",
+                "facilitator"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "AgentsField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "languages"
+            },
+            "value": {
+              "minItems": 1,
+              "maxItems": 3,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 35
+              }
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "LanguagesField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "nudges"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "offer",
+                "off",
+                "person"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "NudgesField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "const": "oneSeatPerModel"
+            },
+            "value": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "OneSeatPerModelField"
+        }
+      ],
+      "description": "One consent decision about the working group itself (ADR 0071): a closed field and its value."
     },
     "Cadence": {
       "type": "object",
@@ -519,11 +1116,6 @@
         "communicate",
         "recognition"
       ]
-    },
-    "ArtifactId": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9-]{0,31}$",
-      "description": "Stable id of an artifact within one structure."
     },
     "Board": {
       "type": "object",
@@ -1320,6 +1912,10 @@
               }
             },
             "roomRules": {
+              "type": "boolean",
+              "const": true
+            },
+            "charter": {
               "type": "boolean",
               "const": true
             },

@@ -18,7 +18,9 @@
 import type { z } from 'zod';
 
 import type { RoomRule } from '@libcon/protocol';
-export type { RoomRule, RoomRuleKind } from '@libcon/protocol';
+import type { Charter, StarterCard } from '@libcon/protocol';
+import type { ActiveCharterField } from './charter.js';
+export type { Charter, RoomRule, RoomRuleKind, StarterCard } from '@libcon/protocol';
 import type {
   Command as WireCommand,
   DeepReadonly,
@@ -324,6 +326,8 @@ export interface LedgerEntry {
   readonly rule?: 'lazy-consent';
   /** A consented room rule carried as an entry (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field carried as an entry (ADR 0071). */
+  readonly charter?: Charter;
   /** Cross-kind provenance when imported across room kinds (ADR 0073 §6). */
   readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
 }
@@ -402,6 +406,8 @@ export interface StringEntry {
   /** Run every step (`full`), or this entry's next-step screen only (`next-step`). */
   readonly run: 'full' | 'next-step';
   readonly carryOver: readonly CarryOver[];
+  /** Note cards the entry opens with (ADR 0071 §3), posted by the state host. */
+  readonly starterCards?: readonly StarterCard[];
 }
 
 /**
@@ -550,6 +556,8 @@ export interface Artifact {
   readonly rule?: 'lazy-consent';
   /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field this proposal or decision card carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   /**
    * Set when this card is withheld from the group (ADR 0064 §1). Its presence hides the card
    * from everyone but its author, excludes it from ledgers and exports, and refuses replies to
@@ -717,6 +725,8 @@ export interface FrameState {
   readonly previous?: FrameSnapshot;
   readonly agreedAt?: number;
   readonly agreedBy?: readonly string[];
+  /** The charter adopted when the frame was agreed (ADR 0071 §2). */
+  readonly adoptedCharter?: readonly ActiveCharterField[];
 }
 
 /** The four one-tap answers on a prompt card (ADR 0056). */
@@ -1063,11 +1073,6 @@ export interface SessionState {
    * No command changes it; it survives migration, cadence runs and exports.
    */
   readonly assembly?: 'agents';
-  /**
-   * Creation-time assembly options (ADR 0073 §4; stands in for the ADR 0071 charter):
-   * `oneSeatPerModel` refuses a second assembly member declaring the same model (`seat-taken`).
-   */
-  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
   /** Clusters an `organize` holder built over a step's artifact values, by step and artifact. */
   readonly clusters: readonly {
     readonly stepId: string;
@@ -1522,6 +1527,8 @@ export type Event =
       readonly type: 'frameAgreed';
       readonly at: number;
       readonly agreedBy: readonly string[];
+      /** The charter fields in force at agreement, adopted for the session (ADR 0071 §2). */
+      readonly charter?: readonly ActiveCharterField[];
     }
   /**
    * The open frame was amended (a new string or a new lazy-consent clause): a new version
@@ -1918,7 +1925,11 @@ export type RejectionReason =
   | 'removed'
   | 'assembly-excluded-step'
   | 'seat-taken'
-  | 'room-rule';
+  | 'room-rule'
+  | 'invite-only'
+  | 'group-full'
+  | 'agents-not-allowed'
+  | 'over-charter';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

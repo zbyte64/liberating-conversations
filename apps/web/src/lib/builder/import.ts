@@ -15,7 +15,7 @@ import {
   type SideBoard,
   type StructureInput,
 } from '@libcon/structures';
-import type { Tempo } from '@libcon/protocol';
+import type { StarterCard, Tempo } from '@libcon/protocol';
 
 import { structureDefinitionFromPlan, type PlanStructureLike } from '#lib/plan-definition';
 
@@ -123,6 +123,7 @@ export function draftOf(input: {
     readonly durationMs?: number;
     readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
+    readonly starterCards?: readonly StarterCard[];
   }[];
 }): BuilderDraft {
   const string = migrateLegacyTempoOverrides(input);
@@ -159,6 +160,9 @@ export function draftOf(input: {
           })()
         : {}),
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
+      ...(step.starterCards !== undefined
+        ? { starterCards: step.starterCards.map((card) => ({ ...card })) }
+        : {}),
     })),
   };
 }
@@ -205,6 +209,7 @@ export function draftFromPlan(plan: {
     readonly prompt?: string;
     readonly tempo?: Readonly<Record<string, Tempo>>;
     readonly carryOver: readonly CarryOver[];
+    readonly starterCards?: readonly StarterCard[];
   }[];
   readonly structures?: readonly PlanStructureLike[];
 }): BuilderDraft {
@@ -235,6 +240,9 @@ export function draftFromPlan(plan: {
           ? { tempo: copyTempoRecord(step.tempo) }
           : {}),
         carryOver: step.carryOver.map((carry) => ({ ...carry })),
+        ...(step.starterCards !== undefined
+          ? { starterCards: step.starterCards.map((card) => ({ ...card })) }
+          : {}),
       };
     }),
   });

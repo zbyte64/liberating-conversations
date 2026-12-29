@@ -11,6 +11,7 @@
  */
 import { structurePlanSchema, toJsonSchema } from '@libcon/protocol';
 
+import { charterSchema } from './charter.js';
 import { ledgerSchema } from './ledger.js';
 import { roomRuleSchema } from './room-rules.js';
 import { structureDefinitionSchema } from './schema.js';
@@ -24,6 +25,7 @@ export const schemaEntries: ReadonlyArray<{ readonly file: string; readonly sche
   { file: 'structure-plan.schema.json', schema: structurePlanSchema },
   { file: 'ledger.schema.json', schema: ledgerSchema },
   { file: 'room-rule.schema.json', schema: roomRuleSchema },
+  { file: 'charter.schema.json', schema: charterSchema },
 ];
 
 /** All generated schema documents, keyed by file name, pretty-printed with a final newline. */

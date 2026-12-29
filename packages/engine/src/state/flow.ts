@@ -174,6 +174,9 @@ function reduceFrameAgreed(
     status: 'agreed',
     agreedAt: event.at,
     agreedBy: [...event.agreedBy],
+    ...(event.charter !== undefined
+      ? { adoptedCharter: event.charter.map((field) => ({ ...field })) }
+      : {}),
   };
 }
 
@@ -185,7 +188,13 @@ function reduceFrameAmended(
 ): void {
   const frame = next.frame;
   if (!frame) return;
-  const { agreedAt: _agreedAt, agreedBy: _agreedBy, lazyConsent: existing, ...rest } = frame;
+  const {
+    agreedAt: _agreedAt,
+    agreedBy: _agreedBy,
+    adoptedCharter: _adoptedCharter,
+    lazyConsent: existing,
+    ...rest
+  } = frame;
   const nextRule = Object.prototype.hasOwnProperty.call(event, 'rule') ? event.rule : existing;
   next.frame = {
     ...rest,

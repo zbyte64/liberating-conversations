@@ -61,6 +61,9 @@ export function postBoardNote(
   if (command.roomRule !== undefined) {
     return reject('invalid', 'a room rule is recorded only by a consent decision');
   }
+  if (command.charter !== undefined) {
+    return reject('invalid', 'a charter field is recorded only by a consent decision');
+  }
   const verdict = contentRuleVerdict(state, { text, author: from });
   if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
   const artifact: Artifact = {
@@ -195,7 +198,7 @@ export function markBoardNote(
   }
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
-  if (card.rule !== undefined || card.roomRule !== undefined) {
+  if (card.rule !== undefined || card.roomRule !== undefined || card.charter !== undefined) {
     return reject('invalid', 'a consented rule is changed only by a consent decision');
   }
   const sender = memberOf(state, from);

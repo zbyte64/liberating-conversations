@@ -53,7 +53,6 @@ describe('assembly bridge plumbing (ADR 0073)', () => {
       name: 'Host',
       scope: [],
       assembly: 'agents',
-      assemblyOptions: { oneSeatPerModel: true },
       model: 'host-model',
     });
     expect(peer.state.assembly).toBe('agents');

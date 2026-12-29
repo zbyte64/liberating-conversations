@@ -7,6 +7,7 @@
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { proposalHasExtras, type ComposerCards, type ProposalExtras } from '#lib/room/composer';
+  import CharterEditor from '#lib/room/CharterEditor.svelte';
   import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
 
   interface Props {
@@ -216,6 +217,15 @@
             value={extra.roomRule}
             onChange={(roomRule) => onPatchExtra(artifact.artifactId, { roomRule })}
             testIdPrefix="proposal-room-rule"
+          />
+        </div>
+      {/if}
+      {#if artifact.charterProposals === true}
+        <div class="col-span-full">
+          <CharterEditor
+            value={extra.charter ?? null}
+            onChange={(charter) => onPatchExtra(artifact.artifactId, { charter })}
+            testIdPrefix="proposal-charter"
           />
         </div>
       {/if}

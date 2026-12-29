@@ -24,6 +24,7 @@ import {
   snapshotOf,
   type CarryOver,
   build,
+  type Charter,
   type Command,
   type FlagNeed,
   type FlowTransport,
@@ -187,6 +188,15 @@ export function planForString(string: LsString): LsStringPlan {
         : {}),
       run: step.run,
       carryOver: step.carryOver.map((carry) => ({ ...carry })),
+      ...(step.starterCards !== undefined
+        ? {
+            starterCards: step.starterCards.map((card) => ({
+              ...card,
+              ...(card.roomRule !== undefined ? { roomRule: { ...card.roomRule } } : {}),
+              ...(card.charter !== undefined ? { charter: { ...card.charter } } : {}),
+            })),
+          }
+        : {}),
     })),
     structures,
   };
@@ -454,8 +464,6 @@ export interface FlowSessionOptions {
   readonly stateHostOperator?: string;
   /** The room kind fixed at creation (ADR 0073 §1): `'agents'` for an agent assembly. */
   readonly assembly?: 'agents';
-  /** Creation-time assembly options (ADR 0073 §4). */
-  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
   /** The person the room belongs to, when a participant knows the elected host's socket. */
   readonly roomHostPeer?: string;
   /**
@@ -520,7 +528,6 @@ export class FlowSession {
   readonly #stateHostModel: string | undefined;
   readonly #stateHostOperator: string | undefined;
   readonly #assembly: 'agents' | undefined;
-  readonly #assemblyOptions: { readonly oneSeatPerModel?: boolean } | undefined;
   readonly #roomHostPeer: string | undefined;
   readonly #presence: (() => readonly PresenceView[]) | undefined;
   readonly #present: (peer: string) => boolean;
@@ -572,7 +579,6 @@ export class FlowSession {
     this.#stateHostModel = options.stateHostModel;
     this.#stateHostOperator = options.stateHostOperator;
     this.#assembly = options.assembly;
-    this.#assemblyOptions = options.assemblyOptions;
     this.#roomHostPeer = options.roomHostPeer;
     this.#presence = options.presence;
     this.#present = options.present ?? (() => true);
@@ -627,9 +633,6 @@ export class FlowSession {
         ? { stateHostOperator: this.#stateHostOperator }
         : {}),
       ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
-      ...(this.#assemblyOptions !== undefined
-        ? { assemblyOptions: { ...this.#assemblyOptions } }
-        : {}),
       selfPeerId: stateHost,
       addressTo: (peer) => peer,
       checkCommand: checkCommandPlans,
@@ -645,9 +648,6 @@ export class FlowSession {
       transport: this.#transport,
       selfPeerId: ownPeerId,
       ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
-      ...(this.#assemblyOptions !== undefined
-        ? { assemblyOptions: { ...this.#assemblyOptions } }
-        : {}),
       addressHost: () => this.#peer?.peerId ?? 'host',
     });
   }
@@ -948,9 +948,6 @@ export class FlowSession {
       stateHostName: this.#ownName,
       selfPeerId: this.#ownPeerId,
       ...(this.#assembly !== undefined ? { assembly: this.#assembly } : {}),
-      ...(this.#assemblyOptions !== undefined
-        ? { assemblyOptions: { ...this.#assemblyOptions } }
-        : {}),
       addressTo: (candidate) => candidate,
       checkCommand: checkCommandPlans,
     });
@@ -1244,6 +1241,7 @@ export class FlowSession {
       readonly driver?: string;
       readonly rule?: 'lazy-consent';
       readonly roomRule?: RoomRule;
+      readonly charter?: Charter;
       readonly relayFor?: string;
       readonly ink?: number;
       readonly replyTo?: string;
@@ -1266,6 +1264,7 @@ export class FlowSession {
       ...(options.driver !== undefined && options.driver !== '' ? { driver: options.driver } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
+      ...(options.charter !== undefined ? { charter: options.charter } : {}),
       ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
       ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       ...(ink !== undefined ? { ink } : {}),

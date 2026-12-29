@@ -26,6 +26,11 @@ import { commandSchema } from '@libcon/protocol';
 import { assemblyAdmissionIssue } from './assembly.js';
 
 import {
+  charterAgentAdmissionRefusal,
+  charterAgentDefaults,
+  charterDeniedCapabilities,
+  charterGroupFull,
+  charterOf,
   COMMAND_CAPABILITY,
   DEFAULT_MEMBER_CAPABILITIES,
   defaultCapabilitiesFor,
@@ -201,8 +206,6 @@ export class FlowHost {
     readonly stateHostOperator?: string;
     /** The room kind fixed at creation (ADR 0073 §1): `'agents'` is an agent assembly. */
     readonly assembly?: 'agents';
-    /** Creation-time assembly options (ADR 0073 §4). */
-    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     /** Commands one peer may send; forwarded to the engine's host. */
     readonly rateLimit?: RateLimit;
     /** Host-runtime validation before the engine's own command check. */
@@ -218,9 +221,6 @@ export class FlowHost {
       stateHost: options.stateHost,
       ...(options.roomHost !== undefined ? { roomHost: options.roomHost } : {}),
       ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
-      ...(options.assemblyOptions !== undefined
-        ? { assemblyOptions: { ...options.assemblyOptions } }
-        : {}),
       clock: options.clock ?? fixedClock(0),
       ...(options.rateLimit !== undefined ? { rateLimit: options.rateLimit } : {}),
       ...(options.checkCommand !== undefined ? { checkCommand: options.checkCommand } : {}),
@@ -449,11 +449,12 @@ export class FlowHost {
       return;
     }
     const knock = this.#host.state.lobby.find((entry) => entry.peer === peer);
+    const admittingAgent = options.agent ?? knock?.agent ?? false;
     // Assembly admission is the vouch (ADR 0073 §4): validate the declared model and the
     // oneSeatPerModel rule even on the room's own direct admission path.
     const admissionIssue = assemblyAdmissionIssue(this.#host.state, {
       peer,
-      agent: options.agent ?? knock?.agent ?? false,
+      agent: admittingAgent,
       ...(options.model !== undefined
         ? { model: options.model }
         : knock?.model !== undefined
@@ -461,22 +462,33 @@ export class FlowHost {
           : {}),
     });
     if (admissionIssue !== undefined) return;
+    // Charter ceilings (ADR 0071 §1) apply on the direct path too: no agents when the group
+    // agreed none, no admission past the agreed size, and no grant above the agents ceiling.
+    const agentRefusal = charterAgentAdmissionRefusal(this.#host.state, admittingAgent);
+    if (agentRefusal !== undefined) return;
+    if (!admittingAgent && charterGroupFull(this.#host.state)) return;
     if (!knock) {
       // No knock on file (the room's own admission path, a browser that never knocked): the
       // member is admitted directly, numbered like any event so no seq is skipped. A direct
       // admission has no knock to read the kind from, so it takes the room's default scopes
       // (in an assembly an agent member gets the member scopes and a person observes only).
       const agent = options.agent ?? false;
+      const defaults = [
+        ...(this.#host.state.assembly === 'agents'
+          ? defaultCapabilitiesFor('agents', agent)
+          : DEFAULT_MEMBER_CAPABILITIES),
+      ];
+      const requested =
+        given !== undefined
+          ? [...given]
+          : agent
+            ? [...charterAgentDefaults(this.#host.state, defaults)]
+            : defaults;
+      if (agent && charterDeniedCapabilities(this.#host.state, requested).length > 0) return;
       this.admitMember({
         peer,
         name,
-        capabilities: given
-          ? [...given]
-          : [
-              ...(this.#host.state.assembly === 'agents'
-                ? defaultCapabilitiesFor('agents', agent)
-                : DEFAULT_MEMBER_CAPABILITIES),
-            ],
+        capabilities: requested,
         agent,
         ...(options.seat !== undefined ? { seat: options.seat } : {}),
         ...(options.model !== undefined ? { model: options.model } : {}),
@@ -488,12 +500,18 @@ export class FlowHost {
     // automatic path): like the no-knock branch above it runs under the state host's own
     // authority rather than as a `host:admit` command from the browser, so a promoted state
     // host that kept only its participant scopes can still admit the people its door let in.
+    const defaultCaps = [...defaultCapabilitiesFor(this.#host.state.assembly, knock.agent)];
     const capabilities =
       given !== undefined
         ? [...given]
         : knock.requested.length > 0
           ? [...knock.requested]
-          : [...defaultCapabilitiesFor(this.#host.state.assembly, knock.agent)];
+          : knock.agent
+            ? [...charterAgentDefaults(this.#host.state, defaultCaps)]
+            : defaultCaps;
+    if (knock.agent && charterDeniedCapabilities(this.#host.state, capabilities).length > 0) {
+      return;
+    }
     this.admitMember({
       peer,
       name: knock.name,
@@ -911,6 +929,17 @@ export class FlowHost {
             : typeof seat === 'string'
               ? ('seat' as const)
               : ('key' as const);
+        // An invite-only charter drops any seatless knock — room key or knock-only — before
+        // the lobby (ADR 0071 §1); the sender sees why.
+        if (charterOf(this.#host.state)?.joinRule === 'invite' && via !== 'seat') {
+          this.sendTo(from, {
+            type: 'flow-refusal',
+            command: 'flow-knock',
+            reason: 'invite-only',
+            detail: 'this group admits members by invitation only',
+          });
+          return;
+        }
         // A knock carrying a removed or suspended seat is dropped before it reaches the
         // lobby (ADR 0065 §2, §3).
         if (typeof seat === 'string' && seatBarredAt(this.#host.state, seat, this.#host.now())) {
@@ -1138,8 +1167,6 @@ export class FlowPeer {
     readonly initial?: SessionState;
     /** The room kind fixed at creation for the placeholder state (ADR 0073 §1). */
     readonly assembly?: 'agents';
-    /** Creation-time assembly options for the placeholder state (ADR 0073 §4). */
-    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     /** The opaque id of this peer's own socket (a participant). */
     readonly selfPeerId?: string;
     /**
@@ -1159,9 +1186,6 @@ export class FlowPeer {
           sessionId: options.sessionId,
           stateHost: options.stateHost,
           ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
-          ...(options.assemblyOptions !== undefined
-            ? { assemblyOptions: { ...options.assemblyOptions } }
-            : {}),
         }),
     );
   }

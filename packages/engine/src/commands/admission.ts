@@ -6,6 +6,13 @@ import { extendedRotation } from './rotation.js';
 import { type CommandContext, currentStep, GUEST_WRITE_COMMANDS, reject } from './shared.js';
 import { assemblyAdmissionIssue } from '../assembly.js';
 import { defaultCapabilitiesFor, holds, isCapability } from '../capabilities.js';
+import {
+  charterAgentAdmissionRefusal,
+  charterAgentDefaults,
+  charterDeniedCapabilities,
+  charterGroupFull,
+  charterOf,
+} from '../charter.js';
 import type {
   ArtifactPlan,
   Command,
@@ -44,6 +51,12 @@ export function inviteMember(
   }
   if (state.banned.includes(peer)) {
     return reject('invalid', `${peer} is banned`);
+  }
+  if (charterGroupFull(state)) {
+    return reject(
+      'group-full',
+      `the group agreed to at most ${charterOf(state)?.size ?? 0} members`,
+    );
   }
   return {
     ok: true,
@@ -245,15 +258,38 @@ export function admit(
   const operator = knock.operator?.trim();
   const assemblyIssue = assemblyAdmissionIssue(state, knock);
   if (assemblyIssue !== undefined) return reject(assemblyIssue.reason, assemblyIssue.detail);
+  const charterAgentRefusal = charterAgentAdmissionRefusal(state, knock.agent);
+  if (charterAgentRefusal !== undefined) {
+    return reject(charterAgentRefusal.reason, charterAgentRefusal.detail);
+  }
+  if (!knock.agent && charterGroupFull(state)) {
+    return reject(
+      'group-full',
+      `the group agreed to at most ${charterOf(state)?.size ?? 0} members`,
+    );
+  }
   // An explicit list (even an empty one) is used verbatim: the host decided. Without one the
   // knock decides: in an assembly an agent gets the member scopes and a person observes only
   // (ADR 0073 §2, §3); in a people room an agent gets the agent defaults and a person the
-  // member scopes.
-  const requested = command.capabilities ?? [
-    ...defaultCapabilitiesFor(state.assembly, knock.agent),
-  ];
+  // member scopes. A chartered room clamps the default to its agents ceiling (ADR 0071 §1).
+  const explicit = command.capabilities !== undefined;
+  const defaults = [...defaultCapabilitiesFor(state.assembly, knock.agent)];
+  const requested = explicit
+    ? [...(command.capabilities ?? [])]
+    : knock.agent
+      ? [...charterAgentDefaults(state, defaults)]
+      : defaults;
   const invalid = requested.filter((capability) => !isCapability(capability));
   if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
+  if (knock.agent) {
+    const denied = charterDeniedCapabilities(state, requested);
+    if (denied.length > 0) {
+      return reject(
+        'over-charter',
+        `the charter’s agents ceiling does not allow ${denied.join(', ')}`,
+      );
+    }
+  }
   const overreach = requested.filter((capability) => !sender.capabilities.includes(capability));
   if (overreach.length > 0) {
     return reject('cannot-grant-unheld', `${sender.peer} cannot grant ${overreach.join(', ')}`);
@@ -321,6 +357,15 @@ export function grant(
   }
   const invalid = command.capabilities.filter((capability) => !isCapability(capability));
   if (invalid.length > 0) return reject('invalid', `unknown capabilities: ${invalid.join(', ')}`);
+  if (target.agent) {
+    const denied = charterDeniedCapabilities(state, command.capabilities);
+    if (denied.length > 0) {
+      return reject(
+        'over-charter',
+        `the charter’s agents ceiling does not allow ${denied.join(', ')}`,
+      );
+    }
+  }
   // The delegation rule: you can only hand out what you hold.
   const overreach = command.capabilities.filter(
     (capability) => !sender.capabilities.includes(capability),
@@ -403,13 +448,13 @@ export function kick(
 }
 
 export function settings(command: Extract<Command, { type: 'settings' }>): CommandResult {
-  // The room kind and its creation options are fixed at creation (ADR 0073 §1): no command
-  // changes them, and a settings command that names them is refused.
-  if ('assembly' in command.settings || 'assemblyOptions' in command.settings) {
+  // The room kind is fixed at creation (ADR 0073 §1): no command changes it, and a settings
+  // command that names it is refused.
+  if ('assembly' in command.settings) {
     return reject('invalid', 'the room kind is fixed when the room is created');
   }
-  // The room kind fields were refused above; never carry them into the session settings.
-  const { assembly: _assembly, assemblyOptions: _assemblyOptions, ...settings } = command.settings;
+  // The room kind field was refused above; never carry it into the session settings.
+  const { assembly: _assembly, ...settings } = command.settings;
   return {
     ok: true,
     events: [{ type: 'settingsChanged', settings: { ...settings } }],

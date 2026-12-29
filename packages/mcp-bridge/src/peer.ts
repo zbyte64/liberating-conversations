@@ -260,8 +260,6 @@ export interface BridgePeerOptions {
   readonly ledger?: BridgeLedger;
   /** The room kind to create when hosting (ADR 0073 §1): `'agents'` for an agent assembly. */
   readonly assembly?: 'agents';
-  /** Creation-time assembly options (ADR 0073 §4). */
-  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
   /** Join an existing assembly as an agent member (ADR 0073 §7), declaring its `model`. */
   readonly assemblyMember?: boolean;
   /** The declared model id of this agent member (ADR 0073 §4), 1–120 characters. */
@@ -994,9 +992,6 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       ...(options.assembly !== undefined || options.invite.assembly !== undefined
         ? { assembly: options.assembly ?? options.invite.assembly }
         : {}),
-      ...(options.assemblyOptions !== undefined
-        ? { assemblyOptions: { ...options.assemblyOptions } }
-        : {}),
       presence: () =>
         presence.map((peer) => ({
           peer,
@@ -1193,9 +1188,6 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       ...(options.assembly !== undefined || options.invite.assembly !== undefined
         ? { assembly: options.assembly ?? options.invite.assembly }
         : {}),
-      ...(options.assemblyOptions !== undefined
-        ? { assemblyOptions: { ...options.assemblyOptions } }
-        : {}),
       presence: () =>
         hub.roster.map((entry) => ({
           peer: entry.peerId,
@@ -1288,9 +1280,6 @@ async function openHeadless(
     ...(options.operator !== undefined ? { stateHostOperator: options.operator } : {}),
     ...(options.assembly !== undefined || options.invite.assembly !== undefined
       ? { assembly: options.assembly ?? options.invite.assembly }
-      : {}),
-    ...(options.assemblyOptions !== undefined
-      ? { assemblyOptions: { ...options.assemblyOptions } }
       : {}),
     presence: () => [],
     present: (peer) => peer === ownPeerId,

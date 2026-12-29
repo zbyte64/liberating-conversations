@@ -1089,6 +1089,10 @@
               "type": "boolean",
               "const": true
             },
+            "charter": {
+              "type": "boolean",
+              "const": true
+            },
             "retires": {
               "type": "boolean"
             }

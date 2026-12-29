@@ -26,6 +26,12 @@ before acting.
   channel and, only with opt-in on agent-readable steps, relays content verbatim.
 - A Consent Round runs headlessly through an Artifact page: follow the procedure in
   [`reference/headless-consent-round.md`](reference/headless-consent-round.md).
+- A working group’s charter is in `libcon://charter` (ADR 0071): active value per field with
+  review dates. Charter fields are in force from session start and are agreed by Consent Round
+  decisions carrying `charter`; never write or promise one yourself. The frame shows them under
+  "Who we are". Invitations may found a group with the `found-a-working-group` starter string
+  (three sittings — aim, membership and rules, roles — each able to run async through personal
+  links).
 
 For running a live sitting as a facilitator agent use `libcon-facilitate`; for designing the
 string use `libcon-design`.
@@ -75,10 +81,12 @@ never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 | `invite_guest { name, artifactId, readBack? }` | Mint a one-artifact guest respondent link (`host:admit`): returns `{ peer, name, code, link }`; `link` is null headless. `readBack` is an artifact id in the same step or `{ stepId, artifactId }`. The guest answers only that participant-scoped `score`, `choice` or `notes` artifact, is never in groups, quorums or counts, and their answers are marked external. |
 | `give_consent { onBehalfOf }` | Record a guest’s consent to the consent sentence (`relay`). Call it only from the guest’s own recorded answer — never assume consent from silence or from a message you drafted. |
 | `member_for_code { code }` | Bind a pasted member code to `{ peer, name }`; on error never guess another member. |
-| `frame_status`, `answer_frame` | Read the session frame step (ADR 0058) and relay one member's own Agree / Not yet / Object on it with `answer_frame { option, onBehalfOf }` (`relay`). The frame is agreed only when every eligible person answers Agree; silence never agrees and there is no countdown. Relay only from the person's own recorded reply in their channel, verbatim, never your own and never from silence. |
+| `frame_status`, `answer_frame` | Read the session frame step (ADR 0058) and relay one member's own Agree / Not yet / Object on it with `answer_frame { option, onBehalfOf }` (`relay`). The frame is agreed only when every eligible person answers Agree; silence never agrees and there is no countdown. Relay only from the person's own recorded reply in their channel, verbatim, never your own and never from silence. The frame also shows the charter under "Who we are" (ADR 0071) — read `libcon://charter`. |
+| `libcon://charter` | The working group’s charter in force (ADR 0071): `{ charter, fields }` with each field’s value, who agreed it and its review date. Read-only; fields change only by consent. Refusals `invite-only`, `group-full`, `agents-not-allowed` and `over-charter` come from it — do not ask the host to bypass them. |
 | `answer_process_change`, `answer_expansion`, `answer_prompt` | Relay a member's own Agree / Not yet / Object on a process change or agenda expansion, or their one-tap prompt answer, with `onBehalfOf` (`relay`, ADR 0062). Only from their own recorded reply in their channel; never from silence, and never your own. Process-change and expansion answers show "(relayed by you)" by name; prompt answers stay counts only. |
 | `post_note`, `choose`, `vote`, `place_card`, `markDone` | Relay a person's own recorded input verbatim with `onBehalfOf: <member peer>` (`relay`); mutually exclusive with `forOwner`; refused on `agents-excluded` steps. |
 | `closeGate {}`, `advance_step { action? }` | Close an async gate by hand and move on (`facilitate`). Leaving a step opens step-end ballots; `reveal: 'gate'` values open when the gate closes. |
+| `libcon://rules` (`GET /resources/rules`) | The consented room rules in force (ADR 0063): ids, kinds, fields, text, review dates. Read-only; rules change only by consent. |
 | `libcon://usage` (`GET /resources/usage`) | `{ since, framesIn, framesOut, bytesIn, bytesOut, reconnects, saves, estimatedRequests }`; `estimatedRequests = connects + ceil(framesOut / 20)`. Check on long rooms. |
 | `libcon://session` | Your `peerId`, roster and capability scopes. |
 

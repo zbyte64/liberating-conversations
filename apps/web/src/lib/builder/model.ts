@@ -13,7 +13,7 @@ import {
   type StructureInput,
   type StructureSource,
 } from '@libcon/structures';
-import type { Tempo } from '@libcon/protocol';
+import type { StarterCard, Tempo } from '@libcon/protocol';
 
 /**
  * The default duration scale of an entry: 1000 keeps the definition's own durations. The scale
@@ -53,6 +53,8 @@ export interface DraftEntry {
   readonly tempo?: Readonly<Record<string, Tempo>>;
   /** What the previous entry hands to this one. */
   readonly carryOver: readonly CarryOver[];
+  /** Note cards the entry opens with (ADR 0071 §3). */
+  readonly starterCards?: readonly StarterCard[];
 }
 
 /** The builder's state. */

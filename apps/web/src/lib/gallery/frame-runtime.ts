@@ -217,6 +217,7 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
         : {}),
       ...(saveOptions.rule !== undefined ? { rule: saveOptions.rule } : {}),
       ...(saveOptions.roomRule !== undefined ? { roomRule: saveOptions.roomRule } : {}),
+      ...(saveOptions.charter !== undefined ? { charter: saveOptions.charter } : {}),
       ...(saveOptions.relayFor !== undefined ? { relayFor: saveOptions.relayFor } : {}),
       ...(saveOptions.replyTo !== undefined ? { replyTo: saveOptions.replyTo } : {}),
       ...(ink !== undefined ? { ink } : {}),

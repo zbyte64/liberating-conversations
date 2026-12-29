@@ -1072,6 +1072,7 @@ describe('builder: starter templates', () => {
       'Bring alignment',
       'Blameless failure review',
       'Tell our story',
+      'Found a working group',
     ]) {
       expect(titles, title).toContain(title);
     }
@@ -1107,6 +1108,21 @@ describe('builder: starter templates', () => {
 
   it('has no draft for a template id the library does not have', () => {
     expect(draftFromTemplate('no-such-template')).toBeUndefined();
+  });
+
+  it('opens found-a-working-group with its prefilled charter proposal cards', () => {
+    const draft = draftFromTemplate('found-a-working-group');
+    if (!draft) throw new Error('found-a-working-group template missing');
+    expect(build(draft).ok).toBe(true);
+    expect(draft.entries).toHaveLength(6);
+    expect(draft.entries[2]?.starterCards).toHaveLength(7);
+    expect(draft.entries[2]?.starterCards?.[0]?.charter).toEqual({
+      field: 'joinRule',
+      value: 'invite',
+    });
+    expect(draft.entries[3]?.starterCards?.length).toBeGreaterThan(0);
+    const languages = draft.entries[2]?.starterCards?.[5]?.charter;
+    expect(languages?.field).toBe('languages');
   });
 
   it('keeps a recipe’s side boards through build, export and import', () => {

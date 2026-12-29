@@ -11,6 +11,7 @@
   import { palette } from '#lib/builder/palette';
   import { FLAG_NEED_OPTIONS } from '#lib/notes/flag-options';
   import { heatOffersFor, hasHeat } from '#lib/room/heat-offers';
+  import { overAgreedSize } from '#lib/room/charter';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
   import { build } from '@libcon/engine';
@@ -44,6 +45,7 @@
   }: Props = $props();
 
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
+  const overSize = $derived(overAgreedSize(view));
   const gate = $derived(view.gate);
   const hot = $derived(hasHeat(view.heat));
   const heatOffers = $derived(
@@ -211,6 +213,12 @@
         {/each}
       </div>
     </section>
+  {/if}
+
+  {#if overSize > 0}
+    <p class="text-sm font-semibold" data-testid="charter-over-size">
+      {overSize} over the agreed size
+    </p>
   {/if}
 
   <Roster roster={view.roster} canHost={view.canHost} {ownPeerId} assembly={view.assembly} />

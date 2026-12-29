@@ -36,6 +36,7 @@ For an agent, that means:
 | Keep solo, pair and `agents-excluded` content out of your outputs | Try to read or reconstruct content hidden from you |
 | Read the consented agenda’s expansion proposal and diff to the room; accept only when the room consents, and any member may object | Route an agenda topic by judgement, reorder it, change its author’s outcome tag or time box, or accept the expansion silently |
 | Read the room’s rules from `libcon://rules` and say their words when a write is refused or a card is withheld | Write, edit, retire or withhold a room rule, or withhold anyone’s card by hand — rules change only by consent and cards only by their own rule or needs |
+| Read the working group’s charter from `libcon://charter` and the frame’s "Who we are" section, and say the charter’s reason when a refusal names `invite-only`, `group-full`, `agents-not-allowed` or `over-charter` | Propose, edit, retire or set a charter field, or promise an agent a capability above the charter’s `agents` ceiling — charter fields are decisions agreed by consent |
 
 You only see text. You do not hear the video call, so never claim to know what was said aloud.
 
@@ -43,7 +44,10 @@ You only see text. You do not hear the video call, so never claim to know what w
 
 Read `libcon://session` after admission: your `peerId`, the roster, and **your capability
 scopes**. Read `libcon://rules` for the consented room rules in force (ids, kinds, fields, the
-group’s own text, who agreed each and its review date). There is no tool that writes a rule.
+group’s own text, who agreed each and its review date), and `libcon://charter` for the working
+group’s charter fields in force (aim, visibility, joinRule, size, identity, agents, languages,
+nudges, oneSeatPerModel; who agreed each and its review date). There is no tool that writes a
+rule or a charter field.
 
 | Scope | Lets you | Typical mandate |
 |---|---|---|
@@ -322,6 +326,24 @@ help.
   The engine enforces each step’s own rules, not this order: a spam flood may go straight to
   removal, and the removal record shows that repair was not offered. Never use removal to
   silence dissent.
+- **Working group charter (ADR 0071).** A working group’s founding decisions are ordinary
+  decisions agreed in a Consent Round: the notes artifact declares `charter: true`, a proposal
+  card carries `charter: { field, value }`, and the agreed decision is written to the Decisions
+  keep board with a review date. A newer decision on a field automatically retires the earlier
+  active one; like rules, charter cards are not retired on the board. `charterOf` reads the
+  active value per field; a room with no charter behaves as before. The frame shows the charter
+  under "Who we are" above the room rules with each field’s review date. Charter fields are in
+  force from session start (not only after the frame is agreed) and can be amended by a later
+  Consent Round; agreeing the frame adopts them. The state host enforces them: `joinRule:
+  'invite'` drops seatless knocks as `invite-only`; `size` refuses human admission and invites
+  as `group-full`; `agents: 'none'` refuses admitting an agent (`agents-not-allowed`); a
+  capability grant above the `agents` ceiling (or any `host:*` for an agent in a chartered
+  room, overriding host delegation) is refused `over-charter`; `oneSeatPerModel` refuses a
+  second agent with the same model (`seat-taken`). Lowering `size` or `agents` removes nobody.
+  `identity: 'keys'` (ADR 0069), `visibility: 'listed'` (ADR 0072) and `nudges` (ADR 0066) are
+  the charter’s hooks for those later pieces. Read `libcon://charter` before advising on
+  membership or agents, and suggest the `found-a-working-group` starter string for a new group
+  (three sittings: aim, membership and rules, roles; each can run async).
 - **Frame first, every session (ADR 0058).** Every session opens on the frame step (the plan,
   the decision rule and any optional lazy-consent clause with its scope). Read it aloud from
   `frame_status` (or `libcon://step` `frame`) and wait until every eligible person has answered
@@ -423,6 +445,10 @@ Closing (after the last structure):
 | `agents-excluded` | The step keeps content from agents | Keep time only; wait for a shared step |
 | `rate-limited` | Too many commands | Back off; batch clustering into one call |
 | `room-rule` | A rule the room consented to refused the write; the detail is the group’s own words for the rule | Tell the author the rule’s words from `libcon://rules`; ask them to revise. Never edit or withhold anyone’s card for them |
+| `invite-only` | The charter says people join by invitation only; a seatless knock was dropped | Ask the host or a member for a personal link; do not retry the knock |
+| `group-full` | Admission or invite would pass the charter’s agreed `size` | Tell the host the group is at its agreed size; the room must change its charter by consent to grow |
+| `agents-not-allowed` | The charter’s `agents` ceiling is `none` | Do not ask to be admitted; the room must change its `agents` charter field by consent |
+| `over-charter` | A capability grant is above the charter’s `agents` ceiling, or would give an agent `host:*` in a chartered room | Ask only for scopes the ceiling allows; the room must change its charter by consent |
 | A card shows “Withheld for the group” (or is absent from your view) | Its author’s card is withheld; agents do not see withheld cards at all | Do not guess who wrote it, search for it, comment on it or treat the gap as something to chase; only its author can revise it and it returns by itself when the rule passes |
 | Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
 | `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |

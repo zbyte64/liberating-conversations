@@ -57,7 +57,6 @@ function refusal(host: SessionHost, from: string, command: Command): string {
 
 interface RoomOptions {
   readonly assembly?: 'agents';
-  readonly oneSeatPerModel?: boolean;
   readonly start?: boolean;
   readonly plan?: StructurePlan;
 }
@@ -76,7 +75,6 @@ function newRoom(
     stateHost: 'host',
     clock,
     assembly,
-    ...(options.oneSeatPerModel === true ? { assemblyOptions: { oneSeatPerModel: true } } : {}),
     rateLimit: { burst: 5000, perSecond: 5000 },
   });
   host.addMember({
@@ -154,13 +152,6 @@ describe('the room kind is fixed at creation (ADR 0073 §1)', () => {
     expect(refusal(host, 'host', { type: 'settings', settings: { assembly: 'agents' } })).toBe(
       'invalid',
     );
-    expect(
-      refusal(host, 'host', {
-        type: 'settings',
-        settings: { assemblyOptions: { oneSeatPerModel: true } },
-      }),
-    ).toBe('invalid');
-
     // Snapshot/clone carries the kind (host migration copies state verbatim).
     expect(cloneState(host.state).assembly).toBe('agents');
 
@@ -459,14 +450,13 @@ describe('§2 one predicate decides who takes part', () => {
 });
 
 describe('§4 admission is the vouch', () => {
-  it('requires a declared model and enforces oneSeatPerModel', () => {
+  it('requires a declared model and enforces oneSeatPerModel from the charter', () => {
     const clock = fixedClock(10_000);
     const host = new SessionHost({
       sessionId: 'vouch',
       stateHost: 'host',
       clock,
       assembly: 'agents',
-      assemblyOptions: { oneSeatPerModel: true },
       rateLimit: { burst: 5000, perSecond: 5000 },
     });
     host.addMember({
@@ -475,6 +465,33 @@ describe('§4 admission is the vouch', () => {
       capabilities: [...HOST_SCOPES],
       agent: false,
       joinedAt: 0,
+    });
+    must(host, 'host', {
+      type: 'start',
+      string: stringOf(notesPlan()),
+      ledger: {
+        format: 'libcon.ledger',
+        version: '0.1',
+        roomId: 'vouch',
+        assembly: 'agents',
+        exportedAt: 10_000,
+        boards: [
+          {
+            id: 'decisions',
+            label: 'Decisions',
+            entries: [
+              {
+                text: 'One seat per model.',
+                by: { name: 'Host', peer: 'host' },
+                at: 10_000,
+                review: '2027-01-01',
+                charter: { field: 'oneSeatPerModel', value: true },
+              },
+            ],
+          },
+        ],
+        commitments: [],
+      },
     });
     host.knock({ peer: 'missing', name: 'Missing', agent: true });
     expect(refusal(host, 'host', { type: 'admit', peer: 'missing' })).toBe('invalid');

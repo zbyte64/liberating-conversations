@@ -47,8 +47,6 @@ export function createSession(options: {
   readonly roomHost?: string;
   /** The room kind fixed at creation (ADR 0073 §1): `'agents'` is an agent assembly. */
   readonly assembly?: 'agents';
-  /** Creation-time assembly options (ADR 0073 §4). */
-  readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
 }): SessionState {
   return {
     sessionId: options.sessionId,
@@ -85,9 +83,6 @@ export function createSession(options: {
     removals: [],
     settings: {},
     ...(options.assembly === 'agents' ? { assembly: 'agents' as const } : {}),
-    ...(options.assemblyOptions !== undefined
-      ? { assemblyOptions: { ...options.assemblyOptions } }
-      : {}),
     clusters: [],
     tags: [],
     entryTags: [],

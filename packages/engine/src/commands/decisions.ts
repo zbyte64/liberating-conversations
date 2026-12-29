@@ -5,6 +5,7 @@ import { gateClosedRefusal, writeStep } from './artifacts.js';
 import { type CommandContext, currentStep, currentStructure, reject } from './shared.js';
 import { consentStateOf, proposalVersionOf } from '../consent.js';
 import {
+  charterRetirementEvents,
   DECISIONS_BOARD_ID,
   keptEntryCount,
   LEDGER_MAX_ENTRIES_PER_BOARD,
@@ -167,6 +168,7 @@ export function decisionEventsFor(
         ...(card.review !== undefined ? { review: card.review } : {}),
         ...(card.rule !== undefined ? { rule: card.rule } : {}),
         ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+        ...(card.charter !== undefined ? { charter: card.charter } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
         agreedBy: [...card.agree],
       });
@@ -193,6 +195,9 @@ export function decisionEventsFor(
       );
     }
     if (decisionsDeclared !== undefined) {
+      if (card.charter !== undefined) {
+        events.push(...charterRetirementEvents(state, card.charter.field, card.owner, context.now));
+      }
       events.push({
         type: 'artifactPosted',
         artifact: {
@@ -205,6 +210,7 @@ export function decisionEventsFor(
           ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
           ...(card.rule !== undefined ? { rule: card.rule } : {}),
           ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+          ...(card.charter !== undefined ? { charter: card.charter } : {}),
           agreedBy: [...card.agree],
           decision: {
             proposal: card.noteId,

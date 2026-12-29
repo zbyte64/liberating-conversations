@@ -6,12 +6,14 @@
  * ledger and turns it into the plan and artifacts a `start` seeds with. The engine keeps no
  * server storage of its own; a ledger travels as an interchange file.
  */
-import { roomRuleSchema } from '@libcon/protocol';
+import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
+import { charterCardActive } from './charter.js';
 import type {
   Artifact,
   ArtifactPlan,
   BoardPlan,
+  Charter,
   DueReview,
   Event,
   Ledger,
@@ -217,6 +219,10 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       if (roomRule !== undefined && !roomRuleSchema.safeParse(roomRule).success) {
         return `${entryWhere}.roomRule is not a valid room rule`;
       }
+      const charter = entry['charter'];
+      if (charter !== undefined && !charterSchema.safeParse(charter).success) {
+        return `${entryWhere}.charter is not a valid charter field`;
+      }
       const provenance = entry['provenance'];
       if (
         provenance !== undefined &&
@@ -399,6 +405,8 @@ export interface AgreedDecisionInput {
   readonly rule?: 'lazy-consent';
   /** A consented room rule recorded with this decision (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field recorded with this decision (ADR 0071 §1). */
+  readonly charter?: Charter;
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
   readonly retires?: readonly RetireTarget[];
   /** The deciding members whose agreement recorded this decision (ADR 0073 §6). */
@@ -407,6 +415,34 @@ export interface AgreedDecisionInput {
 
 /** One earlier entry a consent decision retires (ADR 0051). */
 export type RetireTarget = { readonly boardId?: string; readonly noteId: string };
+
+/**
+ * The events that retire earlier active charter cards on the same field (ADR 0071 §1): a
+ * charter decision on a field automatically retires the earlier active decision on it.
+ */
+export function charterRetirementEvents(
+  state: SessionState,
+  field: Charter['field'],
+  by: string,
+  at: number,
+): Event[] {
+  const seen = new Set<string>();
+  const events: Event[] = [];
+  for (const card of [...state.outputs, ...state.artifacts]) {
+    if (!charterCardActive(card) || card.charter?.field !== field) continue;
+    if (card.status === 'retired' || card.deleted === true) continue;
+    const key = `${card.artifactId}\u0000${card.noteId ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (card.noteId === undefined) continue;
+    const { reason: _reason, ...plain } = card;
+    events.push({
+      type: 'noteMarked',
+      artifact: { ...plain, status: 'retired', statusBy: by, updatedAt: at },
+    });
+  }
+  return events;
+}
 
 /** The events that retire earlier board entries for an agreed decision, or a refusal. */
 export function retireBoardNoteEvents(
@@ -503,6 +539,23 @@ export function recordAgreedDecision(
   if (input.roomRule !== undefined && !roomRuleSchema.safeParse(input.roomRule).success) {
     return { ok: false, reason: 'invalid', detail: 'a decision carries a valid room rule or none' };
   }
+  if (input.charter !== undefined) {
+    const parsed = charterSchema.safeParse(input.charter);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        reason: 'invalid',
+        detail: 'a decision carries a valid charter field or none',
+      };
+    }
+    if (parsed.data.field === 'oneSeatPerModel' && state.assembly !== 'agents') {
+      return {
+        ok: false,
+        reason: 'invalid',
+        detail: 'oneSeatPerModel is a charter field only in an agent assembly',
+      };
+    }
+  }
   const boardId = input.boardId ?? DECISIONS_BOARD_ID;
   const board = (state.string.boards ?? []).find((candidate) => candidate.id === boardId);
   if (board === undefined) {
@@ -525,7 +578,11 @@ export function recordAgreedDecision(
   }
   const retirement = retireBoardNoteEvents(state, input.retires, board.id, input.by, input.at);
   if (!retirement.ok) return retirement;
-  const events: Event[] = [...retirement.events];
+  const charterRetirements =
+    input.charter === undefined
+      ? []
+      : charterRetirementEvents(state, input.charter.field, input.by, input.at);
+  const events: Event[] = [...retirement.events, ...charterRetirements];
   const artifact: Artifact = {
     stepId: BOARD_STEP_ID,
     artifactId: board.id,
@@ -537,6 +594,7 @@ export function recordAgreedDecision(
     ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
     ...(input.rule !== undefined ? { rule: input.rule } : {}),
     ...(input.roomRule !== undefined ? { roomRule: input.roomRule } : {}),
+    ...(input.charter !== undefined ? { charter: input.charter } : {}),
     ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };
@@ -666,6 +724,11 @@ export function ledgerOf(
         ...(card.roomRule !== undefined &&
         (card.decision !== undefined || card.ledger?.kind === 'board')
           ? { roomRule: card.roomRule }
+          : {}),
+        // A charter field carries the same provenance rule (ADR 0071 §1).
+        ...(card.charter !== undefined &&
+        (card.decision !== undefined || card.ledger?.kind === 'board')
+          ? { charter: card.charter }
           : {}),
         ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
       });
@@ -893,6 +956,7 @@ export function seedLedger(
         ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
         ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
         ...(entry.roomRule !== undefined ? { roomRule: entry.roomRule } : {}),
+        ...(entry.charter !== undefined ? { charter: entry.charter } : {}),
         ...(provenance !== undefined ? { provenance } : {}),
         ledger: { kind: 'board', by: clonePerson(entry.by), at: entry.at },
         updatedAt: now,

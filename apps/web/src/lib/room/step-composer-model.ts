@@ -4,6 +4,7 @@ import {
   composerCardsFor,
   EMPTY_PROPOSAL_EXTRAS,
   proposalExtrasOf,
+  validCharterOf,
   validRoomRuleOf,
   type ComposerCards,
   type ComposerWriterState,
@@ -300,12 +301,15 @@ export function proposalMetadataChanged(
 ): boolean {
   const roomRule = artifact.roomRules === true ? validRoomRuleOf(extra) : null;
   const existingRoomRule = artifact.roomRules === true ? (editable?.roomRule ?? null) : null;
+  const charter = artifact.charterProposals === true ? validCharterOf(extra) : null;
+  const existingCharter = artifact.charterProposals === true ? (editable?.charter ?? null) : null;
   return (
     extra.driver.trim() !== (editable?.driver ?? '') ||
     extra.review.trim() !== (editable?.review ?? '') ||
     (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
       (editable?.rule === 'lazy-consent') ||
-    JSON.stringify(roomRule) !== JSON.stringify(existingRoomRule)
+    JSON.stringify(roomRule) !== JSON.stringify(existingRoomRule) ||
+    JSON.stringify(charter) !== JSON.stringify(existingCharter)
   );
 }
 

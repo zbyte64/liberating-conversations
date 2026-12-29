@@ -17,7 +17,11 @@ import {
   FIFTEEN_PERCENT_SOLUTIONS_ID,
   FISHBOWL_ID,
   FOCUS_REVIEW_TEMPLATE_ID,
+  FOUND_A_WORKING_GROUP_HELP,
+  FOUND_A_WORKING_GROUP_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
+  PROPOSAL_FORMING_ID,
+  SELECTION_PROCESS_ID,
   GROUP_STORY_TEMPLATE_ID,
   HEAR_THE_SPREAD_TEMPLATE_ID,
   IMPACT_EFFORT_MAP_ID,
@@ -84,6 +88,7 @@ describe('starter templates', () => {
       PROPOSAL_FORMING_TEMPLATE_ID,
       PICTURE_FORMING_TEMPLATE_ID,
       FOCUS_REVIEW_TEMPLATE_ID,
+      FOUND_A_WORKING_GROUP_TEMPLATE_ID,
     ]);
     for (const id of [
       KICKOFF_TEMPLATE_ID,
@@ -315,6 +320,56 @@ describe('starter templates', () => {
     expect(buildTemplate(blameless).steps[1]?.carryOver).toEqual([
       { fromArtifact: 'next-step', toArtifact: 'solo-notes', scope: 'own' },
     ]);
+  });
+
+  it('ships found-a-working-group as three async sittings with prefilled charter and rule cards', () => {
+    const template = findTemplate(FOUND_A_WORKING_GROUP_TEMPLATE_ID);
+    if (!template) throw new Error('found-a-working-group template missing');
+    expect(template.help).toBe(FOUND_A_WORKING_GROUP_HELP);
+    expect(template.help).toMatch(/5–15/);
+    expect(template.help).toMatch(/40/);
+    const string = buildTemplate(template, { languages: ['fr-CA'] });
+    expect(lsStringSchema.safeParse(string).success).toBe(true);
+    expect(string.steps.map((step) => step.structureId)).toEqual([
+      PROPOSAL_FORMING_ID,
+      CONSENT_ROUND_ID,
+      CONSENT_ROUND_ID,
+      CONSENT_ROUND_ID,
+      SELECTION_PROCESS_ID,
+      SELECTION_PROCESS_ID,
+    ]);
+    // Every sitting can run async through personal links.
+    for (const entry of string.steps) {
+      const structure = findStructure(entry.structureId);
+      const tempo = entry.tempo ?? {};
+      for (const step of structure?.steps ?? []) {
+        expect(tempo[step.id], `${entry.structureId}/${step.id}`).toMatchObject({
+          kind: 'async',
+          gate: { whenAllDone: true, silence: 'not-yet' },
+        });
+      }
+    }
+    const membership = string.steps[2];
+    const cards = membership?.starterCards ?? [];
+    expect(cards).toHaveLength(7);
+    expect(cards.map((card) => card.charter)).toEqual([
+      { field: 'joinRule', value: 'invite' },
+      { field: 'size', value: 12 },
+      { field: 'identity', value: 'names' },
+      { field: 'visibility', value: 'hidden' },
+      { field: 'agents', value: 'observe' },
+      { field: 'languages', value: ['fr-CA'] },
+      { field: 'nudges', value: 'person' },
+    ]);
+    expect(cards.every((card) => card.artifactId === 'proposals')).toBe(true);
+    const rules = string.steps[3]?.starterCards ?? [];
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.every((card) => card.roomRule !== undefined)).toBe(true);
+    // Without an explicit language the card starts from English.
+    expect(buildTemplate(template).steps[2]?.starterCards?.[5]?.charter).toEqual({
+      field: 'languages',
+      value: ['en'],
+    });
   });
 
   it('places the new structures in suitable recipes', () => {

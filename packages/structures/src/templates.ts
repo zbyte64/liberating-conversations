@@ -39,6 +39,8 @@ import { PROGRESS_NOTES_ID } from './progress-notes.js';
 import { PROPOSAL_FORMING_ID } from './proposal-forming.js';
 import { PICTURE_FORMING_ID } from './picture-forming.js';
 import { FOCUS_REVIEW_ID } from './focus-review.js';
+import { SELECTION_PROCESS_ID } from './selection-process.js';
+import { charterLanguageIssue } from './charter.js';
 import { SHIFT_AND_SHARE_ID } from './shift-and-share.js';
 import { TEAM_PULSE_ID } from './team-pulse.js';
 import { STATEMENT_BUILDER_ID } from './statement-builder.js';
@@ -46,6 +48,7 @@ import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
 import { UPDATE_BACKLOG_ID } from './update-backlog.js';
 import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
+import type { StarterCard } from '@libcon/protocol';
 import { type RoomRule } from './room-rules.js';
 import {
   parseLsString,
@@ -123,6 +126,17 @@ export interface TemplateEntry {
   readonly durationMs?: number;
   /** Carry these artifacts from the previous structure into this one. */
   readonly carries?: readonly TemplateCarry[];
+  /** Run every step of this entry as an async gate (ADR 0036), so the sitting can be async. */
+  readonly async?: boolean;
+  /** Note cards the entry opens with (ADR 0071 §3). */
+  readonly starterCards?:
+    readonly StarterCard[] | ((options: TemplateBuildOptions) => readonly StarterCard[]);
+}
+
+/** Options a template may read when it is built (the browser's language, ADR 0071 §3). */
+export interface TemplateBuildOptions {
+  /** The BCP 47 language tags the new group starts with (1–3). */
+  readonly languages?: readonly string[];
 }
 
 /** A starter template: a name, a summary, and the structures it strings together. */
@@ -134,6 +148,8 @@ export interface TemplateSpec {
   readonly invitation?: string;
   /** Side boards carried across the string; defaults to {@link SHIPPED_BOARDS}. */
   readonly boards?: readonly SideBoard[];
+  /** A short help line shown with the template in the builder. */
+  readonly help?: string;
   readonly entries: readonly TemplateEntry[];
 }
 
@@ -159,6 +175,11 @@ export const TACTICAL_MEETING_TEMPLATE_ID = 'tactical-meeting';
 export const PROPOSAL_FORMING_TEMPLATE_ID = 'proposal-forming';
 export const PICTURE_FORMING_TEMPLATE_ID = 'picture-forming';
 export const FOCUS_REVIEW_TEMPLATE_ID = 'focus-review';
+export const FOUND_A_WORKING_GROUP_TEMPLATE_ID = 'found-a-working-group';
+
+/** Help text for founding a working group (ADR 0071 §4): deliberate small, exist up to 40. */
+export const FOUND_A_WORKING_GROUP_HELP =
+  'A working group deliberates at 5–15 people and can exist at up to 40. Meet in three sittings — aim, membership, roles — each able to run async through personal links.';
 
 /** The side boards every recipe ships with (ADR 0035 §5); a planner can edit or remove them. */
 export const SHIPPED_BOARDS: readonly SideBoard[] = Object.freeze([
@@ -784,6 +805,131 @@ const focusReviewTemplate: TemplateSpec = {
   ],
 };
 
+/** The language tags a template starts with: 1–3 valid BCP 47 tags, defaulting to English. */
+export function templateLanguages(languages?: readonly string[]): readonly string[] {
+  const valid: string[] = [];
+  for (const tag of languages ?? []) {
+    const trimmed = tag.trim();
+    if (charterLanguageIssue(trimmed) !== undefined) continue;
+    if (valid.includes(trimmed)) continue;
+    valid.push(trimmed);
+    if (valid.length === 3) break;
+  }
+  return valid.length > 0 ? valid : ['en'];
+}
+
+/**
+ * The seven prefilled membership proposal cards of the founding string (ADR 0071 §3): one per
+ * field, each with its conservative default. The language card carries the browser's language
+ * when the template is instantiated.
+ */
+export function foundingCharterProposals(
+  languages: readonly string[] = ['en'],
+): readonly StarterCard[] {
+  const tags = templateLanguages(languages);
+  return [
+    {
+      artifactId: 'proposals',
+      text: 'We propose that people join this group only by invitation, so a member vouches for each newcomer.',
+      charter: { field: 'joinRule', value: 'invite' },
+    },
+    {
+      artifactId: 'proposals',
+      text: 'We propose that the group holds at most 12 members, and we review the size as we grow.',
+      charter: { field: 'size', value: 12 },
+    },
+    {
+      artifactId: 'proposals',
+      text: 'We propose that people take part under a name they choose for this group, with no accounts or passkeys.',
+      charter: { field: 'identity', value: 'names' },
+    },
+    {
+      artifactId: 'proposals',
+      text: 'We propose that this group stays hidden from any public catalogue until we agree to list it.',
+      charter: { field: 'visibility', value: 'hidden' },
+    },
+    {
+      artifactId: 'proposals',
+      text: 'We propose that agents may observe the room, and hold no other capability until we agree otherwise.',
+      charter: { field: 'agents', value: 'observe' },
+    },
+    {
+      artifactId: 'proposals',
+      text: `We propose that the group works in these languages: ${tags.join(', ')}.`,
+      charter: { field: 'languages', value: [...tags] },
+    },
+    {
+      artifactId: 'proposals',
+      text: 'We propose that the private nudge before posting stays each person’s own choice, never imposed by the room.',
+      charter: { field: 'nudges', value: 'person' },
+    },
+  ];
+}
+
+/** The starter room rules as prefilled proposal cards (ADR 0063 §2, ADR 0071 §3). */
+export function foundingRuleProposals(): readonly StarterCard[] {
+  return STARTER_ROOM_RULES.map((rule) => ({
+    artifactId: 'proposals',
+    text: rule.text,
+    roomRule: rule,
+  }));
+}
+
+/**
+ * "Found a working group" (ADR 0071 §3): three sittings — aim, membership and rules, then
+ * roles — each able to run async through personal links. Written in our own words.
+ */
+const foundAWorkingGroup: TemplateSpec = {
+  id: FOUND_A_WORKING_GROUP_TEMPLATE_ID,
+  title: 'Found a working group',
+  summary:
+    'Start a working group in three sittings: shape and consent to the aim, agree the membership charter and the group’s room rules, then choose a facilitator and a secretary with terms.',
+  help: FOUND_A_WORKING_GROUP_HELP,
+  invitation: 'What is our working group for, who belongs, and how do we decide together?',
+  entries: [
+    {
+      structureId: PROPOSAL_FORMING_ID,
+      async: true,
+      invitation:
+        'Sitting 1 — Aim: shape the group’s aim together (what situation it answers and what it hopes to do).',
+    },
+    {
+      structureId: CONSENT_ROUND_ID,
+      async: true,
+      invitation:
+        'Sitting 1 — Aim: agree the aim as the group’s charter aim. Carry the draft from Proposal Forming and tag it as the charter aim before consent.',
+      carries: [{ from: 'proposals', to: 'proposals', scope: 'own' }],
+    },
+    {
+      structureId: CONSENT_ROUND_ID,
+      async: true,
+      invitation:
+        'Sitting 2 — Membership: consent to the seven founding fields, joined, size, identity, visibility, agents, languages and nudges. Each card starts from a conservative default; amend any field you cannot live with.',
+      starterCards: (options: TemplateBuildOptions) =>
+        foundingCharterProposals(options.languages ?? ['en']),
+    },
+    {
+      structureId: CONSENT_ROUND_ID,
+      async: true,
+      invitation:
+        'Sitting 2 — Rules: consent to the starter room rules (note length, links, repeats, newcomer pace, shared concern and removal by consent). Edit a rule to fit this group.',
+      starterCards: foundingRuleProposals(),
+    },
+    {
+      structureId: SELECTION_PROCESS_ID,
+      async: true,
+      invitation:
+        'Sitting 3 — Roles: choose a facilitator who holds the process for a stated term, and state the role and its term before anyone is nominated.',
+    },
+    {
+      structureId: SELECTION_PROCESS_ID,
+      async: true,
+      invitation:
+        'Sitting 3 — Roles: choose a secretary who keeps the record for a stated term, and state the role and its term before anyone is nominated.',
+    },
+  ],
+};
+
 /** The starter templates and situation recipes a new string can begin from. */
 export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   kickoff,
@@ -807,6 +953,7 @@ export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   proposalFormingTemplate,
   pictureFormingTemplate,
   focusReviewTemplate,
+  foundAWorkingGroup,
 ]);
 
 /** Look a template up by id. */
@@ -833,7 +980,10 @@ function copyBoard(board: SideBoard): SideBoard {
 }
 
 /** Turn a template into a complete, schema-valid string. Throws on a template that misfits. */
-export function buildTemplate(template: TemplateSpec): LsString {
+export function buildTemplate(
+  template: TemplateSpec,
+  options: TemplateBuildOptions = {},
+): LsString {
   const first = template.entries[0];
   if (!first) throw new Error(`template ${template.id} has no structures`);
   const steps: StringStep[] = template.entries.map((entry, index) => {
@@ -859,6 +1009,16 @@ export function buildTemplate(template: TemplateSpec): LsString {
         });
       }
     }
+    const starterCards =
+      typeof entry.starterCards === 'function' ? entry.starterCards(options) : entry.starterCards;
+    const tempo = entry.async
+      ? Object.fromEntries(
+          structure.steps.map((step) => [
+            step.id,
+            { kind: 'async' as const, gate: { whenAllDone: true, silence: 'not-yet' as const } },
+          ]),
+        )
+      : undefined;
     return {
       structureId: entry.structureId,
       run: 'full' as const,
@@ -866,6 +1026,10 @@ export function buildTemplate(template: TemplateSpec): LsString {
       ...(entry.invitation !== undefined ? { invitation: entry.invitation } : {}),
       ...(entry.prompt !== undefined ? { prompt: entry.prompt } : {}),
       ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
+      ...(tempo !== undefined ? { tempo } : {}),
+      ...(starterCards !== undefined && starterCards.length > 0
+        ? { starterCards: starterCards.map((card) => ({ ...card })) }
+        : {}),
     };
   });
   const boards = template.boards ?? SHIPPED_BOARDS;
@@ -891,4 +1055,11 @@ export function kickoffString(): LsString {
 /** The retrospective template as a string. */
 export function retrospectiveString(): LsString {
   return buildTemplate(retrospective);
+}
+
+/** The founding-a-working-group string (ADR 0071 §3), with the browser's languages. */
+export function foundAWorkingGroupString(languages?: readonly string[]): LsString {
+  const template = findTemplate(FOUND_A_WORKING_GROUP_TEMPLATE_ID);
+  if (!template) throw new Error('found-a-working-group template missing');
+  return buildTemplate(template, languages !== undefined ? { languages } : {});
 }

@@ -213,7 +213,6 @@ export async function hostAssemblyAgent(
     readonly name: string;
     readonly model: string;
     readonly operator?: string;
-    readonly oneSeatPerModel?: boolean;
   },
 ): Promise<HttpAgent & { readonly invite: string }> {
   const bridge = await bridgeModule();
@@ -227,7 +226,6 @@ export async function hostAssemblyAgent(
     assembly: 'agents',
     model: options.model,
     ...(options.operator !== undefined ? { operator: options.operator } : {}),
-    ...(options.oneSeatPerModel === true ? { assemblyOptions: { oneSeatPerModel: true } } : {}),
   });
   const server = await bridge.serveHttp(0, peer);
   return httpAgent(peer, server, hosted.url) as HttpAgent & { readonly invite: string };

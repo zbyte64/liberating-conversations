@@ -136,8 +136,6 @@ export class SessionHost {
     readonly roomHost?: string;
     /** The room kind fixed at creation (ADR 0073 §1). */
     readonly assembly?: 'agents';
-    /** Creation-time assembly options (ADR 0073 §4). */
-    readonly assemblyOptions?: { readonly oneSeatPerModel?: boolean };
     readonly clock: Clock;
     /** Called once per numbered event, in seq order (see above). */
     readonly onNumbered?: (event: SequencedEvent) => void;

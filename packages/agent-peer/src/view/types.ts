@@ -3,8 +3,11 @@
  * They are pure data, derived from a `SessionState` by `projectView`.
  */
 import type {
+  ActiveCharterField,
   ActiveRoomRule,
   CadenceStatus,
+  Charter,
+  CharterValues,
   DerivationMethod,
   FlagNeed,
   FrameOption,
@@ -170,6 +173,8 @@ export interface NoteCardView {
   readonly rule?: 'lazy-consent';
   /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field this proposal or decision card carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   /** Set while the card is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
   /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
@@ -255,6 +260,8 @@ export interface ArtifactView {
   readonly rule?: 'lazy-consent';
   /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
+  /** A consented charter field this proposal or decision card carries (ADR 0071 §1). */
+  readonly charter?: Charter;
   /** Set while the card is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
   /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
@@ -274,6 +281,8 @@ export interface ArtifactView {
   readonly rules?: readonly string[];
   /** True when proposal cards of this artifact may carry a consented room rule (ADR 0063). */
   readonly roomRules?: boolean;
+  /** True when proposal cards of this artifact may carry a consented charter field (ADR 0071). */
+  readonly charterProposals?: boolean;
   /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
   readonly outcome?: 'report' | 'explore' | 'decide';
   /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
@@ -553,6 +562,10 @@ export interface FrameView {
   /** True when nothing differs from the previous run's frame ("Same as last time"). */
   readonly sameAsLastTime: boolean;
   readonly agreedBy: readonly string[];
+  /** The charter fields in force when the frame opens (ADR 0071 §2). */
+  readonly charter: readonly ActiveCharterField[];
+  /** The charter adopted at agreement, or empty while the frame is open (ADR 0071 §2). */
+  readonly adoptedCharter: readonly ActiveCharterField[];
   /**
    * Each roster member's last activity in an assembly (ADR 0073 §5): the time of their last
    * command, never content; null before any. Watchers are listed apart.
@@ -814,6 +827,10 @@ export interface FlowView {
   readonly frame: FrameView | null;
   /** The room rules in force (ADR 0063), strictest per kind, with who agreed and when to review. */
   readonly roomRules: readonly ActiveRoomRule[];
+  /** The active value of each charter field, or null when the room has no charter (ADR 0071). */
+  readonly charter: CharterValues | null;
+  /** The charter fields in force, with who agreed each and its review date (ADR 0071). */
+  readonly charterFields: readonly ActiveCharterField[];
   /** The active replies rule's mode (ADR 0063), absent when no replies rule is in force. */
   readonly replyMode?: 'on' | 'reflect' | 'off';
   /** The current step's clusters, with member values resolved for display. */

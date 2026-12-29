@@ -7,6 +7,7 @@
  * a participant's relay, a guest's bridge), so the same gesture has one shape everywhere.
  */
 import type {
+  Charter,
   Command,
   FlagNeed,
   FrameOption,
@@ -50,6 +51,7 @@ export interface NoteEditOptions {
   readonly driver?: string | null;
   readonly rule?: 'lazy-consent' | null;
   readonly roomRule?: RoomRule | null;
+  readonly charter?: Charter | null;
 }
 
 export interface SpotlightChange {
@@ -197,6 +199,7 @@ export const build = {
       ...(options.driver !== undefined ? { driver: options.driver } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
+      ...(options.charter !== undefined ? { charter: options.charter } : {}),
     };
   },
 

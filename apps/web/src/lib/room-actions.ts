@@ -9,7 +9,7 @@
  */
 import { getContext, setContext } from 'svelte';
 
-import type { Command, NoteOrigin, ProcessChangeKind, RoomRule } from '@libcon/engine';
+import type { Charter, Command, NoteOrigin, ProcessChangeKind, RoomRule } from '@libcon/engine';
 import type { PromptAnswer, PromptAnswerTally } from '#lib/prompt-answers';
 import type { BoardCard } from '#lib/surfaces/board';
 
@@ -21,6 +21,7 @@ export interface RoomSaveNoteOptions {
   readonly driver?: string;
   readonly rule?: 'lazy-consent';
   readonly roomRule?: RoomRule;
+  readonly charter?: Charter;
   readonly relayFor?: string;
   readonly ink?: number;
   readonly replyTo?: string;

@@ -1,6 +1,6 @@
 import type { ArtifactView } from '@libcon/agent-peer';
-import type { RoomRule } from '@libcon/engine';
-import { roomRuleSchema } from '@libcon/structures';
+import type { Charter, RoomRule } from '@libcon/engine';
+import { charterSchema, roomRuleSchema } from '@libcon/structures';
 
 /** The draft state a step's composer holds, keyed by step identity so a new step starts clean. */
 export interface ComposerDraftState {
@@ -96,6 +96,8 @@ export interface ProposalExtras {
   readonly rule: boolean;
   /** A room rule being drafted on this proposal card (ADR 0063 §2), or null. */
   readonly roomRule: RoomRule | null;
+  /** A charter field being drafted on this proposal card (ADR 0071 §1), or null. */
+  readonly charter?: Charter | null;
 }
 
 /** No proposal extras selected yet. */
@@ -104,17 +106,19 @@ export const EMPTY_PROPOSAL_EXTRAS: ProposalExtras = {
   review: '',
   rule: false,
   roomRule: null,
+  charter: null,
 };
 
 /** The metadata an existing proposal card already carries, for editing. */
 export function proposalExtrasOf(
-  card: Pick<ArtifactView, 'driver' | 'review' | 'rule' | 'roomRule'> | undefined,
+  card: Pick<ArtifactView, 'driver' | 'review' | 'rule' | 'roomRule' | 'charter'> | undefined,
 ): ProposalExtras {
   return {
     driver: card?.driver ?? '',
     review: card?.review ?? '',
     rule: card?.rule === 'lazy-consent',
     roomRule: card?.roomRule ?? null,
+    charter: card?.charter ?? null,
   };
 }
 
@@ -125,32 +129,48 @@ export function validRoomRuleOf(extras: ProposalExtras | undefined): RoomRule | 
   return roomRuleSchema.safeParse(rule).success ? rule : null;
 }
 
+/** The valid charter field a draft extra carries, or null when absent or incomplete. */
+export function validCharterOf(extras: ProposalExtras | undefined): Charter | null {
+  const charter = extras?.charter ?? null;
+  if (charter === null) return null;
+  return charterSchema.safeParse(charter).success ? charter : null;
+}
+
 /** True when a notes artifact declares any proposal metadata field (ADR 0049, ADR 0063). */
 export function proposalHasExtras(
-  artifact: Pick<ArtifactView, 'kind' | 'driverLine' | 'reviewable' | 'rules' | 'roomRules'>,
+  artifact: Pick<
+    ArtifactView,
+    'kind' | 'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+  >,
 ): boolean {
   return (
     artifact.kind === 'notes' &&
     (artifact.driverLine === true ||
       artifact.reviewable === true ||
       (artifact.rules ?? []).includes('lazy-consent') ||
-      artifact.roomRules === true)
+      artifact.roomRules === true ||
+      artifact.charterProposals === true)
   );
 }
 
 /** Options for posting a new proposal: only declared fields, and only non-empty values. */
 export function proposalAddOptions(
-  artifact: Pick<ArtifactView, 'driverLine' | 'reviewable' | 'rules' | 'roomRules'>,
+  artifact: Pick<
+    ArtifactView,
+    'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+  >,
   extras: ProposalExtras | undefined,
 ): {
   readonly driver?: string;
   readonly review?: string;
   readonly rule?: 'lazy-consent';
   readonly roomRule?: RoomRule;
+  readonly charter?: Charter;
 } {
   const driver = (extras?.driver ?? '').trim();
   const review = (extras?.review ?? '').trim();
   const roomRule = validRoomRuleOf(extras);
+  const charter = validCharterOf(extras);
   return {
     ...(artifact.driverLine === true && driver !== '' ? { driver } : {}),
     ...(artifact.reviewable === true && review !== '' ? { review } : {}),
@@ -158,28 +178,35 @@ export function proposalAddOptions(
       ? { rule: 'lazy-consent' as const }
       : {}),
     ...(artifact.roomRules === true && roomRule !== null ? { roomRule } : {}),
+    ...(artifact.charterProposals === true && charter !== null ? { charter } : {}),
   };
 }
 
 /** Options for editing a proposal: declared fields are sent, null clears an emptied value. */
 export function proposalEditOptions(
-  artifact: Pick<ArtifactView, 'driverLine' | 'reviewable' | 'rules' | 'roomRules'>,
+  artifact: Pick<
+    ArtifactView,
+    'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+  >,
   extras: ProposalExtras | undefined,
 ): {
   readonly driver?: string | null;
   readonly review?: string | null;
   readonly rule?: 'lazy-consent' | null;
   readonly roomRule?: RoomRule | null;
+  readonly charter?: Charter | null;
 } {
   const driver = (extras?.driver ?? '').trim();
   const review = (extras?.review ?? '').trim();
   const allowsRule = (artifact.rules ?? []).includes('lazy-consent');
   const roomRule = validRoomRuleOf(extras);
+  const charter = validCharterOf(extras);
   return {
     ...(artifact.driverLine === true ? { driver: driver === '' ? null : driver } : {}),
     ...(artifact.reviewable === true ? { review: review === '' ? null : review } : {}),
     ...(allowsRule ? { rule: extras?.rule === true ? ('lazy-consent' as const) : null } : {}),
     ...(artifact.roomRules === true ? { roomRule } : {}),
+    ...(artifact.charterProposals === true ? { charter } : {}),
   };
 }
 

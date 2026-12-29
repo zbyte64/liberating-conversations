@@ -22,6 +22,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
+import { charterIssue } from '../charter.js';
 import { activeRepliesMode, contentRuleVerdict, repliesOffActive } from '../room-rules.js';
 import { groupOf, memberOf } from '../state/index.js';
 
@@ -178,6 +179,13 @@ export function postNote(
     if (declared.kind !== 'notes' || declared.roomRules !== true || declared.versioned !== true) {
       return reject('invalid', `${declared.id} does not take a room rule`);
     }
+  }
+  if (command.charter !== undefined) {
+    if (declared.kind !== 'notes' || declared.charter !== true || declared.versioned !== true) {
+      return reject('invalid', `${declared.id} does not take a charter field`);
+    }
+    const issue = charterIssue(state, command.charter);
+    if (issue !== undefined) return reject('invalid', issue);
   }
   let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
   if (command.retires !== undefined) {
@@ -343,6 +351,7 @@ export function postNote(
     ...(driver !== undefined ? { driver } : {}),
     ...(command.rule !== undefined ? { rule: command.rule } : {}),
     ...(command.roomRule !== undefined ? { roomRule: command.roomRule } : {}),
+    ...(command.charter !== undefined ? { charter: command.charter } : {}),
     ...(reflection ? { reflection: true as const } : {}),
     ...(retires !== undefined ? { retires } : {}),
     ...(declared.kind === 'notes' && declared.versioned === true ? { version: 1 } : {}),
@@ -484,6 +493,15 @@ export function editNote(
       return reject('invalid', `${command.artifactId} does not take a room rule`);
     }
   }
+  if (command.charter !== undefined) {
+    if (declared?.kind !== 'notes' || declared.charter !== true || declared.versioned !== true) {
+      return reject('invalid', `${command.artifactId} does not take a charter field`);
+    }
+    if (command.charter !== null) {
+      const issue = charterIssue(state, command.charter);
+      if (issue !== undefined) return reject('invalid', issue);
+    }
+  }
   let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
   if (command.retires !== undefined) {
     if (declared?.retires !== true) {
@@ -542,6 +560,7 @@ export function editNote(
     driver: previousDriver,
     rule: previousRule,
     roomRule: previousRoomRule,
+    charter: previousCharter,
     retires: previousRetires,
     ...base
   } = found.artifact;
@@ -565,12 +584,20 @@ export function editNote(
       : command.roomRule === null
         ? undefined
         : command.roomRule;
+  const nextCharter =
+    command.charter === undefined
+      ? previousCharter
+      : command.charter === null
+        ? undefined
+        : command.charter;
   const nextRetires = command.retires === undefined ? previousRetires : retires;
   const retiresChanged =
     JSON.stringify(previousRetires ?? null) !== JSON.stringify(nextRetires ?? null);
   const ruleChanged = nextRule !== previousRule;
   const roomRuleChanged =
     JSON.stringify(previousRoomRule ?? null) !== JSON.stringify(nextRoomRule ?? null);
+  const charterChanged =
+    JSON.stringify(previousCharter ?? null) !== JSON.stringify(nextCharter ?? null);
   const verdict = contentRuleVerdict(state, {
     text,
     author: found.artifact.owner,
@@ -587,7 +614,11 @@ export function editNote(
   const version =
     declared?.versioned === true
       ? proposalVersionOf(found.artifact) +
-        (text === found.artifact.text && !retiresChanged && !ruleChanged && !roomRuleChanged
+        (text === found.artifact.text &&
+        !retiresChanged &&
+        !ruleChanged &&
+        !roomRuleChanged &&
+        !charterChanged
           ? 0
           : 1)
       : found.artifact.version;
@@ -608,6 +639,7 @@ export function editNote(
         ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
         ...(nextRule !== undefined ? { rule: nextRule } : {}),
         ...(nextRoomRule !== undefined ? { roomRule: nextRoomRule } : {}),
+        ...(nextCharter !== undefined ? { charter: nextCharter } : {}),
         ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
         ...(version !== undefined ? { version } : {}),
         ...topicConfirmed,

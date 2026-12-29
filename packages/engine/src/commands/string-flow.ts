@@ -91,9 +91,50 @@ export function firstEntryEvents(state: SessionState, context: CommandContext): 
         stationWalk: seats.stationWalk,
         ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
+      ...starterCardEvents(state, entry, index, step, context),
       ...(spanStart ? spanStart.opens : gateOpenEvents(step, index, context.now)),
     ],
   };
+}
+
+/**
+ * The note cards an entry opens with (ADR 0071 §3), posted by the state host as owned cards
+ * on the opening step's declared notes artifact. Deterministic ids keep replay exact.
+ */
+export function starterCardEvents(
+  state: SessionState,
+  entry: StringEntry,
+  entryIndex: number,
+  step: StepPlan,
+  context: CommandContext,
+): Event[] {
+  const cards = entry.starterCards ?? [];
+  if (cards.length === 0) return [];
+  const events: Event[] = [];
+  for (const [index, card] of cards.entries()) {
+    const declared = step.artifacts.find((artifact) => artifact.id === card.artifactId);
+    if (declared === undefined || declared.kind !== 'notes') continue;
+    const noteId = `starter-${entryIndex + 1}-${index + 1}`;
+    if (state.outputs.some((artifact) => artifact.noteId === noteId)) continue;
+    events.push({
+      type: 'artifactPosted',
+      artifact: {
+        stepId: step.id,
+        artifactId: declared.id,
+        owner: state.stateHost,
+        scope: declared.scope,
+        text: card.text,
+        noteId,
+        ...(card.driver !== undefined ? { driver: card.driver } : {}),
+        ...(card.review !== undefined ? { review: card.review, reviewBy: state.stateHost } : {}),
+        ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+        ...(card.charter !== undefined ? { charter: card.charter } : {}),
+        ...(declared.versioned === true ? { version: 1 } : {}),
+        updatedAt: context.now,
+      },
+    });
+  }
+  return events;
 }
 
 /** A string of one structure, built from the plan the caller supplied. */
@@ -910,6 +951,7 @@ export function nextStructure(state: SessionState, context: CommandContext): Com
         stationWalk: seats.stationWalk,
         ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
+      ...starterCardEvents(state, entry, index, step, context),
       ...(spanStart ? spanStart.opens : gateOpenEvents(step, index, context.now)),
     ],
   };

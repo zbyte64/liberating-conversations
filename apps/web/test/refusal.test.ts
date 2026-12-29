@@ -39,6 +39,10 @@ const CODES = [
   'turn-no-pass',
   'assembly-excluded-step',
   'seat-taken',
+  'invite-only',
+  'group-full',
+  'agents-not-allowed',
+  'over-charter',
 ];
 
 describe('refusal sentences', () => {
