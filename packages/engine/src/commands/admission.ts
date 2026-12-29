@@ -1,6 +1,7 @@
 /**
  * Who is in the room: invitations, consent, admission, capability grants, kicks and room settings.
  */
+import { isDidKey } from '@libcon/protocol';
 import { kickSuspensionEvents } from './process.js';
 import { extendedRotation } from './rotation.js';
 import { type CommandContext, currentStep, GUEST_WRITE_COMMANDS, reject } from './shared.js';
@@ -23,7 +24,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
-import { removesByConsent, seatBarredAt } from '../removal.js';
+import { keyBarredAt, removesByConsent, seatBarredAt } from '../removal.js';
 import { invitedPeerId, isSeatValue } from '../seat.js';
 import { isGuestMember, memberOf, unique } from '../state/index.js';
 
@@ -61,6 +62,49 @@ export function inviteMember(
   return {
     ok: true,
     events: [{ type: 'memberInvited', peer, name, seat: command.seat }],
+  };
+}
+
+/**
+ * Bind a per-group key (did:key) to the member's seat (ADR 0069 §2). The state host verifies
+ * the challenge signature before the command runs; the engine checks who may bind and which
+ * key may replace which. A member already holding a key moves only with both keys' signatures.
+ */
+export function bindKey(
+  state: SessionState,
+  sender: SessionMember,
+  command: Extract<Command, { type: 'bindKey' }>,
+  context: CommandContext,
+): CommandResult {
+  if (isGuestMember(sender)) {
+    return reject('invalid', 'a guest respondent has no group key');
+  }
+  if (sender.seat === undefined) {
+    return reject('invalid', 'bindKey needs a member holding a seat');
+  }
+  if (!isDidKey(command.key)) {
+    return reject('invalid', 'a group key is an Ed25519 did:key');
+  }
+  if (keyBarredAt(state, command.key, context.now)) {
+    return reject('removed', 'that key is under an active removal or suspension');
+  }
+  const other = state.roster.find(
+    (member) => member.peer !== sender.peer && member.key === command.key,
+  );
+  if (other !== undefined) {
+    return reject('invalid', `${command.key} already belongs to another member`);
+  }
+  if (sender.key !== undefined) {
+    if (sender.key === command.key) return { ok: true, events: [] };
+    if (command.oldKey !== sender.key || command.oldSig === undefined) {
+      return reject('invalid', 'moving a seat to a new key needs the old key’s signature');
+    }
+  } else if (command.oldKey !== undefined || command.oldSig !== undefined) {
+    return reject('invalid', 'there is no old key to sign for this member');
+  }
+  return {
+    ok: true,
+    events: [{ type: 'keyBound', peer: sender.peer, key: command.key, at: context.now }],
   };
 }
 
@@ -302,6 +346,7 @@ export function admit(
     joinedAt: state.roster.reduce((next, entry) => Math.max(next, entry.joinedAt + 1), 0),
     ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
     ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+    ...(knock.key !== undefined ? { key: knock.key } : {}),
     ...(model !== undefined && model !== '' ? { model } : {}),
     ...(operator !== undefined && operator !== '' ? { operator } : {}),
   };

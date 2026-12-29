@@ -19,6 +19,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import { onTrace } from '@libcon/agent-peer';
+import { b64urlEncode, randomBytes } from '@libcon/protocol';
 import type { SequencedEvent, SessionState } from '@libcon/engine';
 import type { WebRtcFactory } from '@libcon/transport';
 
@@ -323,6 +324,7 @@ function roomFor(options: CliOptions): BridgeInvite {
 async function durableRoom(options: CliOptions): Promise<{
   readonly invite: BridgeInvite;
   readonly persistence: BridgePersistence;
+  readonly identitySeed: string;
 }> {
   const statePath = options.state as string;
   const keyPath = options.keyFile ?? defaultKeyFilePath(statePath);
@@ -330,6 +332,7 @@ async function durableRoom(options: CliOptions): Promise<{
   const existing = await readStateFile(statePath);
   let invite: BridgeInvite;
   let saved: BridgePersistence['saved'];
+  const identitySeed = existing?.identitySeed ?? b64urlEncode(randomBytes(32));
   if (existing === null) {
     const hosted = startHostRoom(options.origin, options.assembly);
     if (hosted.invite.roomKey === undefined) {
@@ -364,6 +367,7 @@ async function durableRoom(options: CliOptions): Promise<{
   }
   return {
     invite,
+    identitySeed,
     persistence: {
       ...(saved !== undefined ? { saved } : {}),
       write: async (state: SessionState, log: readonly SequencedEvent[]) => {
@@ -375,6 +379,7 @@ async function durableRoom(options: CliOptions): Promise<{
           state,
           log,
           at: Date.now(),
+          identitySeed,
         });
       },
     },
@@ -411,6 +416,7 @@ async function run(): Promise<void> {
     webrtc,
     ...(options.stunUrls !== undefined ? { stunUrls: options.stunUrls } : {}),
     ...(durable !== undefined ? { persistence: durable.persistence } : {}),
+    identitySeed: durable?.identitySeed ?? b64urlEncode(randomBytes(32)),
     ...(ledger !== undefined ? { ledger } : {}),
     ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
     ...(options.assemblyMember ? { assemblyMember: true } : {}),

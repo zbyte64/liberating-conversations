@@ -19,6 +19,27 @@ Additive for conforming peers, no version bump (ADR 0071, ADR 0072, ADR 0073 §6
   entry, refreshes it every 60 seconds while a human is online, withdraws on `hidden` or when the
   last human leaves, and exposes `/groups`, the in-room listing panel and the privacy statement.
 
+## 2026-12-29 — per-group keys from a passkey
+
+Additive for conforming peers, no version bump (ADR 0069). New vector file
+`spec/protocol/identity-vectors.json`; command and flow additions.
+
+- **Identity crypto.** A group's key is an Ed25519 `did:key` (multicodec `0xed01`, base58btc
+  `z`) derived on the device: PRF input `"libcon/identity/v1/" + groupId`, then
+  HKDF-SHA-256 with info `"libcon ed25519 seed v1"`. A challenge signature covers UTF-8
+  `nonce ‖ roomId ‖ peerId`; fallback export wraps the 32-byte seed with PBKDF2-SHA-256 and
+  AES-GCM. The fixed derivation and signature vector is in `protocol/identity-vectors.json`.
+- **Flow and commands.** `flow-knock` and `flow-identity` gain optional `key` (`did:key`) and
+  `sig`; `flow-identity`'s `secret` is now optional and at least one of `secret` or `key` is
+  required. New host → peer `flow-challenge { nonce }`, peer → host `flow-challenge-request {
+  purpose? }`, and command `bindKey { key, sig, oldKey?, oldSig? }`. `SessionMember`,
+  `PendingKnock`, `RemovalRecord` and ledger `by`/`LedgerPerson` gain optional `key`; the
+  ledger's `by.key` restores ownership in the same group. New process-change kind `rebind-seat`.
+- **Refusal and views.** Refusals gain `key-required` (missing key, bad signature, spent
+  nonce, or the closed seat-secret path after `bindKey`). Keys are replicated in the roster
+  and redacted from agent snapshots and views; a short fingerprint appears beside a name only
+  when two members share it.
+
 ## 2026-12-29 — a working group's charter
 
 Additive for conforming peers, no version bump (ADR 0071). Structure schema gains `charter` on

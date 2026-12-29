@@ -20,10 +20,11 @@ when the entry opens). Enforcement on the state host covers `joinRule: 'invite'`
 `host:*` for an agent in any chartered room, overriding host delegation), `oneSeatPerModel`
 (`seat-taken`; refused `invalid` outside an agent assembly), and the frame's charter display;
 lowering a field removes nobody, and the console reports how many members are over the agreed
-size. Three fields are recorded and exposed now, with their enforcement owned by later records:
-`identity: 'keys'` by ADR 0069 (`key-required`), `nudges` by ADR 0066 (there is no
-`settings.nudges` yet; ADR 0066 reads the charter field and locks the host setting while it
-decides it), and `visibility: 'listed'` catalogue publishing by ADR 0072's client half. As with
+size. `identity: 'keys'` is now enforced by ADR 0069 (`key-required` on knocks and claims, with
+challenge signatures). The other fields owned by later records remain recorded and exposed:
+`nudges` by ADR 0066 (there is no `settings.nudges` yet; ADR 0066 reads the charter field and
+locks the host setting while it decides it) and `visibility: 'listed'` catalogue publishing by
+ADR 0072's client half. As with
 room rules (ADR 0063), a frame amendment does not edit charter fields directly: they change
 only by a Consent Round decision, and agreeing the amended frame re-adopts the fields in force.
 

@@ -138,7 +138,7 @@ export function suspensionForSeatOf(
   return activeSuspensionsOf(state).find((record) => record.seat === seat);
 }
 
-/** A removal or suspension matching a key (ADR 0069's shape, carried in types only for now). */
+/** A removal or suspension matching a per-group key (did:key, ADR 0069). */
 export function removalForSeatKeyAt(
   state: SessionState,
   key: string,
@@ -158,7 +158,7 @@ export function seatBarredAt(state: SessionState, seat: string, now: number): bo
   );
 }
 
-/** Whether a key is barred right now (ADR 0069 shape). */
+/** Whether a per-group key is barred right now (active removal or suspension, ADR 0069). */
 export function keyBarredAt(state: SessionState, key: string, now: number): boolean {
   return removalForSeatKeyAt(state, key, now) !== undefined;
 }

@@ -57,6 +57,8 @@ const SENTENCES: Record<RejectionReason, string> = {
   'group-full': 'The group has reached the size its charter agreed to.',
   'agents-not-allowed': 'The group’s charter does not allow agents in this room.',
   'over-charter': 'The group’s charter does not allow that capability for an agent.',
+  'key-required':
+    'This group asks each member to prove their per-group key. Use a passkey or your device key and try again.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';
@@ -65,6 +67,8 @@ const GENERIC = 'That did not go through. Try again, or ask the facilitator if i
 const KNOCK_REFUSALS: Record<string, string> = {
   'lobby-full': "This group's door is busy. Try again later.",
   'invite-only': 'This group admits members by invitation only.',
+  'key-required':
+    'This group asks each member to prove their per-group key. Use a passkey or your device key and try again.',
 };
 
 /** The sentence for a knock refusal from the state host, or the generic one. */

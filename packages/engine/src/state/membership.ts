@@ -129,6 +129,7 @@ function reduceLobbyJoined(
 ): void {
   if (next.roster.some((member) => member.peer === event.knock.peer)) return;
   if (next.banned.includes(event.knock.peer)) return;
+  if (event.knock.key !== undefined && keyBarredAt(next, event.knock.key, _at)) return;
   const others = next.lobby.filter((knock) => knock.peer !== event.knock.peer);
   next.lobby = [...others, { ...event.knock, requested: [...event.knock.requested] }];
   return;
@@ -175,7 +176,12 @@ function reduceIdentityChanged(
     agent: previous.agent,
     joinedAt: previous.joinedAt,
     ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
-    ...(previous.seat !== undefined ? { seat: previous.seat } : {}),
+    ...((event.seat ?? previous.seat) !== undefined
+      ? { seat: (event.seat ?? previous.seat) as string }
+      : {}),
+    ...((event.key ?? previous.key) !== undefined
+      ? { key: (event.key ?? previous.key) as string }
+      : {}),
     ...(previous.model !== undefined ? { model: previous.model } : {}),
     ...(previous.operator !== undefined ? { operator: previous.operator } : {}),
     ...(previous.guest !== undefined
@@ -256,6 +262,28 @@ function reduceIdentityChanged(
   }
   moveIdentityReferences(next, event.from, event.peer);
   syncTurnRoster(next, at);
+  return;
+}
+
+/** Reduce `keyBound`: a member's group key is bound or moved by consent (ADR 0069). */
+function reduceKeyBound(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'keyBound' }>,
+  _at: number,
+): void {
+  next.roster = next.roster.map((member) =>
+    member.peer === event.peer ? { ...member, key: event.key } : member,
+  );
+  if (next.removals !== undefined) {
+    next.removals = next.removals.map((record) =>
+      record.member === event.peer ? { ...record, key: event.key } : record,
+    );
+  }
+  if (next.suspensions !== undefined) {
+    next.suspensions = next.suspensions.map((record) =>
+      record.member === event.peer ? { ...record, key: event.key } : record,
+    );
+  }
   return;
 }
 
@@ -496,7 +524,8 @@ function reduceMemberRemoved(
     ...(next.removals ?? []).filter(
       (existing) =>
         existing.member !== record.member &&
-        (record.seat === undefined || existing.seat !== record.seat),
+        (record.seat === undefined || existing.seat !== record.seat) &&
+        (record.key === undefined || existing.key !== record.key),
     ),
     record,
   ];
@@ -579,6 +608,7 @@ export const membershipReducers = {
   lobbyJoined: reduceLobbyJoined,
   lobbyDenied: reduceLobbyDenied,
   identityChanged: reduceIdentityChanged,
+  keyBound: reduceKeyBound,
   memberLeft: reduceMemberLeft,
   kicked: reduceKicked,
   memberSuspended: reduceMemberSuspended,
@@ -605,6 +635,7 @@ export const membershipReducers = {
   | 'lobbyJoined'
   | 'lobbyDenied'
   | 'identityChanged'
+  | 'keyBound'
   | 'memberLeft'
   | 'kicked'
   | 'memberSuspended'

@@ -20,6 +20,7 @@
   import ConsolePanel from '#lib/room/ConsolePanel.svelte';
   import Door from '#lib/room/Door.svelte';
   import GuestLinks from '#lib/room/GuestLinks.svelte';
+  import IdentityKeys from '#lib/room/IdentityKeys.svelte';
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
 
   import type { KnockEntry, RoomEnvironment, RoomState } from './environment.js';
@@ -219,6 +220,7 @@
 >
   <div class="flex flex-col gap-6 text-sm">
     {@render identity(false)}
+    <IdentityKeys groupId={environment.roomId} />
     <section class="flex flex-col gap-1.5" aria-labelledby="you-room-heading">
       <h3 id="you-room-heading" class="label-caps opacity-75">Room</h3>
       <p class="flex min-w-0 items-baseline gap-2">

@@ -113,10 +113,11 @@ continued agreement to it. Nobody is re-admitted without a person choosing to ad
 `SessionSettings.removal` setting is gone: the `removal` room rule (`mode: 'by-consent'`,
 `hearingHours` 1–168, default 24) now carries this switch, and `removesByConsent` /
 `removalHearingHoursOf` read the active rule. A room seeds the rule from its ledger or agrees
-it in a Consent Round like any other room rule. ADR 0069 (keys) is not implemented either:
-`key?` fields are carried in the types (`SessionMember`, `RemovalRecord`, `memberRemoved`,
-ledger removals) but no key is ever set, so a removal currently sticks to the seat alone. ADR
-0068 (Restorative Circle) is not implemented: `repair` is a recorded enum only.
+it in a Consent Round like any other room rule. ADR 0069 (keys) is now implemented:
+a member's `did:key` is recorded on the roster and on removal/suspension records, a removed key
+is refused at knock and claim (`removed`/dropped), removals carry `key` into the ledger, and
+`seedLedger` restores ownership by key in the same group before the seat. ADR 0068 (Restorative
+Circle) is not implemented: `repair` is a recorded enum only.
 
 ## Consequences
 

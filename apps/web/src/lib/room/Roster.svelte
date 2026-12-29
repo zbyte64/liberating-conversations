@@ -4,6 +4,7 @@
 
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { PERMISSION_WORDS, permissionWords } from '#lib/room/permission-words';
+  import { sharedNameFingerprint } from '#lib/group-identity';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -31,6 +32,8 @@
     assembly === 'agents' && (member.watcher === true || (!member.agent && member.guest !== true));
   const members = $derived(roster.filter((member) => !isWatcher(member)));
   const watchers = $derived(assembly === 'agents' ? roster.filter(isWatcher) : []);
+  const fingerprintOf = (member: FlowView['roster'][number]): string | null =>
+    sharedNameFingerprint(roster, member.peer);
   const inkOf = (peer: string): string => NOTE_COLORS[colorIndexOf(peer, roster)] ?? NOTE_COLORS[0];
 
   /** The member whose removal is waiting for a second press, if any. */
@@ -56,6 +59,11 @@
           <span data-testid="roster-name">{member.name}</span>
         {/if}
       </span>
+      {#if fingerprintOf(member) !== null}
+        <span class="font-mono text-xs opacity-75" data-testid="roster-fingerprint">
+          {fingerprintOf(member)}
+        </span>
+      {/if}
       {#if self}<span class="text-sm opacity-75">(you)</span>{/if}
       {#if member.agent}
         <span class="badge badge-outline badge-sm" data-testid="roster-agent-badge">

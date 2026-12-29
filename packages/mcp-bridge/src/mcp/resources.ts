@@ -214,6 +214,7 @@ export function registerResources(ctx: McpContext): void {
           ...(change.noteId !== undefined ? { noteId: change.noteId } : {}),
           ...(change.rule !== undefined ? { rule: change.rule } : {}),
           ...(change.scope !== undefined ? { scope: change.scope } : {}),
+          ...(change.key !== undefined ? { key: change.key } : {}),
           ...processStatusOf(state, change),
         })),
       });

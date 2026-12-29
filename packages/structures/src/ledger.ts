@@ -40,6 +40,8 @@ export const ledgerPersonSchema = z
   .object({
     name: z.string().min(1).max(80),
     peer: z.string().min(1).max(120).optional(),
+    /** The person's per-group key (did:key, ADR 0069), for ownership in the same group. */
+    key: z.string().min(1).max(200).optional(),
   })
   .meta({ id: 'LedgerPerson' });
 

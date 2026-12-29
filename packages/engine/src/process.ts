@@ -85,8 +85,9 @@ export function processChangeTallyOf(
   state: SessionState,
   change: ProcessChange,
 ): ProcessChangeTally {
-  // The person concerned does not answer their own removal (ADR 0065 §1).
-  const excluded = isRemovalChangeKind(change.kind) ? change.member : undefined;
+  // The person concerned does not answer their own removal or seat rebind (ADR 0065 §1, ADR 0069 §4).
+  const excluded =
+    isRemovalChangeKind(change.kind) || change.kind === 'rebind-seat' ? change.member : undefined;
   return tallyAnswers(state, change.answers, excluded);
 }
 
@@ -191,6 +192,8 @@ export function processChangeLabel(state: SessionState, change: ProcessChange): 
     }
     case 'lift-removal':
       return `Lift the removal of ${removalTargetNameOf(state, change)}`;
+    case 'rebind-seat':
+      return `Re-admit ${removalTargetNameOf(state, change)} under a new key`;
   }
 }
 
@@ -224,6 +227,8 @@ export function processChangeCost(change: ProcessChange): string {
       return 'Keeps the removal in force until the new review date; every eligible human except the member concerned must agree after they are heard.';
     case 'lift-removal':
       return 'Ends the removal now; every eligible human except the member concerned must agree.';
+    case 'rebind-seat':
+      return 'Moves the member’s seat and record to the new key once every eligible human except the member concerned agrees.';
   }
 }
 
@@ -290,7 +295,7 @@ export function processChangeLines(state: SessionState): string[] {
         })
         .join(', ');
     const parts: string[] = [`Proposed by ${proposer}: ${label}`];
-    if (isRemovalChangeKind(change.kind)) {
+    if (isRemovalChangeKind(change.kind) || change.kind === 'rebind-seat') {
       // Names the person concerned even after a suspension or lift took them off the roster.
       parts.push(`Member concerned: ${removalTargetNameOf(state, change)}`);
       if (change.repair !== undefined) parts.push(`Repair: ${change.repair}`);

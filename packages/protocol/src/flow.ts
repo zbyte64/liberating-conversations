@@ -17,6 +17,7 @@ import { commandSchema } from './commands.js';
 import { EPHEMERAL_KEY_PATTERN } from './crypto.js';
 import { senderClockSchema, peerIdSchema } from './frames.js';
 import { BASE64URL_PATTERN, NONCE_LENGTH } from './sealed.js';
+import { DID_KEY_PATTERN, IDENTITY_NONCE_PATTERN, IDENTITY_SIGNATURE_PATTERN } from './identity.js';
 /** A seat secret or its hash: 64 lowercase hex digits (see the engine's `seat.ts`). */
 const SEAT_VALUE = /^[0-9a-f]{64}$/;
 
@@ -121,6 +122,10 @@ export const flowKnockMessageSchema = z
      * when the seat is first taken, so a later rejoin can prove it is the same person.
      */
     seat: z.string().regex(SEAT_VALUE).optional(),
+    /** The group key (a did:key, ADR 0069) the knocker holds. */
+    key: z.string().regex(DID_KEY_PATTERN).optional(),
+    /** A signature by `key` over the host's lobby challenge (nonce ‖ roomId ‖ peerId). */
+    sig: z.string().regex(IDENTITY_SIGNATURE_PATTERN).optional(),
     /** An assembly member's declared model id (ADR 0073 §4), 1–120 characters. */
     model: z.string().max(120).optional(),
     /** An assembly member's declared operator (ADR 0073 §4). */
@@ -332,13 +337,41 @@ export const flowIdentityMessageSchema = z
     type: z.literal('flow-identity'),
     seq: z.number().int().min(0),
     clock: senderClockSchema,
-    previous: peerIdSchema,
+    /** The socket the room knew the person by, when this is a rejoin. */
+    previous: peerIdSchema.optional(),
     peer: peerIdSchema,
     name: z.string().trim().min(1).max(64).optional(),
     /** The seat secret; the room accepts the claim only when its hash is the seat's hash. */
-    secret: z.string().regex(SEAT_VALUE),
+    secret: z.string().regex(SEAT_VALUE).optional(),
+    /** The group key (a did:key) for a key group (ADR 0069). */
+    key: z.string().regex(DID_KEY_PATTERN).optional(),
+    /** A signature by `key` over the host's challenge (nonce ‖ roomId ‖ peerId). */
+    sig: z.string().regex(IDENTITY_SIGNATURE_PATTERN).optional(),
+  })
+  .refine((value) => value.secret !== undefined || value.key !== undefined, {
+    message: 'a flow-identity carries a seat secret or a group key',
   })
   .meta({ id: 'FlowIdentityBody' });
+
+/** Host → peer: a random challenge nonce to sign with the member's group key (ADR 0069 §2). */
+export const flowChallengeMessageSchema = z
+  .object({
+    type: z.literal('flow-challenge'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    nonce: z.string().regex(IDENTITY_NONCE_PATTERN),
+  })
+  .meta({ id: 'FlowChallengeBody' });
+
+/** Peer → host: ask for a fresh challenge before a key-group knock, claim or binding. */
+export const flowChallengeRequestMessageSchema = z
+  .object({
+    type: z.literal('flow-challenge-request'),
+    seq: z.number().int().min(0),
+    clock: senderClockSchema,
+    purpose: z.enum(['knock', 'identity', 'bind']).optional(),
+  })
+  .meta({ id: 'FlowChallengeRequestBody' });
 
 export type FlowReplicateBody = z.infer<typeof flowReplicateMessageSchema>;
 export type FlowReplicaAckBody = z.infer<typeof flowReplicaAckMessageSchema>;
@@ -348,6 +381,8 @@ export type FlowElectionBody = z.infer<typeof flowElectionMessageSchema>;
 export type FlowHandoffBody = z.infer<typeof flowHandoffMessageSchema>;
 export type FlowHostElectedBody = z.infer<typeof flowHostElectedMessageSchema>;
 export type FlowIdentityBody = z.infer<typeof flowIdentityMessageSchema>;
+export type FlowChallengeBody = z.infer<typeof flowChallengeMessageSchema>;
+export type FlowChallengeRequestBody = z.infer<typeof flowChallengeRequestMessageSchema>;
 
 /** The flow bodies, for the protocol's discriminated union. */
 export const flowMessageSchemas = [
@@ -367,4 +402,6 @@ export const flowMessageSchemas = [
   flowHandoffMessageSchema,
   flowHostElectedMessageSchema,
   flowIdentityMessageSchema,
+  flowChallengeMessageSchema,
+  flowChallengeRequestMessageSchema,
 ] as const;

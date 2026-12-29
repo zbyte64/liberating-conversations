@@ -16,6 +16,7 @@
  */
 import {
   admit,
+  bindKey,
   deny,
   giveConsent,
   grant,
@@ -76,6 +77,7 @@ import { isGuestMember, memberOf } from '../state/index.js';
 /** The capability each command requires. `null` means any admitted participant may send it. */
 export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | null>> = {
   inviteMember: 'host:admit',
+  bindKey: null,
   inviteGuest: 'host:admit',
   giveConsent: null,
   admit: 'host:admit',
@@ -213,6 +215,7 @@ type CommandHandlers = {
 
 const HANDLERS: CommandHandlers = {
   inviteMember: (state, command, context) => inviteMember(state, command, context),
+  bindKey: (state, command, context) => bindKey(state, context.sender, command, context),
   inviteGuest: (state, command, context) => inviteGuest(state, command, context),
   giveConsent: (_state, _command, context) =>
     giveConsent(context.author, context, context.relayedBy),

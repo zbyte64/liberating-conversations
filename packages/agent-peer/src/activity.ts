@@ -390,7 +390,8 @@ export function activityOf(
           change.kind === 'next-structure' ||
           change.kind === 'remove-member' ||
           change.kind === 'renew-removal' ||
-          change.kind === 'lift-removal'
+          change.kind === 'lift-removal' ||
+          change.kind === 'rebind-seat'
             ? { by: sequenced.by, at: sequenced.at }
             : null;
         break;

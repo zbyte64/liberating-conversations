@@ -214,7 +214,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
     {
       title: 'Propose a process change',
       description:
-        'Ask the room to change the process by consent (ADR 0054, ADR 0058, ADR 0064, ADR 0065, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), `replies-off` to turn replies off for the rest of the running step, `return-note` (`noteId`) to return a withheld card to the room, `other` free text that applies nothing automatically, or `frame-rule` to add/widen (`text`, optional `scope`) or drop (omit `text` or pass `rule: null`) the session frame’s lazy-consent clause. Removal kinds need a human proposer (agents acting for themselves are refused; relay a named person’s own proposal with `onBehalfOf`): `remove-member` (`member`, `text`, `repair`, `review`), `renew-removal` (`member`, `review`) or `lift-removal` (`member`). Any admitted member or agent may propose the other kinds; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before an adding or widening change applies; dropping or narrowing a silence-counts clause applies at once and protects people (ADR 0058 §4). A removal excludes the person concerned, waits for them to be heard or for the hearing window to pass (ADR 0065). Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
+        'Ask the room to change the process by consent (ADR 0054, ADR 0058, ADR 0064, ADR 0065, contribute). Kinds: extend the current step by `minutes` (1–60), skip the current step, repeat the current step, change the next structure on a summary screen (`structureId`, composed exactly as change_next), `replies-off` to turn replies off for the rest of the running step, `return-note` (`noteId`) to return a withheld card to the room, `other` free text that applies nothing automatically, or `frame-rule` to add/widen (`text`, optional `scope`) or drop (omit `text` or pass `rule: null`) the session frame’s lazy-consent clause. Removal kinds and `rebind-seat` (`member`, `key`) need a human proposer (agents acting for themselves are refused; relay a named person’s own proposal with `onBehalfOf`): `remove-member` (`member`, `text`, `repair`, `review`), `renew-removal` (`member`, `review`) or `lift-removal` (`member`). Any admitted member or agent may propose the other kinds; only eligible humans answer Agree / Not yet / Object, and every eligible human must agree before an adding or widening change applies; dropping or narrowing a silence-counts clause applies at once and protects people (ADR 0058 §4). A removal excludes the person concerned, waits for them to be heard or for the hearing window to pass (ADR 0065). Silence, one answer or an agent never decides it alone; a facilitator’s direct timer or step controls stay, but prefer asking the room first. Read the question and its answers with process_change_status.',
       inputSchema: {
         kind: commandFields.processChangeKind,
         minutes: commandFields.minutes.int().min(1).max(60).optional(),
@@ -226,6 +226,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
         member: commandFields.member.optional(),
         repair: commandFields.removalRepair.optional(),
         review: commandFields.review.optional(),
+        key: commandFields.didKey.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
@@ -240,6 +241,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
       member,
       repair,
       review,
+      key,
       onBehalfOf,
     }) => {
       if (kind === 'next-structure') {
@@ -293,6 +295,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
         ...(member !== undefined ? { member } : {}),
         ...(repair !== undefined ? { repair } : {}),
         ...(review !== undefined ? { review } : {}),
+        ...(key !== undefined ? { key } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       if (!result.ok) return result.result;
@@ -393,6 +396,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
           ...(change.noteId !== undefined ? { noteId: change.noteId } : {}),
           ...(change.rule !== undefined ? { rule: change.rule } : {}),
           ...(change.scope !== undefined ? { scope: change.scope } : {}),
+          ...(change.key !== undefined ? { key: change.key } : {}),
           ...processStatusOf(state, change),
         });
       }
@@ -411,6 +415,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
           ...(change.noteId !== undefined ? { noteId: change.noteId } : {}),
           ...(change.rule !== undefined ? { rule: change.rule } : {}),
           ...(change.scope !== undefined ? { scope: change.scope } : {}),
+          ...(change.key !== undefined ? { key: change.key } : {}),
           ...processStatusOf(state, change),
         })),
       });

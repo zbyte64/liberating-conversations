@@ -263,7 +263,9 @@ run the source entry with `pnpm bridge ...`.
   private like what the room wrote. A string's ledger boards are the side boards with
   `keep: true`; read `libcon://ledger` to see the kept entries, their review dates, retired
   records and zones, open commitments, and active removals (`{ name, seat?, key?, review }`,
-  ADR 0065 — plain JSON, the same exposure as a decision entry, so keep the file private).
+  ADR 0065 — plain JSON, the same exposure as a decision entry, so keep the file private; keys
+  are per-group did:keys when the group uses `identity: 'keys'`, and same-group ledger ownership
+  is restored by key before the seat).
   `dueForReview` lists removals seven days before their review date; offer the group a renew
   or lift decision then rather than deciding it yourself (the resource also carries
   `dueForReview`).

@@ -75,7 +75,7 @@ export interface SessionMember {
    * secret is the same person (see `identityChanged`); absent means the seat was never taken.
    */
   readonly seat?: string;
-  /** The group's key for this member (ADR 0069; carried in types only until keys exist). */
+  /** The member's per-group key, a did:key (ADR 0069): replicated in the roster, redacted from agents. */
   readonly key?: string;
   /**
    * True while a personally invited member has not opened their link yet. The member is on the
@@ -314,6 +314,8 @@ export interface DueReview {
 export interface LedgerPerson {
   readonly name: string;
   readonly peer?: string;
+  /** The group key (did:key, ADR 0069) the person needs to keep ownership in the same group. */
+  readonly key?: string;
 }
 
 /** One kept entry on a ledger board (ADR 0046). */
@@ -784,7 +786,8 @@ export type ProcessChangeKind =
   | 'return-note'
   | 'remove-member'
   | 'renew-removal'
-  | 'lift-removal';
+  | 'lift-removal'
+  | 'rebind-seat';
 
 /** Whether a Restorative Circle was offered before a removal proposal (ADR 0065). */
 export type RemovalRepair = 'declined' | 'held' | 'not-offered';
@@ -801,7 +804,7 @@ export interface RemovalRecord {
   readonly member: string;
   readonly name: string;
   readonly seat?: string;
-  /** The group key (ADR 0069; carried in types only until keys exist). */
+  /** The group key (did:key, ADR 0069) the removal or suspension sticks to. */
   readonly key?: string;
   readonly review: string;
   readonly at: number;
@@ -884,6 +887,8 @@ export interface ProcessChange {
   readonly review?: string;
   /** `remove-member` / `renew-removal`: hours the person concerned has to be heard. */
   readonly hearingHours?: number;
+  /** `rebind-seat` (ADR 0069 §4): the new did:key the old seat and record move to. */
+  readonly key?: string;
   /** The person concerned's own words, shown under the proposal while it is open. */
   readonly response?: ProcessChangeResponse;
   /** Set when a human's proposal arrived by relay (ADR 0062). */
@@ -1331,6 +1336,8 @@ export interface PendingKnock {
   readonly via?: KnockVia;
   /** The seat hash the knock presented (see `seat.ts`), carried into the admitted member. */
   readonly seat?: string;
+  /** The group key (did:key, ADR 0069) the knock proved with its signature. */
+  readonly key?: string;
   /** An assembly member's declared model id (ADR 0073 §4). */
   readonly model?: string;
   /** An assembly member's declared operator (ADR 0073 §4). */
@@ -1415,6 +1422,17 @@ export type Event =
       /** The name they knocked with this time, when it is known. */
       readonly name?: string;
       /** When the new socket was admitted (their new admission order). */
+      readonly at: number;
+      /** The group key proved by this claim (ADR 0069), when it carried one. */
+      readonly key?: string;
+      /** The seat hash bound by this claim, when it carried one. */
+      readonly seat?: string;
+    }
+  /** A member's group key was bound or moved by consent (ADR 0069 §2, §4). */
+  | {
+      readonly type: 'keyBound';
+      readonly peer: string;
+      readonly key: string;
       readonly at: number;
     }
   | { readonly type: 'memberLeft'; readonly peer: string; readonly rotation: RotationState | null }
@@ -1948,7 +1966,8 @@ export type RejectionReason =
   | 'invite-only'
   | 'group-full'
   | 'agents-not-allowed'
-  | 'over-charter';
+  | 'over-charter'
+  | 'key-required';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

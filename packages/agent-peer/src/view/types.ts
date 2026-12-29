@@ -49,6 +49,8 @@ export interface RosterView {
   readonly agent: boolean;
   /** The scopes this member holds, as the roster control lists them. */
   readonly capabilities: readonly string[];
+  /** The member's per-group key (did:key, ADR 0069); never shown or sent to an agent. */
+  readonly key?: string;
   /**
    * The stable seat hash the room keeps across a rejoin (the proof a returning browser claims);
    * absent for a member admitted without a seat.
@@ -497,6 +499,8 @@ export interface ProcessChangeView {
   readonly memberName?: string;
   readonly repair?: RemovalRepair;
   readonly review?: string;
+  /** `rebind-seat` (ADR 0069 §4): the member's new group key (did:key). */
+  readonly key?: string;
   readonly response?: { readonly text: string; readonly at: number };
   readonly hearingEndsAt?: number;
   /** Set while every eligible human has agreed but the person has not been heard yet. */

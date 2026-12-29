@@ -89,6 +89,12 @@
         },
         {
           "$ref": "#/$defs/FlowIdentityBody"
+        },
+        {
+          "$ref": "#/$defs/FlowChallengeBody"
+        },
+        {
+          "$ref": "#/$defs/FlowChallengeRequestBody"
         }
       ]
     },
@@ -569,6 +575,36 @@
             "type",
             "name",
             "seat"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bindKey"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+            },
+            "sig": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{86}$"
+            },
+            "oldKey": {
+              "type": "string",
+              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+            },
+            "oldSig": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{86}$"
+            }
+          },
+          "required": [
+            "type",
+            "key",
+            "sig"
           ]
         },
         {
@@ -1733,6 +1769,10 @@
             },
             "review": {
               "type": "string"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
             },
             "relayFor": {
               "type": "string"
@@ -4952,7 +4992,8 @@
         "return-note",
         "remove-member",
         "renew-removal",
-        "lift-removal"
+        "lift-removal",
+        "rebind-seat"
       ]
     },
     "RemovalRepair": {
@@ -5238,6 +5279,14 @@
         "seat": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+        },
+        "sig": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
         },
         "model": {
           "type": "string",
@@ -5655,15 +5704,78 @@
         "secret": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+        },
+        "sig": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
         }
       },
       "required": [
         "type",
         "seq",
         "clock",
-        "previous",
-        "peer",
-        "secret"
+        "peer"
+      ]
+    },
+    "FlowChallengeBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-challenge"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "nonce": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock",
+        "nonce"
+      ]
+    },
+    "FlowChallengeRequestBody": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "flow-challenge-request"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clock": {
+          "$ref": "#/$defs/SenderClock"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "knock",
+            "identity",
+            "bind"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "clock"
       ]
     }
   }

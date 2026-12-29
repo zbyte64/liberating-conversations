@@ -481,6 +481,19 @@ export interface FlowSessionOptions {
    * has no presence view (a headless bridge): the host then beats at the live cadence.
    */
   readonly presence?: () => readonly PresenceView[];
+  /**
+   * The per-group key this peer answers host challenges with (ADR 0069). Present in a key
+   * group: the bridge keeps a device key per group in its state file; a browser resolves one
+   * from a passkey or IndexedDB. Challenge signatures never leave the room.
+   */
+  readonly groupIdentity?: {
+    readonly key: string;
+    readonly signChallenge: (challenge: {
+      readonly nonce: string;
+      readonly roomId: string;
+      readonly peerId: string;
+    }) => Promise<string>;
+  };
   /** True when the peer is on the relay now (default: everybody is). */
   readonly present?: (peer: string) => boolean;
   /** The socket this person had before a refresh or reconnect (the rejoin claim names it). */
@@ -536,6 +549,29 @@ export class FlowSession {
   readonly #role: FlowRole;
   readonly #reclaim: boolean;
   readonly #seat: string;
+  #groupIdentity:
+    | {
+        readonly key: string;
+        readonly signChallenge: (challenge: {
+          readonly nonce: string;
+          readonly roomId: string;
+          readonly peerId: string;
+        }) => Promise<string>;
+      }
+    | undefined;
+  /** The pending key-signed action waiting for a host challenge (ADR 0069). */
+  #pendingKeyAction: {
+    readonly action: 'knock' | 'identity' | 'bind';
+    readonly previous?: string;
+    readonly requested?: readonly string[];
+    readonly knockOptions?: {
+      readonly kind?: string;
+      readonly agent?: boolean;
+      readonly name?: string;
+      readonly model?: string;
+      readonly operator?: string;
+    };
+  } | null = null;
   #ownPeerId: string;
   /** The engine host, when this browser is the state host (or was promoted to one). */
   #host: FlowHost | null = null;
@@ -588,8 +624,13 @@ export class FlowSession {
     this.#reclaim = options.reclaim === true && options.role !== 'state-host';
     this.#seat =
       options.seatSecret ?? seatSecretFromBytes(crypto.getRandomValues(new Uint8Array(32)));
+    this.#groupIdentity = options.groupIdentity;
     if (options.role === 'state-host') {
       this.#host = this.#createEngineHost(options.ownPeerId);
+      if (options.groupIdentity !== undefined) {
+        // A key group's state host holds a seat too, so it can bind its per-group key.
+        this.#host.admitPeer(options.ownPeerId, this.#ownName, { seat: seatHash(this.#seat) });
+      }
       if (options.resume !== undefined) {
         this.#host.adopt(options.resume.state, options.resume.log ?? [], {
           name: this.#ownName,
@@ -600,6 +641,7 @@ export class FlowSession {
           this.#host.rekey(previous, this.#ownPeerId, this.#ownName);
         }
       }
+      if (this.#groupIdentity !== undefined) void this.bindKey();
     } else {
       this.#peer = this.#createEnginePeer(options.ownPeerId, options.hostPeerId);
     }
@@ -853,12 +895,76 @@ export class FlowSession {
     this.#peer?.resync();
   }
 
+  /** Answer a host challenge with the group key: knock, claim the seat, or bind the key. */
+  async #answerChallenge(nonce: string): Promise<void> {
+    const identity = this.#groupIdentity;
+    const pending = this.#pendingKeyAction;
+    if (identity === undefined || pending === null || this.#peer === null) return;
+    this.#pendingKeyAction = null;
+    const sig = await identity.signChallenge({
+      nonce,
+      roomId: this.#sessionId,
+      peerId: this.#ownPeerId,
+    });
+    if (pending.action === 'knock') {
+      const options = pending.knockOptions ?? {};
+      this.#peer.knock(
+        pending.requested ?? [],
+        options.kind,
+        options.agent ?? false,
+        options.name ?? this.#ownName,
+        seatHash(this.#seat),
+        options.model,
+        options.operator,
+        identity.key,
+        sig,
+      );
+      return;
+    }
+    if (pending.action === 'identity') {
+      this.#peer.identityKey(pending.previous ?? '', identity.key, sig);
+      return;
+    }
+    this.#peer.command({ type: 'bindKey', key: identity.key, sig });
+  }
+
+  /**
+   * Bind this member's per-group key while holding a seat (ADR 0069 §2). The host challenge is
+   * signed on this device; the state host verifies it before the engine records the binding.
+   */
+  bindKey(): void {
+    const identity = this.#groupIdentity;
+    if (identity === undefined) return;
+    if (this.#host !== null) {
+      void this.#host
+        .bindOwnKey(this.#ownPeerId, identity.key, identity.signChallenge)
+        .then((outcome) => {
+          if (!outcome.accepted)
+            this.#refuse(outcome.reason ?? 'key-required', {
+              type: 'bindKey',
+              key: identity.key,
+              sig: '',
+            });
+          this.#announce();
+        });
+      return;
+    }
+    if (this.#peer === null) return;
+    this.#pendingKeyAction = { action: 'bind' };
+    this.#peer.requestChallenge('bind');
+  }
+
   /**
    * A rejoin: this browser is back on a new socket after a refresh or a network change. It
    * asks the host to move the person the room knew (`previous`) to this socket and then asks
    * for the state it missed — the same group, the same notes, the same seat.
    */
   rejoin(previous: string = this.#previousPeerId ?? ''): void {
+    if (this.#groupIdentity !== undefined && this.#host === null && previous !== '') {
+      this.#pendingKeyAction = { action: 'identity', previous };
+      this.#peer?.requestChallenge('identity');
+      return;
+    }
     this.#failover.rejoin(previous);
   }
 
@@ -975,6 +1081,10 @@ export class FlowSession {
   /** Handle one inbound flow body from `from` (the page's `onApp`). */
   receive(from: string, body: Record<string, unknown>): void {
     if (this.#stopped) return;
+    if (body['type'] === 'flow-challenge' && typeof body['nonce'] === 'string') {
+      void this.#answerChallenge(body['nonce']);
+      return;
+    }
     this.#failover.onInbound(from);
     if (this.#failover.receiveControl(from, body)) return;
     // A replica's own traffic first, whoever this node is: an acknowledgement comes back from
@@ -1087,6 +1197,22 @@ export class FlowSession {
     this.#announce();
   }
 
+  /**
+   * Use this per-group key for future challenges (ADR 0069): a browser that only learned
+   * the group needs keys from a `key-required` refusal resolves its passkey or device key and
+   * attaches it here before knocking again.
+   */
+  setGroupIdentity(identity: {
+    readonly key: string;
+    readonly signChallenge: (challenge: {
+      readonly nonce: string;
+      readonly roomId: string;
+      readonly peerId: string;
+    }) => Promise<string>;
+  }): void {
+    this.#groupIdentity = identity;
+  }
+
   /** Tell the host this person is waiting, with a scope request (participants only). */
   knock(
     requested: readonly string[] = [],
@@ -1099,6 +1225,11 @@ export class FlowSession {
     } = {},
   ): void {
     if (this.#host) return;
+    if (this.#groupIdentity !== undefined) {
+      this.#pendingKeyAction = { action: 'knock', requested, knockOptions: options };
+      this.#peer?.requestChallenge('knock');
+      return;
+    }
     this.#peer?.knock(
       requested,
       options.kind,

@@ -610,7 +610,11 @@ export function recordAgreedDecision(
 }
 
 function clonePerson(by: LedgerPerson): LedgerPerson {
-  return { name: by.name, ...(by.peer !== undefined ? { peer: by.peer } : {}) };
+  return {
+    name: by.name,
+    ...(by.peer !== undefined ? { peer: by.peer } : {}),
+    ...(by.key !== undefined ? { key: by.key } : {}),
+  };
 }
 
 function rosterName(state: SessionState, peer: string): string | undefined {
@@ -619,8 +623,14 @@ function rosterName(state: SessionState, peer: string): string | undefined {
 
 /** The person an entry written in this session is credited to. */
 function personOf(state: SessionState, owner: string): LedgerPerson {
-  const name = rosterName(state, owner);
-  if (name !== undefined) return { name, peer: owner };
+  const member = state.roster.find((candidate) => candidate.peer === owner);
+  if (member !== undefined) {
+    return {
+      name: member.name,
+      peer: owner,
+      ...(member.key !== undefined ? { key: member.key } : {}),
+    };
+  }
   return { name: 'Someone (removed)' };
 }
 
@@ -629,8 +639,16 @@ function personOf(state: SessionState, owner: string): LedgerPerson {
  * provenance peer (e.g. the original peer before a rekey), so ownership survives later runs.
  */
 function carriedBy(state: SessionState, card: Artifact, by: LedgerPerson): LedgerPerson {
-  if (card.owner !== LEDGER_IMPORTED_OWNER && rosterName(state, card.owner) !== undefined) {
-    return { name: by.name, peer: card.owner };
+  const member =
+    card.owner !== LEDGER_IMPORTED_OWNER
+      ? state.roster.find((candidate) => candidate.peer === card.owner)
+      : undefined;
+  if (member !== undefined) {
+    return {
+      name: by.name,
+      peer: card.owner,
+      ...(member.key !== undefined ? { key: member.key } : {}),
+    };
   }
   return clonePerson(by);
 }
@@ -644,7 +662,13 @@ function byOf(state: SessionState, card: Artifact): LedgerPerson {
 function attributionOf(state: SessionState, value: string | undefined): LedgerPerson | undefined {
   if (value === undefined) return undefined;
   const member = state.roster.find((candidate) => candidate.peer === value);
-  return member === undefined ? { name: value } : { name: member.name, peer: member.peer };
+  return member === undefined
+    ? { name: value }
+    : {
+        name: member.name,
+        peer: member.peer,
+        ...(member.key !== undefined ? { key: member.key } : {}),
+      };
 }
 
 function atOf(card: Artifact): number {
@@ -914,17 +938,31 @@ export function seedLedger(
 
   const ownerFor = (by: LedgerPerson): string => {
     if (ledger.roomId !== state.sessionId) return LEDGER_IMPORTED_OWNER;
+    // Same group: ownership by the group key first (ADR 0069 §3), then the seat (peer id or
+    // seat hash carried in `peer`), then the `earlier` pseudo-owner.
+    if (by.key !== undefined) {
+      const keyed = state.roster.find((member) => member.key === by.key);
+      if (keyed !== undefined) return keyed.peer;
+    }
     if (by.peer === undefined) return LEDGER_IMPORTED_OWNER;
-    return state.roster.some((member) => member.peer === by.peer) ? by.peer : LEDGER_IMPORTED_OWNER;
+    const seated = state.roster.find(
+      (member) => member.peer === by.peer || member.seat === by.peer,
+    );
+    return seated !== undefined ? seated.peer : LEDGER_IMPORTED_OWNER;
   };
   const attributionFor = (person: LedgerPerson | undefined): string | undefined => {
     if (person === undefined) return undefined;
-    if (
-      ledger.roomId === state.sessionId &&
-      person.peer !== undefined &&
-      state.roster.some((member) => member.peer === person.peer)
-    ) {
-      return person.peer;
+    if (ledger.roomId === state.sessionId) {
+      if (person.key !== undefined) {
+        const keyed = state.roster.find((member) => member.key === person.key);
+        if (keyed !== undefined) return keyed.peer;
+      }
+      if (person.peer !== undefined) {
+        const seated = state.roster.find(
+          (member) => member.peer === person.peer || member.seat === person.peer,
+        );
+        if (seated !== undefined) return seated.peer;
+      }
     }
     return person.name;
   };

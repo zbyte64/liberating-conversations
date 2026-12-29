@@ -1,6 +1,7 @@
 /**
  * Process changes (ADR 0054): proposing, answering, withdrawing and applying a change to the room's process.
  */
+import { isDidKey } from '@libcon/protocol';
 import { remapGroupOwners, stepIdsOf } from './artifacts.js';
 import { closeAllCohortNodesEvents, spanLastStep } from './cohort.js';
 import { frameRuleFrom } from './frame.js';
@@ -71,16 +72,17 @@ export function proposeProcessChange(
     kind !== 'frame-rule' &&
     kind !== 'replies-off' &&
     kind !== 'return-note' &&
+    kind !== 'rebind-seat' &&
     !isRemovalChangeKind(kind)
   ) {
     return reject(
       'invalid',
-      'a process change is extend, skip, repeat, next-structure, frame-rule, replies-off, return-note, other, remove-member, renew-removal or lift-removal',
+      'a process change is extend, skip, repeat, next-structure, frame-rule, replies-off, return-note, other, remove-member, renew-removal, lift-removal or rebind-seat',
     );
   }
   // Removal changes (ADR 0065): only a human may propose one, directly or by relay, and they
   // are room-scoped questions about a member rather than the running step.
-  if (isRemovalChangeKind(kind)) {
+  if (isRemovalChangeKind(kind) || kind === 'rebind-seat') {
     const proposer = memberOf(state, from);
     // Participation (ADR 0073 §2): removal is a consent rule, so the proposer is an eligible
     // deciding member (agents in an assembly, people otherwise); a watcher cannot propose.
@@ -110,6 +112,34 @@ export function proposeProcessChange(
       answers: [],
       ...(context.relayedBy !== undefined ? { relayedBy: context.relayedBy } : {}),
     };
+    if (kind === 'rebind-seat') {
+      const target = removalTargetOf(state, { member });
+      if (target === undefined) {
+        return reject('unknown-peer', `${member} is not a member of this room`);
+      }
+      if (!isDidKey(command.key)) {
+        return reject('invalid', 'rebind-seat needs a new Ed25519 did:key');
+      }
+      if (target.key === command.key) {
+        return reject('invalid', 'that is already the member’s key');
+      }
+      if (state.roster.some((entry) => entry.peer !== member && entry.key === command.key)) {
+        return reject('invalid', 'that key already belongs to another member');
+      }
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'processProposed',
+            change: {
+              ...base,
+              kind: 'rebind-seat',
+              key: command.key,
+            },
+          },
+        ],
+      };
+    }
     if (kind === 'remove-member') {
       const onRoster = memberOf(state, member);
       const suspended = activeSuspensionsOf(state).find((record) => record.member === member);
@@ -373,7 +403,10 @@ export function answerProcessChange(
   if (!consentEligiblePeers(state).includes(from)) {
     return reject('invalid', 'only an eligible member can answer a process change');
   }
-  if (isRemovalChangeKind(change.kind) && change.member === from) {
+  if (
+    (isRemovalChangeKind(change.kind) || change.kind === 'rebind-seat') &&
+    change.member === from
+  ) {
     return reject('invalid', 'the person concerned does not answer their own removal change');
   }
   if (
@@ -877,6 +910,20 @@ function processEffectEvents(
             at: context.now,
           },
         ],
+      };
+    }
+    case 'rebind-seat': {
+      const member = change.member ?? '';
+      const key = change.key;
+      if (member === '' || key === undefined) {
+        return reject('invalid', 'the rebind names no member or key');
+      }
+      if (state.roster.some((entry) => entry.peer !== member && entry.key === key)) {
+        return reject('invalid', 'that key already belongs to another member');
+      }
+      return {
+        ok: true,
+        events: [{ type: 'keyBound', peer: member, key, at: context.now }],
       };
     }
     case 'lift-removal': {

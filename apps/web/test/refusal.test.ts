@@ -43,6 +43,7 @@ const CODES = [
   'group-full',
   'agents-not-allowed',
   'over-charter',
+  'key-required',
 ];
 
 describe('refusal sentences', () => {

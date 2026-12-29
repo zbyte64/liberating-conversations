@@ -242,7 +242,10 @@ help.
   that or the hearing window (default 24 hours, the room's removal rule). Every other eligible
   human must agree; any objection or not yet keeps them. A removal ends on its review date
   (within one year) unless renewed, and the Decisions board records the term; the ledger
-  carries active removals by name, seat hash and review date, so keep the ledger private. In a
+  carries active removals by name, seat hash, group key when present, and review date, so keep
+  the ledger private. A member whose key is lost may be re-admitted under a new one by a
+  `rebind-seat { member, key }` process change: it is room-scoped, the person concerned does not
+  answer it, and every other eligible human must agree. In a
   room whose active `removal` room rule is `mode: 'by-consent'`, a host kick is a suspension
   while the group decides: an objection or withdrawal lifts it and the seat works again,
   `not-yet` keeps it while the group talks, and agreement makes it a removal. Never use removal
@@ -340,8 +343,10 @@ help.
   capability grant above the `agents` ceiling (or any `host:*` for an agent in a chartered
   room, overriding host delegation) is refused `over-charter`; `oneSeatPerModel` refuses a
   second agent with the same model (`seat-taken`). Lowering `size` or `agents` removes nobody.
-  `identity: 'keys'` (ADR 0069), `visibility: 'listed'` (ADR 0072) and `nudges` (ADR 0066) are
-  the charter’s hooks for those later pieces. Read `libcon://charter` before advising on
+  `identity: 'keys'` is enforced (ADR 0069): knocks and claims need a per-group `did:key` and a
+  signature over the host’s challenge, with missing or replayed proofs refused `key-required`;
+  a member may `bindKey` while holding a seat and `rebind-seat` by consent. `visibility:
+  'listed'` (ADR 0072) and `nudges` (ADR 0066) remain the charter’s hooks for those pieces. Read `libcon://charter` before advising on
   membership or agents, and suggest the `found-a-working-group` starter string for a new group
   (three sittings: aim, membership and rules, roles; each can run async).
 - **Frame first, every session (ADR 0058).** Every session opens on the frame step (the plan,

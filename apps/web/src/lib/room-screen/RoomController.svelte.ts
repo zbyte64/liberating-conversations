@@ -55,6 +55,12 @@ import {
   type RoomSession,
   type RoomState,
 } from '#lib/room-session';
+import { signIdentityChallenge } from '@libcon/protocol';
+import {
+  browserPasskeyAdapter,
+  indexedDbGroupSeedStore,
+  resolveGroupIdentity,
+} from '#lib/group-identity';
 import { claimSeat } from '#lib/seat-claim.js';
 import {
   buildGuestInviteUrl,
@@ -142,6 +148,9 @@ export class RoomController implements RoomControls {
 
   #session: RoomSession | null = null;
   #flow: FlowSession | null = null;
+  #groupIdentityPending = false;
+  #groupIdentityReady = false;
+
   #teardown: (() => void) | null = null;
   #releaseSeat: (() => void) | null = null;
   #watchdog: ReturnType<typeof setInterval> | null = null;
@@ -458,6 +467,39 @@ export class RoomController implements RoomControls {
     this.#session?.close();
   }
 
+  /**
+   * Resolve this group's key on demand (ADR 0069): a passkey through its PRF extension, or the
+   * IndexedDB device key fallback. Called only once the room says a key is needed.
+   */
+  async #ensureGroupIdentity(flow: FlowSession): Promise<void> {
+    if (this.#groupIdentityReady || this.#groupIdentityPending) return;
+    this.#groupIdentityPending = true;
+    try {
+      const env = this.environment;
+      const store = indexedDbGroupSeedStore(
+        typeof indexedDB !== 'undefined' ? indexedDB : undefined,
+      );
+      const resolved = await resolveGroupIdentity({
+        groupId: env.roomId,
+        adapter: browserPasskeyAdapter(),
+        store,
+      });
+      const seed = resolved.identity.seed;
+      flow.setGroupIdentity({
+        key: resolved.identity.did,
+        signChallenge: (challenge) => signIdentityChallenge(seed, challenge),
+      });
+      this.#groupIdentityReady = true;
+      if (flow.isHost) flow.bindKey();
+      else {
+        flow.knock([]);
+        if (this.#election.previousPeerId !== '') flow.rejoin();
+      }
+    } finally {
+      this.#groupIdentityPending = false;
+    }
+  }
+
   #attach(): void {
     if (this.#flow || !this.#session || !this.#session.transport) return;
     const env = this.environment;
@@ -540,6 +582,7 @@ export class RoomController implements RoomControls {
       this.#session?.setKnockEpoch(epoch);
       void this.#refreshKnockUrl(epoch);
       this.removed = created.state.banned.includes(created.ownPeerId);
+      if (next.refusal === 'key-required') void this.#ensureGroupIdentity(created);
       // A personal link's invited name is the room's to say: once the roster names this
       // socket's member, show that name (and keep it for a later reload).
       if (this.#election.personalArrival) {

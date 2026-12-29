@@ -297,6 +297,11 @@ const STROKE = encodeMark({
 /** Every command type with a request that is valid in the seeded session for a capable peer. */
 const SAMPLE: Record<Command['type'], Command> = {
   inviteMember: { type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) },
+  bindKey: {
+    type: 'bindKey',
+    key: 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
+    sig: 'A'.repeat(86),
+  },
   inviteGuest: {
     type: 'inviteGuest',
     name: 'Guest',
@@ -517,7 +522,7 @@ function seeded(
   };
   host.addMember(alice);
   host.knock({ peer: 'mate', name: 'Mate' });
-  host.knock({ peer: 'waiting', name: 'Waiting' });
+  host.knock({ peer: 'waiting', name: 'Waiting', seat: 'ef'.repeat(32) });
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate', 'contribute'] });
   // `contribute` is an ordinary member scope: the seed's own values are written by `waiting`
   // so a command acting on the sender's own artifacts has something to act on.
@@ -627,7 +632,7 @@ function routedHost(): SessionHost {
     joinedAt: 0,
   });
   host.knock({ peer: 'mate', name: 'Mate' });
-  host.knock({ peer: 'waiting', name: 'Waiting' });
+  host.knock({ peer: 'waiting', name: 'Waiting', seat: 'ef'.repeat(32) });
   host.run('alice', { type: 'admit', peer: 'mate', capabilities: ['facilitate', 'contribute'] });
   host.run('alice', { type: 'admit', peer: 'waiting', capabilities: ['observe', 'contribute'] });
   host.run('alice', startOf(ROUTED_FIXTURE));
@@ -1109,7 +1114,7 @@ describe('delegation rules', () => {
   it('a kicked peer cannot come back by knocking again', () => {
     const host = seeded();
     host.run('alice', { type: 'kick', peer: 'waiting' });
-    host.knock({ peer: 'waiting', name: 'Waiting' });
+    host.knock({ peer: 'waiting', name: 'Waiting', seat: 'ef'.repeat(32) });
     // The knocked-upon peer is not in the lobby (the pre-seeded knocker is).
     expect(host.state.lobby.map((knock) => knock.peer)).toEqual(['knocker']);
     const result = host.run('alice', { type: 'admit', peer: 'waiting' });

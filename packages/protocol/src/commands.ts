@@ -17,6 +17,7 @@ import { structurePlanSchema } from './plan.js';
 import { charterSchema } from './charter.js';
 import { roomRuleSchema } from './room-rules.js';
 import { starterCardSchema } from './starter-cards.js';
+import { DID_KEY_PATTERN, IDENTITY_SIGNATURE_PATTERN } from './identity.js';
 import { tempoSchema, topicOutcomeSchema, zoneSchema } from './structure-schema.js';
 
 /** Why a need flag is raised (ADR 0064 §2): what the flagger needs, not what the author is. */
@@ -48,6 +49,7 @@ const processChangeKindSchema = z
     'remove-member',
     'renew-removal',
     'lift-removal',
+    'rebind-seat',
   ])
   .meta({ id: 'ProcessChangeKind' });
 
@@ -264,6 +266,8 @@ export const commandFields = {
   mark: z.string(),
   name: z.string(),
   seat: z.string(),
+  didKey: z.string().regex(DID_KEY_PATTERN),
+  identitySig: z.string().regex(IDENTITY_SIGNATURE_PATTERN),
   text: z.string(),
   /** The text of an entry (`flagEntry`) or a list replaced one (`postNote.entry`). */
   entry: z.string(),
@@ -342,6 +346,17 @@ const inviteGuestCommandSchema = z.object({
   stepId: f.stepId,
   artifactId: f.artifactId,
   readBack: f.readBack.optional(),
+});
+
+const bindKeyCommandSchema = z.object({
+  type: z.literal('bindKey'),
+  /** The group key (did:key) to bind to this member's seat (ADR 0069 §2). */
+  key: f.didKey,
+  /** Signature by `key` over the host's challenge (nonce ‖ roomId ‖ peerId). */
+  sig: f.identitySig,
+  /** When moving off an existing key, the old key and its signature over the same challenge. */
+  oldKey: f.didKey.optional(),
+  oldSig: f.identitySig.optional(),
 });
 
 const giveConsentCommandSchema = z.object({
@@ -628,6 +643,8 @@ const proposeProcessChangeCommandSchema = z.object({
   member: f.member.optional(),
   repair: f.removalRepair.optional(),
   review: f.review.optional(),
+  /** `rebind-seat` (ADR 0069 §4): the new group key for the member concerned. */
+  key: f.didKey.optional(),
   relayFor: f.relayFor.optional(),
 });
 
@@ -862,6 +879,7 @@ const rejectProposalCommandSchema = z.object({
 export const commandSchema = z
   .discriminatedUnion('type', [
     inviteMemberCommandSchema,
+    bindKeyCommandSchema,
     inviteGuestCommandSchema,
     giveConsentCommandSchema,
     admitCommandSchema,

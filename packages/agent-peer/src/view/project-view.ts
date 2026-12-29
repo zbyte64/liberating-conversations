@@ -1162,6 +1162,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       })),
     };
   })();
+  const viewerIsAgent = state.roster.find((member) => member.peer === ownPeer)?.agent === true;
   return {
     started: state.current !== null || frameOpen,
     knockEpoch: state.knockEpoch ?? 0,
@@ -1214,6 +1215,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       agent: member.agent,
       capabilities: [...member.capabilities],
       ...(member.seat !== undefined ? { seat: member.seat } : {}),
+      ...(member.key !== undefined && !viewerIsAgent ? { key: member.key } : {}),
       joinedAt: member.joinedAt,
       ...(member.invited === true ? { invited: true } : {}),
       ...(member.kind === 'guest' && member.guest !== undefined ? { guest: true } : {}),
@@ -1384,6 +1386,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(target !== undefined ? { memberName: target.name } : {}),
         ...(change.repair !== undefined ? { repair: change.repair } : {}),
         ...(change.review !== undefined ? { review: change.review } : {}),
+        ...(change.key !== undefined ? { key: change.key } : {}),
         ...(change.response !== undefined ? { response: { ...change.response } } : {}),
         ...(hearingEndsAt !== undefined ? { hearingEndsAt } : {}),
         ...(waitingForHearing !== undefined ? { waitingForHearing } : {}),

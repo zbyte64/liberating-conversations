@@ -1,8 +1,43 @@
 # 69. Per-group keys from a passkey: one person, unlinkable across groups
 
-Status: proposed (not implemented). From `research/HORIZON.md` §4. Amends ADR 0007 for
+Status: accepted (implemented 2026-12-29). From `research/HORIZON.md` §4. Amends ADR 0007 for
 working groups that choose it, and builds on ADR 0033/0037 (seats and personal links), ADR
 0065 (removals) and ADR 0071 (the charter's `identity` decision).
+
+**Implementation note (2026-12-29).** Implemented end to end. The shared crypto is
+`packages/protocol/src/identity.ts`: Ed25519 through Web Crypto only, a seed from HKDF-SHA-256
+over the PRF output (info `"libcon ed25519 seed v1"`), PRF input `"libcon/identity/v1/" + groupId`,
+`did:key` with multicodec `0xed01` in base58btc, challenge signatures over UTF-8
+`nonce ‖ roomId ‖ peerId`, and the passphrase-wrapped fallback seed (PBKDF2-SHA-256 + AES-GCM).
+The fixed vector is published at `spec/protocol/identity-vectors.json` and tested in
+`packages/protocol/test/identity.test.ts` and the web's `group-identity.test.ts` (including no
+`fetch` during passkey use). The state host verifies signatures in `FlowHost` (the WebCrypto
+verify is asynchronous) before the pure synchronous engine records the result: a host-local,
+single-use nonce per peer (replay refused) is answered through `flow-challenge-request` →
+`flow-challenge { nonce }` → `flow-knock` / `flow-identity` with `{ key, sig }`. A bad signature,
+missing key or spent nonce is refused `key-required`. `bindKey { key, sig }` binds while holding a
+seat; moving off an existing key requires `oldKey` and `oldSig` over the same challenge and moves
+the seat at once. Key members are recognised by `did:key` and rekeyed through `identityChanged`
+carrying `key` (and `seat`). A personal link into a key group carries its one-time seat secret:
+the first signed open binds the opener's key and clears `invited`; later uses of that secret are
+refused `key-required`. Knocks into an `identity: 'keys'` charter (room-key and knock-only alike)
+require the lobby challenge signature; removed keys are dropped at both knock and claim. State
+records `SessionMember.key`, `PendingKnock.key`, `RemovalRecord.key`, `SuspensionRecord.key`,
+ledger `by.key`, and the `keyBound` event; `seedLedger` restores ownership by key in the same
+group, then seat (peer id or seat hash), then `earlier`. The process kind `rebind-seat { member,
+key }` is room-scoped, excludes the person concerned from the tally like a removal, and emits
+`keyBound` (moving the member's record and any removal/suspension key); `bindKey` with both
+signatures moves a seat without consent. The web adds a passkey PRF path behind a small adapter
+(discoverable credential, random on-device challenge, `navigator.credentials.create/get`, never
+sending an assertion), an IndexedDB device-key fallback per group with PBKDF2/AES-GCM Export and
+Import, an identity panel stating which kind is in use, a short fingerprint in the roster only
+when two members share a name, and the `key-required` refusal copy. The MCP bridge keeps its
+per-group device key seed in the 0600 state file as `identitySeed` (ephemeral when there is no
+state file) and signs challenges with it; agent snapshots and views redact `key`. Verification
+of signatures lives in the state host's transport-facing slice rather than the pure engine
+validator because Web Crypto Ed25519 is asynchronous; the engine enforces membership, seat,
+key shape, removal and consent rules. Linking two groups (section 5) remains a later person-led
+act, as decided here.
 
 ## Context
 

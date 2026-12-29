@@ -24,21 +24,14 @@ export interface WebCryptoKeyPair {
 export interface WebCryptoLike {
   readonly subtle: {
     importKey(
-      format: 'raw',
-      keyData: Uint8Array,
-      algorithm: 'HKDF' | 'AES-GCM' | { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
-      extractable: boolean,
-      keyUsages: string[],
-    ): Promise<WebCryptoKey>;
-    importKey(
-      format: 'jwk',
-      keyData: JsonWebKeyLike,
-      algorithm: { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
+      format: 'raw' | 'pkcs8' | 'jwk',
+      keyData: Uint8Array | JsonWebKeyLike,
+      algorithm: string | { readonly name: string; readonly namedCurve?: string },
       extractable: boolean,
       keyUsages: string[],
     ): Promise<WebCryptoKey>;
     generateKey(
-      algorithm: { readonly name: 'ECDH'; readonly namedCurve: 'P-256' },
+      algorithm: string | { readonly name: string; readonly namedCurve?: string },
       extractable: boolean,
       keyUsages: string[],
     ): Promise<WebCryptoKeyPair>;
@@ -46,6 +39,13 @@ export interface WebCryptoLike {
     deriveBits(algorithm: object, baseKey: WebCryptoKey, length: number): Promise<ArrayBuffer>;
     encrypt(algorithm: object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;
     decrypt(algorithm: object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;
+    sign(algorithm: string | object, key: WebCryptoKey, data: Uint8Array): Promise<ArrayBuffer>;
+    verify(
+      algorithm: string | object,
+      key: WebCryptoKey,
+      signature: Uint8Array,
+      data: Uint8Array,
+    ): Promise<boolean>;
   };
   getRandomValues<T extends ArrayBufferView | null>(array: T): T;
 }

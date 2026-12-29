@@ -17,6 +17,8 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { b64urlDecode } from '@libcon/protocol';
+
 import {
   AGENT_TOPIC,
   FLOW_TOPIC,
@@ -52,6 +54,7 @@ import {
   type WebRtcFactory,
 } from '@libcon/transport';
 
+import { bridgeGroupIdentityFromSeed, type BridgeGroupIdentity } from './identity.js';
 import { guestInviteUrl, personalInviteUrl, type BridgeInvite } from './invite.js';
 import { writeLedgerFile } from './ledger-file.js';
 
@@ -266,6 +269,19 @@ export interface BridgePeerOptions {
   readonly model?: string;
   /** The declared operator of this agent member (ADR 0073 §4). */
   readonly operator?: string;
+  /**
+   * The bridge's per-group device identity seed (32 bytes, base64url; ADR 0069): the agent's
+   * key in a key group, kept in the state file when there is one.
+   */
+  readonly identitySeed?: string;
+}
+
+/** The bridge's key signer for this group, built from the stored device seed. */
+async function groupIdentityOf(
+  options: BridgePeerOptions,
+): Promise<BridgeGroupIdentity | undefined> {
+  if (options.identitySeed === undefined) return undefined;
+  return bridgeGroupIdentityFromSeed(b64urlDecode(options.identitySeed));
 }
 
 /**
@@ -976,6 +992,8 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     },
   );
 
+  const groupIdentity = await groupIdentityOf(options);
+
   /** Build the flow session for the first socket id. */
   function buildSession(ownPeerId: string): FlowSession {
     const link = flowLink({
@@ -1001,6 +1019,14 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       present: (peer) => peer === currentPeerId || presence.includes(peer),
       ...(options.now ? { now: options.now } : {}),
       hostOffset: () => participant.clockEstimate?.offset ?? 0,
+      ...(groupIdentity !== undefined
+        ? {
+            groupIdentity: {
+              key: groupIdentity.did,
+              signChallenge: groupIdentity.signChallenge,
+            },
+          }
+        : {}),
     });
     session = created;
     // Knock with the seat this session's flow knock registered, as a reloading browser does:
@@ -1170,6 +1196,8 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     }
   }
 
+  const groupIdentity = await groupIdentityOf(options);
+
   function buildHostSession(resume?: {
     readonly state: SessionState;
     readonly log: readonly SequencedEvent[];
@@ -1202,6 +1230,14 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
               state: resume.state,
               log: resume.log,
               previousPeerId: resume.previousPeerId,
+            },
+          }
+        : {}),
+      ...(groupIdentity !== undefined
+        ? {
+            groupIdentity: {
+              key: groupIdentity.did,
+              signChallenge: groupIdentity.signChallenge,
             },
           }
         : {}),
@@ -1265,6 +1301,7 @@ async function openHeadless(
   const inbox = new InstructionQueue();
   const ownPeerId = 'bridge';
   const saved = options.persistence?.saved;
+  const groupIdentity = await groupIdentityOf(options);
   const created = new FlowSession({
     role: 'state-host',
     ownPeerId,
@@ -1291,6 +1328,14 @@ async function openHeadless(
             log: saved.log ?? [],
             previousPeerId:
               saved.state.roomHost !== '' ? saved.state.roomHost : saved.state.stateHost,
+          },
+        }
+      : {}),
+    ...(groupIdentity !== undefined
+      ? {
+          groupIdentity: {
+            key: groupIdentity.did,
+            signChallenge: groupIdentity.signChallenge,
           },
         }
       : {}),

@@ -327,3 +327,10 @@ pnpm test:spec-agent                                      # the spec-only agent 
 
 The bundled script can also run without the repository: `node libcon-bridge.mjs --help` prints
 its usage from any directory.
+
+## Group keys in a key group (ADR 0069)
+
+In a group whose charter sets `identity: 'keys'`, the agent needs its own per-group key too.
+The bridge keeps a 32-byte device seed as `identitySeed` in its 0600 `--state` file (or, without
+`--state`, for this process only) and signs the state host's challenge with the resulting
+Ed25519 `did:key`. The seed is not the room key and never leaves the bridge's own device file.

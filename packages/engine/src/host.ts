@@ -456,6 +456,7 @@ export class SessionHost {
     readonly kind?: string;
     readonly via?: 'knock' | 'key' | 'seat';
     readonly seat?: string;
+    readonly key?: string;
     readonly model?: string;
     readonly operator?: string;
   }): SequencedEvent {
@@ -471,6 +472,7 @@ export class SessionHost {
           ...(knock.kind !== undefined ? { kind: knock.kind } : {}),
           ...(knock.via !== undefined ? { via: knock.via } : {}),
           ...(knock.seat !== undefined ? { seat: knock.seat } : {}),
+          ...(knock.key !== undefined ? { key: knock.key } : {}),
           ...(knock.model !== undefined ? { model: knock.model } : {}),
           ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
         },
@@ -487,7 +489,13 @@ export class SessionHost {
    * event (not a rewrite of state) so every replica — including one that promotes itself
    * later — agrees on which ids are one person and on which group that person is in.
    */
-  rekey(previous: string, newPeer: string, name?: string): SequencedEvent | null {
+  rekey(
+    previous: string,
+    newPeer: string,
+    name?: string,
+    key?: string,
+    seat?: string,
+  ): SequencedEvent | null {
     if (previous === newPeer) return null;
     if (!this.#state.roster.some((member) => member.peer === previous)) return null;
     return this.#append(
@@ -496,6 +504,8 @@ export class SessionHost {
         from: previous,
         peer: newPeer,
         ...(name !== undefined ? { name } : {}),
+        ...(key !== undefined ? { key } : {}),
+        ...(seat !== undefined ? { seat } : {}),
         at: this.#clock.now(),
       },
       'host',

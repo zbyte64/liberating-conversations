@@ -41,11 +41,36 @@ function declaredVisibility(
  */
 export function redactForAgent(state: SessionState, agentPeer: string): SessionState {
   const next: Draft = cloneState(state);
-  next.lobby = [];
+  next.roster = next.roster.map((member) => {
+    if (member.key === undefined) return member;
+    const { key: _key, ...rest } = member;
+    void _key;
+    return rest;
+  });
+  next.lobby = state.lobby.map((knock) => {
+    if (knock.key === undefined) return knock;
+    const { key: _key, ...rest } = knock;
+    void _key;
+    return rest;
+  });
+  next.removals = (state.removals ?? []).map((record) => {
+    if (record.key === undefined) return record;
+    const { key: _key, ...rest } = record;
+    void _key;
+    return rest;
+  });
   next.banned = [];
   delete next.suspensions;
   // The catalogue keypair never reaches an agent (ADR 0072 §2): it signs publishes for the room.
   delete next.catalogue;
+  if (next.processChanges !== undefined) {
+    next.processChanges = next.processChanges.map((change) => {
+      if (change.key === undefined) return change;
+      const { key: _key, ...rest } = change;
+      void _key;
+      return rest;
+    });
+  }
   // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
   // same boundary as its live view, including held ballots.
   const keep = (artifact: Artifact): boolean =>

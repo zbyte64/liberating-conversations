@@ -42,6 +42,11 @@ export interface BridgeStateFile {
   readonly savedAt: number;
   readonly seq: number;
   readonly sealed: SealedPayload;
+  /**
+   * The bridge's per-group device identity seed (32 bytes, base64url; ADR 0069), kept in this
+   * 0600 file with the room id. It is the agent's key in a key group, not the room key.
+   */
+  readonly identitySeed?: string;
 }
 
 /** A state file opened with the room key. */
@@ -52,6 +57,7 @@ export interface LoadedBridgeState {
   readonly seq: number;
   readonly state: SessionState;
   readonly log: readonly SequencedEvent[];
+  readonly identitySeed?: string;
 }
 
 /** A refusal or unreadable state/key file, phrased for the operator. */
@@ -122,6 +128,13 @@ function parseStateFile(text: string, statePath: string): BridgeStateFile {
   if (!isSealedPayload(record['sealed'])) {
     throw new BridgeStateError(`state file ${statePath} is missing its sealed payload`);
   }
+  const identitySeed = record['identitySeed'];
+  if (
+    identitySeed !== undefined &&
+    (typeof identitySeed !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(identitySeed))
+  ) {
+    throw new BridgeStateError(`state file ${statePath} has an invalid identity seed`);
+  }
   return {
     format: BRIDGE_STATE_FORMAT,
     version: BRIDGE_STATE_VERSION,
@@ -130,6 +143,7 @@ function parseStateFile(text: string, statePath: string): BridgeStateFile {
     savedAt,
     seq,
     sealed: record['sealed'],
+    ...(typeof identitySeed === 'string' ? { identitySeed } : {}),
   };
 }
 
@@ -207,6 +221,7 @@ export async function sealBridgeState(options: {
   readonly state: SessionState;
   readonly log: readonly SequencedEvent[];
   readonly at: number;
+  readonly identitySeed?: string;
 }): Promise<BridgeStateFile> {
   const snapshot = snapshotOf(options.state, options.at);
   const events = [...options.log].slice(-EVENT_LOG_CAP);
@@ -220,6 +235,7 @@ export async function sealBridgeState(options: {
     savedAt: options.at,
     seq: snapshot.seq,
     sealed,
+    ...(options.identitySeed !== undefined ? { identitySeed: options.identitySeed } : {}),
   };
 }
 
@@ -277,6 +293,7 @@ export async function openBridgeState(
     seq: file.seq,
     state: state as SessionState,
     log: events as SequencedEvent[],
+    ...(file.identitySeed !== undefined ? { identitySeed: file.identitySeed } : {}),
   };
 }
 
@@ -313,6 +330,7 @@ export async function saveBridgeState(options: {
   readonly state: SessionState;
   readonly log: readonly SequencedEvent[];
   readonly at: number;
+  readonly identitySeed?: string;
 }): Promise<BridgeStateFile> {
   const file = await sealBridgeState(options);
   await writeStateFile(options.statePath, file);
