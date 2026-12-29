@@ -179,6 +179,7 @@ export function sessionTransport(
       }
       participant.openDoor(members, {
         onKnock: () => events.onKnock?.(),
+        onKnockRemoved: () => events.onKnock?.(),
         onAdmitted: (entry) => events.onAdmittedToRoom?.(entry),
         onChat: (from, text, info) => events.onChat?.(from, text, info),
       });
@@ -241,6 +242,7 @@ export function roomSessionFor(
                 onJoined: (info) => events.onJoined?.(info),
                 onPresence: (peers) => events.onPresence?.(peers),
                 onKnock: () => events.onKnock?.(),
+                onKnockRemoved: () => events.onKnock?.(),
                 onAdmitted: (entry) => events.onAdmittedToRoom?.(entry),
                 onChat: (from, text, info) => events.onChat?.(from, text, info),
                 onApp: (from, topic, payload) => events.onApp?.(from, topic, payload),

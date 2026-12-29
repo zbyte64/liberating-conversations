@@ -38,11 +38,16 @@ Additive for conforming peers, no version bump (ADR 0070). No structure schema c
 - **Knock frames and welcome.** `flow-knock` gains optional `ephemeralKey` (87 base64url
   characters, a raw P-256 public point) and `via` (`knock | key | seat`). New `flow-welcome`
   body: `{ welcome: { ephemeralKey, iv, ct } }`, sealed under the knock key; its inner
-  ciphertext carries `{ roomKey, epoch, knockEpoch }` encrypted to the knocker's ephemeral key
-  with ECDH P-256, HKDF-SHA-256 (`libcon welcome v1`) and AES-GCM-256, bound to the room and
-  both ephemeral public keys. A welcome is single use; a knock-key holder cannot read one
-  addressed to another ephemeral key. `flow-refusal { command: 'flow-knock', reason:
-  'lobby-full' }` answers a knock past the 20 pending knock-only cap. Vectors are published in
+  ciphertext carries `{ roomKey, epoch, knockEpoch, knockedEpoch }` encrypted to the knocker's
+  ephemeral key with ECDH P-256, HKDF-SHA-256 (`libcon welcome v1`) and AES-GCM-256, bound to
+  the room and both ephemeral public keys. The knocker accepts a welcome only when the delivered
+  room key derives its knock key at `knockedEpoch` and `knockedEpoch <= knockEpoch`, so another
+  knock-key holder cannot forge one; a welcome is single use and a knock-key holder cannot read
+  one addressed to another ephemeral key. Rotating the knock link drops pending knocks from the
+  old epoch at the door and in the engine lobby. `flow-refusal { command: 'flow-knock', reason:
+  'lobby-full' }` answers a knock past the 20 pending knock-only cap; the page shows the busy
+  notice but keeps knocking with backoff (any link holder can seal that refusal). The relay
+  refuses an envelope whose `from` is not the sending socket's peer ID. Vectors are published in
   `spec/protocol/knock-vectors.json`.
 - **Tests and clients.** The engine lobby records `PendingKnock.via` (`knock | key | seat`).
   Web invite panel offers "Copy knock-only link" to `host:admit` holders and strips `n` with

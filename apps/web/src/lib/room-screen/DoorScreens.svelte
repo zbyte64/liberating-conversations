@@ -231,6 +231,9 @@
     <p class="text-lg" role="status" data-testid="lobby-wait">
       Waiting for the host to let you in…
     </p>
+    {#if room.knockNotice}
+      <p class="max-w-[52ch] opacity-75" data-testid="lobby-full">{room.knockNotice}</p>
+    {/if}
     {#if lobbyPatience}
       <p class="max-w-[52ch] opacity-75" data-testid="lobby-patience">
         Still waiting. Keep this page open: you will be let in as soon as the host admits you. If
@@ -248,11 +251,7 @@
     <p role="alert" class="text-lg" data-testid="denied">The host did not let you in.</p>
     <a class="btn btn-outline self-start" href="/">Back to the start</a>
   </div>
-{:else if room.phase === 'lobby-full'}
   <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
-    <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">The door is busy</h1>
-    <p role="alert" class="text-lg" data-testid="lobby-full">
-      {knockRefusalSentence('lobby-full')}
     </p>
     <a class="btn btn-outline self-start" href="/">Back to the start</a>
   </div>

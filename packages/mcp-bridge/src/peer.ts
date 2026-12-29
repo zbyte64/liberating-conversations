@@ -1071,6 +1071,18 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   if (options.invite.roomKey === undefined) {
     throw new Error('hosting a room needs the room key from a #k= link');
   }
+  const saved = options.persistence?.saved;
+  const earlyKnocks: Knock[] = [];
+  const knockBodyOf = (knock: Knock): Record<string, unknown> => ({
+    type: 'flow-knock',
+    requested: [...(knock.requested ?? [])],
+    agent: knock.agent === true,
+    kind: knock.kind,
+    name: knock.name,
+    via: 'knock',
+    ...(knock.model !== undefined ? { model: knock.model } : {}),
+    ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
+  });
   const hub = new Hub(
     {
       roomId: options.invite.roomId,
@@ -1080,17 +1092,34 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       forceRelay: options.relay === true,
       webrtc: options.webrtc ?? null,
       webSocket,
+      knockEpoch: saved?.state.knockEpoch ?? 0,
       ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
       ...(options.now ? { now: options.now } : {}),
     },
     {
       onKnock: (knock: Knock) => {
+        if (knock.via === 'knock') {
+          // A knock-only knock has no room key yet: it goes to the engine lobby and waits for
+          // an explicit host:admit decision (`admit_peer`). Welcoming it eagerly would hand the
+          // room key to anyone holding the published #n= link.
+          if (session === null) {
+            earlyKnocks.push(knock);
+            return;
+          }
+          session.receive(knock.peerId, knockBodyOf(knock));
+          return;
+        }
         // The transport admits the socket; the engine admission waits for the flow knock, which
         // is where a peer's own claims (name, agent flag, requested scopes) live. Admitting at
         // the engine on the transport knock would grant the member defaults and the later
         // flow-knock would be ignored (the peer is already a member).
         trace('bridge-hub-knock', { peer: knock.peerId, kind: knock.kind });
         void hub.admit(knock.peerId);
+      },
+      onKnockRemoved: (knock: Knock) => {
+        if (session?.state.lobby.some((entry) => entry.peer === knock.peerId)) {
+          session.dropKnock(knock.peerId);
+        }
       },
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
@@ -1100,7 +1129,13 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         if (topic !== FLOW_TOPIC || session === null) return;
         session.receive(from, injectStartSeed(payload, options.ledger?.seed, session.state));
         if (payload['type'] !== 'flow-knock') return;
-        if (session.state.roster.some((member) => member.peer === from)) return;
+        if (session.state.roster.some((member) => member.peer === from)) {
+          // A knock-only guest is admitted at the engine before its socket is welcomed (it
+          // needs the welcome to get the room key): the join broadcast went out before it
+          // could hear it. Answer its delayed flow-knock with a snapshot instead of ignoring it.
+          session.receive(from, { type: 'flow-snapshot-request', afterSeq: 0 });
+          return;
+        }
         admitFlowKnock(session, from, payload);
       },
       onReconnected: (info) => {
@@ -1128,7 +1163,6 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     remove: (peer) => hub.remove(peer),
   };
 
-  const saved = options.persistence?.saved;
   if (saved !== undefined) {
     // Members still connected to the room kept their sockets across the old host's exit:
     // adopt those the saved roster names so the recovered host can reach them again.
@@ -1181,6 +1215,18 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         : {}),
     });
     session = created;
+    hub.setKnockEpoch(created.state.knockEpoch ?? 0);
+    created.onKnockLinkChanged((epoch) => hub.setKnockEpoch(epoch));
+    created.onChange(() => {
+      for (const knock of hub.lobby) {
+        if (created.state.roster.some((member) => member.peer === knock.peerId)) {
+          void hub.admit(knock.peerId).catch(() => undefined);
+        } else if (created.state.banned.includes(knock.peerId)) {
+          void hub.deny(knock.peerId).catch(() => undefined);
+        }
+      }
+    });
+    for (const knock of earlyKnocks.splice(0)) created.receive(knock.peerId, knockBodyOf(knock));
     trace('bridge-session', {
       peer: ownPeerId,
       mode: 'host',

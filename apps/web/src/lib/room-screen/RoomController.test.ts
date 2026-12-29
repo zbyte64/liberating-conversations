@@ -157,7 +157,10 @@ describe('knock-only invites in the controller (ADR 0070)', () => {
       controller.chooseRole(false);
       await controller.startForm({ preventDefault() {} } as SubmitEvent);
       transports[0]?.events.onKnockRefusal?.('lobby-full');
-      expect(controller.phase).toBe('lobby-full');
+      // The refusal is sealed under the knock key, so it is advisory: the page shows the
+      // notice and stays in the lobby, still knocking.
+      expect(controller.phase).toBe('lobby');
+      expect(controller.room.knockNotice).toBe(knockRefusalSentence('lobby-full'));
       expect(knockRefusalSentence('lobby-full')).toBe(
         "This group's door is busy. Try again later.",
       );

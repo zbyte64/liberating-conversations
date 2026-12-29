@@ -3,14 +3,24 @@
 Status: accepted (implemented 2026-12-29). From `research/HORIZON.md` §5.2. Amends ADR 0009
 and is a prerequisite for ADR 0072 (the public catalogue).
 
-Implementation note: the accepted welcome plaintext is `{ roomKey, epoch, knockEpoch }` — it
-names both the room-key envelope epoch and the knock epoch, so an admitted peer follows later
-rotations. The ephemeral public key is a P-256 raw point in base64url (65 bytes, 87
-characters). This repository has no room-key rotation command yet, so "rotating the room key
-changes the knock key" holds by construction (`knockKeyOf(roomKey, epoch)` hashes the room key):
-any future room-key change yields a new knock key. The welcome is sent by whichever browser
-runs the room's door (the Hub, or a promoted state host's RelayDoor); knock-key frame handling
-and the welcome live in transport, while the knock epoch, lobby provenance (`via`) and
+Implementation note: the welcome plaintext is `{ roomKey, epoch, knockEpoch, knockedEpoch }` —
+`epoch` is the room envelope epoch, `knockEpoch` the room's current knock epoch so an admitted
+peer follows later rotations, and `knockedEpoch` the epoch under which the admitted knock was
+sealed. The knocker authenticates the welcome against the knock key it holds
+(`knockKeyOf(roomKey, knockedEpoch)` must match and `knockedEpoch <= knockEpoch`), so another
+holder of the same knock link cannot forge one; a rejected welcome does not consume the
+ephemeral key. The ephemeral public key is a P-256 raw point in base64url (65 bytes, 87
+characters). Rotation drops pending old-epoch knock-only knocks at the Hub/RelayDoor and in the
+engine lobby, and `lobby-full` is advisory on the page (it shows the notice and keeps knocking
+with exponential backoff) because any holder of the same knock key can seal that refusal. The
+bridge host admits a knock-only guest only after an explicit `host:admit` (never auto-approves)
+and answers a delayed flow-knock from an already-admitted member with a snapshot. The relay
+rejects an envelope whose `from` is not the sending socket's peer ID. This repository has no
+room-key rotation command yet, so "rotating the room key changes the knock key" holds by
+construction (`knockKeyOf(roomKey, epoch)` hashes the room key): any future room-key change
+yields a new knock key. The welcome is sent by whichever browser runs the room's door (the Hub,
+or a promoted state host's RelayDoor); knock-key frame handling and the welcome live in
+transport, while the knock epoch, lobby provenance (`via`) and
 `onKnockLinkChanged`/`knockLinkRotated` hook live in the engine and `FlowSession`. Model-based
 moderation remains out of scope, as in the other ADRs in this series.
 

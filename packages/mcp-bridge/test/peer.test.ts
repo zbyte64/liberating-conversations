@@ -473,6 +473,67 @@ describe('an agent-hosted room', () => {
     }
   }, 60_000);
 
+  it('keeps a knock-only #n= guest in the lobby until the host admits it explicitly (ADR 0070)', async () => {
+    const roomId = 'rhostknockonly';
+    const { room, factory } = fakeRoom();
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      webSocket: factory,
+    });
+    const knockKey = await knockKeyOf(ROOM_KEY, 0);
+    const guest = await BridgePeer.start({
+      invite: {
+        roomId,
+        knockKey,
+        relayUrl: `ws://relay.test/room/${roomId}`,
+        origin: 'http://app.test',
+      },
+      name: 'Knocker',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: room.factory,
+    });
+    try {
+      // The transport lobby holds the knock-only knock; the engine sees it as `via: knock`.
+      await host.waitFor(
+        () => host.hub?.lobby.some((knock) => knock.peerId === guest.peerId) ?? false,
+      );
+      const pending = host.hub?.lobby.find((knock) => knock.peerId === guest.peerId);
+      expect(pending).toMatchObject({
+        name: 'Knocker',
+        via: 'knock',
+        requested: ['observe', 'contribute'],
+      });
+      await host.waitFor(() =>
+        host.state.lobby.some((knock) => knock.peer === guest.peerId && knock.via === 'knock'),
+      );
+      // Never auto-approved: the guest got no room key and no seat.
+      expect(host.hub?.roster.some((entry) => entry.peerId === guest.peerId) ?? false).toBe(false);
+      expect(guest.state.roster.some((member) => member.peer === guest.peerId)).toBe(false);
+
+      const admitted = await host.command({
+        type: 'admit',
+        peer: guest.peerId,
+        capabilities: ['observe', 'contribute'],
+      });
+      expect(admitted).toEqual({ accepted: true });
+      await host.waitFor(
+        () => host.hub?.roster.some((entry) => entry.peerId === guest.peerId) ?? false,
+      );
+      await guest.waitFor(() => guest.state.roster.some((member) => member.peer === guest.peerId));
+      const me = guest.state.roster.find((member) => member.peer === guest.peerId);
+      expect(me).toMatchObject({ name: 'Knocker', capabilities: ['observe', 'contribute'] });
+      expect(host.hub?.lobby.some((knock) => knock.peerId === guest.peerId) ?? false).toBe(false);
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }, 60_000);
+
   it('restarts a hosted bridge without sending room state or roster to a guest respondent', async () => {
     const roomId = 'rhostguestrestart';
     const { factory } = fakeRoom();

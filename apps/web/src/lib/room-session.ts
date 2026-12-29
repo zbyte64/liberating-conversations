@@ -14,10 +14,11 @@
 
 import { trace } from '@libcon/agent-peer';
 
+import { knockRefusalSentence } from './room/refusal';
 import { insecureContextMessage } from './urls';
 
 /** Where the browser is in the lobby handshake. */
-export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied' | 'lobby-full';
+export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied' | 'invite-only';
 
 /** One admitted participant, as the roster shows it. */
 export interface RosterEntry {
@@ -65,6 +66,8 @@ export interface RoomState {
   readonly name: string;
   /** True when this visit holds only a knock-only link (ADR 0070): its name is public to link holders. */
   readonly knockOnly: boolean;
+  /** Advisory notice from the door while waiting (an unauthenticated `lobby-full` reply). */
+  readonly knockNotice: string;
   readonly errorMessage: string;
   readonly inviteUrl: string;
   readonly ownPeerId: string;
@@ -183,6 +186,8 @@ export const REKNOCK_MS = 5_000;
  */
 export const FAST_REKNOCK_MS = 1_000;
 export const FAST_REKNOCK_WINDOW_MS = 10_000;
+/** The longest pause between advisory backoff re-knocks after `lobby-full` (ADR 0070 §3). */
+export const KNOCK_BACKOFF_MAX_MS = 60_000;
 
 /** Build the state a page starts from. */
 export function initialState(inviteUrl = ''): RoomState {
@@ -191,6 +196,7 @@ export function initialState(inviteUrl = ''): RoomState {
     isHost: false,
     name: '',
     knockOnly: false,
+    knockNotice: '',
     errorMessage: '',
     inviteUrl,
     ownPeerId: '',
@@ -226,6 +232,11 @@ export class RoomSession {
   readonly #create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
   /** Repeats an unanswered knock while this browser waits in the lobby. */
   #reknock: ReturnType<typeof setInterval> | null = null;
+  /** Backoff timer after an advisory `lobby-full` reply (never stops the knock for good). */
+  #reknockTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Consecutive advisory refusals, driving the re-knock backoff. */
+  #knockRefusals = 0;
+  #knockBackoffMs = REKNOCK_MS;
 
   constructor(options: {
     /** Make the transport for a role; the session wires the events it needs. */
@@ -371,6 +382,8 @@ export class RoomSession {
    * hear this person.
    */
   async #knockWith(transport: RoomTransport, fast = false): Promise<void> {
+    this.#knockRefusals = 0;
+    this.#knockBackoffMs = REKNOCK_MS;
     await transport.connect();
     await transport.knock?.();
     // A transport that admits from inside `connect()`/`knock()` has already moved the
@@ -401,6 +414,22 @@ export class RoomSession {
   #stopReknock(): void {
     clearInterval(this.#reknock ?? undefined);
     this.#reknock = null;
+    clearTimeout(this.#reknockTimer ?? undefined);
+    this.#reknockTimer = null;
+  }
+
+  /** Keep knocking after an advisory lobby-full reply, pausing longer each time. */
+  #scheduleBackoffReknock(): void {
+    this.#stopReknock();
+    const transport = this.#transport;
+    if (transport === null || this.#state.phase !== 'lobby') return;
+    const delay = this.#knockBackoffMs;
+    this.#reknockTimer = setTimeout(() => {
+      this.#reknockTimer = null;
+      if (this.#state.phase !== 'lobby' || this.#transport !== transport) return;
+      void transport.knock?.().catch(() => undefined);
+      this.#scheduleBackoffReknock();
+    }, delay);
   }
 
   #fail(transport: RoomTransport, error: unknown): void {
@@ -511,12 +540,32 @@ export class RoomSession {
         this.#update({ admitted: entry });
         this.#syncHostLists();
       },
-      onAdmitted: () => this.#update({ phase: 'admitted' }),
-      onDenied: () => this.#update({ phase: 'denied' }),
-      onKnockRefusal: (reason) => {
-        if (reason !== 'lobby-full') return;
+      onAdmitted: () => {
         this.#stopReknock();
-        this.#update({ phase: 'lobby-full' });
+        this.#knockRefusals = 0;
+        this.#knockBackoffMs = REKNOCK_MS;
+        this.#update({ phase: 'admitted', knockNotice: '' });
+      },
+      onDenied: () => {
+        this.#stopReknock();
+        this.#update({ phase: 'denied', knockNotice: '' });
+      },
+      onKnockRefusal: (reason) => {
+        if (reason === 'invite-only') {
+          this.#stopReknock();
+          this.#update({ phase: 'invite-only' });
+          return;
+        }
+        if (reason !== 'lobby-full') return;
+        // The refusal is sealed under the knock key, so any holder of the same link can send
+        // one: treat it as advisory. Show the notice, keep knocking with exponential backoff.
+        this.#knockRefusals += 1;
+        this.#knockBackoffMs = Math.min(
+          REKNOCK_MS * 2 ** this.#knockRefusals,
+          KNOCK_BACKOFF_MAX_MS,
+        );
+        this.#update({ knockNotice: knockRefusalSentence('lobby-full') });
+        this.#scheduleBackoffReknock();
       },
       onDisconnected: () =>
         this.#update({ connectionNote: 'The relay connection dropped; reconnecting…' }),

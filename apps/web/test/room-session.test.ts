@@ -487,19 +487,42 @@ describe('RoomSession knock-only arrival (ADR 0070)', () => {
     expect(room.state.phase).toBe('lobby');
   });
 
-  it('shows the busy phase when the state host replies lobby-full', async () => {
-    const made: FakeTransport[] = [];
-    const room = new RoomSession({
-      name: 'Visitor',
-      knockOnly: true,
-      create: (role, events) => {
-        const transport = new FakeTransport(role, events);
-        made.push(transport);
-        return transport;
-      },
-    });
-    await room.start(false);
-    made[0]?.events.onKnockRefusal?.('lobby-full');
-    expect(room.state.phase).toBe('lobby-full');
+  it('shows the busy notice and keeps re-knocking with backoff when the state host replies lobby-full', async () => {
+    vi.useFakeTimers();
+    try {
+      const made: FakeTransport[] = [];
+      const room = new RoomSession({
+        name: 'Visitor',
+        knockOnly: true,
+        create: (role, events) => {
+          const transport = new FakeTransport(role, events);
+          made.push(transport);
+          return transport;
+        },
+      });
+      await room.start(false);
+      expect(made[0]?.calls).toEqual(['connect', 'knock']);
+      // Any holder of the same knock link can seal this refusal: it must never stop the knock.
+      made[0]?.events.onKnockRefusal?.('lobby-full');
+      expect(room.state.phase).toBe('lobby');
+      expect(room.state.knockNotice).toBe("This group's door is busy. Try again later.");
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 2 - 1);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(2);
+      // A second refusal doubles the pause before the next knock.
+      made[0]?.events.onKnockRefusal?.('lobby-full');
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 4 - 1);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(3);
+      made[0]?.receive({ kind: 'admitted' });
+      expect(room.state.knockNotice).toBe('');
+      await vi.advanceTimersByTimeAsync(REKNOCK_MS * 8);
+      expect(made[0]?.calls.filter((call) => call === 'knock')).toHaveLength(3);
+      room.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
