@@ -140,14 +140,14 @@ describe('room rules in the web surfaces (ADR 0063)', () => {
       action: 'refuse' as const,
       text: 'Keep notes short.',
     };
-    const artifact = { kind: 'notes', roomRules: true };
-    expect(proposalHasExtras(artifact)).toBe(true);
+    const artifact = { roomRules: true };
+    expect(proposalHasExtras({ kind: 'notes', ...artifact })).toBe(true);
     expect(proposalHasExtras({ kind: 'notes' })).toBe(false);
     const extras = { ...EMPTY_PROPOSAL_EXTRAS, roomRule: rule };
     expect(validRoomRuleOf(extras)).toEqual(rule);
     expect(proposalAddOptions(artifact, extras)).toEqual({ roomRule: rule });
     expect(proposalEditOptions(artifact, extras)).toEqual({ roomRule: rule });
-    expect(proposalAddOptions({ kind: 'notes' }, extras)).toEqual({});
+    expect(proposalAddOptions({}, extras)).toEqual({});
     expect(
       proposalAddOptions(artifact, {
         ...EMPTY_PROPOSAL_EXTRAS,

@@ -473,6 +473,7 @@
         }
       ],
       "lobby": [],
+      "knockEpoch": 0,
       "stringIndex": 1,
       "current": null,
       "reached": [
