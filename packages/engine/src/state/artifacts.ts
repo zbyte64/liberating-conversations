@@ -15,8 +15,7 @@ function reduceArtifactPosted(
   next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
   // A visibility *decision* is the only source of the catalogue keypair (ADR 0072 §2): a
   // proposal card merely offers a field and changes nothing.
-  const decision =
-    event.artifact.decision !== undefined || event.artifact.stepId === BOARD_STEP_ID;
+  const decision = event.artifact.decision !== undefined || event.artifact.stepId === BOARD_STEP_ID;
   if (decision && event.artifact.charter?.field === 'visibility') {
     if (event.artifact.charter.value === 'hidden') {
       delete next.catalogue;

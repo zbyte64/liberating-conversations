@@ -57,9 +57,7 @@ describe('catalogue entry validation', () => {
   });
 
   it('labels agent assemblies and rejects a non-boolean assembly flag', () => {
-    expect(parseCatalogueEntryInput(input({ assembly: true }))).toEqual(
-      input({ assembly: true }),
-    );
+    expect(parseCatalogueEntryInput(input({ assembly: true }))).toEqual(input({ assembly: true }));
     expect(parseCatalogueEntryInput(input({ assembly: 'yes' as unknown as boolean }))).toBeNull();
     expect(parseCatalogueEntryInput(input({ assembly: 1 as unknown as boolean }))).toBeNull();
   });

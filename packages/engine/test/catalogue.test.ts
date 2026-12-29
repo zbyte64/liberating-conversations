@@ -23,7 +23,18 @@ import {
 import { agreeFrame, oneStep } from './fixtures.js';
 
 const NOW = 10_000;
-const HOST_SCOPES = ['host:admit', 'host:grant', 'host:kick', 'host:settings', 'contribute', 'organize', 'facilitate', 'design', 'observe', 'relay'];
+const HOST_SCOPES = [
+  'host:admit',
+  'host:grant',
+  'host:kick',
+  'host:settings',
+  'contribute',
+  'organize',
+  'facilitate',
+  'design',
+  'observe',
+  'relay',
+];
 
 function consentPlan(): StructurePlan {
   return oneStep({
@@ -258,8 +269,20 @@ describe('catalogue keypair in room state (ADR 0072 §2)', () => {
       rateLimit: { burst: 5000, perSecond: 5000 },
       generateCatalogueKey: async () => keys[next++] ?? keypair(99),
     });
-    host.addMember({ peer: 'host', name: 'Host', capabilities: HOST_SCOPES, agent: false, joinedAt: 0 });
-    host.addMember({ peer: 'ada', name: 'Ada', capabilities: ['contribute'], agent: false, joinedAt: 1 });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: HOST_SCOPES,
+      agent: false,
+      joinedAt: 0,
+    });
+    host.addMember({
+      peer: 'ada',
+      name: 'Ada',
+      capabilities: ['contribute'],
+      agent: false,
+      joinedAt: 1,
+    });
     host.run('host', {
       type: 'start',
       string: stringOf(consentPlan(), { entries: 3 }),
@@ -301,8 +324,20 @@ describe('catalogue keypair in room state (ADR 0072 §2)', () => {
       rateLimit: { burst: 5000, perSecond: 5000 },
       generateCatalogueKey: async () => keypair(7),
     });
-    host.addMember({ peer: 'host', name: 'Host', capabilities: HOST_SCOPES, agent: false, joinedAt: 0 });
-    host.addMember({ peer: 'ada', name: 'Ada', capabilities: ['contribute'], agent: false, joinedAt: 1 });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: HOST_SCOPES,
+      agent: false,
+      joinedAt: 0,
+    });
+    host.addMember({
+      peer: 'ada',
+      name: 'Ada',
+      capabilities: ['contribute'],
+      agent: false,
+      joinedAt: 1,
+    });
     host.run('host', { type: 'start', string: stringOf(consentPlan()) });
     agreeFrame(host);
     const text = 'We list ourselves.';

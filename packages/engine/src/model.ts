@@ -20,7 +20,13 @@ import type { z } from 'zod';
 import type { RoomRule } from '@libcon/protocol';
 import type { CatalogueKeypair, Charter, StarterCard } from '@libcon/protocol';
 import type { ActiveCharterField } from './charter.js';
-export type { CatalogueKeypair, Charter, RoomRule, RoomRuleKind, StarterCard } from '@libcon/protocol';
+export type {
+  CatalogueKeypair,
+  Charter,
+  RoomRule,
+  RoomRuleKind,
+  StarterCard,
+} from '@libcon/protocol';
 import type {
   Command as WireCommand,
   DeepReadonly,

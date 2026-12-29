@@ -73,10 +73,9 @@ export const charterSchema = z
         value: z
           .string()
           .min(1)
-          .refine(
-            (value) => value.trim().length >= 1 && [...value].length <= CHARTER_NAME_MAX,
-            { message: 'a name needs 1 to 60 characters' },
-          ),
+          .refine((value) => value.trim().length >= 1 && [...value].length <= CHARTER_NAME_MAX, {
+            message: 'a name needs 1 to 60 characters',
+          }),
       })
       .meta({ title: 'NameField' }),
     z
