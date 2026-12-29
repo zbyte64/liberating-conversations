@@ -1051,6 +1051,19 @@ export class FlowHost {
     }
   }
 
+  /** Run a remote command, answer a refusal to its sender, and return the broadcast's promise. */
+  async #runRemoteCommand(from: string, command: Command): Promise<void> {
+    const outcome = await this.runRemote(from, command);
+    if (outcome.accepted) return;
+    this.sendTo(from, {
+      type: 'flow-refusal',
+      command: String(command.type ?? ''),
+      reason: outcome.reason,
+      detail: outcome.detail,
+      ...refusedCard(command),
+    });
+  }
+
   /**
    * Run a command that arrived from another peer and commit it before answering (ADR 0026):
    * the events reach the deputy first, then the room. Resolves once both happened; a refusal
@@ -1170,6 +1183,9 @@ export class FlowHost {
           return;
         }
         const command = parsed.data;
+        if (command.type === 'bindKey') {
+          return this.#runRemoteCommand(from, command);
+        }
         if (this.#commit !== null) {
           // The commit rule: answer the sender (and the room) only after the deputy has it.
           return this.runRemote(from, command).then((outcome) => {
