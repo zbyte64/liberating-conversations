@@ -169,3 +169,67 @@ describe('knock-only invites in the controller (ADR 0070)', () => {
     }
   });
 });
+
+describe('per-group identity in the controller (ADR 0069)', () => {
+  it('chooses a device key through the controller, persists the kind and binds the host key', async () => {
+    const transports: FakeTransport[] = [];
+    const localStorage = memoryStorage({ 'libcon.displayName': 'Hosty' });
+    const environment = memoryRoomEnvironment({
+      roomId: ROOM_ID,
+      origin: 'https://app.test',
+      localStorage,
+      roomKey: ROOM_KEY,
+      createdHere: true,
+    });
+    const controller = new RoomController({
+      environment,
+      clock: fixedClock(1_000),
+      sessionFactory: factoryFor(transports),
+    });
+    try {
+      await controller.start();
+      expect(controller.groupIdentity).toBeNull();
+      await controller.chooseGroupIdentity('device');
+      expect(controller.groupIdentity?.kind).toBe('device');
+      expect(localStorage.getItem(`libcon.groupIdentityKind.${ROOM_ID}`)).toBe('device');
+      const did = controller.groupIdentity?.identity.did ?? '';
+      expect(did.startsWith('did:key:z')).toBe(true);
+      await expect
+        .poll(
+          () =>
+            controller.flowView?.roster.find(
+              (member) => member.peer === controller.actions.ownPeerId,
+            )?.key,
+        )
+        .toBe(did);
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('shows a notice and keeps no device fallback when the passkey is unavailable', async () => {
+    const transports: FakeTransport[] = [];
+    const localStorage = memoryStorage({ 'libcon.displayName': 'Hosty' });
+    const environment = memoryRoomEnvironment({
+      roomId: ROOM_ID,
+      origin: 'https://app.test',
+      localStorage,
+      roomKey: ROOM_KEY,
+      createdHere: true,
+    });
+    const controller = new RoomController({
+      environment,
+      clock: fixedClock(1_000),
+      sessionFactory: factoryFor(transports),
+    });
+    try {
+      await controller.start();
+      await controller.chooseGroupIdentity('passkey');
+      expect(controller.groupIdentity).toBeNull();
+      expect(controller.groupIdentityNotice).toContain('passkey');
+      expect(localStorage.getItem(`libcon.groupIdentityKind.${ROOM_ID}`)).toBeNull();
+    } finally {
+      controller.destroy();
+    }
+  });
+});

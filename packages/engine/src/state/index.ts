@@ -53,4 +53,4 @@ export {
   lobbyEntryOf,
 } from './session.js';
 export { unique } from './shared.js';
-export { redactForAgent } from './redact.js';
+export { redactEventForAgent, redactForAgent } from './redact.js';

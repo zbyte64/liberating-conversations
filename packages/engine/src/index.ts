@@ -472,6 +472,7 @@ export {
   isReachableMember,
   lobbyEntryOf,
   memberOf,
+  redactEventForAgent,
   redactForAgent,
   releasedAt,
   seatsOf,

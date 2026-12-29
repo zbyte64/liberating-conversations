@@ -260,6 +260,26 @@ describe('bindKey and the closed secret path (ADR 0069 §2)', () => {
     expect(flow.state.roster.find((member) => member.peer === 'p2')?.key).toBe(bo.did);
   });
 
+  it('refuses a key already held by another member', async () => {
+    const { flow, sent } = makeFlow();
+    const bo = await identityFor(3);
+    flow.admitPeer('p2', 'Bo', { seat: SEAT, key: bo.did });
+    flow.admitPeer('p3', 'Cy', { seat: seatHash('cd'.repeat(32)) });
+    await flow.receive({ from: 'p3', body: { type: 'flow-challenge-request' } });
+    const nonce = lastChallenge(sent, 'p3');
+    const sig = await signIdentityChallenge(bo.seed, { nonce, roomId: ROOM, peerId: 'p3' });
+    await flow.receive({
+      from: 'p3',
+      body: {
+        type: 'flow-command',
+        command: 'bindKey',
+        payload: { type: 'bindKey', key: bo.did, sig },
+      },
+    });
+    expect(refusalFor(sent, 'p3', 'bindKey')).toBe('invalid');
+    expect(flow.state.roster.find((member) => member.peer === 'p3')?.key).toBeUndefined();
+  });
+
   it('moves a seat at once when bindKey is signed by both keys (ADR 0069 §4)', async () => {
     const { flow, sent } = makeFlow();
     const old = await identityFor(5);
@@ -278,6 +298,59 @@ describe('bindKey and the closed secret path (ADR 0069 §2)', () => {
       },
     });
     expect(flow.state.roster.find((member) => member.peer === 'p2')?.key).toBe(next.did);
+  });
+
+  it('keeps concurrent challenges and matches each purpose to its own nonce', async () => {
+    const { flow, sent } = makeFlow({ keyRoom: true });
+    const member = await identityFor(21);
+    flow.admitPeer('m', 'Member', { key: member.did });
+    await flow.receive({ from: 'p1', body: { type: 'flow-challenge-request', purpose: 'knock' } });
+    await flow.receive({
+      from: 'p1',
+      body: { type: 'flow-challenge-request', purpose: 'identity' },
+    });
+    const challenges = sent
+      .filter((entry) => entry.to === 'p1' && entry.body['type'] === 'flow-challenge')
+      .map((entry) => entry.body);
+    expect(challenges).toHaveLength(2);
+    const knockChallenge = challenges.find((body) => body['purpose'] === 'knock');
+    const identityChallenge = challenges.find((body) => body['purpose'] === 'identity');
+    expect(typeof knockChallenge?.['nonce']).toBe('string');
+    expect(typeof identityChallenge?.['nonce']).toBe('string');
+    // Answer the first request's nonce with a knock and the second with a key claim.
+    const knockSig = await signIdentityChallenge(member.seed, {
+      nonce: String(knockChallenge?.['nonce']),
+      roomId: ROOM,
+      peerId: 'p1',
+    });
+    await flow.receive({
+      from: 'p1',
+      body: {
+        type: 'flow-knock',
+        requested: [],
+        name: 'Ada',
+        key: member.did,
+        sig: knockSig,
+      },
+    });
+    expect(flow.state.lobby.find((entry) => entry.peer === 'p1')?.key).toBe(member.did);
+    const identitySig = await signIdentityChallenge(member.seed, {
+      nonce: String(identityChallenge?.['nonce']),
+      roomId: ROOM,
+      peerId: 'p1',
+    });
+    await flow.receive({
+      from: 'p1',
+      body: {
+        type: 'flow-identity',
+        previous: 'm',
+        peer: 'p1',
+        key: member.did,
+        sig: identitySig,
+      },
+    });
+    expect(flow.state.roster.find((entry) => entry.peer === 'p1')?.key).toBe(member.did);
+    expect(flow.state.roster.some((entry) => entry.peer === 'm')).toBe(false);
   });
 
   it('moves a rejoin to the new socket by key challenge and refuses a replay', async () => {
@@ -302,26 +375,47 @@ describe('bindKey and the closed secret path (ADR 0069 §2)', () => {
   });
 });
 
-describe('personal links into a key group (ADR 0069 §2)', () => {
-  it('spends the one-time seat secret on first open and binds the opener key', async () => {
+describe('personal links into a key group (ADR 0069 §2, §6)', () => {
+  it('binds only with the proved seat secret, not with the public seat hash, and spends it', async () => {
     const { flow, sent } = makeFlow({ keyRoom: true });
     expect(flow.run('host', { type: 'inviteMember', name: 'Ada', seat: SEAT }).accepted).toBe(true);
     const invitedPeer = `m-${SEAT.slice(0, 16)}`;
-    const ada = await identityFor(8);
-    await flow.receive({ from: 'p1', body: { type: 'flow-challenge-request' } });
-    let nonce = lastChallenge(sent, 'p1');
-    let sig = await signIdentityChallenge(ada.seed, { nonce, roomId: ROOM, peerId: 'p1' });
-    // First open: the invited seat plus a signed key binds the opener and spends the secret.
+    const thief = await identityFor(7);
+    // A hash-only knock with any key never binds that key to the unopened invite.
+    await flow.receive({ from: 'p0', body: { type: 'flow-challenge-request' } });
+    let nonce = lastChallenge(sent, 'p0');
+    let sig = await signIdentityChallenge(thief.seed, { nonce, roomId: ROOM, peerId: 'p0' });
     await flow.receive({
-      from: 'p1',
+      from: 'p0',
       body: {
         type: 'flow-knock',
         requested: [],
-        name: 'Ada',
+        name: 'Thief',
         seat: SEAT,
-        key: ada.did,
+        key: thief.did,
         sig,
         via: 'seat',
+      },
+    });
+    const invited = flow.state.roster.find((member) => member.peer === invitedPeer);
+    expect(invited?.key).toBeUndefined();
+    expect(invited?.invited).toBe(true);
+    expect(flow.state.roster.some((member) => member.peer === 'p0')).toBe(false);
+
+    // The real opener proves the seat secret and the new key together, binding the seat.
+    const ada = await identityFor(8);
+    await flow.receive({ from: 'p1', body: { type: 'flow-challenge-request' } });
+    nonce = lastChallenge(sent, 'p1');
+    sig = await signIdentityChallenge(ada.seed, { nonce, roomId: ROOM, peerId: 'p1' });
+    await flow.receive({
+      from: 'p1',
+      body: {
+        type: 'flow-identity',
+        peer: 'p1',
+        previous: invitedPeer,
+        secret: SEAT_SECRET,
+        key: ada.did,
+        sig,
       },
     });
     const moved = flow.state.roster.find((member) => member.peer === 'p1');
@@ -351,7 +445,7 @@ describe('personal links into a key group (ADR 0069 §2)', () => {
 describe('ledger ownership by key (ADR 0069 §3)', () => {
   it('exports by.key and restores ownership by key in the same group, then seat, then earlier', () => {
     const seatKey = 'c'.repeat(64);
-    const key = 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94';
+    const key = 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94';
     const clock = fixedClock(NOW);
     const host = new SessionHost({
       sessionId: ROOM,
@@ -495,9 +589,9 @@ describe('rebind-seat under consent (ADR 0069 §4)', () => {
 });
 
 describe('key redaction from agents (ADR 0069)', () => {
-  it('removes keys from an agent snapshot', async () => {
+  it('strips keys and keeps the lobby empty in an agent snapshot', async () => {
     const { redactForAgent } = await import('../src/index.js');
-    const key = 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94';
+    const key = 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94';
     const clock = fixedClock(NOW);
     const host = new SessionHost({ sessionId: ROOM, stateHost: 'host', clock });
     host.addMember({
@@ -515,7 +609,53 @@ describe('key redaction from agents (ADR 0069)', () => {
       agent: true,
       joinedAt: 1,
     });
+    host.knock({ peer: 'waiter', name: 'Waiter', key, seat: 'ab'.repeat(32) });
     const redacted = redactForAgent(host.state, 'agent');
     expect(redacted.roster.every((member) => member.key === undefined)).toBe(true);
+    expect(redacted.lobby).toEqual([]);
+  });
+
+  it('sends agent copies of key-bearing events without keys', async () => {
+    const sent: Array<{ to: string; body: Record<string, unknown> }> = [];
+    const { flow } = (() => {
+      const sentFlow = new FlowHost({
+        sessionId: ROOM,
+        stateHost: 'host',
+        selfPeerId: 'host',
+        transport: {
+          send: (to, body) => sent.push({ to, body }),
+          broadcast: (body) => sent.push({ to: '*', body }),
+        },
+        clock: fixedClock(NOW),
+      });
+      return { flow: sentFlow };
+    })();
+    flow.admitPeer('ag', 'Agent', { agent: true });
+    const bo = await identityFor(12);
+    flow.admitPeer('p2', 'Bo', { seat: SEAT, key: bo.did });
+    await flow.receive({ from: 'p2', body: { type: 'flow-challenge-request' } });
+    const nonce = lastChallenge(sent as never, 'p2');
+    const cy = await identityFor(13);
+    const sig = await signIdentityChallenge(cy.seed, { nonce, roomId: ROOM, peerId: 'p2' });
+    await flow.receive({
+      from: 'p2',
+      body: {
+        type: 'flow-command',
+        command: 'bindKey',
+        payload: {
+          type: 'bindKey',
+          key: cy.did,
+          sig,
+          oldKey: bo.did,
+          oldSig: await signIdentityChallenge(bo.seed, { nonce, roomId: ROOM, peerId: 'p2' }),
+        },
+      },
+    });
+    const agentEvents = sent
+      .filter((entry) => entry.to === 'ag' && entry.body['type'] === 'flow-event')
+      .flatMap((entry) => entry.body['events'] as Array<{ event: unknown }>)
+      .map((entry) => JSON.stringify(entry.event));
+    expect(agentEvents.join('\n')).not.toContain(bo.did);
+    expect(agentEvents.join('\n')).not.toContain(cy.did);
   });
 });

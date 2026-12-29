@@ -39,6 +39,24 @@ validator because Web Crypto Ed25519 is asynchronous; the engine enforces member
 key shape, removal and consent rules. Linking two groups (section 5) remains a later person-led
 act, as decided here.
 
+**Review follow-up (2026-12-29).** A review pass tightened the implementation:
+`did:key:z…` is now stored and emitted with its full prefix everywhere (the vector says so);
+PBKDF2-SHA-256 default iterations are 600,000 while imports still accept older counts (down to
+10,000). Challenges carry a `purpose` (`knock`/`identity`/`bind`); the host keeps a short
+per-peer nonce backlog so concurrent requests do not overwrite each other, the client queues
+one pending action per request and ignores `flow-challenge` from any socket other than the
+host. In key groups a seat hash carried by a knock never admits or binds a key: only the proved
+one-time seat secret in `flow-identity` binds it, and `bindKey` refuses a key already held by
+another roster member. Agent snapshots keep `lobby` empty and agent recipients get per-event
+copies with every key stripped (`redactEventForAgent`). The web does not silently create a
+device key on a cancelled passkey prompt (only `NotFoundError` permits `create`); the user
+chooses an identity in the panel, the choice is persisted per group, and the host binds its own
+key on choice and reload. The bridge reconnects through the seat claim (carrying the secret) in
+non-key rooms and through the key challenge in key rooms; on the host it admits a key-group
+knocker only after the asynchronous signature check resolves. A knock-only visitor receives the
+`flow-challenge` and `flow-refusal` as top-level knock-key bodies with a valid sender envelope;
+its transport signs the challenge and re-sends `flow-knock` with `key` and `sig`.
+
 ## Context
 
 FUTURE_DIRECTIONS says identities should exist beyond a single LS string or working group.

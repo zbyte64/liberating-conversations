@@ -7,7 +7,9 @@ import {
   importGroupIdentity,
   memoryGroupSeedStore,
   passkeyGroupIdentity,
+  loadGroupIdentityChoice,
   resolveGroupIdentity,
+  saveGroupIdentityChoice,
   sharedNameFingerprint,
   type PasskeyPrfAdapter,
 } from './group-identity.js';
@@ -28,7 +30,7 @@ describe('per-group passkey identity (ADR 0069 §1)', () => {
       const prf = new Uint8Array(32).fill(7);
       const identity = await passkeyGroupIdentity('room-1', fixedPrf(prf));
       expect(identity?.kind).toBe('passkey');
-      expect(identity?.identity.did.startsWith('z6Mk')).toBe(true);
+      expect(identity?.identity.did.startsWith('did:key:z6Mk')).toBe(true);
       expect(identity?.fingerprint.length).toBeGreaterThan(0);
       // No server sees the passkey assertion or any identity request.
       expect(fetchSpy).not.toHaveBeenCalled();
@@ -49,7 +51,7 @@ describe('per-group passkey identity (ADR 0069 §1)', () => {
           calls.push({ kind: asserted ? 'get' : 'get-empty', options });
           if (!asserted) {
             asserted = true;
-            throw new Error('no credential yet');
+            throw Object.assign(new Error('no credential yet'), { name: 'NotFoundError' });
           }
           return { getClientExtensionResults: () => ({ prf: { results: { first: prfResult } } }) };
         },
@@ -98,22 +100,83 @@ describe('per-group passkey identity (ADR 0069 §1)', () => {
     expect(a?.identity.did).not.toBe(b?.identity.did);
   });
 
-  it('falls back to an IndexedDB-backed device key when PRF is unavailable', async () => {
+  it('does not silently create a device key when the passkey prompt is cancelled', async () => {
     const store = memoryGroupSeedStore();
-    const noPrf: PasskeyPrfAdapter = {
+    const cancelled: PasskeyPrfAdapter = {
       isSupported: () => true,
       derive: async () => null,
     };
-    const first = await resolveGroupIdentity({ groupId: 'room-1', adapter: noPrf, store });
-    expect(first.kind).toBe('device');
-    expect(groupIdentityKindLabel(first.kind)).toContain('Device key');
+    expect(await resolveGroupIdentity({ groupId: 'room-1', adapter: cancelled, store })).toBeNull();
+    expect(await store.load('room-1')).toBeNull();
+
+    // Choosing the device key explicitly creates and keeps one for this group.
+    const chosen = await resolveGroupIdentity({
+      groupId: 'room-1',
+      adapter: cancelled,
+      store,
+      prefer: 'device',
+    });
+    if (chosen === null) throw new Error('device identity expected');
+    expect(chosen.kind).toBe('device');
+    expect(groupIdentityKindLabel(chosen.kind)).toContain('Device key');
     expect(await store.load('room-1')).not.toBeNull();
-    // The same device key is reused on the next visit.
-    const second = await resolveGroupIdentity({ groupId: 'room-1', adapter: noPrf, store });
-    expect(second.identity.did).toBe(first.identity.did);
-    // A different group has a different device key.
+    const again = await resolveGroupIdentity({
+      groupId: 'room-1',
+      adapter: cancelled,
+      store,
+      prefer: 'device',
+    });
+    expect(again?.identity.did).toBe(chosen.identity.did);
     const other = await createDeviceGroupIdentity('room-2', store);
-    expect(other.identity.did).not.toBe(first.identity.did);
+    expect(other.identity.did).not.toBe(chosen.identity.did);
+  });
+
+  it('does not call create when passkey get is cancelled, and persists the chosen kind', async () => {
+    const calls: string[] = [];
+    const cancelledError = Object.assign(new Error('cancelled'), { name: 'NotAllowedError' });
+    const fake = {
+      get: async () => {
+        calls.push('get');
+        throw cancelledError;
+      },
+      create: async () => {
+        calls.push('create');
+        return null;
+      },
+    };
+    const adapter = browserPasskeyAdapter(
+      fake as unknown as Parameters<typeof browserPasskeyAdapter>[0],
+    );
+    expect(await adapter.derive('room-1')).toBeNull();
+    expect(calls).not.toContain('create');
+    // Only NotFoundError means the keychain holds no credential yet, so create may run.
+    const notFound = Object.assign(new Error('none'), { name: 'NotFoundError' });
+    const made: string[] = [];
+    const creating = {
+      get: async () => {
+        made.push('get');
+        throw notFound;
+      },
+      create: async () => {
+        made.push('create');
+        return { getClientExtensionResults: () => ({}) };
+      },
+    };
+    const adapter2 = browserPasskeyAdapter(
+      creating as unknown as Parameters<typeof browserPasskeyAdapter>[0],
+    );
+    // After create, the follow-up assertion also fails: null, but create was attempted.
+    await expect(adapter2.derive('room-1')).rejects.toThrow();
+    expect(made).toContain('create');
+
+    const storage = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+    } as unknown as Storage;
+    expect(loadGroupIdentityChoice(fakeStorage, 'room-1')).toBeNull();
+    saveGroupIdentityChoice(fakeStorage, 'room-1', 'passkey');
+    expect(loadGroupIdentityChoice(fakeStorage, 'room-1')).toBe('passkey');
   });
 
   it('exports and imports a fallback identity under a passphrase', async () => {
@@ -142,13 +205,13 @@ describe('per-group passkey identity (ADR 0069 §1)', () => {
 
   it('shows a short fingerprint only when two members share a name', () => {
     const roster = [
-      { peer: 'p1', name: 'Ada', key: 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94' },
-      { peer: 'p2', name: 'Bo', key: 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94' },
+      { peer: 'p1', name: 'Ada', key: 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94' },
+      { peer: 'p2', name: 'Bo', key: 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94' },
     ];
     expect(sharedNameFingerprint(roster, 'p1')).toBeNull();
     const shared = [
       ...roster,
-      { peer: 'p3', name: 'Ada', key: 'z6MkfN6kYb2Kk7hZ8fJkQ4W9m2xY7cLxWq1nJ9Yb3Tp2a' },
+      { peer: 'p3', name: 'Ada', key: 'did:key:z6MkfN6kYb2Kk7hZ8fJkQ4W9m2xY7cLxWq1nJ9Yb3Tp2a' },
     ];
     expect(sharedNameFingerprint(shared, 'p1')).not.toBeNull();
     // Two different keys under the same name have different fingerprints.

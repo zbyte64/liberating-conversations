@@ -35,8 +35,10 @@ const ED25519_PKCS8_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
 
-/** A `did:key` for an Ed25519 key: `z` + base58btc(multicodec 0xed01 ‖ public key). */
-export const DID_KEY_PATTERN = /^z[1-9A-HJ-NP-Za-km-z]{40,64}$/;
+/** A `did:key` for an Ed25519 key: `did:key:z` + base58btc(multicodec 0xed01 ‖ public key). */
+export const DID_KEY_PATTERN = /^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$/;
+
+const DID_KEY_PREFIX = 'did:key:z';
 
 /** A base64url Ed25519 signature (64 bytes = 86 characters without padding). */
 export const IDENTITY_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{86}$/;
@@ -93,13 +95,13 @@ export function didKeyFromPublicKey(publicKey: Uint8Array): string {
   const bytes = new Uint8Array(ED25519_MULTICODEC.length + publicKey.length);
   bytes.set(ED25519_MULTICODEC, 0);
   bytes.set(publicKey, ED25519_MULTICODEC.length);
-  return `z${base58btcEncode(bytes)}`;
+  return `${DID_KEY_PREFIX}${base58btcEncode(bytes)}`;
 }
 
 /** Decode a `did:key` for an Ed25519 key back to its 32-byte public key. */
 export function publicKeyFromDidKey(did: string): Uint8Array {
   if (!DID_KEY_PATTERN.test(did)) throw new Error('Not an Ed25519 did:key');
-  const bytes = base58btcDecode(did.slice(1));
+  const bytes = base58btcDecode(did.slice(DID_KEY_PREFIX.length));
   if (
     bytes.length !== IDENTITY_PUBLIC_KEY_BYTES + ED25519_MULTICODEC.length ||
     bytes[0] !== ED25519_MULTICODEC[0] ||
@@ -291,7 +293,7 @@ export function identityFingerprint(did: string): string {
     const bytes = publicKeyFromDidKey(did);
     return base58btcEncode(bytes.slice(0, 4));
   } catch {
-    return did.slice(2, 8);
+    return did.slice(DID_KEY_PREFIX.length, DID_KEY_PREFIX.length + 6);
   }
 }
 
@@ -307,7 +309,7 @@ export interface ExportedIdentity {
 }
 
 export const IDENTITY_EXPORT_FORMAT = 'libcon.identity';
-export const IDENTITY_KDF_ITERATIONS = 210_000;
+export const IDENTITY_KDF_ITERATIONS = 600_000;
 const IDENTITY_SALT_BYTES = 16;
 const IDENTITY_IV_BYTES = 12;
 

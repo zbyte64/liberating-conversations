@@ -12,6 +12,7 @@ import type { Ledger } from '@libcon/structures';
 import type { CataloguePublisherSnapshot } from '#lib/catalogue/publisher';
 import type { BuilderDraft } from '#lib/builder/model';
 import type { RestoredSession } from '#lib/rejoin.js';
+import type { GroupIdentity, GroupIdentityKind } from '#lib/group-identity';
 
 /** The knock form's agent declaration (ADR 0073 §4): free text, sent only on submit. */
 export interface AgentKnockForm {
@@ -72,6 +73,10 @@ export interface RoomControls {
   readonly exportStatus: string;
   /** The public catalogue's state for the in-room listing panel (ADR 0072). */
   readonly catalogue: CataloguePublisherSnapshot;
+  /** The per-group key this browser currently holds for the room (ADR 0069). */
+  readonly groupIdentity: GroupIdentity | null;
+  /** A short line from the last identity choice or import attempt. */
+  readonly groupIdentityNotice: string;
 
   /** The name field changed (free text, per session; the session hears it on submit). */
   setName(name: string): void;
@@ -105,6 +110,10 @@ export interface RoomControls {
   setSavingAllowed(allowed: boolean): void;
   /** Hand the listing panel's Turnstile token to the catalogue publisher. */
   setCatalogueToken(token: string | null): void;
+  /** Choose the group key kind explicitly; the choice is persisted for this group. */
+  chooseGroupIdentity(kind: GroupIdentityKind): Promise<void> | void;
+  /** Import a passphrase-wrapped identity file as this group's device key. */
+  importGroupIdentity(file: unknown, passphrase: string): Promise<void> | void;
 }
 
 const KEY = Symbol('room-controls');

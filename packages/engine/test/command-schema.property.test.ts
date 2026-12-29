@@ -30,7 +30,7 @@ const VALID_COMMANDS = [
   { type: 'inviteMember', name: 'Ada', seat },
   {
     type: 'bindKey',
-    key: 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
+    key: 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
     sig: 'A'.repeat(86),
   },
   {

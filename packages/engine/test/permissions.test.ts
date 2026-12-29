@@ -299,7 +299,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   inviteMember: { type: 'inviteMember', name: 'New Person', seat: 'ab'.repeat(32) },
   bindKey: {
     type: 'bindKey',
-    key: 'z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
+    key: 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
     sig: 'A'.repeat(86),
   },
   inviteGuest: {

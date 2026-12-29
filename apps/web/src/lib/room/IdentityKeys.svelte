@@ -1,20 +1,12 @@
 <script lang="ts">
-  import {
-    browserPasskeyAdapter,
-    exportGroupIdentity,
-    groupIdentityKindLabel,
-    importGroupIdentity,
-    indexedDbGroupSeedStore,
-    loadDeviceGroupIdentity,
-    passkeyGroupIdentity,
-    resolveGroupIdentity,
-    type GroupIdentity,
-  } from '#lib/group-identity';
+  import { exportGroupIdentity, groupIdentityKindLabel } from '#lib/group-identity';
+  import { useRoomControls } from '#lib/room-controls';
 
   /**
    * The per-group key this browser holds (ADR 0069 §1). It states which kind of identity is
    * in use, shows the short fingerprint, and keeps the device-key fallback exportable and
-   * importable with a passphrase. No server is involved in any step here.
+   * importable with a passphrase. Choices go through the room controller so the panel and the
+   * room always show and use the same key. No server is involved in any step here.
    */
   interface Props {
     readonly groupId: string;
@@ -22,39 +14,19 @@
 
   let { groupId }: Props = $props();
 
-  const store = $derived(
-    indexedDbGroupSeedStore(typeof indexedDB !== 'undefined' ? indexedDB : undefined),
-  );
-  let current = $state<GroupIdentity | null>(null);
+  const controls = useRoomControls();
+  const current = $derived(controls.groupIdentity);
+  const notice = $derived(controls.groupIdentityNotice);
   let passphrase = $state('');
   let importPassphrase = $state('');
   let message = $state('');
   let busy = $state(false);
 
-  $effect(() => {
-    const id = groupId;
-    if (id === '') return;
-    let cancelled = false;
-    void loadDeviceGroupIdentity(id, store).then((found) => {
-      if (!cancelled && found !== null && current === null) current = found;
-    });
-    return () => {
-      cancelled = true;
-    };
-  });
-
   async function usePasskey(): Promise<void> {
     busy = true;
     message = '';
     try {
-      const found = await passkeyGroupIdentity(groupId, browserPasskeyAdapter());
-      if (found === null) {
-        message = 'This browser has no passkey PRF result; use the device key instead.';
-      } else {
-        current = found;
-      }
-    } catch {
-      message = 'The passkey could not be used; the device key works here too.';
+      await controls.chooseGroupIdentity('passkey');
     } finally {
       busy = false;
     }
@@ -64,7 +36,7 @@
     busy = true;
     message = '';
     try {
-      current = await resolveGroupIdentity({ groupId, store, prefer: 'device' });
+      await controls.chooseGroupIdentity('device');
     } finally {
       busy = false;
     }
@@ -97,14 +69,8 @@
     busy = true;
     try {
       const parsed: unknown = JSON.parse(await file.text());
-      current = await importGroupIdentity({
-        groupId,
-        store,
-        file: parsed,
-        passphrase: importPassphrase,
-      });
+      await controls.importGroupIdentity(parsed, importPassphrase);
       importPassphrase = '';
-      message = 'Identity imported for this group.';
     } catch {
       message = 'That file or passphrase did not open an identity.';
     } finally {
@@ -191,7 +157,7 @@
       </label>
     </div>
   {/if}
-  {#if message !== ''}
-    <p class="text-xs" role="status" data-testid="identity-message">{message}</p>
+  {#if notice !== '' || message !== ''}
+    <p class="text-xs" role="status" data-testid="identity-message">{notice || message}</p>
   {/if}
 </section>

@@ -8,6 +8,8 @@ import {
   deriveIdentitySeed,
   didKeyFromPublicKey,
   exportIdentity,
+  IDENTITY_KDF_ITERATIONS,
+  getCrypto,
   identityFromPrf,
   identityFromSeed,
   identityPrfInput,
@@ -90,8 +92,48 @@ describe('ADR 0069 identity derivation vector', () => {
     const file = await exportIdentity(seed, 'correct horse battery staple');
     expect(file.format).toBe('libcon.identity');
     expect(file.kdf).toBe('PBKDF2-SHA-256');
+    expect(file.iterations).toBe(600_000);
+    expect(IDENTITY_KDF_ITERATIONS).toBe(600_000);
     expect(await importIdentity(file, 'correct horse battery staple')).toEqual(seed);
     await expect(importIdentity(file, 'wrong passphrase')).rejects.toThrow();
     await expect(importIdentity({ format: 'nope' }, 'x')).rejects.toThrow();
+  });
+
+  it('imports a file exported with the older 210,000-iteration count', async () => {
+    const crypto = getCrypto();
+    const seed = await deriveIdentitySeed(b64urlDecode(vectors.prfOutput));
+    const salt = new Uint8Array(16).fill(1);
+    const iv = new Uint8Array(12).fill(2);
+    const base = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode('old'),
+      'PBKDF2',
+      false,
+      ['deriveBits'],
+    );
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 210_000 },
+      base,
+      256,
+    );
+    const key = await crypto.subtle.importKey('raw', new Uint8Array(bits), 'AES-GCM', false, [
+      'encrypt',
+      'decrypt',
+    ]);
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('libcon.identity') },
+      key,
+      seed,
+    );
+    const file = {
+      format: 'libcon.identity',
+      version: '1',
+      kdf: 'PBKDF2-SHA-256',
+      iterations: 210_000,
+      salt: b64urlEncode(salt),
+      iv: b64urlEncode(iv),
+      ciphertext: b64urlEncode(new Uint8Array(ct)),
+    };
+    expect(await importIdentity(file, 'old')).toEqual(seed);
   });
 });

@@ -125,16 +125,22 @@ export function browserPasskeyAdapter(
     },
     async derive(groupId: string): Promise<Uint8Array | null> {
       if (credentials === undefined) return null;
-      // A discoverable credential for this origin: find it by PRF input; create it when the
-      // keychain has none yet, then read the PRF result from a local assertion.
-      let credential: CredentialLike | null;
+      // A discoverable credential for this origin: find it by PRF input. A cancelled prompt
+      // is not "no credential" — only NotFoundError lets us create a new passkey.
+      let credential: CredentialLike | null = null;
+      let noCredential = false;
       try {
         credential = await credentials.get({ publicKey: assertionOptions(groupId) });
-      } catch {
-        credential = null;
+      } catch (error) {
+        const name =
+          typeof error === 'object' && error !== null && 'name' in error
+            ? String((error as { readonly name?: unknown }).name)
+            : '';
+        if (name !== 'NotFoundError') return null;
+        noCredential = true;
       }
       let output = prfOutputOf(credential);
-      if (output === null && credential === null) {
+      if (output === null && (noCredential || credential === null)) {
         const created = await credentials.create({ publicKey: creationOptions(groupId) });
         output = prfOutputOf(created);
         if (output === null) {
@@ -292,25 +298,61 @@ export async function loadDeviceGroupIdentity(
 }
 
 /**
- * Resolve this group's identity: an existing device key wins (the person explicitly keeps it
- * on this device), else a passkey with PRF, else a new device key saved to IndexedDB. The
- * caller can learn which one it got from `kind` and the UI says so.
+ * Resolve this group's identity without silently creating a fallback: an explicit preference
+ * wins (a device key loads or is created only when chosen), otherwise an existing device key is
+ * used, else a passkey with PRF. Returns null when neither is available — a cancelled passkey
+ * prompt must not replace the person's passkey with a new device key.
  */
 export async function resolveGroupIdentity(options: {
   readonly groupId: string;
   readonly adapter?: PasskeyPrfAdapter;
   readonly store: GroupSeedStore;
   readonly prefer?: GroupIdentityKind;
-}): Promise<GroupIdentity> {
-  if (options.prefer !== 'passkey') {
+}): Promise<GroupIdentity | null> {
+  if (options.prefer === 'device') {
     const stored = await loadDeviceGroupIdentity(options.groupId, options.store);
-    if (stored !== null) return stored;
+    return stored ?? createDeviceGroupIdentity(options.groupId, options.store);
   }
-  if (options.prefer !== 'device' && options.adapter !== undefined) {
+  if (options.prefer === 'passkey') {
+    return options.adapter === undefined
+      ? null
+      : passkeyGroupIdentity(options.groupId, options.adapter);
+  }
+  const stored = await loadDeviceGroupIdentity(options.groupId, options.store);
+  if (stored !== null) return stored;
+  if (options.adapter !== undefined) {
     const passkey = await passkeyGroupIdentity(options.groupId, options.adapter);
     if (passkey !== null) return passkey;
   }
-  return createDeviceGroupIdentity(options.groupId, options.store);
+  return null;
+}
+
+const CHOICE_KEY_PREFIX = 'libcon.groupIdentityKind.';
+
+/** The identity kind this device chose for a group, if any. */
+export function loadGroupIdentityChoice(
+  storage: Storage | undefined,
+  groupId: string,
+): GroupIdentityKind | null {
+  try {
+    const value = storage?.getItem(`${CHOICE_KEY_PREFIX}${groupId}`);
+    return value === 'passkey' || value === 'device' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remember which identity kind this device chose for a group (local preference only). */
+export function saveGroupIdentityChoice(
+  storage: Storage | undefined,
+  groupId: string,
+  kind: GroupIdentityKind,
+): void {
+  try {
+    storage?.setItem(`${CHOICE_KEY_PREFIX}${groupId}`, kind);
+  } catch {
+    // Storage full or disabled: the identity still works for this visit.
+  }
 }
 
 /** Export the device fallback key as a passphrase-wrapped file (PBKDF2-SHA-256 + AES-GCM). */

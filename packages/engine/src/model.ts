@@ -1452,7 +1452,8 @@ export type Event =
   | {
       readonly type: 'keyBound';
       readonly peer: string;
-      readonly key: string;
+      /** Absent only on the event copy redacted for an agent. */
+      readonly key?: string;
       readonly at: number;
     }
   | { readonly type: 'memberLeft'; readonly peer: string; readonly rotation: RotationState | null }

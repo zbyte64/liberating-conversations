@@ -24,21 +24,26 @@ Additive for conforming peers, no version bump (ADR 0071, ADR 0072, ADR 0073 §6
 Additive for conforming peers, no version bump (ADR 0069). New vector file
 `spec/protocol/identity-vectors.json`; command and flow additions.
 
-- **Identity crypto.** A group's key is an Ed25519 `did:key` (multicodec `0xed01`, base58btc
+- **Identity crypto.** A group's key is an Ed25519 `did:key:z…` (multicodec `0xed01`, base58btc
   `z`) derived on the device: PRF input `"libcon/identity/v1/" + groupId`, then
   HKDF-SHA-256 with info `"libcon ed25519 seed v1"`. A challenge signature covers UTF-8
-  `nonce ‖ roomId ‖ peerId`; fallback export wraps the 32-byte seed with PBKDF2-SHA-256 and
-  AES-GCM. The fixed derivation and signature vector is in `protocol/identity-vectors.json`.
+  `nonce ‖ roomId ‖ peerId`; fallback export wraps the 32-byte seed with PBKDF2-SHA-256
+  (600,000 iterations; older files import) and AES-GCM. The fixed derivation and signature
+  vector is in `protocol/identity-vectors.json`.
 - **Flow and commands.** `flow-knock` and `flow-identity` gain optional `key` (`did:key`) and
   `sig`; `flow-identity`'s `secret` is now optional and at least one of `secret` or `key` is
-  required. New host → peer `flow-challenge { nonce }`, peer → host `flow-challenge-request {
-  purpose? }`, and command `bindKey { key, sig, oldKey?, oldSig? }`. `SessionMember`,
+  required. New host → peer `flow-challenge { nonce, purpose? }`, peer → host
+  `flow-challenge-request { purpose? }` (`knock`/`identity`/`bind`), and command `bindKey {
+  key, sig, oldKey?, oldSig? }`. A knock-only visitor receives a challenge under the knock key
+  and re-sends its signed `flow-knock`. `SessionMember`,
   `PendingKnock`, `RemovalRecord` and ledger `by`/`LedgerPerson` gain optional `key`; the
   ledger's `by.key` restores ownership in the same group. New process-change kind `rebind-seat`.
 - **Refusal and views.** Refusals gain `key-required` (missing key, bad signature, spent
-  nonce, or the closed seat-secret path after `bindKey`). Keys are replicated in the roster
-  and redacted from agent snapshots and views; a short fingerprint appears beside a name only
-  when two members share it.
+  nonce, or the closed seat-secret path after `bindKey`). A key already on the roster is refused
+  `invalid`; a hash-only knock into a key group never binds a key. Keys are replicated in the
+  roster and redacted from agent snapshots, views and per-recipient event copies, and an agent
+  snapshot has an empty lobby; a short fingerprint appears beside a name only when two members
+  share it.
 
 ## 2026-12-29 — a working group's charter
 

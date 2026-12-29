@@ -12,7 +12,7 @@ import { build } from '@libcon/engine';
 
 import { AGENT_TOPIC, FLOW_TOPIC, FlowSession, planForStructure } from '@libcon/agent-peer';
 import { DEFAULT_MEMBER_CAPABILITIES, invitedPeerId, seatHash } from '@libcon/engine';
-import { knockKeyOf } from '@libcon/protocol';
+import { b64urlEncode, deriveIdentitySeed, identityFromSeed, knockKeyOf } from '@libcon/protocol';
 import { Hub, Participant, type SocketLike } from '@libcon/transport';
 
 import { fakeRoom, type ClientSocket, type FakeRoom } from '../../transport/test/fake-relay.js';
@@ -162,6 +162,7 @@ describe('a guest bridge peer', () => {
       name: 'Claude',
       scope: ['observe', 'contribute'],
       relay: true,
+      identitySeed: b64urlEncode(new Uint8Array(32).fill(21)),
       webSocket: (url) => {
         const socket = host.room.factory(url);
         sockets.push(socket);
@@ -198,6 +199,139 @@ describe('a guest bridge peer', () => {
     } finally {
       peer.close();
       host.hub.close();
+    }
+  }, 60_000);
+});
+
+function keysLedger(roomId: string): {
+  format: 'libcon.ledger';
+  version: '0.1';
+  roomId: string;
+  exportedAt: number;
+  boards: Array<{
+    id: string;
+    label: string;
+    entries: Array<{
+      text: string;
+      by: { name: string; peer: string };
+      at: number;
+      charter: { field: 'identity'; value: 'keys' };
+    }>;
+  }>;
+  commitments: [];
+} {
+  return {
+    format: 'libcon.ledger',
+    version: '0.1',
+    roomId,
+    exportedAt: 1_000,
+    boards: [
+      {
+        id: 'decisions',
+        label: 'Decisions',
+        entries: [
+          {
+            text: 'Keys for this group.',
+            by: { name: 'Host', peer: 'host' },
+            at: 1_000,
+            charter: { field: 'identity', value: 'keys' },
+          },
+        ],
+      },
+    ],
+    commitments: [],
+  };
+}
+
+describe('a bridge state host in a key group (ADR 0069)', () => {
+  it('admits a room-key key-group knocker only after its signature verifies, with its key', async () => {
+    const roomId = 'rhostkeys';
+    const { room, factory } = fakeRoom();
+    const hostSeed = b64urlEncode(new Uint8Array(32).fill(31));
+    const guestSeed = await deriveIdentitySeed(new Uint8Array(32).fill(32));
+    const guestIdentity = await identityFromSeed(guestSeed);
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      identitySeed: hostSeed,
+      webSocket: factory,
+    });
+    host.startString(planForStructure('1-2-4-all'), keysLedger(roomId));
+    const guest = await BridgePeer.start({
+      invite: inviteOf(roomId),
+      name: 'Agent',
+      scope: ['observe'],
+      relay: true,
+      identitySeed: b64urlEncode(guestSeed),
+      webSocket: room.factory,
+    });
+    try {
+      await host.waitFor(() =>
+        host.state.roster.some(
+          (member) => member.peer === guest.peerId && member.key === guestIdentity.did,
+        ),
+      );
+      const admitted = host.state.roster.find((member) => member.peer === guest.peerId);
+      expect(admitted?.key).toBe(guestIdentity.did);
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }, 60_000);
+
+  it('keeps a knock-only key-group knocker in the lobby until admitted, carrying its key', async () => {
+    const roomId = 'rhostkeyonly';
+    const { room, factory } = fakeRoom();
+    const guestSeed = await deriveIdentitySeed(new Uint8Array(32).fill(33));
+    const guestIdentity = await identityFromSeed(guestSeed);
+    const host = await BridgePeer.start({
+      host: true,
+      invite: inviteOf(roomId),
+      name: 'HostBot',
+      scope: [],
+      relay: true,
+      webSocket: factory,
+    });
+    host.startString(planForStructure('1-2-4-all'), keysLedger(roomId));
+    const knockKey = await knockKeyOf(ROOM_KEY, 0);
+    const guest = await BridgePeer.start({
+      invite: {
+        roomId,
+        knockKey,
+        relayUrl: `ws://relay.test/room/${roomId}`,
+        origin: 'http://app.test',
+      },
+      name: 'Knocker',
+      scope: ['observe'],
+      relay: true,
+      identitySeed: b64urlEncode(guestSeed),
+      webSocket: room.factory,
+    });
+    try {
+      await host.waitFor(() =>
+        host.state.lobby.some(
+          (knock) => knock.peer === guest.peerId && knock.key === guestIdentity.did,
+        ),
+      );
+      expect(host.hub?.roster.some((entry) => entry.peerId === guest.peerId) ?? false).toBe(false);
+      const admitted = await host.command({
+        type: 'admit',
+        peer: guest.peerId,
+        capabilities: ['observe'],
+      });
+      expect(admitted).toEqual({ accepted: true });
+      await host.waitFor(() =>
+        host.state.roster.some(
+          (member) => member.peer === guest.peerId && member.key === guestIdentity.did,
+        ),
+      );
+      await guest.waitFor(() => guest.state.roster.some((member) => member.peer === guest.peerId));
+    } finally {
+      guest.close();
+      host.close();
     }
   }, 60_000);
 });

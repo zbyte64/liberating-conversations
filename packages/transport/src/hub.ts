@@ -48,6 +48,10 @@ export interface Knock {
   readonly model?: string;
   /** The agent's declared operator. */
   readonly operator?: string;
+  /** A key-group knock's per-group did:key (ADR 0069), copied from a knock-key flow-knock. */
+  readonly key?: string;
+  /** The lobby-challenge signature for `key`. */
+  readonly sig?: string;
 }
 
 /** The agent declaration a knock body carries, copied onto the lobby entry. */
@@ -416,6 +420,26 @@ export class Hub {
 
   /** Send an application message to one participant (a snapshot answer, a refusal). */
   async appTo(peerId: string, topic: string, payload: Record<string, unknown>): Promise<void> {
+    // A pending knock-only knocker holds only the knock key: a flow challenge or refusal must
+    // travel under that key as a top-level flow body, never inside a room-key app frame.
+    const pending = this.#knocks.get(peerId);
+    if (
+      pending?.via === 'knock' &&
+      !this.#peers.has(peerId) &&
+      (payload['type'] === 'flow-challenge' || payload['type'] === 'flow-refusal')
+    ) {
+      // Flow bodies normally travel inside an `app` frame; lifted to a top-level knock-key body
+      // they must satisfy the flow schema's sender envelope too.
+      const lifted: Record<string, unknown> = { ...payload };
+      if (typeof lifted['seq'] !== 'number') lifted['seq'] = 0;
+      if (lifted['clock'] === undefined) lifted['clock'] = { offset: 0, age: 0 };
+      await this.#sendKnock(
+        pending.knockEpoch ?? this.#knockEpoch,
+        peerId,
+        lifted as unknown as MessageBody,
+      );
+      return;
+    }
     await this.#sendTo(peerId, {
       type: 'app',
       seq: this.#seq++,

@@ -58,8 +58,15 @@ import {
 import { signIdentityChallenge } from '@libcon/protocol';
 import {
   browserPasskeyAdapter,
+  importGroupIdentity as importGroupIdentityFile,
   indexedDbGroupSeedStore,
+  loadDeviceGroupIdentity,
+  loadGroupIdentityChoice,
+  passkeyGroupIdentity,
   resolveGroupIdentity,
+  saveGroupIdentityChoice,
+  type GroupIdentity,
+  type GroupIdentityKind,
 } from '#lib/group-identity';
 import { claimSeat } from '#lib/seat-claim.js';
 import {
@@ -134,6 +141,8 @@ export class RoomController implements RoomControls {
   guestLinks = $state<readonly GuestLink[]>([]);
   adoptedDraft = $state<AdoptedDraft | null>(null);
   agentThreads = $state<Readonly<Record<string, readonly AgentThreadEntry[]>>>({});
+  groupIdentity = $state<GroupIdentity | null>(null);
+  groupIdentityNotice = $state('');
   catalogue = $state<CataloguePublisherSnapshot>({
     visibility: null,
     elected: false,
@@ -149,7 +158,6 @@ export class RoomController implements RoomControls {
   #session: RoomSession | null = null;
   #flow: FlowSession | null = null;
   #groupIdentityPending = false;
-  #groupIdentityReady = false;
 
   #teardown: (() => void) | null = null;
   #releaseSeat: (() => void) | null = null;
@@ -467,34 +475,120 @@ export class RoomController implements RoomControls {
     this.#session?.close();
   }
 
-  /**
-   * Resolve this group's key on demand (ADR 0069): a passkey through its PRF extension, or the
-   * IndexedDB device key fallback. Called only once the room says a key is needed.
-   */
+  #groupStore() {
+    return indexedDbGroupSeedStore(typeof indexedDB !== 'undefined' ? indexedDB : undefined);
+  }
+
+  /** Apply a resolved group key to the flow session, then bind, claim or knock as needed. */
+  #activateGroupIdentity(flow: FlowSession, resolved: GroupIdentity): void {
+    const seed = resolved.identity.seed;
+    flow.setGroupIdentity({
+      key: resolved.identity.did,
+      signChallenge: (challenge) => signIdentityChallenge(seed, challenge),
+    });
+    const self = flow.state.roster.find((member) => member.peer === flow.ownPeerId);
+    if (flow.isHost) {
+      if (self === undefined || self.key !== resolved.identity.did) flow.bindKey();
+      return;
+    }
+    if (self !== undefined) {
+      if (self.key === undefined) flow.bindKey();
+      return;
+    }
+    if (this.#election.previousPeerId !== '') flow.rejoin();
+    else flow.knock([]);
+  }
+
+  #rememberGroupIdentity(resolved: GroupIdentity): void {
+    this.groupIdentity = resolved;
+    saveGroupIdentityChoice(this.environment.localStorage, this.environment.roomId, resolved.kind);
+    this.groupIdentityNotice = '';
+  }
+
+  /** Resolve this group's key on demand (ADR 0069), never silently creating a fallback key. */
   async #ensureGroupIdentity(flow: FlowSession): Promise<void> {
-    if (this.#groupIdentityReady || this.#groupIdentityPending) return;
+    if (this.#groupIdentityPending) return;
+    if (this.groupIdentity !== null) {
+      this.#activateGroupIdentity(flow, this.groupIdentity);
+      return;
+    }
     this.#groupIdentityPending = true;
     try {
       const env = this.environment;
-      const store = indexedDbGroupSeedStore(
-        typeof indexedDB !== 'undefined' ? indexedDB : undefined,
-      );
+      const store = this.#groupStore();
+      const preferred = loadGroupIdentityChoice(env.localStorage, env.roomId) ?? undefined;
       const resolved = await resolveGroupIdentity({
         groupId: env.roomId,
         adapter: browserPasskeyAdapter(),
         store,
+        ...(preferred !== undefined ? { prefer: preferred } : {}),
       });
-      const seed = resolved.identity.seed;
-      flow.setGroupIdentity({
-        key: resolved.identity.did,
-        signChallenge: (challenge) => signIdentityChallenge(seed, challenge),
-      });
-      this.#groupIdentityReady = true;
-      if (flow.isHost) flow.bindKey();
-      else {
-        flow.knock([]);
-        if (this.#election.previousPeerId !== '') flow.rejoin();
+      if (resolved === null) {
+        this.groupIdentityNotice =
+          'No group key is ready. Choose a passkey or a device key to continue.';
+        return;
       }
+      this.#rememberGroupIdentity(resolved);
+      this.#activateGroupIdentity(flow, resolved);
+    } finally {
+      this.#groupIdentityPending = false;
+    }
+  }
+
+  /** Show a previously stored device key in the panel without creating anything new. */
+  async #loadStoredGroupIdentity(): Promise<void> {
+    if (this.groupIdentity !== null || this.#groupIdentityPending) return;
+    if (
+      loadGroupIdentityChoice(this.environment.localStorage, this.environment.roomId) === 'passkey'
+    ) {
+      return;
+    }
+    const stored = await loadDeviceGroupIdentity(this.environment.roomId, this.#groupStore());
+    if (stored !== null && this.groupIdentity === null) this.groupIdentity = stored;
+  }
+
+  /** Choose the group key kind explicitly from the identity panel (ADR 0069). */
+  async chooseGroupIdentity(kind: GroupIdentityKind): Promise<void> {
+    if (this.#groupIdentityPending) return;
+    this.#groupIdentityPending = true;
+    this.groupIdentityNotice = '';
+    try {
+      const env = this.environment;
+      const store = this.#groupStore();
+      const resolved =
+        kind === 'passkey'
+          ? await passkeyGroupIdentity(env.roomId, browserPasskeyAdapter())
+          : await resolveGroupIdentity({ groupId: env.roomId, store, prefer: 'device' });
+      if (resolved === null) {
+        this.groupIdentityNotice =
+          'That passkey was cancelled or unavailable. Choose a device key instead.';
+        return;
+      }
+      this.#rememberGroupIdentity(resolved);
+      if (this.#flow !== null) this.#activateGroupIdentity(this.#flow, resolved);
+    } finally {
+      this.#groupIdentityPending = false;
+    }
+  }
+
+  /** Import a wrapped identity file as this group's device key (ADR 0069). */
+  async importGroupIdentity(file: unknown, passphrase: string): Promise<void> {
+    if (this.#groupIdentityPending) return;
+    this.#groupIdentityPending = true;
+    this.groupIdentityNotice = '';
+    try {
+      const env = this.environment;
+      const resolved = await importGroupIdentityFile({
+        groupId: env.roomId,
+        store: this.#groupStore(),
+        file,
+        passphrase,
+      });
+      this.#rememberGroupIdentity(resolved);
+      this.groupIdentityNotice = 'Identity imported for this group.';
+      if (this.#flow !== null) this.#activateGroupIdentity(this.#flow, resolved);
+    } catch {
+      this.groupIdentityNotice = 'That file or passphrase did not open an identity.';
     } finally {
       this.#groupIdentityPending = false;
     }
@@ -530,6 +624,7 @@ export class RoomController implements RoomControls {
     const created = attached.flow;
     this.#flow = created;
     this.sessionState = created.state;
+    void this.#loadStoredGroupIdentity();
     const publisher = new CataloguePublisher({
       origin: env.origin,
       roomId: env.roomId,
@@ -582,7 +677,12 @@ export class RoomController implements RoomControls {
       this.#session?.setKnockEpoch(epoch);
       void this.#refreshKnockUrl(epoch);
       this.removed = created.state.banned.includes(created.ownPeerId);
-      if (next.refusal === 'key-required') void this.#ensureGroupIdentity(created);
+      if (
+        next.refusal === 'key-required' ||
+        (created.isHost && next.charter?.identity === 'keys' && this.groupIdentity === null)
+      ) {
+        void this.#ensureGroupIdentity(created);
+      }
       // A personal link's invited name is the room's to say: once the roster names this
       // socket's member, show that name (and keep it for a later reload).
       if (this.#election.personalArrival) {

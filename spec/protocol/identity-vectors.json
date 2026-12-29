@@ -1,12 +1,12 @@
 {
-  "note": "ADR 0069 identity derivation vector. PRF input is \"libcon/identity/v1/\" + groupId; the seed is HKDF-SHA-256(prfOutput, empty salt, info=\"libcon ed25519 seed v1\", 32 bytes); did:key is \"z\" + base58btc(varint 0xed01 || 32-byte Ed25519 public key); a challenge sig signs UTF-8 nonce + roomId + peerId with Ed25519.",
+  "note": "ADR 0069 identity derivation vector. PRF input is \"libcon/identity/v1/\" + groupId; the seed is HKDF-SHA-256(prfOutput, empty salt, info=\"libcon ed25519 seed v1\", 32 bytes); did:key is \"did:key:z\" + base58btc(varint 0xed01 || 32-byte Ed25519 public key); a challenge sig signs UTF-8 nonce + roomId + peerId with Ed25519.",
   "prfInputPrefix": "libcon/identity/v1/",
   "groupId": "room-vector-0001",
   "prfInput": "bGliY29uL2lkZW50aXR5L3YxL3Jvb20tdmVjdG9yLTAwMDE",
   "prfOutput": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
   "seed": "nYmzDeCcl0UOnAmtHxTpkUCQpVOHHM7dsz4R2BrpqEk",
   "publicKey": "oe7_ZXZvtWDD3uA4SLQifNZLFRk2Lm6L1RgGJjWn9g8",
-  "did": "z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94",
+  "did": "did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94",
   "signature": {
     "nonce": "nonce-vector-0001",
     "roomId": "room-vector-0001",

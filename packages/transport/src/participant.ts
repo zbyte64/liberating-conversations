@@ -63,6 +63,19 @@ export interface ParticipantOptions {
   readonly knockKey?: string;
   /** The scopes a knock-only knock asks for (default none; the host still decides). */
   readonly knockRequested?: readonly string[];
+  /**
+   * The per-group key a knock-only visitor signs the host's lobby challenge with (ADR 0069):
+   * after the host sends `flow-challenge` under the knock key, the visitor re-sends its
+   * `flow-knock` with `key` and `sig`.
+   */
+  readonly knockIdentity?: {
+    readonly did: string;
+    readonly signChallenge: (challenge: {
+      readonly nonce: string;
+      readonly roomId: string;
+      readonly peerId: string;
+    }) => Promise<string>;
+  };
   /** Current room knock epoch at construction (for a host running the door; default 0). */
   readonly knockEpoch?: number;
   /** `ws(s)://…/room/<roomId>`. */
@@ -143,6 +156,7 @@ export class Participant {
   /** The knock key's epoch while knocking, and the epoch this host accepts (for a door). */
   #knockEpoch: number;
   readonly #knockRequested: readonly string[];
+  readonly #knockIdentity: ParticipantOptions['knockIdentity'];
   /** The outbound box: knock-key while knocking, room-key once admitted. */
   #box: EnvelopeBox;
   /** The knocker's ephemeral key pair (one per knock journey, used once by a welcome). */
@@ -200,6 +214,7 @@ export class Participant {
     }
     this.#knockEpoch = options.knockEpoch ?? 0;
     this.#knockRequested = [...(options.knockRequested ?? [])];
+    this.#knockIdentity = options.knockIdentity;
     this.#knockOnlyJourney = this.#roomKey === null;
     this.#box = new EnvelopeBox(
       this.#roomKey ?? (this.#knockKey as string),
@@ -946,6 +961,41 @@ export class Participant {
       const message = body as MessageBody;
       if (message.type === 'flow-welcome') {
         await this.#acceptWelcome(message as FlowWelcomeBody);
+        return;
+      }
+      if (message.type === 'flow-challenge') {
+        const nonce = (message as { readonly nonce?: unknown }).nonce;
+        if (
+          typeof nonce === 'string' &&
+          this.#knockIdentity !== undefined &&
+          this.#peerId !== null
+        ) {
+          const sig = await this.#knockIdentity.signChallenge({
+            nonce,
+            roomId: this.#options.roomId,
+            peerId: this.#peerId,
+          });
+          const ephemeral = this.#ephemeral ?? (this.#ephemeral = await generateEphemeralKeyPair());
+          const name = (this.#options as { displayName: string }).displayName.trim();
+          await this.#sendKnockFrame({
+            type: 'flow-knock',
+            seq: 0,
+            clock: this.#stamp(0),
+            requested: [...this.#knockRequested],
+            name: name === '' ? 'anonymous' : name,
+            kind: this.#options.kind ?? 'browser',
+            agent: this.#agent !== null,
+            ...(this.#agent !== null && this.#agent.model !== undefined
+              ? { model: this.#agent.model }
+              : {}),
+            ...(this.#agent !== null && this.#agent.operator !== undefined
+              ? { operator: this.#agent.operator }
+              : {}),
+            ephemeralKey: ephemeral.publicKey,
+            key: this.#knockIdentity.did,
+            sig,
+          });
+        }
         return;
       }
       if (message.type === 'flow-refusal') {

@@ -3,7 +3,7 @@
  */
 import { cloneState } from './clone.js';
 import type { Draft } from './shared.js';
-import { type Artifact, BOARD_STEP_ID, type SessionState } from '../model.js';
+import { type Artifact, BOARD_STEP_ID, type Event, type SessionState } from '../model.js';
 import { anonymizeScoreValues, redactFlags, redactPromptAnswers } from '../privacy.js';
 
 /**
@@ -24,6 +24,54 @@ function declaredVisibility(
     }
   }
   return undefined;
+}
+
+/** Remove group keys from one event before it reaches an agent (ADR 0069). */
+export function redactEventForAgent(event: Event): Event {
+  switch (event.type) {
+    case 'memberJoined': {
+      if (event.member.key === undefined) return event;
+      const { key: _key, ...member } = event.member;
+      void _key;
+      return { ...event, member };
+    }
+    case 'lobbyJoined': {
+      if (event.knock.key === undefined) return event;
+      const { key: _key, ...knock } = event.knock;
+      void _key;
+      return { ...event, knock };
+    }
+    case 'identityChanged': {
+      if (event.key === undefined) return event;
+      const { key: _key, ...rest } = event;
+      void _key;
+      return rest;
+    }
+    case 'keyBound': {
+      if (event.key === undefined) return event;
+      return { type: 'keyBound', peer: event.peer, at: event.at };
+    }
+    case 'memberRemoved': {
+      if (event.key === undefined) return event;
+      const { key: _key, ...rest } = event;
+      void _key;
+      return rest;
+    }
+    case 'memberSuspended': {
+      if (event.suspension.key === undefined) return event;
+      const { key: _key, ...suspension } = event.suspension;
+      void _key;
+      return { ...event, suspension };
+    }
+    case 'processProposed': {
+      if (event.change.key === undefined) return event;
+      const { key: _key, ...change } = event.change;
+      void _key;
+      return { ...event, change };
+    }
+    default:
+      return event;
+  }
 }
 
 /**
@@ -47,12 +95,7 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
     void _key;
     return rest;
   });
-  next.lobby = state.lobby.map((knock) => {
-    if (knock.key === undefined) return knock;
-    const { key: _key, ...rest } = knock;
-    void _key;
-    return rest;
-  });
+  next.lobby = [];
   next.removals = (state.removals ?? []).map((record) => {
     if (record.key === undefined) return record;
     const { key: _key, ...rest } = record;

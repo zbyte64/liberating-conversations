@@ -360,6 +360,8 @@ export const flowChallengeMessageSchema = z
     seq: z.number().int().min(0),
     clock: senderClockSchema,
     nonce: z.string().regex(IDENTITY_NONCE_PATTERN),
+    /** What the nonce answers, echoed from the challenge request so a client can match it. */
+    purpose: z.enum(['knock', 'identity', 'bind']).optional(),
   })
   .meta({ id: 'FlowChallengeBody' });
 

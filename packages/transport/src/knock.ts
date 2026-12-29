@@ -38,6 +38,8 @@ export function knockOnlyEntry(
   readonly agent?: true;
   readonly model?: string;
   readonly operator?: string;
+  readonly key?: string;
+  readonly sig?: string;
 } {
   const name = body.name?.trim() ?? '';
   return {
@@ -52,6 +54,8 @@ export function knockOnlyEntry(
     ...(body.agent === true ? { agent: true as const } : {}),
     ...(body.model !== undefined ? { model: body.model } : {}),
     ...(body.operator !== undefined ? { operator: body.operator } : {}),
+    ...(body.key !== undefined ? { key: body.key } : {}),
+    ...(body.sig !== undefined ? { sig: body.sig } : {}),
   };
 }
 

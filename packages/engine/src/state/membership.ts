@@ -286,6 +286,7 @@ function reduceKeyBound(
   event: Extract<Event, { readonly type: 'keyBound' }>,
   _at: number,
 ): void {
+  if (event.key === undefined) return;
   next.roster = next.roster.map((member) =>
     member.peer === event.peer ? { ...member, key: event.key } : member,
   );

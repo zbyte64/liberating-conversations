@@ -14,6 +14,7 @@
  */
 import {
   COMMAND_CAPABILITY,
+  charterOf,
   FlowHost,
   FlowPeer,
   isCapability,
@@ -559,8 +560,8 @@ export class FlowSession {
         }) => Promise<string>;
       }
     | undefined;
-  /** The pending key-signed action waiting for a host challenge (ADR 0069). */
-  #pendingKeyAction: {
+  /** The pending key-signed actions, one per outstanding challenge request (ADR 0069). */
+  #pendingKeyActions: Array<{
     readonly action: 'knock' | 'identity' | 'bind';
     readonly previous?: string;
     readonly requested?: readonly string[];
@@ -571,7 +572,9 @@ export class FlowSession {
       readonly model?: string;
       readonly operator?: string;
     };
-  } | null = null;
+  }> = [];
+  /** True once this session knows the room wants per-group keys (charter or refusal). */
+  #keyGroupKnown = false;
   #ownPeerId: string;
   /** The engine host, when this browser is the state host (or was promoted to one). */
   #host: FlowHost | null = null;
@@ -896,11 +899,16 @@ export class FlowSession {
   }
 
   /** Answer a host challenge with the group key: knock, claim the seat, or bind the key. */
-  async #answerChallenge(nonce: string): Promise<void> {
+  async #answerChallenge(nonce: string, purpose?: 'knock' | 'identity' | 'bind'): Promise<void> {
     const identity = this.#groupIdentity;
-    const pending = this.#pendingKeyAction;
-    if (identity === undefined || pending === null || this.#peer === null) return;
-    this.#pendingKeyAction = null;
+    if (identity === undefined || this.#peer === null) return;
+    const index =
+      purpose === undefined
+        ? 0
+        : this.#pendingKeyActions.findIndex((candidate) => candidate.action === purpose);
+    if (index < 0) return;
+    const pending = this.#pendingKeyActions.splice(index, 1)[0];
+    if (pending === undefined) return;
     const sig = await identity.signChallenge({
       nonce,
       roomId: this.#sessionId,
@@ -922,7 +930,7 @@ export class FlowSession {
       return;
     }
     if (pending.action === 'identity') {
-      this.#peer.identityKey(pending.previous ?? '', identity.key, sig);
+      this.#peer.identityKey(pending.previous ?? '', identity.key, sig, undefined, this.#seat);
       return;
     }
     this.#peer.command({ type: 'bindKey', key: identity.key, sig });
@@ -950,7 +958,7 @@ export class FlowSession {
       return;
     }
     if (this.#peer === null) return;
-    this.#pendingKeyAction = { action: 'bind' };
+    this.#pendingKeyActions.push({ action: 'bind' });
     this.#peer.requestChallenge('bind');
   }
 
@@ -960,8 +968,9 @@ export class FlowSession {
    * for the state it missed — the same group, the same notes, the same seat.
    */
   rejoin(previous: string = this.#previousPeerId ?? ''): void {
-    if (this.#groupIdentity !== undefined && this.#host === null && previous !== '') {
-      this.#pendingKeyAction = { action: 'identity', previous };
+    const keyGroup = charterOf(this.#state())?.identity === 'keys' || this.#keyGroupKnown;
+    if (this.#groupIdentity !== undefined && this.#host === null && previous !== '' && keyGroup) {
+      this.#pendingKeyActions.push({ action: 'identity', previous });
       this.#peer?.requestChallenge('identity');
       return;
     }
@@ -1000,6 +1009,7 @@ export class FlowSession {
   rebind(ownPeerId: string): void {
     if (this.#stopped) return;
     if (this.#role === 'participant') {
+      this.#keyGroupKnown = this.#keyGroupKnown || charterOf(this.#state())?.identity === 'keys';
       this.#failover.close();
       this.#ownPeerId = ownPeerId;
       this.#host = null;
@@ -1079,10 +1089,22 @@ export class FlowSession {
   // ------------------------------------------------------------ commands
 
   /** Handle one inbound flow body from `from` (the page's `onApp`). */
-  receive(from: string, body: Record<string, unknown>): void {
+  receive(from: string, body: Record<string, unknown>): void | Promise<void> {
     if (this.#stopped) return;
     if (body['type'] === 'flow-challenge' && typeof body['nonce'] === 'string') {
-      void this.#answerChallenge(body['nonce']);
+      const host = this.#failover.hostPeerId;
+      if (host === '') {
+        // Before a snapshot or election beat names the host, the first challenge names it;
+        // once known, every later challenge must come from that same socket.
+        this.setHostHint(from);
+      } else if (from !== host) {
+        return;
+      }
+      const purpose = body['purpose'];
+      void this.#answerChallenge(
+        body['nonce'],
+        purpose === 'knock' || purpose === 'identity' || purpose === 'bind' ? purpose : undefined,
+      );
       return;
     }
     this.#failover.onInbound(from);
@@ -1099,7 +1121,10 @@ export class FlowSession {
       // deputy's snapshot), then the engine — commands go through the commit rule, everything
       // else (a knock, a snapshot request, an identity claim) is applied here.
       if (this.#failover.receiveHostResilience(from, body)) return;
-      this.#host.receive({ from, body });
+      const pending = this.#host.receive({ from, body });
+      if (pending !== undefined) {
+        return Promise.resolve(pending).then(() => this.#announce());
+      }
       this.#announce();
       return;
     }
@@ -1211,6 +1236,7 @@ export class FlowSession {
     }) => Promise<string>;
   }): void {
     this.#groupIdentity = identity;
+    this.#keyGroupKnown = true;
   }
 
   /** Tell the host this person is waiting, with a scope request (participants only). */
@@ -1226,7 +1252,7 @@ export class FlowSession {
   ): void {
     if (this.#host) return;
     if (this.#groupIdentity !== undefined) {
-      this.#pendingKeyAction = { action: 'knock', requested, knockOptions: options };
+      this.#pendingKeyActions.push({ action: 'knock', requested, knockOptions: options });
       this.#peer?.requestChallenge('knock');
       return;
     }

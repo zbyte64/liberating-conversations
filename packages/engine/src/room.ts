@@ -46,6 +46,7 @@ import {
   hasAnonymousScore,
   isGuestMember,
   isReachableMember,
+  redactEventForAgent,
   redactEventForViewer,
   redactForAgent,
   redactStateForViewer,
@@ -171,7 +172,10 @@ export class FlowHost {
   /** The room id, part of every signed challenge (nonce ‖ roomId ‖ peerId). */
   readonly #sessionId: string;
   /** Outstanding single-use challenge nonces per peer (ADR 0069 §2). */
-  readonly #challenges = new Map<string, string>();
+  readonly #challenges = new Map<
+    string,
+    Array<{ readonly nonce: string; readonly purpose?: 'knock' | 'identity' | 'bind' }>
+  >();
 
   /** The events the state host produced, in order. */
   get log(): readonly SequencedEvent[] {
@@ -298,10 +302,17 @@ export class FlowHost {
   }
 
   /** Issue a fresh single-use challenge nonce to `peer` and send it as `flow-challenge`. */
-  #issueChallenge(peer: string): string {
+  #issueChallenge(peer: string, purpose?: 'knock' | 'identity' | 'bind'): string {
     const nonce = newIdentityNonce();
-    this.#challenges.set(peer, nonce);
-    this.sendTo(peer, { type: 'flow-challenge', nonce });
+    const entries = this.#challenges.get(peer) ?? [];
+    entries.push({ nonce, ...(purpose !== undefined ? { purpose } : {}) });
+    // Keep a short backlog for concurrent requests on one socket; the oldest falls away.
+    this.#challenges.set(peer, entries.slice(-8));
+    this.sendTo(peer, {
+      type: 'flow-challenge',
+      nonce,
+      ...(purpose !== undefined ? { purpose } : {}),
+    });
     return nonce;
   }
 
@@ -310,17 +321,23 @@ export class FlowHost {
     return charterOf(this.#host.state)?.identity === 'keys';
   }
 
-  /** Verify a challenge signature and spend the nonce on success (replay is refused). */
+  /** Verify a challenge signature against an outstanding nonce and spend that nonce. */
   async #verifyChallenge(peer: string, key: string, sig: string): Promise<boolean> {
-    const nonce = this.#challenges.get(peer);
-    if (nonce === undefined) return false;
-    const ok = await verifyIdentityChallenge(key, sig, {
-      nonce,
-      roomId: this.#sessionId,
-      peerId: peer,
-    });
-    if (ok) this.#challenges.delete(peer);
-    return ok;
+    const entries = this.#challenges.get(peer);
+    if (entries === undefined || entries.length === 0) return false;
+    for (const entry of [...entries]) {
+      const ok = await verifyIdentityChallenge(key, sig, {
+        nonce: entry.nonce,
+        roomId: this.#sessionId,
+        peerId: peer,
+      });
+      if (!ok) continue;
+      const left = entries.filter((candidate) => candidate !== entry);
+      if (left.length === 0) this.#challenges.delete(peer);
+      else this.#challenges.set(peer, left);
+      return true;
+    }
+    return false;
   }
 
   /** Verify a member's bindKey signatures over the outstanding challenge (ADR 0069 §2, §4). */
@@ -334,46 +351,53 @@ export class FlowHost {
     if (member === undefined) {
       return { ok: false, reason: 'not-member', detail: `${from} is not admitted` };
     }
-    const nonce = this.#challenges.get(from);
-    if (nonce === undefined) {
-      this.#issueChallenge(from);
+    const entries = this.#challenges.get(from);
+    if (entries === undefined || entries.length === 0) {
+      this.#issueChallenge(from, 'bind');
       return {
         ok: false,
         reason: 'key-required',
         detail: 'answer the host challenge before binding a group key',
       };
     }
-    const challenge = { nonce, roomId: this.#sessionId, peerId: from };
-    if (!(await verifyIdentityChallenge(command.key, command.sig, challenge))) {
-      this.#issueChallenge(from);
+    let matched: { nonce: string } | undefined;
+    let oldMatched = false;
+    for (const entry of entries) {
+      const challenge = { nonce: entry.nonce, roomId: this.#sessionId, peerId: from };
+      if (!(await verifyIdentityChallenge(command.key, command.sig, challenge))) continue;
+      if (command.oldKey !== undefined) {
+        if (member.key !== command.oldKey) {
+          this.#issueChallenge(from, 'bind');
+          return {
+            ok: false,
+            reason: 'key-required',
+            detail: 'the old key named does not match this member’s key',
+          };
+        }
+        if (
+          command.oldSig === undefined ||
+          !(await verifyIdentityChallenge(command.oldKey, command.oldSig, challenge))
+        ) {
+          oldMatched = true;
+          continue;
+        }
+      }
+      matched = { nonce: entry.nonce };
+      break;
+    }
+    if (matched === undefined) {
+      this.#issueChallenge(from, 'bind');
       return {
         ok: false,
         reason: 'key-required',
-        detail: 'the group key signature does not verify',
+        detail: oldMatched
+          ? 'the old key’s signature does not verify'
+          : 'the group key signature does not verify',
       };
     }
-    if (command.oldKey !== undefined) {
-      if (member.key !== command.oldKey) {
-        this.#issueChallenge(from);
-        return {
-          ok: false,
-          reason: 'key-required',
-          detail: 'the old key named does not match this member’s key',
-        };
-      }
-      if (
-        command.oldSig === undefined ||
-        !(await verifyIdentityChallenge(command.oldKey, command.oldSig, challenge))
-      ) {
-        this.#issueChallenge(from);
-        return {
-          ok: false,
-          reason: 'key-required',
-          detail: 'the old key’s signature does not verify',
-        };
-      }
-    }
-    this.#challenges.delete(from);
+    const left = entries.filter((entry) => entry.nonce !== matched.nonce);
+    if (left.length === 0) this.#challenges.delete(from);
+    else this.#challenges.set(from, left);
     return { ok: true };
   }
 
@@ -758,7 +782,7 @@ export class FlowHost {
     }) => Promise<string>,
   ): Promise<{ readonly accepted: boolean; readonly reason?: string; readonly detail?: string }> {
     const nonce = newIdentityNonce();
-    this.#challenges.set(peer, nonce);
+    this.#challenges.set(peer, [{ nonce, purpose: 'bind' }]);
     const sig = await signChallenge({ nonce, roomId: this.#sessionId, peerId: peer });
     return this.runAsync(peer, { type: 'bindKey', key, sig });
   }
@@ -930,12 +954,16 @@ export class FlowHost {
         .filter((member) => member.agent === true && !isGuestMember(member))
         .map((member) => member.peer),
     );
-    const hasCatalogueKey = events.some(
-      (sequenced) =>
-        sequenced.event.type === 'artifactPosted' && sequenced.event.catalogueKey !== undefined,
-    );
     let sent: unknown;
-    if (this.#guestMode || anonymous || (hasCatalogueKey && agentPeers.size > 0)) {
+    const redactForAgentPeers = (peer: string, isAgent: boolean): readonly SequencedEvent[] => {
+      const visible = this.#eventsFor(peer, events, anonymous);
+      if (!isAgent) return visible;
+      return visible.map(withoutCatalogueKey).map((sequenced) => ({
+        ...sequenced,
+        event: redactEventForAgent(sequenced.event),
+      }));
+    };
+    if (this.#guestMode || anonymous || agentPeers.size > 0) {
       // A guest socket must never receive a room-wide event batch, and an anonymous survey's
       // raw answers must never reach a member other than the host and its standby. Fan events
       // out peer by peer, redacting each non-raw member's copy.
@@ -951,10 +979,7 @@ export class FlowHost {
         if (member.peer === this.#host.state.stateHost || member.peer === this.#self) continue;
         this.sendTo(member.peer, {
           type: 'flow-event',
-          events:
-            member.agent === true
-              ? this.#eventsFor(member.peer, events, anonymous).map(withoutCatalogueKey)
-              : this.#eventsFor(member.peer, events, anonymous),
+          events: redactForAgentPeers(member.peer, member.agent === true),
         });
         // A release opens held values whose writing was redacted from this member's events
         // while they were held (`released` itself carries no writing). Hand back the redacted
@@ -973,9 +998,7 @@ export class FlowHost {
         if (this.#host.state.roster.some((member) => member.peer === peer)) continue;
         this.sendTo(peer, {
           type: 'flow-event',
-          events: agentPeers.has(peer)
-            ? this.#eventsFor(peer, events, anonymous).map(withoutCatalogueKey)
-            : this.#eventsFor(peer, events, anonymous),
+          events: redactForAgentPeers(peer, agentPeers.has(peer)),
         });
       }
     } else {
@@ -1166,7 +1189,11 @@ export class FlowHost {
     }
     switch (body['type']) {
       case 'flow-challenge-request': {
-        this.#issueChallenge(from);
+        const purpose = body['purpose'];
+        this.#issueChallenge(
+          from,
+          purpose === 'knock' || purpose === 'identity' || purpose === 'bind' ? purpose : undefined,
+        );
         return;
       }
       case 'flow-knock': {
@@ -1262,7 +1289,7 @@ export class FlowHost {
     const key = body['key'];
     const sig = body['sig'];
     if (typeof key !== 'string' || typeof sig !== 'string') {
-      this.#issueChallenge(from);
+      this.#issueChallenge(from, 'knock');
       this.sendTo(from, {
         type: 'flow-refusal',
         command: 'flow-knock',
@@ -1272,7 +1299,7 @@ export class FlowHost {
       return;
     }
     if (!(await this.#verifyChallenge(from, key, sig))) {
-      this.#issueChallenge(from);
+      this.#issueChallenge(from, 'knock');
       this.sendTo(from, {
         type: 'flow-refusal',
         command: 'flow-knock',
@@ -1291,7 +1318,10 @@ export class FlowHost {
     const list = Array.isArray(requested) ? requested.filter(isCapability) : [];
     const kind = body['kind'];
     const name = body['name'];
-    const seat = body['seat'];
+    const rawSeat = body['seat'];
+    // In a key group the key is the identity: a seat hash from a knock is never carried into a
+    // member or used to claim an invite (only the proved seat secret in flow-identity is).
+    const seat = this.#needsKey() ? undefined : rawSeat;
     const model = body['model'];
     const operator = body['operator'];
     // How this knock reached the host (ADR 0070): a knock-key frame is marked by the
@@ -1300,14 +1330,14 @@ export class FlowHost {
     const via =
       claimedVia === 'knock'
         ? ('knock' as const)
-        : typeof seat === 'string'
+        : typeof rawSeat === 'string'
           ? ('seat' as const)
           : ('key' as const);
     // An invite-only charter drops any seatless knock or knock whose seat is not already on
     // the roster — room key or knock-only — before the lobby (ADR 0071 §1); the sender sees why.
     const inviteRefusal = charterInviteKnockRefusal(this.#host.state, {
       via,
-      ...(typeof seat === 'string' ? { seat } : {}),
+      ...(typeof rawSeat === 'string' ? { seat: rawSeat } : {}),
     });
     if (inviteRefusal !== undefined) {
       this.sendTo(from, {
@@ -1320,7 +1350,7 @@ export class FlowHost {
     }
     // A knock carrying a removed or suspended seat or key is dropped before it reaches the
     // lobby (ADR 0065 §2, §3; ADR 0069 §3).
-    if (typeof seat === 'string' && seatBarredAt(this.#host.state, seat, this.#host.now())) {
+    if (typeof rawSeat === 'string' && seatBarredAt(this.#host.state, rawSeat, this.#host.now())) {
       return;
     }
     if (verifiedKey !== undefined && keyBarredAt(this.#host.state, verifiedKey, this.#host.now())) {
@@ -1333,6 +1363,7 @@ export class FlowHost {
     // visible in every member's replica) reclaiming requires the seat secret through
     // `flow-identity`, and a socket already on the roster is never moved by a hash knock.
     if (
+      !this.#needsKey() &&
       typeof seat === 'string' &&
       !this.#host.state.banned.includes(from) &&
       !this.#host.state.roster.some((member) => member.peer === from)
@@ -1350,14 +1381,6 @@ export class FlowHost {
           if (invited.peer !== from) this.rekey(invited.peer, from, invited.name);
           this.#guestSignatures.delete(from);
           this.#sendGuestViews();
-          return;
-        }
-        if (verifiedKey !== undefined && this.#needsKey()) {
-          // A personal link into a key group carries a one-time seat secret (ADR 0069 §2):
-          // its first open binds the opener's key and spends the secret. The entry moves to
-          // this socket carrying the key; later claims by the secret are refused.
-          this.rekey(invited.peer, from, invited.name, { key: verifiedKey, seat });
-          this.#sendMemberSnapshot(from);
           return;
         }
         this.admitMember({
@@ -1421,11 +1444,11 @@ export class FlowHost {
       return;
     }
     if (typeof sig !== 'string') {
-      this.#issueChallenge(from);
+      this.#issueChallenge(from, 'identity');
       return;
     }
     if (!(await this.#verifyChallenge(from, key, sig))) {
-      this.#issueChallenge(from);
+      this.#issueChallenge(from, 'identity');
       this.sendTo(from, {
         type: 'flow-refusal',
         command: 'flow-identity',
@@ -1461,6 +1484,19 @@ export class FlowHost {
         return;
       }
       if (holder !== undefined) {
+        if (
+          this.#host.state.roster.some(
+            (member) => member.peer !== holder.peer && member.key === key,
+          )
+        ) {
+          this.sendTo(from, {
+            type: 'flow-refusal',
+            command: 'flow-identity',
+            reason: 'invalid',
+            detail: 'that key already belongs to another member',
+          });
+          return;
+        }
         this.rekey(holder.peer, peer, name, {
           key,
           ...(holder.seat !== undefined ? { seat: holder.seat } : {}),
@@ -1703,12 +1739,19 @@ export class FlowPeer {
   }
 
   /** Claim a seat with the group key's signature over the host challenge (ADR 0069 §2). */
-  identityKey(previousPeerId: string, key: string, sig: string, name?: string): void {
+  identityKey(
+    previousPeerId: string,
+    key: string,
+    sig: string,
+    name?: string,
+    secret?: string,
+  ): void {
     if (this.#self === '') return;
     this.#transport.send(this.#to(this.#hostLabel), {
       type: 'flow-identity',
       ...(previousPeerId !== '' ? { previous: previousPeerId } : {}),
       peer: this.#self,
+      ...(secret !== undefined ? { secret } : {}),
       key,
       sig,
       ...(name !== undefined ? { name } : {}),

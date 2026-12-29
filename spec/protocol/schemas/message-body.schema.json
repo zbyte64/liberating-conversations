@@ -586,7 +586,7 @@
             },
             "key": {
               "type": "string",
-              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+              "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$"
             },
             "sig": {
               "type": "string",
@@ -594,7 +594,7 @@
             },
             "oldKey": {
               "type": "string",
-              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+              "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$"
             },
             "oldSig": {
               "type": "string",
@@ -1772,7 +1772,7 @@
             },
             "key": {
               "type": "string",
-              "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+              "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$"
             },
             "relayFor": {
               "type": "string"
@@ -5301,7 +5301,7 @@
         },
         "key": {
           "type": "string",
-          "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+          "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$"
         },
         "sig": {
           "type": "string",
@@ -5726,7 +5726,7 @@
         },
         "key": {
           "type": "string",
-          "pattern": "^z[1-9A-HJ-NP-Za-km-z]{40,64}$"
+          "pattern": "^did:key:z[1-9A-HJ-NP-Za-km-z]{40,64}$"
         },
         "sig": {
           "type": "string",
@@ -5758,6 +5758,14 @@
         "nonce": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "knock",
+            "identity",
+            "bind"
+          ]
         }
       },
       "required": [

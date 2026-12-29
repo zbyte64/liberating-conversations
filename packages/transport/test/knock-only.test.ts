@@ -39,7 +39,18 @@ function knocker(
   factory: SocketFactory,
   knockKey: string,
   name: string,
-  extra: { readonly roomKey?: string; readonly knockRequested?: readonly string[] } = {},
+  extra: {
+    readonly roomKey?: string;
+    readonly knockRequested?: readonly string[];
+    readonly knockIdentity?: {
+      readonly did: string;
+      readonly signChallenge: (challenge: {
+        readonly nonce: string;
+        readonly roomId: string;
+        readonly peerId: string;
+      }) => Promise<string>;
+    };
+  } = {},
 ): Knocker {
   const roomKeys: string[] = [];
   const refusals: string[] = [];
@@ -81,6 +92,7 @@ function knocker(
       displayName: name,
       webSocket: socketFactory,
       forceRelay: true,
+      ...(extra.knockIdentity !== undefined ? { knockIdentity: extra.knockIdentity } : {}),
     },
     events,
   );
@@ -383,6 +395,55 @@ describe('knock-only links at the transport (ADR 0070)', () => {
       hub.close();
       oldLink.participant.close();
       newLink.participant.close();
+    }
+  });
+
+  it('carries a key-group knock-only knock after answering the knock-key challenge (ADR 0069)', async () => {
+    const roomKey = generateRoomKey();
+    const knockKey = await knockKeyOf(roomKey, 0);
+    const knocks: Knock[] = [];
+    let hub: Hub | null = null;
+    const { factory } = fakeRoom();
+    hub = new Hub(
+      {
+        roomId: ROOM,
+        roomKey,
+        relayUrl: RELAY,
+        displayName: 'Host',
+        webSocket: factory,
+        forceRelay: true,
+      },
+      {
+        onKnock: (knock) => {
+          knocks.push(knock);
+          if (knock.key === undefined && hub !== null) {
+            void hub.appTo(knock.peerId, 'flow', {
+              type: 'flow-challenge',
+              nonce: 'A'.repeat(43),
+              purpose: 'knock',
+            });
+          }
+        },
+      },
+    );
+    await hub.connect();
+    const link = knocker(factory, knockKey, 'Lin', {
+      knockIdentity: {
+        did: 'did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94',
+        signChallenge: async () => 'B'.repeat(86),
+      },
+    });
+    try {
+      await link.participant.connect();
+      await link.participant.knock();
+      await waitFor(() => knocks.some((knock) => knock.key !== undefined), 'the signed knock');
+      const signed = knocks.find((knock) => knock.key !== undefined);
+      expect(signed?.key).toBe('did:key:z6MkqMP4B7BYAQKpDeuv1mHiqodfHFUS5qbZLFAyGdeFCz94');
+      expect(signed?.sig).toBe('B'.repeat(86));
+      expect(hub.lobby.find((knock) => knock.peerId === signed?.peerId)?.key).toBe(signed?.key);
+    } finally {
+      hub.close();
+      link.participant.close();
     }
   });
 });

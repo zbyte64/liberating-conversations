@@ -32,6 +32,7 @@ import {
 } from '@libcon/agent-peer';
 import {
   build,
+  charterOf,
   isGuestMember,
   ledgerOf,
   redactForAgent,
@@ -908,6 +909,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   if (options.invite.roomKey === undefined && options.invite.knockKey === undefined) {
     throw new Error('the invite carries no room key or knock key');
   }
+  const groupIdentity = await groupIdentityOf(options);
   const participant: ParticipantType = new Participant(
     {
       roomId: options.invite.roomId,
@@ -923,6 +925,14 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       ...(options.stunUrls ? { ice: { stunUrls: [...options.stunUrls] } } : {}),
       ...(options.now ? { now: options.now } : {}),
       ...(options.backoff ? { backoff: options.backoff } : {}),
+      ...(groupIdentity !== undefined
+        ? {
+            knockIdentity: {
+              did: groupIdentity.did,
+              signChallenge: groupIdentity.signChallenge,
+            },
+          }
+        : {}),
     },
     {
       onPresence: (peers) => {
@@ -991,8 +1001,6 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       },
     },
   );
-
-  const groupIdentity = await groupIdentityOf(options);
 
   /** Build the flow session for the first socket id. */
   function buildSession(ownPeerId: string): FlowSession {
@@ -1103,6 +1111,8 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     via: 'knock',
     ...(knock.model !== undefined ? { model: knock.model } : {}),
     ...(knock.operator !== undefined ? { operator: knock.operator } : {}),
+    ...(knock.key !== undefined ? { key: knock.key } : {}),
+    ...(knock.sig !== undefined ? { sig: knock.sig } : {}),
   });
   const hub = new Hub(
     {
@@ -1127,7 +1137,7 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
             earlyKnocks.push(knock);
             return;
           }
-          session.receive(knock.peerId, knockBodyOf(knock));
+          void Promise.resolve(session.receive(knock.peerId, knockBodyOf(knock)));
           return;
         }
         // The transport admits the socket; the engine admission waits for the flow knock, which
@@ -1148,16 +1158,30 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
           return;
         }
         if (topic !== FLOW_TOPIC || session === null) return;
-        session.receive(from, injectStartSeed(payload, options.ledger?.seed, session.state));
+        const pending = session.receive(
+          from,
+          injectStartSeed(payload, options.ledger?.seed, session.state),
+        );
         if (payload['type'] !== 'flow-knock') return;
-        if (session.state.roster.some((member) => member.peer === from)) {
-          // A knock-only guest is admitted at the engine before its socket is welcomed (it
-          // needs the welcome to get the room key): the join broadcast went out before it
-          // could hear it. Answer its delayed flow-knock with a snapshot instead of ignoring it.
-          session.receive(from, { type: 'flow-snapshot-request', afterSeq: 0 });
-          return;
+        const finish = (): void => {
+          if (session === null) return;
+          if (session.state.roster.some((member) => member.peer === from)) {
+            // A knock-only guest is admitted at the engine before its socket is welcomed (it
+            // needs the welcome to get the room key): the join broadcast went out before it
+            // could hear it. Answer its delayed flow-knock with a snapshot instead of ignoring it.
+            session.receive(from, { type: 'flow-snapshot-request', afterSeq: 0 });
+            return;
+          }
+          if (charterOf(session.state)?.identity === 'keys') {
+            if (!session.state.lobby.some((entry) => entry.peer === from)) return;
+          }
+          admitFlowKnock(session, from, payload);
+        };
+        if (pending !== undefined && charterOf(session.state)?.identity === 'keys') {
+          void Promise.resolve(pending).then(finish);
+        } else {
+          finish();
         }
-        admitFlowKnock(session, from, payload);
       },
       onReconnected: (info) => {
         metrics.recordReconnect();
