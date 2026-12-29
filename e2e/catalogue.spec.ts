@@ -145,6 +145,7 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
     await expect(stranger.page.getByTestId('own-name')).toHaveText('Stranger', {
       timeout: 30_000,
     });
+    await hostPage.keyboard.press('Escape');
 
     // --- Second Consent Round: the group decides hidden; the listing disappears.
     await finishStructure(hostPage);
