@@ -14,6 +14,13 @@ import {
 import { planForStructure } from '@libcon/agent-peer';
 
 import {
+  EMPTY_PROPOSAL_EXTRAS,
+  proposalAddOptions,
+  proposalEditOptions,
+  proposalHasExtras,
+  validRoomRuleOf,
+} from '#lib/room/composer';
+import {
   WITHHELD_PLACEHOLDER,
   agreementsCardShown,
   agreementsSeenKey,
@@ -123,5 +130,29 @@ describe('room rules in the web surfaces (ADR 0063)', () => {
       viewer: 'host',
     });
     expect(ownCopy).toContain(LONG);
+  });
+
+  it('drafts a room rule on a proposal card only where the artifact declares roomRules', () => {
+    const rule = {
+      id: 'short-notes',
+      kind: 'length' as const,
+      max: 200,
+      action: 'refuse' as const,
+      text: 'Keep notes short.',
+    };
+    const artifact = { kind: 'notes', roomRules: true };
+    expect(proposalHasExtras(artifact)).toBe(true);
+    expect(proposalHasExtras({ kind: 'notes' })).toBe(false);
+    const extras = { ...EMPTY_PROPOSAL_EXTRAS, roomRule: rule };
+    expect(validRoomRuleOf(extras)).toEqual(rule);
+    expect(proposalAddOptions(artifact, extras)).toEqual({ roomRule: rule });
+    expect(proposalEditOptions(artifact, extras)).toEqual({ roomRule: rule });
+    expect(proposalAddOptions({ kind: 'notes' }, extras)).toEqual({});
+    expect(
+      proposalAddOptions(artifact, {
+        ...EMPTY_PROPOSAL_EXTRAS,
+        roomRule: { ...rule, text: '' },
+      }),
+    ).toEqual({});
   });
 });
