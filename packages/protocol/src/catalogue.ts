@@ -463,12 +463,12 @@ export function parseBlockedFingerprints(value: string | undefined): Set<string>
   return blocked;
 }
 
-/** Case-folded, Unicode-normalised text for literal phrase matching. */
+/** Case-folded, Unicode-normalised text for literal phrase matching (ADR 0063's form). */
 export function normalizeCatalogueText(text: string): string {
-  return text.normalize('NFKC').toLowerCase().normalize('NFKC');
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
 }
 
-const WORD_CHAR = /[\p{L}\p{N}]/u;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
 
 function charBefore(text: string, index: number): string {
   if (index <= 0) return '';
@@ -517,14 +517,15 @@ const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}\b/;
 const BARE_DOMAIN =
   /\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59})\b/;
 
-/** True when text looks like it carries a URL or email address. */
+/** True when text looks like it carries a URL or email address (after NFKC normalisation). */
 export function containsUrlOrEmail(text: string): boolean {
+  const normalized = text.normalize('NFKC');
   return (
-    SCHEME_URL.test(text) ||
-    SCHEME_ONLY.test(text) ||
-    WWW_HOST.test(text) ||
-    EMAIL.test(text) ||
-    BARE_DOMAIN.test(text)
+    SCHEME_URL.test(normalized) ||
+    SCHEME_ONLY.test(normalized) ||
+    WWW_HOST.test(normalized) ||
+    EMAIL.test(normalized) ||
+    BARE_DOMAIN.test(normalized)
   );
 }
 

@@ -21,6 +21,12 @@ import {
 /** The single Durable Object name holding a deployment's catalogue. */
 export const DIRECTORY_OBJECT_NAME = 'catalogue';
 
+/** Maximum entries held in memory before a new id is refused (existing ids still refresh). */
+export const DIRECTORY_MAX_ENTRIES = 500;
+
+/** Longest report-session key accepted; the Worker always passes a 43-character SHA-256 hash. */
+export const DIRECTORY_MAX_SESSION_LENGTH = 64;
+
 export interface CataloguePage {
   readonly entries: CatalogueListing[];
   readonly page: number;
@@ -66,11 +72,13 @@ export class DirectoryStore {
 
   /**
    * Store or refresh an entry. A refresh keeps the report state (and any active hiding) so a
-   * group cannot clear reports by refreshing; `refreshedAt` is stamped here.
+   * group cannot clear reports by refreshing; `refreshedAt` is stamped here. Returns null for
+   * a new id when the in-memory entry cap is full (existing ids can still refresh).
    */
-  publish(id: string, input: CatalogueEntryInput): CatalogueEntry {
+  publish(id: string, input: CatalogueEntryInput): CatalogueEntry | null {
     const now = this.#now();
     this.#prune(now);
+    if (!this.#entries.has(id) && this.#entries.size >= DIRECTORY_MAX_ENTRIES) return null;
     const entry: CatalogueEntry = {
       id,
       name: input.name,
@@ -151,21 +159,23 @@ export class DirectoryStore {
 
   /**
    * Count one report from a distinct Turnstile session. The fifth distinct session hides the
-   * entry for 24 hours and clears the count, so a later hiding needs five fresh reports.
-   * Returns `not-found` for an absent, expired or already hidden entry.
+   * entry for 24 hours and clears the count, so a later hiding needs five fresh reports. The
+   * session set is bounded to four keys (the fifth hides and clears), and keys longer than
+   * {@link DIRECTORY_MAX_SESSION_LENGTH} are refused. Returns `not-found` for an absent,
+   * expired or already hidden entry.
    */
   report(id: string, session: string): 'not-found' | 'counted' | 'hidden' {
     const now = this.#now();
     this.#prune(now);
-    if (session === '') return 'not-found';
+    if (session === '' || session.length > DIRECTORY_MAX_SESSION_LENGTH) return 'not-found';
     const record = this.#entries.get(id);
     if (!record || record.hiddenUntil > now) return 'not-found';
-    record.reports.add(session);
-    if (record.reports.size >= CATALOGUE_REPORT_LIMIT) {
+    if (!record.reports.has(session) && record.reports.size >= CATALOGUE_REPORT_LIMIT - 1) {
       record.hiddenUntil = now + CATALOGUE_REPORT_HIDE_MS;
       record.reports.clear();
       return 'hidden';
     }
+    record.reports.add(session);
     return 'counted';
   }
 }

@@ -209,6 +209,10 @@ describe('catalogue publish rules', () => {
       'mail me at ada@example.test',
       'our site is example.org',
       'mailto:ada@example.test',
+      'ｅｘａｍｐｌｅ．ｃｏｍ',
+      'ｍｅ＠ｅｘａｍｐｌｅ．ｃｏｍ',
+      'ｈｔｔｐｓ：／／ｅｘａｍｐｌｅ．ｃｏｍ',
+      'ｗｗｗ．ｅｘａｍｐｌｅ．ｃｏｍ',
     ]) {
       expect(containsUrlOrEmail(text), text).toBe(true);
     }
@@ -225,6 +229,14 @@ describe('catalogue publish rules', () => {
       field: 'name',
     });
     expect(cataloguePublishViolation(input({ aim: 'email ada@example.test' }))).toEqual({
+      code: 'url-or-email',
+      field: 'aim',
+    });
+    expect(cataloguePublishViolation(input({ name: 'ｅｘａｍｐｌｅ．ｃｏｍ' }))).toEqual({
+      code: 'url-or-email',
+      field: 'name',
+    });
+    expect(cataloguePublishViolation(input({ aim: 'ｍｅ＠ｅｘａｍｐｌｅ．ｃｏｍ' }))).toEqual({
       code: 'url-or-email',
       field: 'aim',
     });
@@ -248,10 +260,16 @@ describe('catalogue publish rules', () => {
     expect(catalogueTextMatchesWordList('ｓｐａｍ', wordList)).toBe(true);
     expect(catalogueTextMatchesWordList('spammy', wordList)).toBe(false);
     expect(normalizeCatalogueText('CAFÉ')).toBe('café');
+    expect(normalizeCatalogueText('Buy\n\n  Now\tplease')).toBe('buy now please');
 
     const phraseList = { match: 'phrase' as const, list: ['buy now'] };
     expect(catalogueTextMatchesWordList('Please BUY NOW today', phraseList)).toBe(true);
+    expect(catalogueTextMatchesWordList('Please BUY\n\n  NOW today', phraseList)).toBe(true);
     expect(catalogueTextMatchesWordList('buy something now', phraseList)).toBe(false);
+
+    const wordPhraseList = { match: 'word' as const, list: ['buy now'] };
+    expect(catalogueTextMatchesWordList('please buy\n now!', wordPhraseList)).toBe(true);
+    expect(catalogueTextMatchesWordList('rebuy now', wordPhraseList)).toBe(false);
 
     const literal = { match: 'phrase' as const, list: ['a.c', '.*'] };
     expect(catalogueTextMatchesWordList('a.c', literal)).toBe(true);

@@ -13,6 +13,8 @@ import {
   type CatalogueKeypair,
 } from '@libcon/protocol/catalogue';
 
+import { DIRECTORY_MAX_ENTRIES } from '../src/directory-store.js';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(HERE, '..', 'package.json'));
 const esbuild = require('esbuild') as typeof Esbuild;
@@ -121,6 +123,7 @@ afterAll(() => {
 
 interface Harness {
   fetch(request: Request): Promise<Response>;
+  directory: DirectoryLike;
   env: Record<string, unknown>;
 }
 
@@ -163,6 +166,7 @@ function makeHarness(overrides: Record<string, unknown> = {}): Harness {
   };
   return {
     fetch: (request: Request) => module.default.fetch(request, env),
+    directory,
     env,
   };
 }
@@ -399,6 +403,60 @@ describe('POST /catalogue/publish', () => {
     now += 1;
     list = await json(await harness.fetch(request('/catalogue')));
     expect(list['entries'] as unknown[]).toHaveLength(0);
+  });
+
+  it('rejects oversized bodies before reading them and while streaming', async () => {
+    const harness = makeHarness();
+
+    const declared = await harness.fetch(
+      request('/catalogue/publish', {
+        method: 'POST',
+        headers: { 'content-length': '99999' },
+        body: '{}',
+      }),
+    );
+    expect(declared.status).toBe(413);
+    expect(await json(declared)).toEqual({ ok: false, error: 'payload_too_large' });
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode('{"x":"'));
+        controller.enqueue(encoder.encode('a'.repeat(17_000)));
+        controller.close();
+      },
+    });
+    const chunked = new Request('https://app.test/catalogue/publish', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit);
+    expect(chunked.headers.get('content-length')).toBeNull();
+    const streamed = await harness.fetch(chunked);
+    expect(streamed.status).toBe(413);
+    expect(await json(streamed)).toEqual({ ok: false, error: 'payload_too_large' });
+    expect(turnstileCalls).toHaveLength(0);
+  });
+
+  it('refuses a new entry when the Directory is at its entry cap', async () => {
+    const harness = makeHarness();
+    const entry = input();
+    for (let n = 0; n < DIRECTORY_MAX_ENTRIES; n += 1) {
+      const response = await harness.directory.fetch(
+        new Request('https://directory.internal/publish', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: `cap_entry_${n}`, entry }),
+        }),
+      );
+      expect(response.status).toBe(200);
+    }
+    const keys = await generateCatalogueKeypair();
+    const signedEntry = await signed(keys, {}, 'ok-first');
+    const response = await harness.fetch(request('/catalogue/publish', { body: signedEntry.body }));
+    expect(response.status).toBe(429);
+    expect(await json(response)).toEqual({ ok: false, error: 'catalogue_full' });
   });
 
   it('forwards the language filter and clamps pages to 50', async () => {

@@ -93,6 +93,7 @@ export class DirectoryDurableObject extends DurableObject<Env> {
         return error(400, 'invalid_request');
       }
       const entry = this.#store.publish(body['id'], body['entry'] as CatalogueEntryInput);
+      if (!entry) return error(429, 'catalogue_full');
       return json(entry);
     }
 

@@ -91,18 +91,51 @@ function turnstileToken(
   return typeof candidate === 'string' && candidate.trim() !== '' ? candidate.trim() : undefined;
 }
 
+async function readBodyText(
+  request: Request,
+): Promise<{ text: string | null; failure: Response | null }> {
+  const declared = request.headers.get('content-length');
+  if (declared !== null) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > MAX_CATALOGUE_BODY_BYTES) {
+      void request.body?.cancel().catch(() => {});
+      return { text: null, failure: error(413, 'payload_too_large') };
+    }
+  }
+  if (!request.body) return { text: '', failure: null };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      total += chunk.byteLength;
+      if (total > MAX_CATALOGUE_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return { text: null, failure: error(413, 'payload_too_large') };
+      }
+      chunks.push(chunk);
+    }
+  } catch {
+    return { text: null, failure: error(400, 'invalid_json') };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { text: new TextDecoder().decode(bytes), failure: null };
+}
+
 async function readJsonObject(
   request: Request,
 ): Promise<{ body: Record<string, unknown> | null; failure: Response | null }> {
-  let text: string;
-  try {
-    text = await request.text();
-  } catch {
-    return { body: null, failure: error(400, 'invalid_json') };
-  }
-  if (new TextEncoder().encode(text).length > MAX_CATALOGUE_BODY_BYTES) {
-    return { body: null, failure: error(413, 'payload_too_large') };
-  }
+  const { text, failure } = await readBodyText(request);
+  if (failure) return { body: null, failure };
+  if (text === null) return { body: null, failure: error(400, 'invalid_json') };
   if (text.trim() === '') return { body: {}, failure: null };
   try {
     const parsed: unknown = JSON.parse(text);
@@ -172,6 +205,7 @@ async function publishRoute(request: Request, env: Env): Promise<Response> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id: verified.id, entry: verified.entry }),
   });
+  if (published.status === 429) return error(429, 'catalogue_full');
   if (!published.ok) return error(503, 'catalogue_unavailable');
   const entry = (await published.json()) as CatalogueEntry;
   return json({ ok: true, entry: catalogueListing(entry) });

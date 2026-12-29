@@ -151,8 +151,11 @@ is implemented:
 - The memory-only `Directory` Durable Object (`workers/signaling/src/directory.ts`, backed by
   the pure `DirectoryStore` in `directory-store.ts`): one per deployment, no `ctx.storage`,
   SQL or alarms (covered by the storage-throws test), lazy 120-second expiry on every read
-  and write, 50-per-page listings, and report counting. `workers/signaling/wrangler.toml`
-  adds the `DIRECTORY` binding and a `v2` migration.
+  and write, 50-per-page listings, and report counting. Memory is bounded: at most 500 entries
+  (`DIRECTORY_MAX_ENTRIES`), so a new id is refused with `429 catalogue_full` while existing
+  ids can still refresh; each entry keeps at most four distinct report-session keys (the
+  fifth hides and clears the set) and rejects session keys longer than 64 characters.
+  `workers/signaling/wrangler.toml` adds the `DIRECTORY` binding and a `v2` migration.
 - The Worker routes in `workers/signaling/src/catalogue.ts`: `GET /catalogue`,
   `POST /catalogue/publish`, `POST /catalogue/withdraw`, `POST /catalogue/:id/knock` and
   `POST /catalogue/:id/report`. `CATALOGUE=off` returns 404 for all of them. Turnstile is

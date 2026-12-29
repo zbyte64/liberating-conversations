@@ -6,7 +6,11 @@ import {
   type CatalogueEntryInput,
 } from '@libcon/protocol/catalogue';
 
-import { DirectoryStore } from '../src/directory-store.js';
+import {
+  DIRECTORY_MAX_ENTRIES,
+  DIRECTORY_MAX_SESSION_LENGTH,
+  DirectoryStore,
+} from '../src/directory-store.js';
 
 const ROOM_ID = 'rAbCdEfGhIjKlMnOpQrStUv';
 const KNOCK_KEY = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq';
@@ -35,7 +39,8 @@ describe('DirectoryStore', () => {
       id(1),
       input({ joinRule: 'knock', knock: { roomId: ROOM_ID, knockKey: KNOCK_KEY } }),
     );
-    expect(published.refreshedAt).toBe(1_000_000);
+    expect(published).not.toBeNull();
+    expect(published?.refreshedAt).toBe(1_000_000);
     expect(store.exists(id(1))).toBe(true);
     expect(store.get(id(1))?.knock).toEqual({ roomId: ROOM_ID, knockKey: KNOCK_KEY });
 
@@ -91,7 +96,8 @@ describe('DirectoryStore', () => {
     store.publish(id(1), input());
     now += 60_000;
     const refreshed = store.publish(id(1), input({ name: 'Garden Circle', online: 3 }));
-    expect(refreshed.refreshedAt).toBe(now);
+    expect(refreshed).not.toBeNull();
+    expect(refreshed?.refreshedAt).toBe(now);
     expect(store.get(id(1))?.name).toBe('Garden Circle');
 
     now += CATALOGUE_TTL_MS - 1;
@@ -173,6 +179,40 @@ describe('DirectoryStore', () => {
     now += 1000;
     store.publish(id(2), input({ name: 'Another Circle' }));
     expect(store.get(id(2))).not.toBeNull();
+    expect(store.get(id(1))).toBeNull();
+  });
+
+  it('caps total entries, still refreshes existing ids, and frees slots on withdraw or expiry', () => {
+    let now = 50_000_000;
+    const store = new DirectoryStore({ now: () => now });
+    for (let n = 0; n < DIRECTORY_MAX_ENTRIES; n += 1) {
+      expect(store.publish(id(n), input({ name: `Group ${n}` }))).not.toBeNull();
+    }
+    expect(store.publish('overflow', input({ name: 'Overflow' }))).toBeNull();
+
+    // Existing entries keep refreshing when full.
+    expect(store.publish(id(0), input({ name: 'Refreshed', online: 1 }))).not.toBeNull();
+    expect(store.get(id(0))?.name).toBe('Refreshed');
+
+    // Withdrawing one entry frees exactly one slot.
+    expect(store.withdraw(id(0))).toBe(true);
+    expect(store.publish('overflow', input({ name: 'Overflow' }))).not.toBeNull();
+    expect(store.publish('overflow-2', input({ name: 'Still full' }))).toBeNull();
+
+    // Expiry is lazy but frees the map before the cap check on the next write.
+    now += CATALOGUE_TTL_MS;
+    expect(store.publish('after-expiry', input({ name: 'After expiry' }))).not.toBeNull();
+  });
+
+  it('bounds report session maps by count and session length', () => {
+    const store = new DirectoryStore({ now: () => 1_000_000 });
+    store.publish(id(1), input());
+    expect(store.report(id(1), 'x'.repeat(DIRECTORY_MAX_SESSION_LENGTH + 1))).toBe('not-found');
+    for (const session of ['s1', 's2', 's3', 's4']) {
+      expect(store.report(id(1), session)).toBe('counted');
+    }
+    // The fifth distinct session hides and clears the set instead of growing it further.
+    expect(store.report(id(1), 's5')).toBe('hidden');
     expect(store.get(id(1))).toBeNull();
   });
 });
