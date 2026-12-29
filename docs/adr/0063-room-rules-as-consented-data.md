@@ -13,9 +13,10 @@ record.
 host-local time rules, rule-bearing Consent Round cards and ledger rows, `roomRulesOf` with
 stricter-rule-wins, the frame's "How we work" section, the "Our agreements" prompt card, the
 read-only `libcon://rules` MCP resource and the Markdown export. Two notes: the `flags` rule
-kind is validated data only — its withholding effect arrives with ADR 0064 §2; and no separate
-frame command edits a room rule: a rule changes or drops only through a Consent Round decision
-(including its `retires` list), while the frame re-adopts the rules already in force.
+kind now takes effect with ADR 0064 §2 (`min` distinct people naming the same need withhold a
+card, default 2); and no separate frame command edits a room rule: a rule changes or drops only
+through a Consent Round decision (including its `retires` list), while the frame re-adopts the
+rules already in force.
 
 ## Context
 

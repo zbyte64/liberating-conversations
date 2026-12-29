@@ -4,6 +4,7 @@
   import { Check, ChevronRight, Play, SlidersHorizontal } from '@lucide/svelte';
 
   import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
+  import { hasHeat, heatSummary } from '#lib/room/heat-offers';
   import { releaseState } from '#lib/room/release-state';
   import { skipNotice } from '#lib/room/skip-notice';
   import { build } from '@libcon/engine';
@@ -39,6 +40,7 @@
   let { view, timeUp, expanded, onToggle }: Props = $props();
 
   const noTimer = $derived(!view.timerRunning && !view.timerPaused && view.tempo !== 'async');
+  const heatLine = $derived(hasHeat(view.heat) ? heatSummary(view.heat) : '');
   const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
   /** Inside a cohort span the console shows the span overview and "Move everyone on". */
   const inSpan = $derived(view.cohort !== null);
@@ -143,6 +145,10 @@
 
   {#if timeUp}
     <p class="text-sm" data-testid="time-up-hint">Time's up. Move on when the room is ready.</p>
+  {/if}
+
+  {#if heatLine !== ''}
+    <p class="basis-full text-sm" data-testid="console-heat-line">{heatLine}</p>
   {/if}
 
   {#if held}

@@ -444,8 +444,22 @@ export interface NoteOrigin {
   readonly stepId: string;
 }
 
-/** Why a flag names a need (ADR 0064 §2): kept in the withheld record; flags arrive later. */
+/** Why a flag names a need (ADR 0064 §2): what the flagger needs, not what the author is. */
 export type FlagNeed = 'safety' | 'respect' | 'on-topic' | 'privacy';
+
+/** One person's need flag on one card (ADR 0064 §2). One flag per person per card. */
+export interface NoteFlag {
+  readonly artifactId: string;
+  readonly noteId: string;
+  /** The peer who raised the flag (the target, when it arrived by relay). */
+  readonly peer: string;
+  readonly need: FlagNeed;
+  /** The step that was running when the flag was raised (for per-step counts). */
+  readonly stepId: string;
+  readonly at: number;
+  /** The peer who relayed the person's flag (ADR 0062). */
+  readonly relayedBy?: string;
+}
 
 /** The record a withheld card carries (ADR 0064 §1). */
 export interface WithheldInfo {
@@ -742,7 +756,7 @@ export interface PromptAnswerCard {
   readonly answers: Readonly<Record<string, PromptAnswer>>;
 }
 
-/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0065). */
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0064, ADR 0065). */
 export type ProcessChangeKind =
   | 'extend'
   | 'skip'
@@ -750,6 +764,8 @@ export type ProcessChangeKind =
   | 'next-structure'
   | 'other'
   | 'frame-rule'
+  | 'replies-off'
+  | 'return-note'
   | 'remove-member'
   | 'renew-removal'
   | 'lift-removal';
@@ -840,6 +856,8 @@ export interface ProcessChange {
   readonly rule?: 'lazy-consent' | null;
   /** `frame-rule`: the scope the clause covers. */
   readonly scope?: string;
+  /** `return-note`: the withheld card the room is asked to return (ADR 0064 §1). */
+  readonly noteId?: string;
   /** Removal kinds: the human member concerned (peer id). */
   readonly member?: string;
   /** The person concerned's display name when the change was proposed, kept for the trail. */
@@ -1100,6 +1118,15 @@ export interface SessionState {
   readonly promptAnswers?: readonly PromptAnswerCard[];
   /** Process changes proposed in this session and how each ended (ADR 0054). */
   readonly processChanges?: readonly ProcessChange[];
+  /**
+   * Need flags on cards (ADR 0064 §2): one per person per card, kept for withdrawal, thresholds
+   * and per-step counts. Views never name flaggers.
+   */
+  readonly flags?: readonly NoteFlag[];
+  /** The step whose replies the room agreed to turn off for the rest of the step (ADR 0064 §3). */
+  readonly repliesOff?: { readonly stepId: string; readonly at: number };
+  /** Humans who left during the running step (ADR 0064 §3 count, no names). */
+  readonly stepDepartures?: number;
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */
@@ -1660,6 +1687,30 @@ export type Event =
       readonly noteId: string;
       readonly by: string;
     }
+  /** One person raised, changed or withdrew a need flag on one card (ADR 0064 §2). */
+  | {
+      readonly type: 'noteFlagged';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly peer: string;
+      readonly need: FlagNeed | null;
+      /** The need being cleared or replaced, when there was one (kept for redacted replay). */
+      readonly previousNeed?: FlagNeed;
+      /** The step running when the flag was raised, for per-step counts. */
+      readonly stepId: string;
+      readonly at: number;
+      /** Set when a relaying peer sent the person's own flag; dropped when redacted (ADR 0062). */
+      readonly relayedBy?: string;
+    }
+  /** Every flag on one card was cleared (author edit or a `return-note` agreement; ADR 0064 §1–§2). */
+  | {
+      readonly type: 'noteFlagsCleared';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly at: number;
+    }
+  /** The room agreed to turn replies off for the rest of the step (ADR 0064 §3). */
+  | { readonly type: 'repliesDisabled'; readonly stepId: string; readonly at: number }
   /** One board note's review date was set or cleared (ADR 0051). */
   | { readonly type: 'noteReviewed'; readonly artifact: Artifact }
   /** A proposer confirmed an amended proposal's current version (ADR 0049). */

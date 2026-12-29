@@ -411,6 +411,7 @@ const SAMPLE: Record<Command['type'], Command> = {
   // The note-card gestures act on the sender's own card; the seed gives `waiting` one below.
   editNote: { type: 'editNote', artifactId: 'notes', noteId: 'n1', text: 'edited' },
   colorNote: { type: 'colorNote', artifactId: 'notes', noteId: 'n1', ink: 2 },
+  flagNote: { type: 'flagNote', artifactId: 'notes', noteId: 'n1', need: 'respect' },
   setTopicOutcome: {
     type: 'setTopicOutcome',
     artifactId: 'topics',
@@ -841,6 +842,17 @@ describe('permission matrix: every command needs its capability', () => {
           sample = { type: 'editNote', artifactId: 'notes', noteId: ownNoteId, text: 'edited' };
         } else if (type === 'colorNote') {
           sample = { type: 'colorNote', artifactId: 'notes', noteId: ownNoteId, ink: 2 };
+        } else if (type === 'flagNote') {
+          const otherNoteId =
+            host.state.artifacts.find(
+              (value) => value.owner === 'mate' && value.artifactId === 'notes' && value.noteId,
+            )?.noteId ?? 'n1';
+          sample = {
+            type: 'flagNote',
+            artifactId: 'notes',
+            noteId: otherNoteId,
+            need: 'respect',
+          };
         } else if (type === 'confirmProposal') {
           host.run('waiting', { type: 'postNote', artifactId: 'proposals', text: 'A proposal' });
           sample = {

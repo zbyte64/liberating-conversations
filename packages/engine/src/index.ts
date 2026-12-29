@@ -102,6 +102,7 @@ export {
 export {
   ROOM_RULE_ORDER,
   activeRepliesMode,
+  repliesOffActive,
   contentRuleVerdict,
   countLinks,
   normalizeRuleText,
@@ -289,10 +290,13 @@ export {
   type RateLimit,
 } from './host.js';
 export { FRAME_STEP_ID } from './model.js';
+export { heatOf, type HeatOf } from './heat.js';
+export { flagNote, flagThresholdOf, flagsOnCard } from './commands/flags.js';
 export type {
   ExpansionRulePlan,
   Artifact,
   FlagNeed,
+  NoteFlag,
   WithheldInfo,
   RoomRule,
   RoomRuleKind,

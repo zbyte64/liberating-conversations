@@ -1,4 +1,5 @@
 import type { WithheldView } from '@libcon/agent-peer';
+import type { FlagNeed } from '@libcon/engine';
 
 /**
  * One note card as a board renders it: identity, author, place and provenance. The shape is
@@ -28,6 +29,8 @@ export interface BoardCard {
   readonly relayedBy?: string;
   /** A withheld card (ADR 0064 §1): reason to its author, a placeholder to everyone else. */
   readonly withheld?: WithheldView;
+  /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
+  readonly myFlag?: FlagNeed;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** The ink the author chose for this card (0–5, an index of `NOTE_COLORS`); absent = their own. */

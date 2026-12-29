@@ -175,6 +175,10 @@ export function processChangeLabel(state: SessionState, change: ProcessChange): 
       const scope = change.scope?.trim() ?? '';
       return `Add a lazy-consent clause: “${text}”${scope === '' ? '' : ` (${scope})`}`;
     }
+    case 'replies-off':
+      return 'Turn replies off for the rest of this step';
+    case 'return-note':
+      return 'Return the withheld card to the room';
     case 'remove-member': {
       const name = removalTargetNameOf(state, change);
       const until = change.review === undefined ? '' : ` until ${change.review}`;
@@ -210,6 +214,10 @@ export function processChangeCost(change: ProcessChange): string {
         return 'Removing a silence-counts rule protects people and applies at once, without consent.';
       }
       return 'Silence at a deadline will count as consent for anyone who has not answered; every eligible person must agree.';
+    case 'replies-off':
+      return 'Turns replies off for everyone for the rest of this step; the next step restores the plan.';
+    case 'return-note':
+      return 'Puts the withheld card back on the board for the whole group; every eligible person must agree.';
     case 'remove-member':
       return 'Removes the member from the room until the review date; every eligible human except them must agree after they are heard, and the decision is recorded with the repair account.';
     case 'renew-removal':

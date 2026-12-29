@@ -116,6 +116,8 @@ export function cloneState(state: SessionState): SessionState {
       string: cloneString(proposal.string),
       ...(proposal.base !== undefined ? { base: cloneString(proposal.base) } : {}),
     })),
+    ...(state.flags !== undefined ? { flags: state.flags.map((flag) => ({ ...flag })) } : {}),
+    ...(state.repliesOff !== undefined ? { repliesOff: { ...state.repliesOff } } : {}),
     frame: cloneFrame(state.frame ?? null),
     ...(state.plannedString !== undefined
       ? { plannedString: cloneString(state.plannedString) }

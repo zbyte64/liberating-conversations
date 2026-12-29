@@ -8,6 +8,7 @@
  */
 import type {
   Command,
+  FlagNeed,
   FrameOption,
   Ledger,
   LsStringPlan,
@@ -197,6 +198,11 @@ export const build = {
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
     };
+  },
+
+  /** Raise, change or withdraw this person's need flag on another author's card. */
+  flagNote(artifactId: string, noteId: string, need: FlagNeed | null): Command {
+    return { type: 'flagNote', artifactId, noteId, need };
   },
 
   /** Confirm an amended proposal's current text. */

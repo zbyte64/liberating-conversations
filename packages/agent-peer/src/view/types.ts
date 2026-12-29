@@ -6,8 +6,10 @@ import type {
   ActiveRoomRule,
   CadenceStatus,
   DerivationMethod,
+  FlagNeed,
   FrameOption,
   GateCloseReason,
+  HeatOf,
   LsStringPlan,
   RoomRule,
   ProcessChangeKind,
@@ -170,6 +172,8 @@ export interface NoteCardView {
   readonly roomRule?: RoomRule;
   /** Set while the card is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
+  /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
+  readonly myFlag?: FlagNeed;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
@@ -253,6 +257,8 @@ export interface ArtifactView {
   readonly roomRule?: RoomRule;
   /** Set while the card is withheld from the group (ADR 0064 §1). */
   readonly withheld?: WithheldView;
+  /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
+  readonly myFlag?: FlagNeed;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
@@ -491,6 +497,8 @@ export interface ProcessChangeView {
   /** Why the room's agreement could not apply yet; the change stays open. */
   readonly blockedReason?: string;
   readonly status: 'open';
+  /** `return-note`: the withheld card the room is asked to return (ADR 0064 §1). */
+  readonly noteId?: string;
   /** Recorded answers so far, by option, as names (no hidden ballots). */
   readonly answers: {
     readonly agree: readonly string[];
@@ -656,6 +664,8 @@ export interface FlowView {
   readonly harvest: readonly HarvestEntry[];
   /** What the current step collects, as this person sees it. */
   readonly artifacts: readonly ArtifactView[];
+  /** Signs of escalation in the running step, as counts with no names (ADR 0064 §3). */
+  readonly heat: HeatOf;
   /** Dot counts for a `votes` artifact of this step. */
   readonly dots: readonly DotCount[];
   /**

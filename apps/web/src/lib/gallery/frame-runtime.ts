@@ -15,6 +15,7 @@ import {
   fixedClock,
   type Clock,
   type Command,
+  type FlagNeed,
   type SequencedEvent,
   type SessionState,
 } from '@libcon/engine';
@@ -269,6 +270,12 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
     answer(target: string, answer: PromptAnswer | null) {
       run(buildCommand.answerPrompt(target, answer));
     },
+    flagNote(
+      card: { readonly artifactId: string; readonly noteId: string },
+      need: FlagNeed | null,
+    ) {
+      run(buildCommand.flagNote(card.artifactId, card.noteId, need));
+    },
     get preferredInk() {
       return options.readPreferredInk?.() ?? preferredInk;
     },
@@ -304,6 +311,7 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
         kind: processOptions.kind,
         ...(processOptions.minutes !== undefined ? { minutes: processOptions.minutes } : {}),
         ...(processOptions.text !== undefined ? { text: processOptions.text } : {}),
+        ...(processOptions.noteId !== undefined ? { noteId: processOptions.noteId } : {}),
         ...(processOptions.member !== undefined ? { member: processOptions.member } : {}),
         ...(processOptions.repair !== undefined ? { repair: processOptions.repair } : {}),
         ...(processOptions.review !== undefined ? { review: processOptions.review } : {}),

@@ -222,6 +222,9 @@ export class RoomController implements RoomControls {
       answer: (target, answer) => {
         flowOf()?.command(buildCommand.answerPrompt(target, answer));
       },
+      flagNote: (card, need) => {
+        flowOf()?.flagNote(card.artifactId, card.noteId, need);
+      },
       get preferredInk() {
         return flowOf()?.preferredInk ?? null;
       },

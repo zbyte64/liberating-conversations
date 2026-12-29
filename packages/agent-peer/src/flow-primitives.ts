@@ -72,9 +72,23 @@ export function withheldViewFor(
       : (roomRulesOf(state).find((rule) => rule.id === ruleId)?.text ??
         [...state.outputs, ...state.artifacts].find((card) => card.roomRule?.id === ruleId)
           ?.roomRule?.text);
-  const reason =
-    ruleText ??
-    (value.withheld.need !== undefined ? `people asked for: ${value.withheld.need}` : undefined);
+  const need = value.withheld.need;
+  const needCount =
+    need === undefined
+      ? 0
+      : (state.flags ?? []).filter(
+          (flag) =>
+            flag.artifactId === value.artifactId &&
+            flag.noteId === value.noteId &&
+            flag.need === need,
+        ).length;
+  const needReason =
+    need === undefined
+      ? undefined
+      : needCount === 0
+        ? `people asked for: ${need}`
+        : `${needCount} ${needCount === 1 ? 'person' : 'people'} asked for: ${need}`;
+  const reason = ruleText ?? needReason;
   return {
     ...value.withheld,
     ...(reason !== undefined ? { reason } : {}),
@@ -254,6 +268,8 @@ export interface BoardNoteView {
   readonly reviewBy?: string;
   /** The display name of whoever set `review` (ADR 0051). */
   readonly reviewByName?: string;
+  /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */
+  readonly myFlag?: FlagNeed;
   /** The zone the note sits in on its board, when the board declares zones (ADR 0051). */
   readonly zone?: string;
   /** A group-consented rule this note states (`lazy-consent`, ADR 0049). */
@@ -1286,6 +1302,17 @@ export function boardViews(
           ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
           ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
           ...(withheld !== undefined ? { withheld } : {}),
+          ...(!placeholder && options.ownPeerId !== undefined
+            ? (() => {
+                const own = (state.flags ?? []).find(
+                  (flag) =>
+                    flag.artifactId === card.artifactId &&
+                    flag.noteId === card.noteId &&
+                    flag.peer === options.ownPeerId,
+                );
+                return own === undefined ? {} : { myFlag: own.need };
+              })()
+            : {}),
           ...(!placeholder && card.kept === true ? { kept: true } : {}),
           ...(card.ledger !== undefined && !placeholder ? { imported: true } : {}),
         };

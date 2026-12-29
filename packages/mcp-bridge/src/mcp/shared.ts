@@ -159,6 +159,7 @@ export function processStatusOf(
     ...(target !== undefined ? { memberName: target.name } : {}),
     ...(change.repair !== undefined ? { repair: change.repair } : {}),
     ...(change.review !== undefined ? { review: change.review } : {}),
+    ...(change.noteId !== undefined ? { noteId: change.noteId } : {}),
     ...(change.response !== undefined ? { response: { ...change.response } } : {}),
     ...(needsHearing ? { hearingEndsAt: removalHearingEndsAt(change) } : {}),
     ...(change.blocked !== undefined ? { blocked: { ...change.blocked } } : {}),

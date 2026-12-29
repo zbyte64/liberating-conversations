@@ -1,15 +1,44 @@
 # 64. Withheld cards, need flags and signs of escalation
 
-Status: proposed (not implemented). From `research/NONVIOLENT_COMMUNICATION.md` §4.3–§6.5 and
+Status: accepted (implemented 2026-12-29). From `research/NONVIOLENT_COMMUNICATION.md` §4.3–§6.5 and
 `research/CHEAP_MODERATION.md` §3.1 and §4.5. Builds on ADR 0054 (process changes), ADR 0056
 (counts, not names) and ADR 0063 (room rules). Model-based holds and signals are out of scope.
 
-**Implementation note (2026-12-29).** Section 1 (withheld cards) landed with ADR 0063: the
-`withheld` field on notes and board notes, `noteWithheld` / `noteReturned`, rule withholding,
-author view with reason and Revise, the "Withheld for the group" placeholder, agent redaction,
-ledger/export exclusion, `unknown-note` replies and return by a passing edit. Need flags,
-`flagNote`, `heatOf`, `return-note` and `replies-off` (§2–§4) remain for this proposed record;
-`withheld.need` is carried in the type but nothing sets it yet.
+**Implementation note (2026-12-29).** All four sections are implemented. §1 landed with ADR
+0063 (`Artifact.withheld`, `noteWithheld`/`noteReturned`, rule withholding, author view with
+reason and Revise, the placeholder, agent redaction, ledger/export exclusion, `unknown-note`
+replies and return by passing edit); this record adds the remaining return paths and §2–§4:
+
+- **§2 Need flags.** `flagNote { artifactId, noteId, need: FlagNeed | null, relayFor? }`
+  (`contribute`), `FlagNeed = safety | respect | on-topic | privacy`, state `flags: NoteFlag[]`
+  and event `noteFlagged` (plus `noteFlagsCleared` for a `return-note` agreement). Only
+  eligible humans may flag (an agent acting for itself is refused `invalid`); own cards
+  (`invalid`) and cards the sender cannot see (`unknown-note`) are refused. One flag per person
+  per card; `null` withdraws; a relay carries `relayedBy` (ADR 0062). The same-need threshold
+  comes from the active `flags` room rule (`min`, default 2) and emits `noteWithheld { need }`;
+  different needs do not add up. Before the threshold no count appears on the card or in
+  `FlowView`; the facilitator console and `libcon://step` show per-step counts by need only,
+  and views/redacted exports never name flaggers. The card returns on the author’s edit (which
+  clears the card’s flags), when withdrawals fall below the threshold, or by a `return-note
+  { noteId }` process change. The author may always delete.
+- **§3 Heat and offers.** Pure `heatOf(state, now)` (`packages/engine/src/heat.ts`) returns
+  `exchanges` (reply stacks where the same two authors alternated 4+ times), `withheld`,
+  `flags` by need, `objections` (consent questions with two or more `not-yet`/`object` answers
+  in their history), `overrun` seconds and `departures` (humans who left during the step). It
+  is exposed as `FlowView.heat`, shown in the facilitator console and on `libcon://step`, and
+  never acts. The console offers ready-made `replies-off` (new process-change kind; new event
+  `repliesDisabled`, state `repliesOff`, refused replies `room-rule`, cleared when the step
+  changes), `extend`, and an Empathy Circle `next-structure` only when a structure with that
+  id exists in the library. ADR 0068 is not implemented, so the Empathy Circle offer is
+  conditional and does not appear today.
+- **§4 Graduated path.** Written into `libcon-facilitate` and the Moderation section of the
+  privacy statement (`apps/web/src/routes/about`). Removal by consent remains ADR 0065’s.
+- **Deviations worth knowing.** A flagger may withdraw or change their own flag even after the
+  card is withheld (otherwise the withdrawal return path would be unreachable from their
+  view). A `return-note` agreement also clears that card’s flags so it cannot re-withhold on the
+  next flag. `objections` counts questions, not answers. Flags on side-board notes use the
+  note id and board id and count toward the per-step heat reading when placed during that step.
+  The engine has no model-based moderation.
 
 ## Context
 

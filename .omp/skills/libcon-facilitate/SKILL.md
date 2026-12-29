@@ -300,6 +300,28 @@ help.
   hand, including you. `replies: 'off'` refuses replies while it is in force; `replies:
   'reflect'` labels the reply composer "What I heard" and marks the card `reflection: true`.
   Rules never remove, kick or ban anyone. Read the rules aloud when a newcomer joins.
+- **Need flags and heat (ADR 0064 §2–§3).** A need flag names what the flagger needs
+  (`safety`, `respect`, `on-topic`, `privacy`), never what the author is. When `min` distinct
+  people (the active `flags` room rule, default 2) name the same need on one card, the engine
+  withholds it with that need; different needs do not add up. Before the threshold no count
+  is shown on the card and nobody is told; the facilitator console shows only per-step counts
+  by need, and views never name flaggers. Use `flag_note { artifactId, noteId, need,
+  onBehalfOf }` only to relay a person’s own flag verbatim — an agent never flags for itself.
+  Read the `heat` counts in `libcon://step` (`exchanges`, `withheld`, `flags` by need,
+  `objections`, `overrun`, `departures`): counts only, never names. When `exchanges` or
+  `withheld` are above zero, offer the room `propose_process_change` of `replies-off` (turns
+  replies off for the rest of the step), `extend`, or (only if the library ships a repair
+  structure, ADR 0068) `next-structure` to an Empathy Circle. The console has the same
+  ready-made offers. `heatOf` never acts: nothing changes until the room agrees. A withheld
+  card returns when its author edits it, when withdrawn flags fall below the threshold, or by
+  the room’s consent to `return-note { noteId }`. The author may always delete their card.
+- **Graduated, repair before removal (ADR 0064 §4).** When something heats up, work down
+  this path before anyone proposes removal: (1) a withheld card with the group’s own reason;
+  (2) a revision by its author; (3) a slower step or `replies-off`; (4) a repair structure
+  offered (Empathy Circle, ADR 0068, when available); (5) removal only by consent (ADR 0065).
+  The engine enforces each step’s own rules, not this order: a spam flood may go straight to
+  removal, and the removal record shows that repair was not offered. Never use removal to
+  silence dissent.
 - **Frame first, every session (ADR 0058).** Every session opens on the frame step (the plan,
   the decision rule and any optional lazy-consent clause with its scope). Read it aloud from
   `frame_status` (or `libcon://step` `frame`) and wait until every eligible person has answered

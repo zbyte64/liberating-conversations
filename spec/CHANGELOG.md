@@ -4,6 +4,27 @@ Versions are semantic (see [`README.md`](README.md)): minor versions add optiona
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
 
+## 2026-12-29 — need flags, returns and heat counts
+
+Additive for conforming peers, no version bump (ADR 0064 §2–§4).
+
+- **Need flags.** New command `flagNote { artifactId, noteId, need: FlagNeed | null, relayFor? }`
+  (`contribute`) where `FlagNeed` is `safety | respect | on-topic | privacy`; `null` withdraws
+  the person's flag. One flag per person per card. When `min` distinct people (the active
+  `flags` room rule, default 2) name the same need the host emits `noteWithheld { withheld: {
+  need, at } }`; different needs do not add up, and no flag count is shown before the
+  threshold. New event `noteFlagged { artifactId, noteId, peer, need, previousNeed?, stepId, at,
+  relayedBy? }`, state `flags: NoteFlag[]` and `noteFlagsCleared { artifactId, noteId, at }`.
+  Flaggers' names and relay stamps are redacted from exported snapshots and events; the raw
+  flow-event stream still carries its sender `by` (the room key is the trust boundary).
+- **Returns and replies-off.** New process-change kinds `replies-off` (replies refused for the
+  rest of the running step; new event `repliesDisabled { stepId, at }`) and `return-note {
+  noteId }` (returns a withheld card by room consent). An author's edit clears that card's
+  flags; withdrawn flags below the threshold return the card.
+- **Heat counts.** `heatOf(state, now)` reports `exchanges`, `withheld`, `flags` by need,
+  `objections`, `overrun` and `departures` for the running step; `FlowView.heat` and MCP
+  `libcon://step` carry them. MCP gains `flag_note` (relay-only, requiring `onBehalfOf`) and
+  `propose_process_change` accepts `noteId`.
 ## 2026-12-29 — room rules as consented data, and withheld cards
 
 Additive for conforming peers, no version bump (ADR 0063, ADR 0064 §1). Structure schema gains

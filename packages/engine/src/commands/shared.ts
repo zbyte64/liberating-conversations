@@ -27,6 +27,7 @@ export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>
   joinCommitment: true,
   giveConsent: true,
   editNote: true,
+  flagNote: true,
   confirmProposal: true,
   markBoardNote: true,
   setBoardReview: true,

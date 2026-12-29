@@ -118,6 +118,31 @@ export function registerNotesTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'flag_note',
+    {
+      title: 'Relay a need flag on a card',
+      description:
+        'Relay a named person’s need flag on another author’s card (contribute; `relay`; ADR 0064 §2). onBehalfOf is required: an agent never flags for itself, only a person’s own flag, verbatim. `need` names what the flagger needs (`safety`, `respect`, `on-topic`, `privacy`); `null` withdraws their flag. When enough people name the same need the card is withheld by the engine; no flag count is shown on a card before then, and views never name flaggers.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        need: commandFields.flagNeed.nullable(),
+        onBehalfOf: commandFields.relayFor,
+      },
+    },
+    async ({ artifactId, noteId, need, onBehalfOf }) => {
+      const result = await run({
+        type: 'flagNote',
+        artifactId,
+        noteId,
+        need,
+        relayFor: onBehalfOf,
+      });
+      return result.ok ? ok({ flagged: noteId, need }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'edit_note',
     {
       title: 'Edit a note',

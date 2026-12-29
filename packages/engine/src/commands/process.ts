@@ -69,11 +69,13 @@ export function proposeProcessChange(
     kind !== 'next-structure' &&
     kind !== 'other' &&
     kind !== 'frame-rule' &&
+    kind !== 'replies-off' &&
+    kind !== 'return-note' &&
     !isRemovalChangeKind(kind)
   ) {
     return reject(
       'invalid',
-      'a process change is extend, skip, repeat, next-structure, frame-rule, other, remove-member, renew-removal or lift-removal',
+      'a process change is extend, skip, repeat, next-structure, frame-rule, replies-off, return-note, other, remove-member, renew-removal or lift-removal',
     );
   }
   // Removal changes (ADR 0065): only a human may propose one, directly or by relay, and they
@@ -227,6 +229,26 @@ export function proposeProcessChange(
       return reject('invalid', 'other needs 1 to 600 characters of text');
     }
     where = state.summary !== null ? 'summary' : 'step';
+  } else if (kind === 'return-note') {
+    if (state.current === null && state.summary === null) {
+      return reject('no-session', 'the session has not started');
+    }
+    if (state.summary?.last) {
+      return reject('invalid', 'the closing summary has no step to change');
+    }
+    const noteId = command.noteId?.trim() ?? '';
+    if (noteId === '') return reject('invalid', 'return-note needs a noteId');
+    const card = state.artifacts.find((value) => value.noteId === noteId && value.deleted !== true);
+    if (card === undefined) return reject('unknown-note', `no live card ${noteId}`);
+    if (card.withheld === undefined) {
+      return reject('invalid', `${noteId} is not withheld`);
+    }
+    where = state.summary !== null ? 'summary' : 'step';
+  } else if (kind === 'replies-off') {
+    if (state.current === null || state.summary !== null) {
+      return reject('invalid', 'replies-off needs a running step');
+    }
+    where = 'step';
   } else {
     if (state.current === null || state.summary !== null) {
       return reject('invalid', 'a process change about the current step needs a running step');
@@ -298,6 +320,9 @@ export function proposeProcessChange(
       : {}),
     ...(kind === 'next-structure' && command.following !== undefined
       ? { following: command.following }
+      : {}),
+    ...(kind === 'return-note' && command.noteId !== undefined
+      ? { noteId: command.noteId.trim() }
       : {}),
     status: 'open',
     answers: [],
@@ -648,6 +673,45 @@ function processEffectEvents(
   switch (change.kind) {
     case 'other':
       return { ok: true, events: [] };
+    case 'replies-off': {
+      if (!state.current || state.summary) {
+        return reject('stale-step', 'the room has moved on from that step');
+      }
+      const step = currentStep(state);
+      if (!step) return reject('stale-step', 'the current step is gone');
+      return {
+        ok: true,
+        events: [{ type: 'repliesDisabled', stepId: step.id, at: context.now }],
+      };
+    }
+    case 'return-note': {
+      const noteId = change.noteId ?? '';
+      const card = state.artifacts.find(
+        (value) => value.noteId === noteId && value.deleted !== true,
+      );
+      if (card === undefined || card.withheld === undefined) {
+        // The card already returned (its author edited it or flags withdrew), so the
+        // agreement is already satisfied.
+        return { ok: true, events: [] };
+      }
+      return {
+        ok: true,
+        events: [
+          {
+            type: 'noteReturned',
+            artifactId: card.artifactId,
+            noteId,
+            by: change.by,
+          },
+          {
+            type: 'noteFlagsCleared',
+            artifactId: card.artifactId,
+            noteId,
+            at: context.now,
+          },
+        ],
+      };
+    }
     case 'extend': {
       const minutes = change.minutes ?? 0;
       const byMs = minutes * 60_000;

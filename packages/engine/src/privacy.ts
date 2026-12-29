@@ -12,6 +12,7 @@ import type {
   Artifact,
   ArtifactPlan,
   Event,
+  NoteFlag,
   PromptAnswer,
   PromptAnswerCard,
   SessionState,
@@ -165,6 +166,23 @@ function ownerVisible(
 }
 
 /**
+ * Need flags as `viewer` may see them (ADR 0064 §2): counts by need survive for the heat
+ * readings, while a flagger's name (and relayer) stays only in their own copy. Views never
+ * name flaggers.
+ */
+export function redactFlags(
+  flags: readonly NoteFlag[] | undefined,
+  viewer: string | null,
+): NoteFlag[] | undefined {
+  if (flags === undefined) return undefined;
+  return flags.map((flag) => {
+    if (viewer !== null && flag.peer === viewer) return { ...flag };
+    const { relayedBy: _relayedBy, ...rest } = flag;
+    return { ...rest, peer: '' };
+  });
+}
+
+/**
  * Prompt-card answers as `viewer` may see them (ADR 0056): the room's counts survive, while
  * only the viewer's own answer keeps its name. Anonymous readers and agents keep counts and
  * no names.
@@ -221,6 +239,7 @@ export function redactStateForViewer(
     ...(next.promptAnswers !== undefined
       ? { promptAnswers: redactPromptAnswers(next.promptAnswers, viewer) }
       : {}),
+    ...(next.flags !== undefined ? { flags: redactFlags(next.flags, viewer) ?? [] } : {}),
     summary: next.summary ? { ...next.summary, artifacts: summaryArtifacts ?? [] } : null,
     clusters: next.clusters
       .map((entry) => ({
@@ -458,6 +477,12 @@ export function redactEventForViewer(
       if (viewer !== null && event.peer === viewer) return event;
       const { relayedBy: _relayedBy, ...rest } = event;
       return { ...rest, peer: '', answer: null };
+    }
+    case 'noteFlagged': {
+      // The flagger's own copy keeps their name; everybody else sees the count change only.
+      if (viewer !== null && event.peer === viewer) return event;
+      const { relayedBy: _relayedBy, ...rest } = event;
+      return { ...rest, peer: '' };
     }
     case 'scored': {
       const declared = anonymousScore(state, event.artifact);

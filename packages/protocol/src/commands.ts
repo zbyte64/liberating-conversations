@@ -17,6 +17,11 @@ import { structurePlanSchema } from './plan.js';
 import { roomRuleSchema } from './room-rules.js';
 import { tempoSchema, topicOutcomeSchema, zoneSchema } from './structure-schema.js';
 
+/** Why a need flag is raised (ADR 0064 §2): what the flagger needs, not what the author is. */
+export const FLAG_NEEDS = ['safety', 'respect', 'on-topic', 'privacy'] as const;
+export const flagNeedSchema = z.enum(FLAG_NEEDS).meta({ id: 'FlagNeed' });
+export type FlagNeed = z.infer<typeof flagNeedSchema>;
+
 /** The four one-tap answers on a prompt card (ADR 0056). */
 const promptAnswerSchema = z
   .enum(['agree', 'unsure', 'disagree', 'heart'])
@@ -27,7 +32,7 @@ const scoreValueSchema = z
   .union([z.number(), z.enum(['red', 'amber', 'green'])])
   .meta({ id: 'ScoreValue' });
 
-/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0065). */
+/** The kinds of process change a room may propose by consent (ADR 0054, ADR 0058, ADR 0064, ADR 0065). */
 const processChangeKindSchema = z
   .enum([
     'extend',
@@ -36,6 +41,8 @@ const processChangeKindSchema = z
     'next-structure',
     'other',
     'frame-rule',
+    'replies-off',
+    'return-note',
     'remove-member',
     'renew-removal',
     'lift-removal',
@@ -298,6 +305,7 @@ export const commandFields = {
   commitmentStatus: commitmentStatusSchema,
   topicOutcome: topicOutcomeSchema,
   promptAnswer: promptAnswerSchema,
+  flagNeed: flagNeedSchema,
   processChangeKind: processChangeKindSchema,
   processChangeOption: processChangeOptionSchema,
   removalRepair: removalRepairSchema,
@@ -499,6 +507,14 @@ const placeCardCommandSchema = z.object({
 
 // ------------------------------------------------------------ notes
 
+const flagNoteCommandSchema = z.object({
+  type: z.literal('flagNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  need: f.flagNeed.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
 const postNoteCommandSchema = z.object({
   type: z.literal('postNote'),
   artifactId: f.artifactId,
@@ -599,6 +615,8 @@ const proposeProcessChangeCommandSchema = z.object({
   entry: stringEntrySchema.optional(),
   structure: structurePlanSchema.optional(),
   following: z.array(carryOverSchema).readonly().optional(),
+  /** `return-note` (ADR 0064 §4): the withheld card the room is asked to return. */
+  noteId: f.noteId.optional(),
   /** Removal kinds (ADR 0065): the human member concerned, repair account and review date. */
   member: f.member.optional(),
   repair: f.removalRepair.optional(),
@@ -870,6 +888,7 @@ export const commandSchema = z
     chooseCommandSchema,
     setCellCommandSchema,
     placeCardCommandSchema,
+    flagNoteCommandSchema,
     postNoteCommandSchema,
     editNoteCommandSchema,
     colorNoteCommandSchema,

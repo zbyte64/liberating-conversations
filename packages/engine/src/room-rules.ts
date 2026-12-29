@@ -226,8 +226,15 @@ export function roomRulesInForce(state: SessionState): readonly ActiveRoomRule[]
   return roomRulesOf(state);
 }
 
+/** Whether the room agreed to turn replies off for the rest of the step (ADR 0064 §3). */
+export function repliesOffActive(state: SessionState, stepId?: string): boolean {
+  if (state.repliesOff === undefined) return false;
+  return stepId === undefined || state.repliesOff.stepId === stepId;
+}
+
 /** The active replies rule's mode, or undefined when no replies rule is in force. */
 export function activeRepliesMode(state: SessionState): 'on' | 'reflect' | 'off' | undefined {
+  if (repliesOffActive(state)) return 'off';
   const rule = roomRulesOf(state).find((candidate) => candidate.kind === 'replies');
   return rule?.kind === 'replies' ? rule.mode : undefined;
 }

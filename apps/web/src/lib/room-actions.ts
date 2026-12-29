@@ -32,6 +32,8 @@ export interface RoomProposeProcessChangeOptions {
   readonly minutes?: number;
   readonly text?: string;
   readonly structureId?: string;
+  /** `return-note`: the withheld card the room is asked to return (ADR 0064 §1). */
+  readonly noteId?: string;
   /** Removal kinds (ADR 0065): the member concerned, repair account and review date. */
   readonly member?: string;
   readonly repair?: 'declined' | 'held' | 'not-offered';
@@ -67,6 +69,11 @@ export interface RoomActions {
   tally(target: string): PromptAnswerTally;
   /** Give, change or withdraw this person's one-tap answer on one prompt card. */
   answer(target: string, answer: PromptAnswer | null): void;
+  /** Raise, change or withdraw this person's own need flag on another author's card (ADR 0064 §2). */
+  flagNote(
+    card: { readonly artifactId: string; readonly noteId: string },
+    need: 'safety' | 'respect' | 'on-topic' | 'privacy' | null,
+  ): void;
 
   /** The ink new notes take, or null when new notes keep their author's ink. */
   readonly preferredInk: number | null;

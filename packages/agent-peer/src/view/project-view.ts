@@ -3,9 +3,11 @@
  * event log become the `FlowView` the room page renders. No session object, no mutation.
  */
 import {
+  activeRepliesMode,
   advanceHold,
   advanceWarning,
   activeProcessChangesOf,
+  heatOf,
   cadenceStatusOf,
   clientOfGroup,
   derivedSelectionOf,
@@ -42,6 +44,7 @@ import {
   statementReadOnly,
   votesOf,
   type Artifact,
+  type FlagNeed,
   type GateCloseReason,
   type SessionState,
   type SkippedStep,
@@ -443,8 +446,19 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     const current = myCards.get(key);
     if (!current || value.updatedAt >= current.updatedAt) myCards.set(key, value);
   }
+  const ownFlagOf = (value: Artifact | undefined): { readonly myFlag?: FlagNeed } => {
+    if (value === undefined || value.noteId === undefined) return {};
+    const own = (state.flags ?? []).find(
+      (flag) =>
+        flag.artifactId === value.artifactId &&
+        flag.noteId === value.noteId &&
+        flag.peer === ownPeer,
+    );
+    return own === undefined ? {} : { myFlag: own.need };
+  };
   const cardView = (value: Artifact): NoteCardView => {
     const bornStructure = bornStructureOf(value);
+    const ownFlag = ownFlagOf(value);
     return {
       artifactId: value.artifactId,
       noteId: value.noteId as string,
@@ -470,6 +484,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
       ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
+      ...ownFlag,
       ...(value.reflection === true ? { reflection: true as const } : {}),
       ...(value.version !== undefined ? { version: value.version } : {}),
       ...(value.confirmedVersion !== undefined ? { confirmedVersion: value.confirmedVersion } : {}),
@@ -695,6 +710,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.rule !== undefined ? { rule: value.rule } : {}),
         ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),
         ...(withheld !== undefined ? { withheld } : {}),
+        ...(placeholder ? {} : ownFlagOf(value)),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(value?.version !== undefined ? { version: value.version } : {}),
         ...(value?.confirmedVersion !== undefined
@@ -1236,14 +1252,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     myNotes: overview ? '' : ownNotes.join('\n\n'),
     myNotesBoard: overview ? [] : myNotesBoard,
     roomRules,
-    ...(roomRules.some((rule) => rule.kind === 'replies')
-      ? {
-          replyMode: (() => {
-            const rule = roomRules.find((candidate) => candidate.kind === 'replies');
-            return rule?.kind === 'replies' ? rule.mode : undefined;
-          })(),
-        }
-      : {}),
+    ...(activeRepliesMode(state) !== undefined ? { replyMode: activeRepliesMode(state) } : {}),
     myCard: overview ? null : myCard,
     myScore: overview ? null : myScore,
     routing: overview ? null : routingView,
@@ -1260,6 +1269,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     })),
     harvest: overview ? [] : harvest,
     artifacts: overview ? [] : artifacts,
+    heat: heatOf(state, now + hostOffset),
     promptAnswers,
     dots: overview ? [] : dots,
     myDots: overview ? [] : myDots,
@@ -1357,6 +1367,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         cost: processChangeCost(change),
         ...(change.text !== undefined ? { text: change.text } : {}),
         ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+        ...(change.noteId !== undefined ? { noteId: change.noteId } : {}),
         ...(change.member !== undefined ? { member: change.member } : {}),
         ...(target !== undefined ? { memberName: target.name } : {}),
         ...(change.repair !== undefined ? { repair: change.repair } : {}),

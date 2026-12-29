@@ -260,11 +260,28 @@ function reduceIdentityChanged(
 }
 
 /** Reduce `memberLeft`. */
+function dropMemberFlags(next: Draft, peer: string): void {
+  if (next.flags === undefined) return;
+  const remaining = next.flags.filter((flag) => flag.peer !== peer && flag.relayedBy !== peer);
+  if (remaining.length === 0) delete next.flags;
+  else next.flags = remaining;
+}
+
 function reduceMemberLeft(
   next: Draft,
   event: Extract<Event, { readonly type: 'memberLeft' }>,
   at: number,
 ): void {
+  const leaving = next.roster.find((member) => member.peer === event.peer);
+  if (
+    leaving !== undefined &&
+    leaving.agent !== true &&
+    next.current !== null &&
+    next.summary === null
+  ) {
+    next.stepDepartures = (next.stepDepartures ?? 0) + 1;
+  }
+  dropMemberFlags(next, event.peer);
   next.roster = next.roster.filter((member) => member.peer !== event.peer);
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
   dropPromptAnswers(next, event.peer);
@@ -289,6 +306,16 @@ function reduceKicked(
   event: Extract<Event, { readonly type: 'kicked' }>,
   at: number,
 ): void {
+  const leaving = next.roster.find((member) => member.peer === event.peer);
+  if (
+    leaving !== undefined &&
+    leaving.agent !== true &&
+    next.current !== null &&
+    next.summary === null
+  ) {
+    next.stepDepartures = (next.stepDepartures ?? 0) + 1;
+  }
+  dropMemberFlags(next, event.peer);
   next.roster = next.roster.filter((member) => member.peer !== event.peer);
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
   dropPromptAnswers(next, event.peer);

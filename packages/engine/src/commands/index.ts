@@ -49,6 +49,7 @@ import {
 import { draw, undoMark } from './drawing.js';
 import { answerFrame, setFrameRule, settleFrameAfterRosterChange } from './frame.js';
 import { closeGate, closeGateAfterCommand, markDone, recordReach } from './gates.js';
+import { flagNote } from './flags.js';
 import { link } from './links.js';
 import { deleteNote, markNote } from './note-status.js';
 import { colorNote, editNote, moveNote, postNote } from './notes.js';
@@ -122,6 +123,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   respondToRemoval: null,
   moveNote: 'contribute',
   deleteNote: 'contribute',
+  flagNote: 'contribute',
   makeListener: 'facilitate',
   proposeString: 'design',
   acceptProposal: 'design',
@@ -272,6 +274,7 @@ const HANDLERS: CommandHandlers = {
   draw: (state, command, context) => draw(state, context.author.peer, command, context),
   undoMark: (state, command, context) => undoMark(state, context.author.peer, command, context),
   editNote: (state, command, context) => editNote(state, context.author.peer, command, context),
+  flagNote: (state, command, context) => flagNote(state, context.author.peer, command, context),
   colorNote: (state, command, context) => colorNote(state, context.author.peer, command, context),
   setTopicOutcome: (state, command, context) =>
     setTopicOutcome(state, context.author.peer, command, context),

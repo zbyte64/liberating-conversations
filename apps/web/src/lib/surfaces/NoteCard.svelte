@@ -12,6 +12,7 @@
   import { iconClass } from '#lib/icon-roles';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
+  import NoteFlagControl from '#lib/notes/NoteFlagControl.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
@@ -488,6 +489,7 @@
       {#if cardExtras}
         {@render cardExtras(card)}
       {/if}
+      <NoteFlagControl {card} {ownPeerId} readonly={readOnly} />
       <!-- A card placed on a diagram is a compact chip: its counts show, the trigger does not. -->
       <NoteReactions
         target={noteTarget(card.noteId)}

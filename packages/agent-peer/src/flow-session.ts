@@ -25,6 +25,7 @@ import {
   type CarryOver,
   build,
   type Command,
+  type FlagNeed,
   type FlowTransport,
   type Gate,
   type Ledger,
@@ -1142,6 +1143,8 @@ export class FlowSession {
     readonly text?: string;
     /** `next-structure`: the structure to run next instead (on a summary screen). */
     readonly structureId?: string;
+    /** `return-note`: the withheld card the room is asked to return (ADR 0064 §1). */
+    readonly noteId?: string;
     /** Removal kinds (ADR 0065): the member concerned, repair account and review date. */
     readonly member?: string;
     readonly repair?: 'declined' | 'held' | 'not-offered';
@@ -1175,6 +1178,7 @@ export class FlowSession {
       kind: options.kind,
       ...(options.minutes !== undefined ? { minutes: options.minutes } : {}),
       ...(options.text !== undefined ? { text: options.text } : {}),
+      ...(options.noteId !== undefined ? { noteId: options.noteId } : {}),
       ...(options.member !== undefined ? { member: options.member } : {}),
       ...(options.repair !== undefined ? { repair: options.repair } : {}),
       ...(options.review !== undefined ? { review: options.review } : {}),
@@ -1185,6 +1189,17 @@ export class FlowSession {
   /** Answer a removal change in the person concerned's own words (ADR 0065 §1). */
   respondToRemoval(changeId: string, text: string): void {
     this.command({ type: 'respondToRemoval', changeId, text });
+  }
+
+  /** Raise, change or withdraw a need flag on another author's card (ADR 0064 §2). */
+  flagNote(artifactId: string, noteId: string, need: FlagNeed | null, relayFor?: string): void {
+    this.command({
+      type: 'flagNote',
+      artifactId,
+      noteId,
+      need,
+      ...(relayFor !== undefined ? { relayFor } : {}),
+    });
   }
 
   /** The ink new notes take (0–5), or null when new notes keep their author's own ink. */

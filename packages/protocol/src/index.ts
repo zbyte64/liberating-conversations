@@ -169,11 +169,14 @@ export {
 } from './messages-codec.js';
 export { schemaEntries, toJsonSchema, toJsonSchemas } from './json-schema.js';
 export {
+  FLAG_NEEDS,
   boardPlanSchema,
   commandFields,
   commandSchema,
+  flagNeedSchema,
   type Command,
   type CommandType,
+  type FlagNeed,
 } from './commands.js';
 export {
   MAX_BOARD_SVG_BYTES,

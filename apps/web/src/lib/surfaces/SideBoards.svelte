@@ -9,6 +9,7 @@
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
+  import NoteFlagControl from '#lib/notes/NoteFlagControl.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import { noteTarget } from '#lib/prompt-answers';
@@ -161,6 +162,16 @@
         {/if}
         <footer class="note-foot">
           <span class="note-author">{note.ownerName}</span>
+          <NoteFlagControl
+            card={{
+              artifactId: board.id,
+              noteId: note.noteId,
+              owner: note.owner,
+              ...(note.myFlag !== undefined ? { myFlag: note.myFlag } : {}),
+            }}
+            {ownPeerId}
+            readonly={note.imported === true || retired}
+          />
           <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
         </footer>
         {#if mayDelete(note)}

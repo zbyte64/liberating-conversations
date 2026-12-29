@@ -4,7 +4,7 @@
 import { cloneState } from './clone.js';
 import type { Draft } from './shared.js';
 import { type Artifact, BOARD_STEP_ID, type SessionState } from '../model.js';
-import { anonymizeScoreValues, redactPromptAnswers } from '../privacy.js';
+import { anonymizeScoreValues, redactFlags, redactPromptAnswers } from '../privacy.js';
 
 /**
  * The visibility a step declares for one of its artifacts, or `undefined` when no step of the
@@ -89,5 +89,6 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   if (next.promptAnswers !== undefined) {
     next.promptAnswers = redactPromptAnswers(next.promptAnswers, agentPeer);
   }
+  if (next.flags !== undefined) next.flags = redactFlags(next.flags, agentPeer);
   return next;
 }

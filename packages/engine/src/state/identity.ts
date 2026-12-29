@@ -208,6 +208,13 @@ export function moveIdentityReferences(state: Draft, from: string, to: string): 
     };
   }
   if (state.asker === from) state.asker = to;
+  if (state.flags !== undefined) {
+    state.flags = state.flags.map((flag) => ({
+      ...flag,
+      peer: flag.peer === from ? to : flag.peer,
+      ...(flag.relayedBy === from ? { relayedBy: to } : {}),
+    }));
+  }
   if (state.lazyConsents !== undefined) {
     state.lazyConsents = state.lazyConsents.map((record) => ({
       ...record,

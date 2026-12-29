@@ -73,6 +73,9 @@ function reduceSessionStarted(
   next.lazyConsents = [];
   delete next.promptAnswers;
   delete next.processChanges;
+  delete next.flags;
+  delete next.repliesOff;
+  delete next.stepDepartures;
   // A new run ends the previous run's suspensions, and a same-room ledger's removals carry
   // alongside the ones the room already holds (ADR 0065 §2).
   delete next.suspensions;
@@ -261,6 +264,8 @@ function reduceStepStarted(
     next.skipped = event.from === 'step' ? [...next.skipped, ...event.skipped] : [...event.skipped];
   }
   expireProcessChanges(next, at);
+  delete next.repliesOff;
+  delete next.stepDepartures;
   next.timer = event.timer ? { ...event.timer } : null;
   next.groups = cloneGroups(event.groups);
   next.artifacts = event.artifacts.map((artifact) => ({ ...artifact }));
@@ -411,7 +416,7 @@ function reduceNodeClosed(
   return;
 }
 
-/** Reduce `summarized`. */
+/** Reduce `summarized` (the step ends, so replies-off ends with it). */
 function reduceSummarized(
   next: Draft,
   event: Extract<Event, { readonly type: 'summarized' }>,
@@ -428,6 +433,8 @@ function reduceSummarized(
   next.timer = null;
   next.gate = null;
   next.cohorts = null;
+  delete next.repliesOff;
+  delete next.stepDepartures;
   if (event.summary.last) {
     next.stopped = true;
     const run = next.run ?? 1;
@@ -455,6 +462,16 @@ function reduceNextChanged(
   next.string = cloneString(event.string);
   if (next.summary) next.summary = { ...next.summary, prompt: event.prompt };
   expireProcessChanges(next, at, 'summary');
+  return;
+}
+
+/** Reduce `repliesDisabled`: turns replies off for the rest of the step (ADR 0064 §3). */
+function reduceRepliesDisabled(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'repliesDisabled' }>,
+  _at: number,
+): void {
+  next.repliesOff = { stepId: event.stepId, at: event.at };
   return;
 }
 
@@ -725,6 +742,7 @@ export const flowReducers = {
   summarized: reduceSummarized,
   nextChanged: reduceNextChanged,
   timerChanged: reduceTimerChanged,
+  repliesDisabled: reduceRepliesDisabled,
   groupingChanged: reduceGroupingChanged,
   processProposed: reduceProcessProposed,
   processAnswered: reduceProcessAnswered,
@@ -752,6 +770,7 @@ export const flowReducers = {
   | 'summarized'
   | 'nextChanged'
   | 'timerChanged'
+  | 'repliesDisabled'
   | 'groupingChanged'
   | 'processProposed'
   | 'processAnswered'

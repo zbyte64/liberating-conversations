@@ -8,6 +8,9 @@
     gateWaitText,
   } from '#lib/room/gate-state';
   import CohortSpanPanel from '#lib/room/CohortSpanPanel.svelte';
+  import { palette } from '#lib/builder/palette';
+  import { FLAG_NEED_OPTIONS } from '#lib/notes/flag-options';
+  import { heatOffersFor, hasHeat } from '#lib/room/heat-offers';
   import { releaseState } from '#lib/room/release-state';
   import Roster from '#lib/room/Roster.svelte';
   import { build } from '@libcon/engine';
@@ -42,6 +45,13 @@
 
   const lastStructure = $derived(view.structureIndex >= view.structureCount - 1);
   const gate = $derived(view.gate);
+  const hot = $derived(hasHeat(view.heat));
+  const heatOffers = $derived(
+    heatOffersFor(
+      view,
+      palette().map((entry) => entry.id),
+    ),
+  );
   /** True while "Finish this structure" waits for a second press. */
   let confirmingFinish = $state(false);
   const positionKey = $derived(`${view.structureIndex}:${view.stepId}:${view.round}`);
@@ -127,6 +137,52 @@
 
   {#if view.cohort}
     <CohortSpanPanel {view} prefix="panel-" />
+  {/if}
+
+  {#if hot || heatOffers.length > 0}
+    <section class="flex flex-col gap-3" aria-labelledby="console-heat-heading">
+      <h3 id="console-heat-heading" class="label-caps opacity-75">Signs of escalation</h3>
+      <div class="flex flex-wrap gap-x-3 gap-y-1 text-sm" data-testid="console-heat">
+        <span data-testid="heat-exchanges">Exchanges: {view.heat.exchanges}</span>
+        <span data-testid="heat-withheld">Withheld: {view.heat.withheld}</span>
+        <span data-testid="heat-flags">
+          Flags: {FLAG_NEED_OPTIONS.map(
+            (option) => `${option.withheldWord} ${view.heat.flags[option.need]}`,
+          ).join(', ')}
+        </span>
+        <span data-testid="heat-objections">Objections: {view.heat.objections}</span>
+        <span data-testid="heat-overrun">Overrun: {view.heat.overrun}s</span>
+        <span data-testid="heat-departures">Left: {view.heat.departures}</span>
+      </div>
+      <p class="text-sm opacity-75">
+        Counts only, never names. Nothing changes unless the room agrees.
+      </p>
+      {#if heatOffers.length > 0}
+        <div class="flex flex-col gap-2" role="group" aria-label="Offered process changes">
+          {#each heatOffers as offer (offer.id)}
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                data-testid={`heat-offer-${offer.id}`}
+                title={offer.detail}
+                onclick={(event) => {
+                  if (event.detail > 1) return;
+                  actions.proposeProcessChange({
+                    kind: offer.kind,
+                    ...(offer.minutes !== undefined ? { minutes: offer.minutes } : {}),
+                    ...(offer.structureId !== undefined ? { structureId: offer.structureId } : {}),
+                  });
+                }}
+              >
+                {offer.label}
+              </button>
+              <span class="text-sm opacity-75">{offer.detail}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
   {/if}
 
   {#if view.heldArtifacts.length > 0}

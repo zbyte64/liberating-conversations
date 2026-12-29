@@ -22,7 +22,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
-import { activeRepliesMode, contentRuleVerdict } from '../room-rules.js';
+import { activeRepliesMode, contentRuleVerdict, repliesOffActive } from '../room-rules.js';
 import { groupOf, memberOf } from '../state/index.js';
 
 /**
@@ -314,6 +314,9 @@ export function postNote(
     replyRoot = parent.replyTo ?? parent.noteId;
   }
   const reply = command.replyTo !== undefined;
+  if (reply && repliesOffActive(state, step.id)) {
+    return reject('room-rule', 'The room agreed to turn replies off for this step.');
+  }
   const ruleText = declared.kind === 'list' ? (text ?? '') : value;
   const verdict = contentRuleVerdict(state, {
     text: ruleText,

@@ -37,6 +37,74 @@ function reduceNoteEdited(
   // owner alone — one person's board holds many cards.
   next.artifacts = upsertArtifact(next.artifacts, event.artifact);
   next.outputs = upsertArtifact(next.outputs, recorded(event.artifact, next.stringIndex));
+  // Flags were about the old words: the author's edit clears them (ADR 0064 §1–§2).
+  if (
+    event.type === 'noteEdited' &&
+    event.artifact.noteId !== undefined &&
+    next.flags !== undefined
+  ) {
+    const cleared = next.flags.filter(
+      (flag) =>
+        !(flag.artifactId === event.artifact.artifactId && flag.noteId === event.artifact.noteId),
+    );
+    if (cleared.length === 0) delete next.flags;
+    else next.flags = cleared;
+  }
+  return;
+}
+
+/** Reduce `noteFlagged`: set, change or withdraw one person's need flag on one card (ADR 0064 §2). */
+function reduceNoteFlagged(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'noteFlagged' }>,
+  _at: number,
+): void {
+  const existing = next.flags ?? [];
+  const onCard = (flag: { artifactId: string; noteId: string }): boolean =>
+    flag.artifactId === event.artifactId && flag.noteId === event.noteId;
+  let remaining: typeof existing;
+  if (event.peer !== '') {
+    remaining = existing.filter((flag) => !(onCard(flag) && flag.peer === event.peer));
+  } else {
+    remaining = existing;
+    if (event.previousNeed !== undefined) {
+      const at = remaining.findIndex(
+        (flag) => onCard(flag) && flag.need === event.previousNeed && flag.peer === '',
+      );
+      if (at >= 0) remaining = [...remaining.slice(0, at), ...remaining.slice(at + 1)];
+    }
+  }
+  if (event.need !== null) {
+    remaining = [
+      ...remaining,
+      {
+        artifactId: event.artifactId,
+        noteId: event.noteId,
+        peer: event.peer,
+        need: event.need,
+        stepId: event.stepId,
+        at: event.at,
+        ...(event.relayedBy !== undefined ? { relayedBy: event.relayedBy } : {}),
+      },
+    ];
+  }
+  if (remaining.length === 0) delete next.flags;
+  else next.flags = remaining;
+  return;
+}
+
+/** Reduce `noteFlagsCleared`: clear every flag on one card (ADR 0064 §1–§2). */
+function reduceNoteFlagsCleared(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'noteFlagsCleared' }>,
+  _at: number,
+): void {
+  if (next.flags === undefined) return;
+  const remaining = next.flags.filter(
+    (flag) => !(flag.artifactId === event.artifactId && flag.noteId === event.noteId),
+  );
+  if (remaining.length === 0) delete next.flags;
+  else next.flags = remaining;
   return;
 }
 
@@ -143,6 +211,15 @@ function reduceNoteDeleted(
   next.outputs = next.outputs.map((artifact) =>
     gone(artifact) ? { ...artifact, deleted: true } : artifact,
   );
+  // Flags on the card go with it (ADR 0064 §2).
+  if (next.flags !== undefined) {
+    const remaining = next.flags.filter(
+      (flag) =>
+        !(flag.artifactId === event.artifact.artifactId && flag.noteId === event.artifact.noteId),
+    );
+    if (remaining.length === 0) delete next.flags;
+    else next.flags = remaining;
+  }
   // The card leaves the live board; the session record (`outputs`) keeps it, so the
   // export still names every note the room wrote and an undo can re-post the same card.
   return;
@@ -447,6 +524,8 @@ export const artifactReducers = {
   noteMarked: reduceNoteKept,
   noteWithheld: reduceNoteWithheld,
   noteReturned: reduceNoteReturned,
+  noteFlagged: reduceNoteFlagged,
+  noteFlagsCleared: reduceNoteFlagsCleared,
   noteDeleted: reduceNoteDeleted,
   voted: reduceVoted,
   rated: reduceVoted,
@@ -479,6 +558,8 @@ export const artifactReducers = {
   | 'noteMarked'
   | 'noteWithheld'
   | 'noteReturned'
+  | 'noteFlagged'
+  | 'noteFlagsCleared'
   | 'noteDeleted'
   | 'voted'
   | 'rated'
