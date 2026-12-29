@@ -49,6 +49,7 @@ export interface MemoryEnvironmentOptions {
   readonly inviteUrl?: string;
   readonly signalingUrl?: string;
   readonly assembly?: 'agents' | null;
+  readonly turnstileSiteKey?: string;
 }
 
 /** The in-memory room environment (the gallery and unit tests): no browser, no network. */
@@ -76,6 +77,7 @@ export function memoryRoomEnvironment(options: MemoryEnvironmentOptions): RoomEn
     createdHere: options.createdHere ?? false,
     hostedHere: options.hostedHere ?? false,
     assembly: options.assembly ?? null,
+    turnstileSiteKey: options.turnstileSiteKey ?? '1x00000000000000000000AA',
     inviteUrl:
       options.inviteUrl ??
       (secure && roomKey !== null

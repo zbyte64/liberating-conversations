@@ -1,0 +1,111 @@
+/**
+ * The `/groups` page's data loading (ADR 0072 §3): paging, the language filter, malformed
+ * listings, and `CATALOGUE=off` turning the API's 404 into a plain disabled page.
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+import { loadGroupsData, parseCatalogueListing, parseGroupsQuery } from '#lib/catalogue/groups';
+
+const ENTRY = {
+  id: 'entry-1',
+  name: 'Garden Circle',
+  aim: 'Grow food together.',
+  assembly: false,
+  languages: ['en', 'fr-CA'],
+  members: 4,
+  cap: 12,
+  joinRule: 'knock',
+  online: 2,
+  refreshedAt: 1_000_000,
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+describe('/groups data loading (ADR 0072 §3)', () => {
+  it('forwards language and paging to /catalogue and returns the listing page', async () => {
+    const fetchCatalogue = vi.fn(async () =>
+      jsonResponse({
+        entries: [ENTRY],
+        page: 2,
+        limit: 20,
+        total: 25,
+        hasMore: true,
+      }),
+    );
+    const data = await loadGroupsData({
+      url: new URL('https://app.test/groups?language=fr&page=2'),
+      publicOrigin: 'https://app.test',
+      turnstileSiteKey: 'site-key',
+      fetchCatalogue,
+    });
+    expect(fetchCatalogue).toHaveBeenCalledWith('/catalogue?language=fr&page=2&limit=20');
+    expect(data).toMatchObject({
+      disabled: false,
+      page: 2,
+      limit: 20,
+      total: 25,
+      hasMore: true,
+      language: 'fr',
+      turnstileSiteKey: 'site-key',
+      error: '',
+    });
+    expect(data.entries).toEqual([ENTRY]);
+  });
+
+  it('turns a 404 (CATALOGUE=off) into a plain disabled page without error noise', async () => {
+    const data = await loadGroupsData({
+      url: new URL('https://app.test/groups'),
+      publicOrigin: 'https://app.test',
+      turnstileSiteKey: '',
+      fetchCatalogue: async () => jsonResponse({ ok: false, error: 'not_found' }, 404),
+    });
+    expect(data.disabled).toBe(true);
+    expect(data.entries).toEqual([]);
+    expect(data.error).toBe('');
+  });
+
+  it('reports an unavailable catalogue and skips malformed entries', async () => {
+    const unavailable = await loadGroupsData({
+      url: new URL('https://app.test/groups'),
+      publicOrigin: 'https://app.test',
+      turnstileSiteKey: '',
+      fetchCatalogue: async () => new Response('nope', { status: 503 }),
+    });
+    expect(unavailable.disabled).toBe(false);
+    expect(unavailable.error).toContain('not available');
+
+    const mixed = await loadGroupsData({
+      url: new URL('https://app.test/groups'),
+      publicOrigin: 'https://app.test',
+      turnstileSiteKey: '',
+      fetchCatalogue: async () =>
+        jsonResponse({
+          entries: [ENTRY, { ...ENTRY, id: 'bad', assembly: 'yes' }, { ...ENTRY, id: 7 }],
+          page: 1,
+          limit: 20,
+          total: 3,
+          hasMore: false,
+        }),
+    });
+    expect(mixed.entries).toEqual([ENTRY]);
+  });
+
+  it('parses listing fields and clamps the page query', () => {
+    expect(parseCatalogueListing(ENTRY)).toEqual(ENTRY);
+    expect(parseCatalogueListing({ ...ENTRY, joinRule: 'public' })).toBeNull();
+    expect(parseCatalogueListing({ ...ENTRY, assembly: true })).toMatchObject({ assembly: true });
+    expect(parseCatalogueListing(null)).toBeNull();
+    expect(
+      parseGroupsQuery(new URL('https://app.test/groups?language= en &page=0&limit=500')),
+    ).toEqual({
+      language: 'en',
+      page: 1,
+      limit: 50,
+    });
+  });
+});

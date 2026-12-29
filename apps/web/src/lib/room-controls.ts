@@ -9,6 +9,7 @@ import { getContext, setContext } from 'svelte';
 
 import type { Ledger } from '@libcon/structures';
 
+import type { CataloguePublisherSnapshot } from '#lib/catalogue/publisher';
 import type { BuilderDraft } from '#lib/builder/model';
 import type { RestoredSession } from '#lib/rejoin.js';
 
@@ -69,6 +70,8 @@ export interface RoomControls {
   readonly restored: RestoredSession | null;
   /** What the last history save did, shown in the export panel. */
   readonly exportStatus: string;
+  /** The public catalogue's state for the in-room listing panel (ADR 0072). */
+  readonly catalogue: CataloguePublisherSnapshot;
 
   /** The name field changed (free text, per session; the session hears it on submit). */
   setName(name: string): void;
@@ -100,6 +103,8 @@ export interface RoomControls {
   saveHistory(): Promise<void> | void;
   /** The host's local-saving choice: one `settings` command every peer applies. */
   setSavingAllowed(allowed: boolean): void;
+  /** Hand the listing panel's Turnstile token to the catalogue publisher. */
+  setCatalogueToken(token: string | null): void;
 }
 
 const KEY = Symbol('room-controls');

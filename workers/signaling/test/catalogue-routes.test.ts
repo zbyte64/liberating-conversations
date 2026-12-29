@@ -293,6 +293,16 @@ describe('POST /catalogue/publish', () => {
     expect(JSON.stringify(listBody)).not.toContain(KNOCK_KEY);
   });
 
+  it("accepts a token under Cloudflare's always-pass test secret without an outbound fetch", async () => {
+    const harness = makeHarness({ TURNSTILE_SECRET: '1x0000000000000000000000000000000AA' });
+    const keys = await generateCatalogueKeypair();
+    const entry = await signed(keys, { assembly: true }, 'any-test-token');
+    const response = await harness.fetch(request('/catalogue/publish', { body: entry.body }));
+    expect(response.status).toBe(200);
+    expect(turnstileCalls).toHaveLength(0);
+    expect(((await json(response))['entry'] as Record<string, unknown>)['assembly']).toBe(true);
+  });
+
   it('verifies the Turnstile secret and refuses when it is not configured', async () => {
     const keys = await generateCatalogueKeypair();
     const entry = await signed(keys, {}, 'ok-first');

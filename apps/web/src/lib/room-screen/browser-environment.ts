@@ -20,7 +20,10 @@ import type { RoomEnvironment } from './environment';
  * The live room environment: read from the browser address bar and the browser's own stores.
  * Call it on mount (the key and secrets never reach the server).
  */
-export function browserRoomEnvironment(roomId: string): RoomEnvironment {
+export function browserRoomEnvironment(
+  roomId: string,
+  options: { readonly turnstileSiteKey: string },
+): RoomEnvironment {
   const origin = window.location.origin;
   const hash = window.location.hash;
   const localStorage = window.localStorage;
@@ -54,6 +57,7 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
     createdHere,
     hostedHere,
     assembly,
+    turnstileSiteKey: options.turnstileSiteKey,
     inviteUrl: secure && roomKey !== null ? buildInviteUrl(origin, roomId, roomKey, assembly) : '',
     signalingUrl: toRoomWebSocketUrl(origin, roomId),
     stripSecrets(): void {

@@ -6,6 +6,7 @@ declare module 'cloudflare:workers' {
   export interface Env {
     PUBLIC_ORIGIN?: string;
     ORIGIN?: string;
+    PUBLIC_TURNSTILE_SITE_KEY?: string;
     ASSETS?: unknown;
     [binding: string]: unknown;
   }

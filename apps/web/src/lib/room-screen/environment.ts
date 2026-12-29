@@ -44,6 +44,8 @@ export interface RoomEnvironment {
   readonly hostedHere: boolean;
   /** The room kind the invite announces (ADR 0073 §1): `'agents'` or null when people. */
   readonly assembly: 'agents' | null;
+  /** Cloudflare Turnstile site key for the listing panel and catalogue actions. */
+  readonly turnstileSiteKey: string;
   /** The invite link for this room, when a key is known. */
   readonly inviteUrl: string;
   /** The relay socket address shown in connection details. */

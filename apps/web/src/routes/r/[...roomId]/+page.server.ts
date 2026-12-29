@@ -19,5 +19,6 @@ export const load: PageServerLoad = ({ params, locals }) => {
   return {
     roomId: params.roomId,
     publicOrigin: normalizeOrigin(locals.publicOrigin),
+    turnstileSiteKey: locals.turnstileSiteKey,
   };
 };

@@ -7,6 +7,7 @@ import {
   isSignalingPath,
   signalingTarget,
 } from '#lib/signaling-proxy';
+import { resolveTurnstileSiteKey } from '#lib/catalogue/turnstile';
 import { resolvePublicOrigin } from '#lib/urls';
 
 /**
@@ -26,6 +27,8 @@ export interface PlatformEnv extends Record<string, unknown> {
   SIGNALING?: unknown;
   SIGNALING_ORIGIN?: string;
   SIGNALING_BASE?: string;
+  /** Cloudflare Turnstile site key for the public catalogue's widgets (ADR 0072). */
+  PUBLIC_TURNSTILE_SITE_KEY?: string;
 }
 
 /** Narrow one binding to a non-empty string, ignoring non-string values. */
@@ -52,7 +55,7 @@ export async function handle({
   event: RequestEvent;
   resolve: (event: RequestEvent) => Promise<Response>;
 }): Promise<Response> {
-  const { building } = await import('$app/env');
+  const { building, dev } = await import('$app/env');
   let bindings: PlatformEnv = {};
   if (!building) {
     try {
@@ -64,14 +67,24 @@ export async function handle({
   const platformEnv = { ...((event.platform?.env ?? {}) as PlatformEnv), ...bindings };
   const configured = text(platformEnv['PUBLIC_ORIGIN']) ?? text(platformEnv['ORIGIN']);
   event.locals.publicOrigin = resolvePublicOrigin(configured, event.url);
+  const localHost =
+    event.url.hostname === 'localhost' ||
+    event.url.hostname === '127.0.0.1' ||
+    event.url.hostname === '::1';
+  event.locals.turnstileSiteKey = resolveTurnstileSiteKey(
+    text(platformEnv['PUBLIC_TURNSTILE_SITE_KEY']),
+    { local: localHost, dev },
+  );
 
   // Signaling and the catalogue live on this same origin: hand `/room/:roomId` and
   // `/catalogue*` to the signaling Worker before SvelteKit routes them. The browser never
   // learns a second hostname, and the room key stays in the fragment (which is not part of
   // the request at all).
+  const target = signalingTarget(platformEnv);
+  event.locals.signalingTarget = target;
   const prefix = text(platformEnv['SIGNALING_BASE']) ?? SIGNALING_PATH_PREFIX;
   if (isSignalingPath(event.url.pathname, prefix)) {
-    const response = await forwardSignaling(event.request, signalingTarget(platformEnv));
+    const response = await forwardSignaling(event.request, target);
     if (response) return response;
     return new Response('Signaling is not configured on this instance', { status: 503 });
   }

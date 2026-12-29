@@ -24,6 +24,7 @@ import { knockKeyOf } from '@libcon/protocol';
 import type { Ledger } from '@libcon/structures';
 
 import { draftFromPlan } from '#lib/builder/import';
+import { CataloguePublisher, type CataloguePublisherSnapshot } from '#lib/catalogue/publisher';
 import { saveLocally } from '#lib/builder/storage';
 import { loadDisplayName, rememberHostedRoom, saveDisplayName } from '#lib/identity';
 import { EMPTY_TALLY } from '#lib/prompt-answers';
@@ -60,6 +61,7 @@ import {
   buildKnockInviteUrl,
   buildPersonalInviteUrl,
   insecureContextMessage,
+  recallRoomKey,
 } from '#lib/urls';
 import type { AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
 
@@ -126,6 +128,15 @@ export class RoomController implements RoomControls {
   guestLinks = $state<readonly GuestLink[]>([]);
   adoptedDraft = $state<AdoptedDraft | null>(null);
   agentThreads = $state<Readonly<Record<string, readonly AgentThreadEntry[]>>>({});
+  catalogue = $state<CataloguePublisherSnapshot>({
+    visibility: null,
+    elected: false,
+    listing: null,
+    refreshedAt: null,
+    needsToken: false,
+    status: 'idle',
+    error: '',
+  });
 
   readonly actions: RoomActions;
 
@@ -140,6 +151,8 @@ export class RoomController implements RoomControls {
   #guestLinkSeq = 0;
   /** Identifies the latest knock-link derivation, so a slower one cannot overwrite a newer. */
   #knockUrlToken = '';
+  #catalogue: CataloguePublisher | null = null;
+  #stopCatalogue: (() => void) | null = null;
 
   get rejoinClaimed(): boolean {
     return this.#election.rejoinClaimed;
@@ -272,6 +285,10 @@ export class RoomController implements RoomControls {
 
   #installTeardown(created: RoomSession, stops: readonly (() => void)[]): void {
     this.#teardown = () => {
+      this.#stopCatalogue?.();
+      this.#stopCatalogue = null;
+      this.#catalogue?.stop();
+      this.#catalogue = null;
       for (const stop of stops) stop();
       this.#flow?.close();
       this.#flow = null;
@@ -470,6 +487,32 @@ export class RoomController implements RoomControls {
     const created = attached.flow;
     this.#flow = created;
     this.sessionState = created.state;
+    const publisher = new CataloguePublisher({
+      origin: env.origin,
+      roomId: env.roomId,
+      ownPeerId: created.ownPeerId,
+      getState: () => created.state,
+      present: (peer) => peer === created.ownPeerId || created.present(peer),
+      getRoomKey: () => env.roomKey ?? recallRoomKey(env.roomId, env.sessionStorage),
+      onChange: (snapshot) => {
+        this.catalogue = snapshot;
+      },
+    });
+    this.#catalogue = publisher;
+    const stopKnock = created.onKnockLinkChanged(() => publisher.refreshNow());
+    const onLeave = (): void => publisher.leave();
+    const hasWindow = typeof window !== 'undefined';
+    if (hasWindow) {
+      window.addEventListener('pagehide', onLeave);
+      window.addEventListener('beforeunload', onLeave);
+    }
+    this.#stopCatalogue = () => {
+      stopKnock();
+      if (hasWindow) {
+        window.removeEventListener('pagehide', onLeave);
+        window.removeEventListener('beforeunload', onLeave);
+      }
+    };
     this.#session?.setKnockEpoch(created.state.knockEpoch ?? 0);
     void this.#refreshKnockUrl(created.state.knockEpoch ?? 0);
     this.removed = created.state.banned.includes(created.ownPeerId);
@@ -491,6 +534,7 @@ export class RoomController implements RoomControls {
       const wasStopped = this.flowView?.stopped ?? false;
       this.flowView = next;
       this.sessionState = created.state;
+      publisher.update();
       const epoch = created.state.knockEpoch ?? 0;
       this.#session?.setKnockEpoch(epoch);
       void this.#refreshKnockUrl(epoch);
@@ -522,6 +566,7 @@ export class RoomController implements RoomControls {
       ownPeerId,
       isHostRole: attached.isHostRole,
     });
+    publisher.update();
     this.#deriveRoles();
     // The degradation watchdog: the session's answer to "can we reach the host?" drives the
     // banner, refreshed on a timer rather than every frame.
@@ -768,6 +813,11 @@ export class RoomController implements RoomControls {
   /** The host's local-saving choice: one `settings` command every peer applies. */
   setSavingAllowed(allowed: boolean): void {
     this.#history.setSavingAllowed(allowed);
+  }
+
+  /** Hand the listing panel's Turnstile token to the catalogue publisher. */
+  setCatalogueToken(token: string | null): void {
+    this.#catalogue?.setToken(token);
   }
 
   /** Send one instruction to the agent's current socket (thread keyed by display name). */

@@ -27,6 +27,13 @@ const MAX_CATALOGUE_BODY_BYTES = 16 * 1024;
 
 const TURNSTILE_SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
+/**
+ * Cloudflare's documented always-pass test secret (equal in kind to the test site key
+ * `1x00000000000000000000AA`). Local/e2e instances default to it, so a non-empty token passes
+ * without an outbound fetch; a real deployment uses its own secret and always verifies.
+ */
+export const TURNSTILE_TEST_SECRET = '1x0000000000000000000000000000000AA';
+
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 function json(body: unknown, status = 200): Response {
@@ -57,6 +64,7 @@ export async function verifyTurnstile(
   fetcher?: FetchLike,
 ): Promise<boolean> {
   if (!secret || !token) return false;
+  if (secret === TURNSTILE_TEST_SECRET) return true;
   const form = new URLSearchParams();
   form.set('secret', secret);
   form.set('response', token);

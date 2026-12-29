@@ -23,6 +23,7 @@
   import PersonalLinks from '#lib/room/PersonalLinks.svelte';
 
   import type { KnockEntry, RoomEnvironment, RoomState } from './environment.js';
+  import CataloguePanel from '#lib/room/CataloguePanel.svelte';
   import InviteSection from './InviteSection.svelte';
   import PreStart from './PreStart.svelte';
   import { canCopyKnockLink } from './room-chrome.js';
@@ -192,6 +193,11 @@
       inviteUrl={environment.inviteUrl}
       knockUrl={controls.knockUrl}
       canAdmit={canCopyKnockLink(view)}
+    />
+    <CataloguePanel
+      snapshot={controls.catalogue}
+      siteKey={environment.turnstileSiteKey}
+      onToken={(token) => controls.setCatalogueToken(token)}
     />
     <Door
       knocks={stage.doorKnocks}

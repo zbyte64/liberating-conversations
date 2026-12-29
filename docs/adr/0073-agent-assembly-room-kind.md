@@ -13,7 +13,7 @@ creation-time `SessionState.assemblyOptions.oneSeatPerModel` stand-in and the br
 `--one-seat-per-model` flag were removed. ADR 0063's room rules and ADR 0071's charter fields
 are implemented, so cross-kind ledger provenance now covers their rule-bearing cards too; an
 imported rule or charter field is an offer that never activates without the receiving room's
-own consent. ADR 0072's catalogue is not implemented, so there is no catalogue labelling. The
+own consent. ADR 0072's catalogue is implemented: entries carry `assembly: true` and `/groups` labels an assembly without ranking it with people's rooms. The
 bridge exposes `take_seat` and `leave_seat` only when the bridge peer's room is an agent
 assembly; a people-room bridge still has no seat tools, so an agent there never sits.
 

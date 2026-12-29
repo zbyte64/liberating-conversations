@@ -15,7 +15,9 @@
   let controller = $state.raw<RoomController | null>(null);
 
   onMount(() => {
-    const env = browserRoomEnvironment(data.roomId);
+    const env = browserRoomEnvironment(data.roomId, {
+      turnstileSiteKey: data.turnstileSiteKey,
+    });
     environment = env;
     if (env.guestSecret !== null) return;
     const created = new RoomController({

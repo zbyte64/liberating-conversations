@@ -39,6 +39,10 @@ service = "libcon-signaling"
 # deployment, one origin, one TLS certificate). The catalogue API stays at `/catalogue`
 # (ADR 0072), so the catalogue page can live at `/groups`.
 SIGNALING_BASE = "/room/"
+# Cloudflare Turnstile site key for the catalogue widgets (`/groups` and the room's listing
+# panel, ADR 0072). Left unset locally/e2e so the app uses Cloudflare's always-pass test site
+# key `1x00000000000000000000AA`; a deployment passes the real key with
+# `--var PUBLIC_TURNSTILE_SITE_KEY:...` beside `PUBLIC_ORIGIN`.
 
 # No origin `[vars]` on purpose: `PUBLIC_ORIGIN` is supplied per deployment
 # (`--var PUBLIC_ORIGIN:...`) or per dev run (`apps/web/.dev.vars`), so no origin is ever

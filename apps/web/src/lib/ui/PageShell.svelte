@@ -30,6 +30,13 @@
     </a>
     <nav aria-label="Pages" class="ml-auto flex items-center gap-1">
       <a
+        href="/groups"
+        class="btn btn-ghost btn-sm"
+        aria-current={current === '/groups' ? 'page' : undefined}
+      >
+        Groups
+      </a>
+      <a
         href="/history"
         class="btn btn-ghost btn-sm"
         aria-current={current === '/history' ? 'page' : undefined}

@@ -1,6 +1,6 @@
 # 72. A presence-bound public catalogue that lists groups, never their contents
 
-Status: proposed (server half implemented 2026-12-29; client half pending ADR 0071). From
+Status: accepted (implemented 2026-12-29). From
 `research/HORIZON.md` §5. Builds on ADR 0003
 (memory-only signalling), ADR 0070 (knock-only links) and ADR 0071 (the charter). It extends
 the operator's footprint, and the privacy statement must change with it.
@@ -168,9 +168,6 @@ is implemented:
   Playwright test server routes them the same way. `/groups` remains free for the catalogue
   page.
 
-Details left to the client half (charter keypair sealed in room state, publishing and the
-60-second presence refresh only while a human is online, withdraw on `hidden`/last leave, the
-`/groups` catalogue page, the in-room listing panel, and the privacy statement in ROADMAP §4).
 Design details worth knowing: `refreshedAt` is stamped by the Directory and is not part of
 the signature; withdraw sends the same signed entry body as publish; `GET /catalogue` takes
 `language`, `page` (1-based) and `limit` (default 20, capped at 50) and returns
@@ -179,3 +176,67 @@ the signature; withdraw sends the same signed entry body as publish; `GET /catal
 identified by the SHA-256 hash of the verified Turnstile token so a repeated session is not
 counted twice, and a hidden entry still needs its 120-second refresh to outlive its presence
 window.
+
+### Client half (implemented 2026-12-29)
+
+- **Consented name and assembly label.** The charter gained a `name` field (1–60 characters,
+  the catalogue's validation), offered in the founding string's first sitting beside `aim`
+  (ADR 0071's note), because the entry's name has to be consented like every other field.
+  `CatalogueEntryInput`/`CatalogueListing` gained `assembly: boolean`, included in the signed
+  canonical bytes and held by the Directory; `/groups` shows an "Agent assembly" label and
+  never ranks assemblies with people's rooms (ADR 0073 §6).
+- **Keypair in room state.** A `visibility: 'listed'` decision makes the state host generate an
+  Ed25519 keypair (`generateCatalogueKeypair`); the recording event (`artifactPosted`) carries
+  it as `catalogueKey`, so the reducer stays deterministic. A later `hidden` decision drops it
+  and a new `listed` decision mints a new keypair and entry id. The keypair is a sealed state
+  field: it survives clones/snapshots, cadence runs and the sealed owner-state record; the
+  plain `ledgerOf` file leaves it out; `redactForAgent` and the flow event stream strip it from
+  agents' snapshots and events (in assemblies too). The host keeps a synchronous `run` and adds
+  an async `runAsync`/`tickAsync` path that generates the keypair only when a listed decision
+  is actually being recorded; `FlowHost`/`FlowSession` route that one command path through it.
+- **Entry building.** `catalogueEntryOf(state, online, { knock? })` in `@libcon/engine` builds
+  the entry only from `charterOf(state)` (name, aim, languages, size as cap, joinRule, plus
+  `assembly` from the room kind), `humanMemberCount` and the online human count; it returns
+  null unless `visibility === 'listed'`, requires name/aim/languages, defaults `joinRule` to
+  `invite` and `cap` to 40, and requires the knock-only door for a `knock` group. The web
+  helper derives that door from the current room key and `knockEpoch`; the client checks
+  nothing else can be published.
+- **Publisher election and refresh.** `CataloguePublisher`
+  (`apps/web/src/lib/catalogue/publisher.ts`) elects one human browser member: the state host's
+  browser when it is human and present, otherwise the first present human browser (the host is
+  a bridge/agent). Agents, bridges, nodes and guests are never elected, and the MCP bridge and
+  agent peer have no publish path. The elected browser publishes immediately, refreshes every
+  60 seconds (no token on refreshes), and republishes at once on a charter or knock-link
+  (`knockEpoch`) change. The first publish of an id waits for a Turnstile token from the
+  listing panel; a `turnstile_required` answer (for example after the Directory's 120-second
+  expiry) asks for a fresh token. It withdraws the cached signed body on a `hidden` decision
+  and, with `keepalive` on `pagehide`/`beforeunload`, when the last human leaves cleanly.
+- **Listing panel.** The members-only Lobby sheet carries `CataloguePanel`
+  (`apps/web/src/lib/room/CataloguePanel.svelte`): it renders the exact listing object the
+  publish response returned, its last refresh, the Turnstile widget while a first publish
+  needs one, and the plain note that the operator can read those fields. The site key comes
+  from `PUBLIC_TURNSTILE_SITE_KEY` (resolved in `hooks.server.ts`); local/e2e defaults to
+  Cloudflare's always-pass test site key `1x00000000000000000000AA`, and the test widget
+  short-circuits without Cloudflare's script. The Worker's `verifyTurnstile` likewise accepts
+  a non-empty token without an outbound fetch under Cloudflare's documented always-pass test
+  secret `1x0000000000000000000000000000000AA`, which local/e2e already default to; a real
+  deploy still calls siteverify.
+- **`/groups`.** A non-prerendered SvelteKit route (`apps/web/src/routes/groups`) with a
+  server loader: `loadGroupsData` forwards `language`/`page`/`limit` to `/catalogue` (through
+  the same signaling target, or a same-origin fetch where no service binding exists, as in the
+  Playwright test server), pages the list, labels assemblies, and turns `CATALOGUE=off`'s 404
+  into a plain disabled message. `knock` entries show "Ask to join" (Turnstile → POST
+  `/catalogue/:id/knock` → navigate to the returned knock-only link); `invite` entries say
+  "Invite only"; every entry has "Report this listing" with Turnstile. The page is linked from
+  the home and Read-page navigation.
+- **Privacy statement.** The `/about` page's Privacy section gained the §5 catalogue section
+  (the one plaintext surface, in-memory report counts, logs exclude bodies, Cloudflare's
+  Turnstile), and ROADMAP Phase 10's docs bullet points at it.
+- **Tests.** Engine tests cover the keypair state transitions, event carriage, redaction,
+  ledger omission, cadence carry, entry building and online counts; web tests cover publish
+  refusal without `listed`, election (including agents/bridges), fake-timer refresh timing,
+  first-publish token vs tokenless refresh, republish on rotation/charter change, withdraw on
+  hidden and clean leave, listing-object identity and `/groups` data loading including
+  `CATALOGUE=off`; Worker tests cover the new `assembly` field and test-secret path; a
+  Playwright spec (`e2e/catalogue.spec.ts`) walks listing → `/groups` knock → admission →
+  hidden withdrawal. Playwright was not run here as usual for this worktree.

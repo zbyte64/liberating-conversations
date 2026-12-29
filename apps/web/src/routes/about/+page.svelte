@@ -19,6 +19,24 @@
       evicted, the room is gone.
     </p>
 
+    <h2 class="font-display mt-8 text-3xl">Public catalogue</h2>
+    <p>
+      The public catalogue is the one place the operator can read plaintext. When a group agrees to
+      be listed, its browser publishes its name, aim, languages, member count, size, join rule and
+      how many members are online; the catalogue holds those fields in memory only while a member is
+      online, and drops an entry after 120 seconds without a refresh. Nothing else from the room,
+      and no member names, roster or history, is in the listing.
+    </p>
+    <p>
+      Any member is asked for a Cloudflare Turnstile check on a listing's first publish, when
+      knocking on a listed group's door and when reporting a listing. Report counts are kept in
+      memory too, and five distinct Turnstile sessions hide an entry for 24 hours.
+    </p>
+    <p>
+      The signaling Worker's logs exclude message bodies, as they do for signalling. Turnstile is
+      Cloudflare's service, and Cloudflare says it does not store form data.
+    </p>
+
     <h2 class="font-display mt-8 text-3xl">Moderation</h2>
     <p>
       Moderation happens inside the room, not on our servers, and it is reversible by default. A

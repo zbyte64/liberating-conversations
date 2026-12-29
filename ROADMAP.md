@@ -428,7 +428,8 @@ draw them, and the bridge and spec expose them without special cases.
   - "self-host on your Cloudflare account" guide
   - bridge/agent setup guide
   - structure-authoring guide for contributors
-  - privacy statement that describes exactly what the Worker sees, published on the public instance
+  - privacy statement (the public `/about` page) that describes exactly what the Worker sees,
+    including the public catalogue's one plaintext surface (ADR 0072 §5)
 - Versioned protocol: peers on different minor versions negotiate, and major mismatches are refused with a clear message.
 - **Spec 1.0**: protocol, structure/string schemas, and agent peer interface frozen at 1.0 and published (MIT) at `/spec` on every instance, with a conformance test suite third parties can run.
 - **Public instance launch** at `libcon.zbyte64.com`:

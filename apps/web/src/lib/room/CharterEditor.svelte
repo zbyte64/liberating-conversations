@@ -72,7 +72,8 @@
 
   function setString(raw: string): void {
     if (value === null) return;
-    if (value.field === 'aim' || value.field === 'name') onChange({ field: value.field, value: raw });
+    if (value.field === 'aim' || value.field === 'name')
+      onChange({ field: value.field, value: raw });
   }
 
   function setNumber(raw: string): void {

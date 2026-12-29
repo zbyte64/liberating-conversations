@@ -84,7 +84,10 @@ Everything is deploy-time configuration; the domain is not in the code.
    test secret for local/e2e runs; a deployment should pass its real `TURNSTILE_SECRET` (or
    set `--var CATALOGUE:off` to disable the public catalogue API, ADR 0072). The operator
    moderation vars `CATALOGUE_WORD_LIST` and `CATALOGUE_BLOCKED_FINGERPRINTS` are documented
-   in `workers/signaling/wrangler.toml`.
+   in `workers/signaling/wrangler.toml`. The matching browser widget uses
+   `PUBLIC_TURNSTILE_SITE_KEY` on the app deploy (defaulting to Cloudflare's always-pass test
+   site key `1x00000000000000000000AA` locally and in e2e); pass the real site key beside
+   `PUBLIC_ORIGIN` when deploying the app.
 
 3. Build, then deploy the app with the same variable:
 
@@ -93,6 +96,7 @@ Everything is deploy-time configuration; the domain is not in the code.
    pnpm exec wrangler deploy \
      --config apps/web/.svelte-kit/cloudflare/worker/wrangler.json \
      --name libcon --var PUBLIC_ORIGIN:https://your.domain \
+     --var PUBLIC_TURNSTILE_SITE_KEY:... \
      --domain your.domain
    ```
 
