@@ -23,6 +23,7 @@ import {
   helpersOf,
   holds,
   isAssemblyMember,
+  isProtectedRecordCard,
   lazyConsentOfferOf,
   loopPassCountOf,
   ownerLabel,
@@ -491,6 +492,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.charter !== undefined ? { charter: value.charter } : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
       ...ownFlag,
+      ...(isProtectedRecordCard(value) ? { flagBlocked: true as const } : {}),
       ...(value.reflection === true ? { reflection: true as const } : {}),
       ...(value.version !== undefined ? { version: value.version } : {}),
       ...(value.confirmedVersion !== undefined ? { confirmedVersion: value.confirmedVersion } : {}),
@@ -718,6 +720,9 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.charter !== undefined && !placeholder ? { charter: value.charter } : {}),
         ...(withheld !== undefined ? { withheld } : {}),
         ...(placeholder ? {} : ownFlagOf(value)),
+        ...(value !== undefined && isProtectedRecordCard(value)
+          ? { flagBlocked: true as const }
+          : {}),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(value?.version !== undefined ? { version: value.version } : {}),
         ...(value?.confirmedVersion !== undefined

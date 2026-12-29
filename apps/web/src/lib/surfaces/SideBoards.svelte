@@ -168,6 +168,7 @@
               noteId: note.noteId,
               owner: note.owner,
               ...(note.myFlag !== undefined ? { myFlag: note.myFlag } : {}),
+              ...(note.flagBlocked === true ? { flagBlocked: true as const } : {}),
             }}
             {ownPeerId}
             readonly={note.imported === true || retired}

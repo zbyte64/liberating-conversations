@@ -13,8 +13,12 @@ replies and return by passing edit); this record adds the remaining return paths
   (`contribute`), `FlagNeed = safety | respect | on-topic | privacy`, state `flags: NoteFlag[]`
   and event `noteFlagged` (plus `noteFlagsCleared` for a `return-note` agreement). Only
   eligible humans may flag (an agent acting for itself is refused `invalid`); own cards
-  (`invalid`) and cards the sender cannot see (`unknown-note`) are refused. One flag per person
-  per card; `null` withdraws; a relay carries `relayedBy` (ADR 0062). The same-need threshold
+  (`invalid`) and cards the sender cannot see (`unknown-note`) are refused. Recorded decisions
+  and ledger-carried rule/charter cards are refused too (`invalid`), so flags can never
+  withhold a room's record out of the next ledger; if an older state already withheld one,
+  `ledgerOf` still includes it. The flow view marks those cards `flagBlocked` and the web hides
+  the flag control on them. One flag per person per card; `null` withdraws; a relay carries
+  `relayedBy` (ADR 0062). The same-need threshold
   comes from the active `flags` room rule (`min`, default 2) and emits `noteWithheld { need }`;
   different needs do not add up. Before the threshold no count appears on the card or in
   `FlowView`; the facilitator console and `libcon://step` show per-step counts by need only,

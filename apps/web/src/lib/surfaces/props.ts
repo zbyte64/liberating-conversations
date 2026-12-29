@@ -37,6 +37,7 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     ...(value.relayedBy ? { relayedBy: value.relayedBy } : {}),
     ...(value.withheld !== undefined ? { withheld: value.withheld } : {}),
     ...(value.myFlag !== undefined ? { myFlag: value.myFlag } : {}),
+    ...(value.flagBlocked === true ? { flagBlocked: true as const } : {}),
     ...(value.reflection === true ? { reflection: true as const } : {}),
     ...(value.ink !== undefined ? { ink: value.ink } : {}),
     ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),

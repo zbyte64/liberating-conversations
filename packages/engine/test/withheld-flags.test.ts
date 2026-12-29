@@ -10,11 +10,16 @@ import {
   DEFAULT_MEMBER_CAPABILITIES,
   HOST_CAPABILITIES,
   SessionHost,
+  applyEvent,
   consentEligiblePeers,
   fixedClock,
+  flagNote,
   heatOf,
+  ledgerOf,
+  recordAgreedDecision,
   redactEventForViewer,
   redactStateForViewer,
+  type Artifact,
   type Command,
   type LsStringPlan,
   type ManualClock,
@@ -92,7 +97,10 @@ function stringOf(plan: StructurePlan): LsStringPlan {
     title: 'Need flags test',
     summary: 'One fixture.',
     invitation: 'What shall we write?',
-    boards: [{ id: 'parking-lot', label: 'Parking lot' }],
+    boards: [
+      { id: 'parking-lot', label: 'Parking lot' },
+      { id: 'decisions', label: 'Decisions', keep: true },
+    ],
     steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
     structures: [plan],
   };
@@ -471,6 +479,133 @@ describe('heatOf (ADR 0064 §3)', () => {
     // A human leaving during the step is counted, without a name.
     accept(host, 'host', { type: 'kick', peer: 'bo' });
     expect(heatOf(host.state, clock.now()).departures).toBe(1);
+  });
+
+  it('refuses flags on recorded decisions and carried rule/charter cards, and the ledger keeps them if withheld', () => {
+    const { host } = makeHost();
+    const decided = recordAgreedDecision(host.state, {
+      text: 'A recorded decision',
+      by: 'ada',
+      at: NOW,
+      boardId: 'decisions',
+    });
+    if (!decided.ok) throw new Error(decided.detail);
+    const decisionState = decided.events.reduce((state, event) => {
+      if (event.type !== 'artifactPosted') return applyEvent(state, event, NOW);
+      return applyEvent(
+        state,
+        {
+          ...event,
+          artifact: {
+            ...event.artifact,
+            decision: { proposal: 'n0', version: 1 },
+          },
+        },
+        NOW,
+      );
+    }, host.state);
+    const decision = decisionState.artifacts.find(
+      (card) => card.artifactId === 'decisions' && card.decision !== undefined,
+    );
+    if (decision?.noteId === undefined) throw new Error('no decision card');
+    expect(decision.kept).toBe(true);
+    expect(
+      flagNote(
+        decisionState,
+        'bo',
+        { type: 'flagNote', artifactId: 'decisions', noteId: decision.noteId, need: 'respect' },
+        { now: NOW },
+      ),
+    ).toMatchObject({ ok: false, reason: 'invalid' });
+    const decisionWithheld = applyEvent(
+      decisionState,
+      {
+        type: 'noteWithheld',
+        artifactId: 'decisions',
+        noteId: decision.noteId,
+        withheld: { need: 'respect', at: NOW },
+      },
+      NOW,
+    );
+    expect(
+      ledgerOf(decisionWithheld)
+        .boards.find((board) => board.id === 'decisions')
+        ?.entries.some((entry) => entry.text === 'A recorded decision'),
+    ).toBe(true);
+
+    const base = {
+      stepId: '@board',
+      artifactId: 'decisions',
+      owner: 'ada',
+      scope: 'participant' as const,
+      kept: true,
+      ledger: { kind: 'board' as const, by: { name: 'Ada', peer: 'ada' }, at: NOW },
+      updatedAt: NOW,
+    };
+    const carried: Artifact[] = [
+      { ...base, text: 'Carried lazy rule', noteId: 'ledger-rule', rule: 'lazy-consent' },
+      {
+        ...base,
+        text: 'Carried room rule',
+        noteId: 'ledger-room-rule',
+        roomRule: {
+          id: 'short-notes',
+          kind: 'length',
+          max: 200,
+          action: 'refuse',
+          text: 'Keep notes short.',
+        },
+      },
+      {
+        ...base,
+        text: 'Carried charter',
+        noteId: 'ledger-charter',
+        charter: { field: 'aim', value: 'Grow the garden.' },
+      },
+    ];
+    for (const card of carried) {
+      const state = applyEvent(host.state, { type: 'artifactPosted', artifact: card }, NOW);
+      expect(
+        flagNote(
+          state,
+          'bo',
+          {
+            type: 'flagNote',
+            artifactId: 'decisions',
+            noteId: card.noteId as string,
+            need: 'respect',
+          },
+          { now: NOW },
+        ),
+      ).toMatchObject({ ok: false, reason: 'invalid' });
+      const withheld = applyEvent(
+        state,
+        {
+          type: 'noteWithheld',
+          artifactId: 'decisions',
+          noteId: card.noteId as string,
+          withheld: { need: 'respect', at: NOW },
+        },
+        NOW,
+      );
+      expect(
+        ledgerOf(withheld)
+          .boards.find((board) => board.id === 'decisions')
+          ?.entries.some((entry) => entry.text === card.text),
+      ).toBe(true);
+    }
+
+    // A plain side-board note can still be flagged.
+    const plain: Artifact = { ...base, text: 'Plain board note', noteId: 'plain-1' };
+    const plainState = applyEvent(host.state, { type: 'artifactPosted', artifact: plain }, NOW);
+    expect(
+      flagNote(
+        plainState,
+        'bo',
+        { type: 'flagNote', artifactId: 'decisions', noteId: 'plain-1', need: 'respect' },
+        { now: NOW },
+      ),
+    ).toMatchObject({ ok: true });
   });
 
   it('returns zero in every dimension before a step runs and on a summary', () => {

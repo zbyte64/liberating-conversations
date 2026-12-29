@@ -316,7 +316,7 @@ export {
 } from './host.js';
 export { FRAME_STEP_ID } from './model.js';
 export { heatOf, type HeatOf } from './heat.js';
-export { flagNote, flagThresholdOf, flagsOnCard } from './commands/flags.js';
+export { flagNote, flagThresholdOf, flagsOnCard, isProtectedRecordCard } from './commands/flags.js';
 export type {
   ExpansionRulePlan,
   Artifact,

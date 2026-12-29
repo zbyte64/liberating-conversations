@@ -31,6 +31,8 @@ export interface BoardCard {
   readonly withheld?: WithheldView;
   /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
+  /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
+  readonly flagBlocked?: true;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** The ink the author chose for this card (0–5, an index of `NOTE_COLORS`); absent = their own. */

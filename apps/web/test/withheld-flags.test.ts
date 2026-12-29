@@ -3,10 +3,20 @@
  * console's ready-made process changes from `heatOf` (never applied until the room agrees).
  */
 import { describe, expect, it } from 'vitest';
-import type { HeatOf } from '@libcon/engine';
+import {
+  DEFAULT_MEMBER_CAPABILITIES,
+  HOST_CAPABILITIES,
+  SessionHost,
+  applyEvent,
+  fixedClock,
+  type HeatOf,
+} from '@libcon/engine';
+import { planForStructure, projectView } from '@libcon/agent-peer';
 
 import { FLAG_NEED_OPTIONS, flagNeedLabel } from '#lib/notes/flag-options';
 import { heatOffersFor, heatSummary, hasHeat } from '#lib/room/heat-offers';
+import { asCard } from '#lib/surfaces/props';
+import { agreeFrame } from './frame';
 
 function baseHeat(): HeatOf {
   return {
@@ -35,6 +45,50 @@ describe('need flag wording (ADR 0064 §2)', () => {
       expect(option.label.startsWith('I need')).toBe(true);
       expect(flagNeedLabel(option.need)).toBe(option.label);
     }
+  });
+});
+
+describe('flag-blocked cards in the web view (ADR 0064 §2)', () => {
+  it('keeps the flag control data off recorded decisions', () => {
+    const clock = fixedClock(10_000);
+    const host = new SessionHost({ sessionId: 'web-flag-block', stateHost: 'host', clock });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 0,
+    });
+    const started = host.run('host', { type: 'start', string: planForStructure('check-in') });
+    if (!started.accepted) throw new Error(started.detail);
+    agreeFrame(host);
+    const state = applyEvent(
+      host.state,
+      {
+        type: 'artifactPosted',
+        artifact: {
+          stepId: 'check-in',
+          artifactId: 'check-in',
+          owner: 'host',
+          scope: 'participant',
+          text: 'A recorded decision',
+          noteId: 'dec-1',
+          decision: { proposal: 'n1', version: 1 },
+          updatedAt: 10_000,
+        },
+      },
+      10_000,
+    );
+    const view = projectView(state, {
+      peer: 'host',
+      now: 10_000,
+      hostOffset: 0,
+      refusal: { reason: '', id: 0, command: null },
+      log: [],
+    });
+    const artifact = view.artifacts.find((candidate) => candidate.noteId === 'dec-1');
+    if (artifact === undefined) throw new Error('no decision artifact in view');
+    expect(asCard(artifact)?.flagBlocked).toBe(true);
   });
 });
 

@@ -4,9 +4,10 @@
  * flag, heat counts without names, and replies-off reflected as the reply mode.
  */
 import { describe, expect, it } from 'vitest';
-import { build } from '@libcon/engine';
+import { applyEvent, build } from '@libcon/engine';
 
 import { FlowSession, planForStructure } from '../src/flow-session.js';
+import { projectView } from '../src/view/project-view.js';
 import { agreeFrame } from './frame.js';
 
 function room(peers: readonly string[]): Map<string, FlowSession> {
@@ -98,6 +99,86 @@ describe('need flags in the flow view (ADR 0064)', () => {
     expect(p3.view().artifacts.find((candidate) => candidate.noteId === noteId)?.text).toContain(
       'pause',
     );
+  });
+
+  it('marks recorded decisions and carried rule cards as not flaggable in the view', () => {
+    const sessions = room(['p1']);
+    const host = sessions.get('host') as FlowSession;
+    agreeFrame(host);
+    const artifact = host.view().artifacts.find((candidate) => candidate.kind === 'notes');
+    if (artifact === undefined) throw new Error('no notes artifact');
+    const state = applyEvent(
+      host.state,
+      {
+        type: 'artifactPosted',
+        artifact: {
+          stepId: artifact.stepId,
+          artifactId: artifact.artifactId,
+          owner: 'p1',
+          scope: 'participant',
+          text: 'A recorded decision',
+          noteId: 'dec-1',
+          decision: { proposal: 'n1', version: 1 },
+          updatedAt: 10_000,
+        },
+      },
+      10_000,
+    );
+    const view = projectView(state, {
+      peer: 'host',
+      now: 10_000,
+      hostOffset: 0,
+      refusal: { reason: '', id: 0, command: null },
+      log: [],
+    });
+    expect(view.artifacts.find((candidate) => candidate.noteId === 'dec-1')?.flagBlocked).toBe(
+      true,
+    );
+
+    const posted = applyEvent(
+      host.state,
+      {
+        type: 'artifactPosted',
+        artifact: {
+          stepId: '@board',
+          artifactId: 'decisions',
+          owner: 'p1',
+          scope: 'participant',
+          text: 'Carried room rule',
+          noteId: 'ledger-1',
+          kept: true,
+          ledger: { kind: 'board', by: { name: 'P1', peer: 'p1' }, at: 10_000 },
+          roomRule: {
+            id: 'short-notes',
+            kind: 'length',
+            max: 200,
+            action: 'refuse',
+            text: 'Keep notes short.',
+          },
+          updatedAt: 10_000,
+        },
+      },
+      10_000,
+    );
+    const withBoard = {
+      ...posted,
+      string: {
+        ...posted.string,
+        boards: [{ id: 'decisions', label: 'Decisions', keep: true }],
+      },
+    };
+    const boardView = projectView(withBoard, {
+      peer: 'host',
+      now: 10_000,
+      hostOffset: 0,
+      refusal: { reason: '', id: 0, command: null },
+      log: [],
+    });
+    expect(
+      boardView.boards
+        .find((board) => board.id === 'decisions')
+        ?.notes.find((note) => note.noteId === 'ledger-1')?.flagBlocked,
+    ).toBe(true);
   });
 
   it('reflects replies-off in the reply mode for the rest of the step', () => {

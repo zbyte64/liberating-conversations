@@ -44,6 +44,20 @@ function visibleToFlag(state: SessionState, card: Artifact, viewer: string): boo
   );
 }
 
+/**
+ * Whether a card is a record whose withholding would retire a rule, charter field or decision
+ * without the room's consent: a recorded decision, or a ledger-carried rule/charter entry.
+ * These cards cannot be flagged (ADR 0064 §2), and the ledger never drops them if an older
+ * state already withheld one.
+ */
+export function isProtectedRecordCard(card: Artifact): boolean {
+  return (
+    card.decision !== undefined ||
+    (card.ledger?.kind === 'board' &&
+      (card.rule !== undefined || card.roomRule !== undefined || card.charter !== undefined))
+  );
+}
+
 /** The active `flags` rule's threshold, or the default 2 when the room has no flags rule. */
 export function flagThresholdOf(state: SessionState): number {
   const rule = roomRulesOf(state).find((candidate) => candidate.kind === 'flags');
@@ -80,6 +94,12 @@ export function flagNote(
   );
   if (card === undefined) {
     return reject('unknown-note', `${command.noteId} is not a live card on ${command.artifactId}`);
+  }
+  if (isProtectedRecordCard(card)) {
+    return reject(
+      'invalid',
+      'a recorded decision or a carried rule or charter field cannot be flagged',
+    );
   }
   if (card.owner === from) {
     return reject('invalid', 'you cannot flag your own card');

@@ -9,6 +9,7 @@
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
 import { charterCardActive } from './charter.js';
+import { isProtectedRecordCard } from './commands/flags.js';
 import type { CatalogueKeypair } from '@libcon/protocol';
 import type {
   Artifact,
@@ -729,7 +730,14 @@ export function ledgerOf(
       if (card.ledger?.kind === 'commitment') continue;
       if (card.deleted === true || card.kept !== true) continue;
       // A ledger is shared material: a held or author-only value never enters it (ADR 0046).
-      if (!isVisibleTo(state, card, null)) continue;
+      // A recorded decision or carried rule/charter card survives even if an older state
+      // withheld it: dropping it would retire the room's record without consent (ADR 0064 §2).
+      if (
+        !isVisibleTo(state, card, null) &&
+        !(card.withheld !== undefined && card.held !== true && isProtectedRecordCard(card))
+      ) {
+        continue;
+      }
       const key = `${card.owner}\u0000${card.noteId ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
