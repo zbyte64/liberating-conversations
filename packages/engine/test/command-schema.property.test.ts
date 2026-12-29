@@ -198,6 +198,13 @@ const VALID_COMMANDS = [
     retires: [{ noteId: 'n1' }],
   },
   { type: 'colorNote', artifactId: 'notes', noteId: 'n1', ink: 2 },
+  {
+    type: 'flagNote',
+    artifactId: 'notes',
+    noteId: 'n1',
+    need: 'respect',
+    relayFor: 'p2',
+  },
   { type: 'setTopicOutcome', artifactId: 'topics', noteId: 'n1', outcome: 'report' },
   { type: 'setTopicTimeBox', artifactId: 'topics', noteId: 'n1', minutes: 10 },
   { type: 'answerExpansion', proposalId: 'prop-1', option: 'not-yet' },
