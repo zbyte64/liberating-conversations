@@ -801,6 +801,7 @@ describe('the commit rule', () => {
         command: 'postNote',
         payload: { type: 'postNote', artifactId: 'notes', text: 'Ada’s note' },
       });
+      await tick();
       expect(b.bus.pending(null, 'flow-replicate').length).toBeGreaterThan(0);
       await new Promise((resolve) => setTimeout(resolve, RESILIENCE_TIMING.commitTimeoutMs + 300));
       expect(elect).toHaveBeenCalled();

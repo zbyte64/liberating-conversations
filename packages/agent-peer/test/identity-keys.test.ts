@@ -16,8 +16,9 @@ async function wait(): Promise<void> {
 describe('agent peer with a group key (ADR 0069)', () => {
   it('answers the host challenge and is admitted with its key', async () => {
     const sessions = new Map<string, FlowSession>();
-    let key: string | undefined;
-    let seed: Uint8Array | undefined;
+    const seed = await deriveIdentitySeed(new Uint8Array(32).fill(4));
+    const identity = await identityFromSeed(seed);
+    const key = identity.did;
     for (const peer of ['host', 'agent']) {
       sessions.set(
         peer,
@@ -39,10 +40,9 @@ describe('agent peer with a group key (ADR 0069)', () => {
             ? {
                 groupIdentity: {
                   get key() {
-                    return key ?? '';
+                    return key;
                   },
-                  signChallenge: async (challenge) =>
-                    signIdentityChallenge(seed as Uint8Array, challenge),
+                  signChallenge: async (challenge) => signIdentityChallenge(seed, challenge),
                 },
               }
             : {}),
@@ -73,9 +73,6 @@ describe('agent peer with a group key (ADR 0069)', () => {
       commitments: [],
     };
     host.command(build.startString(planForStructure('1-2-4-all'), ledger));
-    seed = await deriveIdentitySeed(new Uint8Array(32).fill(4));
-    const identity = await identityFromSeed(seed);
-    key = identity.did;
     agent.knock([], { kind: 'bridge', agent: true, name: 'Agent' });
     for (let i = 0; i < 20; i += 1) {
       await wait();

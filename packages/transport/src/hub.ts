@@ -596,7 +596,7 @@ export class Hub {
   lastDropReason = '';
 
   async #onEnvelope(raw: unknown): Promise<void> {
-    let opened = await this.#box.open(raw);
+    const opened = await this.#box.open(raw);
     if (!opened) {
       // Not a room-key frame: maybe a knock-only frame sealed under the knock key. Only a
       // `flow-knock` is ever accepted there; every other body under that key is ignored.

@@ -102,7 +102,6 @@ export interface CataloguePublisherOptions {
   readonly present: (peer: string) => boolean;
   readonly getRoomKey: () => string | null;
   readonly fetch?: typeof fetch;
-  readonly now?: () => number;
   /** Injectable for tests; defaults to the Web Crypto entry helpers in `@libcon/protocol`. */
   readonly entryId?: typeof catalogueEntryId;
   readonly sign?: typeof signCatalogueEntry;
@@ -132,7 +131,6 @@ export class CataloguePublisher {
   readonly #present: (peer: string) => boolean;
   readonly #getRoomKey: () => string | null;
   readonly #fetch: typeof fetch;
-  readonly #now: () => number;
   readonly #entryId: typeof catalogueEntryId;
   readonly #sign: typeof signCatalogueEntry;
   readonly #refreshMs: number;
@@ -161,7 +159,6 @@ export class CataloguePublisher {
     this.#present = options.present;
     this.#getRoomKey = options.getRoomKey;
     this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.#now = options.now ?? (() => Date.now());
     this.#entryId = options.entryId ?? catalogueEntryId;
     this.#sign = options.sign ?? signCatalogueEntry;
     this.#refreshMs = options.refreshMs ?? CATALOGUE_REFRESH_MS;

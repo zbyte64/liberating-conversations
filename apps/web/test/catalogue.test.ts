@@ -13,7 +13,7 @@ import {
   type CatalogueListing,
   type SignedCatalogueEntry,
 } from '@libcon/protocol';
-import { createSession, fixedClock, type SessionState } from '@libcon/engine';
+import { createSession, type SessionState } from '@libcon/engine';
 
 import {
   CataloguePublisher,
@@ -269,7 +269,6 @@ describe('catalogue publisher election (ADR 0072 §2)', () => {
       present: () => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server.fetch,
-      now: () => NOW,
     });
     publisher.update();
     await publisher.flush();
@@ -302,7 +301,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: () => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server.fetch,
-      now: () => Date.now(),
     });
     publisher.update();
     await publisher.flush();
@@ -378,7 +376,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: () => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server.fetch,
-      now: () => NOW,
     });
     publisher.update();
     await publisher.flush();
@@ -399,7 +396,7 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     publisher.stop();
 
     // Clean leave while another human is present: no withdraw.
-    let state2 = listedState(keys);
+    const state2 = listedState(keys);
     const server2 = fakeServer();
     const publisher2 = new CataloguePublisher({
       origin: 'https://app.test',
@@ -409,7 +406,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: (_peer) => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server2.fetch,
-      now: () => NOW,
     });
     publisher2.update();
     await publisher2.flush();
@@ -429,7 +425,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: (peer) => peer === 'host',
       getRoomKey: () => ROOM_KEY,
       fetch: server3.fetch,
-      now: () => NOW,
     });
     publisher3.update();
     await publisher3.flush();
@@ -460,7 +455,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: () => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server.fetch,
-      now: () => NOW,
     });
     agent.update();
     await agent.flush();
@@ -486,7 +480,6 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
       present: () => true,
       getRoomKey: () => ROOM_KEY,
       fetch: server2.fetch,
-      now: () => NOW,
     });
     host.update();
     await host.flush();

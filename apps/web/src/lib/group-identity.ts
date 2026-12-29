@@ -127,7 +127,7 @@ export function browserPasskeyAdapter(
       if (credentials === undefined) return null;
       // A discoverable credential for this origin: find it by PRF input; create it when the
       // keychain has none yet, then read the PRF result from a local assertion.
-      let credential: CredentialLike | null = null;
+      let credential: CredentialLike | null;
       try {
         credential = await credentials.get({ publicKey: assertionOptions(groupId) });
       } catch {
@@ -260,7 +260,7 @@ export async function passkeyGroupIdentity(
   adapter: PasskeyPrfAdapter,
 ): Promise<GroupIdentity | null> {
   if (!adapter.isSupported()) return null;
-  let output: Uint8Array | null = null;
+  let output: Uint8Array | null;
   try {
     output = await adapter.derive(groupId);
   } catch {

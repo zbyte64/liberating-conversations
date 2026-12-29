@@ -17,10 +17,8 @@
   );
 
   function hrefForPage(pageNumber: number): string {
-    const params = new URLSearchParams();
-    if (data.language !== '') params.set('language', data.language);
-    params.set('page', String(pageNumber));
-    return `/groups?${params.toString()}`;
+    const language = data.language === '' ? '' : `language=${encodeURIComponent(data.language)}&`;
+    return `/groups?${language}page=${pageNumber}`;
   }
 
   function errorMessage(code: unknown, kind: 'join' | 'report'): string {
