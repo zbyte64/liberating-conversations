@@ -29,7 +29,9 @@ import {
 } from '../src/state.js';
 import { agreeFrame } from './frame.js';
 
-function inviteOf(roomId: string): BridgeInvite {
+type DurableInvite = BridgeInvite & { readonly roomKey: string };
+
+function inviteOf(roomId: string): DurableInvite {
   return {
     roomId,
     roomKey: 'a'.repeat(43),
@@ -52,7 +54,7 @@ async function tempPaths(): Promise<Paths> {
 
 function persistenceFor(
   paths: Paths,
-  invite: BridgeInvite,
+  invite: DurableInvite,
   mode: BridgeStateMode,
   saved?: BridgePersistence['saved'],
 ): BridgePersistence {

@@ -7,6 +7,7 @@ import {
   buildInviteUrl,
   readAssemblyFromHash,
   readGuestSecretFromHash,
+  readKnockKeyFromHash,
   readMemberSecretFromHash,
   recallGuestSecret,
   rememberGuestSecret as storeGuestSecret,
@@ -27,6 +28,7 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
   const indexedDb = window.indexedDB;
   const roomKey = resolveRoomKey(hash, roomId, sessionStorage);
   const secure = window.isSecureContext;
+  const knockKey = secure && roomKey === null ? readKnockKeyFromHash(hash) : null;
   const memberSecret = roomKey === null ? null : readMemberSecretFromHash(hash);
   const guestSecret =
     secure && roomKey !== null && memberSecret === null
@@ -46,6 +48,7 @@ export function browserRoomEnvironment(roomId: string): RoomEnvironment {
     ownerStore: indexedDbOwnerStateStore(indexedDb),
     hash,
     roomKey,
+    knockKey,
     memberSecret,
     guestSecret,
     createdHere,

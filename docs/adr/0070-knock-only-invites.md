@@ -1,7 +1,18 @@
 # 70. Knock-only invites: a link that can knock but can't read
 
-Status: proposed (not implemented). From `research/HORIZON.md` §5.2. Amends ADR 0009 and is a
-prerequisite for ADR 0072 (the public catalogue).
+Status: accepted (implemented 2026-12-29). From `research/HORIZON.md` §5.2. Amends ADR 0009
+and is a prerequisite for ADR 0072 (the public catalogue).
+
+Implementation note: the accepted welcome plaintext is `{ roomKey, epoch, knockEpoch }` — it
+names both the room-key envelope epoch and the knock epoch, so an admitted peer follows later
+rotations. The ephemeral public key is a P-256 raw point in base64url (65 bytes, 87
+characters). This repository has no room-key rotation command yet, so "rotating the room key
+changes the knock key" holds by construction (`knockKeyOf(roomKey, epoch)` hashes the room key):
+any future room-key change yields a new knock key. The welcome is sent by whichever browser
+runs the room's door (the Hub, or a promoted state host's RelayDoor); knock-key frame handling
+and the welcome live in transport, while the knock epoch, lobby provenance (`via`) and
+`onKnockLinkChanged`/`knockLinkRotated` hook live in the engine and `FlowSession`. Model-based
+moderation remains out of scope, as in the other ADRs in this series.
 
 ## Context
 

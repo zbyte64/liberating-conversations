@@ -140,7 +140,7 @@ export function registerInviteTools(ctx: McpContext): void {
 }
 
 export function registerHostTools(ctx: McpContext): void {
-  const { server, run, ok } = ctx;
+  const { peer, server, run, ok } = ctx;
 
   server.registerTool(
     'admit_peer',
@@ -172,6 +172,20 @@ export function registerHostTools(ctx: McpContext): void {
     async ({ peer: waiting }) => {
       const result = await run({ type: 'deny', peer: waiting });
       return result.ok ? ok({ denied: waiting }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'rotate_knock_link',
+    {
+      title: 'Rotate the knock-only link',
+      description:
+        'Retire the published knock-only link by starting a new knock epoch (host:admit, ADR 0070). Existing full invite links keep working; the old #n= link stops.',
+      inputSchema: {},
+    },
+    async () => {
+      const result = await run({ type: 'rotateKnockLink' });
+      return result.ok ? ok({ knockEpoch: peer.state.knockEpoch }) : result.result;
     },
   );
 

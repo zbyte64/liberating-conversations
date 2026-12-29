@@ -393,4 +393,7 @@ Closing (after the last structure):
 | A heated or blaming card | A need came out as a judgement | Don't flag, hold or rephrase it. Offer the speaker one private guess, or suggest a "what do you need here?" write to everyone |
 | Quiet room at a consent step | Silence, maybe low capacity | Leave it as "No answer yet". Silence counts only at an async deadline under this session's agreed frame. Offer the room the move to async |
 
-Never paste the invite link or room key anywhere.
+Never paste the invite link or room key anywhere. A knock-only link (`#n=`, ADR 0070) is
+different: its holder can only knock and reads nothing until someone admits them, and anyone
+with the same link can read the name they knock with. It is safe to publish; rotating the knock
+link (`rotateKnockLink`, `host:admit`) retires it without changing the room key.

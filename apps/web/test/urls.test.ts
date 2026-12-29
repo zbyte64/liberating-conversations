@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGuestInviteUrl,
   buildInviteUrl,
+  buildKnockInviteUrl,
   buildPersonalInviteUrl,
   generateKey,
   generateRoomId,
@@ -10,10 +11,12 @@ import {
   keyStorageName,
   parseGuestInviteUrl,
   parseInviteUrl,
+  parseKnockInviteUrl,
   parsePersonalInviteUrl,
   readAssemblyFromHash,
   readGuestSecretFromHash,
   readKeyFromHash,
+  readKnockKeyFromHash,
   readMemberSecretFromHash,
   recallRoomKey,
   rememberRoomKey,
@@ -182,5 +185,32 @@ describe('guest links', () => {
   it('strips the guest secret from the hash and keeps other parameters', () => {
     expect(stripInviteSecretsFromHash(`#k=key-1&g=${secret}`)).toBe('');
     expect(stripInviteSecretsFromHash(`#k=key-1&g=${secret}&x=1`)).toBe('#x=1');
+  });
+});
+
+describe('knock-only links (ADR 0070)', () => {
+  const knockKey = 'n'.repeat(43);
+
+  it('builds /r/<roomId>#n=<knock key> with no query and strips n with the other secrets', () => {
+    const link = buildKnockInviteUrl('https://example.test', 'r1', knockKey);
+    expect(link).toBe(`https://example.test/r/r1#n=${knockKey}`);
+    expect(readKnockKeyFromHash(new URL(link).hash)).toBe(knockKey);
+    expect(parseKnockInviteUrl(link)).toEqual({ url: link, roomId: 'r1', knockKey });
+    expect(stripInviteSecretsFromHash(`#n=${knockKey}`)).toBe('');
+    expect(stripInviteSecretsFromHash(`#n=${knockKey}&a=agents`)).toBe('#a=agents');
+    expect(stripInviteSecretsFromHash(`#k=key&n=${knockKey}`)).toBe('');
+  });
+
+  it('keeps a=agents on a knock-only link', () => {
+    const link = buildKnockInviteUrl('https://example.test', 'r1', knockKey, 'agents');
+    expect(link).toBe(`https://example.test/r/r1#n=${knockKey}&a=agents`);
+    expect(readAssemblyFromHash(new URL(link).hash)).toBe('agents');
+  });
+
+  it('rejects malformed or missing knock keys', () => {
+    expect(readKnockKeyFromHash('')).toBeNull();
+    expect(readKnockKeyFromHash('#n=short')).toBeNull();
+    expect(readKnockKeyFromHash(`#k=${'k'.repeat(43)}`)).toBeNull();
+    expect(() => parseKnockInviteUrl('https://example.test/r/r1#k=x')).toThrow('knock key');
   });
 });

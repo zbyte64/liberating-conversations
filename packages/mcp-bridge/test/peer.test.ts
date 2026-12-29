@@ -12,6 +12,7 @@ import { build } from '@libcon/engine';
 
 import { AGENT_TOPIC, FLOW_TOPIC, FlowSession, planForStructure } from '@libcon/agent-peer';
 import { DEFAULT_MEMBER_CAPABILITIES, invitedPeerId, seatHash } from '@libcon/engine';
+import { knockKeyOf } from '@libcon/protocol';
 import { Hub, Participant, type SocketLike } from '@libcon/transport';
 
 import { fakeRoom, type ClientSocket, type FakeRoom } from '../../transport/test/fake-relay.js';
@@ -409,6 +410,37 @@ describe('an agent-hosted room', () => {
   it('admits a person with the member defaults', () => {
     expect(hostAdmissionFor('browser')).toEqual({ agent: false });
   });
+  it('joins a human-hosted room from a knock-only #n= invite (ADR 0070)', async () => {
+    const roomId = 'rknockonly';
+    const host = await hostRoom(roomId);
+    const knockKey = await knockKeyOf(ROOM_KEY, 0);
+    const peer = await BridgePeer.start({
+      invite: {
+        roomId,
+        knockKey,
+        relayUrl: `ws://relay.test/room/`,
+        origin: 'http://app.test',
+      },
+      name: 'Claude',
+      scope: ['observe', 'contribute'],
+      relay: true,
+      webSocket: host.room.factory,
+    });
+    try {
+      await until(() => host.hub.roster.some((entry) => entry.name === 'Claude'));
+      await until(() => host.flow.state.lobby.some((knock) => knock.peer === peer.peerId));
+      host.flow.admitPeer(peer.peerId, 'Claude');
+      await peer.waitFor(() =>
+        peer.state.roster.some((member) => member.peer === peer.peerId && member.agent),
+      );
+      const me = peer.state.roster.find((member) => member.peer === peer.peerId);
+      expect(me?.capabilities).toEqual(['observe', 'contribute']);
+    } finally {
+      peer.close();
+      host.hub.close();
+    }
+  }, 60_000);
+
   it('admits a second agent from its flow knock, with observe only', async () => {
     const roomId = 'rhost2';
     const { room, factory } = fakeRoom();

@@ -20,6 +20,7 @@
   import { draftStringOf } from './draft.js';
   import type { KnockEntry, RoomEnvironment, RoomState } from './environment.js';
   import InviteSection from './InviteSection.svelte';
+  import { canCopyKnockLink } from './room-chrome.js';
 
   /**
    * The room before its first structure starts: the setup panel (start, ledger import, invite
@@ -148,7 +149,7 @@
     {/if}
 
     {#if room.isHost}
-      <InviteSection {inviteUrl} />
+      <InviteSection {inviteUrl} knockUrl={controls.knockUrl} canAdmit={canCopyKnockLink(view)} />
     {/if}
 
     {#if canAdmit && environment.roomKey !== null && environment.roomKey !== ''}

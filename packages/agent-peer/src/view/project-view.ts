@@ -1069,6 +1069,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   })();
   return {
     started: state.current !== null || frameOpen,
+    knockEpoch: state.knockEpoch ?? 0,
     assembly: state.assembly ?? null,
     stopped: state.stopped,
     stringPlan: state.string,

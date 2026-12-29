@@ -41,6 +41,7 @@ export interface MemoryEnvironmentOptions {
   readonly ownerStore?: OwnerStateStore;
   readonly hash?: string;
   readonly roomKey?: string | null;
+  readonly knockKey?: string | null;
   readonly memberSecret?: string | null;
   readonly guestSecret?: string | null;
   readonly createdHere?: boolean;
@@ -69,6 +70,7 @@ export function memoryRoomEnvironment(options: MemoryEnvironmentOptions): RoomEn
     ownerStore: options.ownerStore ?? memoryOwnerStateStore(),
     hash: options.hash ?? '',
     roomKey,
+    knockKey: options.knockKey ?? null,
     memberSecret: options.memberSecret ?? null,
     guestSecret: options.guestSecret ?? null,
     createdHere: options.createdHere ?? false,

@@ -119,10 +119,11 @@ export class RoomAdmissions {
       trace('knock-mirror', { peer: knock.peerId, name: knock.name, kind: knock.kind });
       flow.receive(knock.peerId, {
         type: 'flow-knock',
-        requested: [],
+        requested: [...(knock.requested ?? [])],
         agent: knock.kind === 'bridge' || knock.agent === true,
         kind: 'mirror',
         name: knock.name,
+        via: knock.via ?? (knock.resume !== undefined ? 'seat' : 'key'),
         ...(knock.resume !== undefined ? { seat: knock.resume } : {}),
         ...(knock.model !== undefined ? { model: knock.model } : {}),
         ...(knock.operator !== undefined ? { operator: knock.operator } : {}),

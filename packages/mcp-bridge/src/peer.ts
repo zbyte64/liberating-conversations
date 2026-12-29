@@ -891,10 +891,15 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   let lastKnockAt = 0;
   const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
 
+  if (options.invite.roomKey === undefined && options.invite.knockKey === undefined) {
+    throw new Error('the invite carries no room key or knock key');
+  }
   const participant: ParticipantType = new Participant(
     {
       roomId: options.invite.roomId,
-      roomKey: options.invite.roomKey,
+      ...(options.invite.roomKey !== undefined
+        ? { roomKey: options.invite.roomKey }
+        : { knockKey: options.invite.knockKey, knockRequested: options.scope }),
       relayUrl: options.invite.relayUrl,
       displayName: options.name,
       kind: 'bridge',
@@ -1063,6 +1068,9 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
   let ownPeerId = '';
   let session: FlowSession | null = null;
   const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
+  if (options.invite.roomKey === undefined) {
+    throw new Error('hosting a room needs the room key from a #k= link');
+  }
   const hub = new Hub(
     {
       roomId: options.invite.roomId,

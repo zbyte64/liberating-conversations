@@ -32,6 +32,8 @@ export interface RoomEnvironment {
   readonly hash: string;
   /** The key this tab holds for the room, or null when the link carried none. */
   readonly roomKey: string | null;
+  /** The knock key from a `#n=` link (ADR 0070), or null. A knock-only visitor has no room key. */
+  readonly knockKey: string | null;
   /** The personal-link member secret, when this visit came from one. */
   readonly memberSecret: string | null;
   /** The guest-link secret, when this visit came from one. */

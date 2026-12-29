@@ -89,7 +89,8 @@ export class HostElection {
     this.#previousSecret = token?.secret;
     const rejoining = this.#previousPeerId !== '' && loadDisplayName(env.localStorage) !== '';
     const createdHere = env.createdHere;
-    const returningHost = env.hostedHere;
+    const knockOnly = env.roomKey === null && env.knockKey !== null;
+    const returningHost = !knockOnly && env.hostedHere;
     const inviteArrival = !createdHere && !returningHost;
     const hostAction = returningHostAction({ hostedHere: returningHost, token });
     trace('page', {
@@ -143,7 +144,7 @@ export class HostElection {
     }
     return {
       decision: 'first-visit',
-      isHost: createdHere,
+      isHost: createdHere && !knockOnly,
       name: null,
       inviteArrival,
       createdHere,

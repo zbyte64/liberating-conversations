@@ -25,6 +25,7 @@
   import type { KnockEntry, RoomEnvironment, RoomState } from './environment.js';
   import InviteSection from './InviteSection.svelte';
   import PreStart from './PreStart.svelte';
+  import { canCopyKnockLink } from './room-chrome.js';
   import type { SheetState, StageSheet } from './sheets.svelte';
   import type { StageModel } from './stage-model.js';
 
@@ -187,7 +188,11 @@
   testid="sheet-lobby"
 >
   <div class="flex flex-col gap-6">
-    <InviteSection inviteUrl={environment.inviteUrl} />
+    <InviteSection
+      inviteUrl={environment.inviteUrl}
+      knockUrl={controls.knockUrl}
+      canAdmit={canCopyKnockLink(view)}
+    />
     <Door
       knocks={stage.doorKnocks}
       {engineKnock}

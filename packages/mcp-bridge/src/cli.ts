@@ -344,6 +344,9 @@ async function durableRoom(options: CliOptions): Promise<{
   let saved: BridgePersistence['saved'];
   if (existing === null) {
     const hosted = startHostRoom(options.origin, options.assembly);
+    if (hosted.invite.roomKey === undefined) {
+      throw new Error('a freshly hosted room has no room key');
+    }
     await writeKeyFile(keyPath, hosted.invite.roomKey);
     announceHosted(hosted.invite, hosted.url, options);
     invite = hosted.invite;
@@ -368,6 +371,9 @@ async function durableRoom(options: CliOptions): Promise<{
   }
   const roomId = invite.roomId;
   const roomKey = invite.roomKey;
+  if (roomKey === undefined) {
+    throw new Error('durable host state needs an invite with a room key (#k=)');
+  }
   return {
     invite,
     persistence: {

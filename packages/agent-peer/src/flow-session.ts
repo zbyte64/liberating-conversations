@@ -534,6 +534,9 @@ export class FlowSession {
   #peer: FlowPeer | null = null;
   #failover: HostFailover;
   readonly #listeners = new Set<(view: FlowView) => void>();
+  /** Listeners told when the knock-only link epoch changes (ADR 0070); a catalogue republishes. */
+  readonly #knockLinkListeners = new Set<(epoch: number) => void>();
+  #knockEpochSeen = 0;
   #refusal = '';
   /** Counts refusals as they arrive; the view's `refusalId` tells a new refusal from an old one. */
   #refusalId = 0;
@@ -592,6 +595,7 @@ export class FlowSession {
     } else {
       this.#peer = this.#createEnginePeer(options.ownPeerId, options.hostPeerId);
     }
+    this.#knockEpochSeen = this.#state().knockEpoch ?? 0;
     this.#failover = this.#createFailover(options.role, options.hostPeerId);
     if (options.role === 'state-host') {
       const host = this.#host;
@@ -682,6 +686,26 @@ export class FlowSession {
 
   onPromotion(listener: (info: PromotionInfo) => void): () => void {
     return this.#failover.onPromotion(listener);
+  }
+
+  /**
+   * Subscribe to knock-only link changes (ADR 0070 §4): fires with the new knock epoch when
+   * the room rotates its `#n=` link or a promoted host adopts a newer one. The catalogue
+   * (ADR 0072) republishes the knock key on this; the page rebuilds its copy link too.
+   */
+  onKnockLinkChanged(listener: (epoch: number) => void): () => void {
+    this.#knockLinkListeners.add(listener);
+    return () => this.#knockLinkListeners.delete(listener);
+  }
+
+  /** The room's current knock-only link epoch (ADR 0070). */
+  get knockEpoch(): number {
+    return this.#state().knockEpoch ?? 0;
+  }
+
+  /** Rotate the knock-only link (`host:admit`, ADR 0070 §4): increments the knock epoch. */
+  rotateKnockLink(): void {
+    this.command({ type: 'rotateKnockLink' });
   }
 
   get promotions(): Array<PromotionInfo & { readonly at: number }> {
@@ -1259,6 +1283,11 @@ export class FlowSession {
   #announce(): void {
     this.#refreshRefusal();
     this.#failover.captureStep(this.#state());
+    const knockEpoch = this.#state().knockEpoch ?? 0;
+    if (knockEpoch !== this.#knockEpochSeen) {
+      this.#knockEpochSeen = knockEpoch;
+      for (const listener of this.#knockLinkListeners) listener(knockEpoch);
+    }
     const view = this.view();
     for (const listener of this.#listeners) listener(view);
   }

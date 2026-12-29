@@ -10,6 +10,7 @@ import type { StageRailItemData } from './stage-model.js';
 import type { RoomRoles } from './types.js';
 import {
   agentKnocksOf,
+  canCopyKnockLink,
   agentPeersOf,
   agentReplyTotal,
   freshKnockEntries,
@@ -280,5 +281,13 @@ describe('rail and timer actions', () => {
       { type: 'skipTimer' },
       { type: 'startTimer' },
     ]);
+  });
+});
+
+describe('knock-only link capability (ADR 0070 §5)', () => {
+  it('offers the copy only to a member holding host:admit', () => {
+    expect(canCopyKnockLink({ capabilities: ['observe', 'host:admit'] })).toBe(true);
+    expect(canCopyKnockLink({ capabilities: ['observe', 'facilitate'] })).toBe(false);
+    expect(canCopyKnockLink(null)).toBe(false);
   });
 });

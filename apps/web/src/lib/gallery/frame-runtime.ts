@@ -74,6 +74,7 @@ function galleryControls(): RoomControls {
     personalLinks: [],
     guestLinks: [],
     adoptedDraft: null,
+    knockUrl: '',
     lobbyNotice: '',
     builderReady: true,
     restoreOn: false,

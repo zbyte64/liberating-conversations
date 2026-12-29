@@ -56,6 +56,16 @@ const SENTENCES: Record<RejectionReason, string> = {
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';
 
+/** What a knock-key refusal says on the door's page (ADR 0070 §3). */
+const KNOCK_REFUSALS: Record<string, string> = {
+  'lobby-full': "This group's door is busy. Try again later.",
+};
+
+/** The sentence for a knock refusal from the state host, or the generic one. */
+export function knockRefusalSentence(reason: string): string {
+  return KNOCK_REFUSALS[reason] ?? GENERIC;
+}
+
 /** The sentence for a refusal code; an unknown code gets the generic sentence. */
 export function refusalSentence(
   reason: string,

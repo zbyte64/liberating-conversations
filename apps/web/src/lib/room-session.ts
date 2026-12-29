@@ -17,7 +17,7 @@ import { trace } from '@libcon/agent-peer';
 import { insecureContextMessage } from './urls';
 
 /** Where the browser is in the lobby handshake. */
-export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied';
+export type RoomPhase = 'error' | 'name' | 'lobby' | 'admitted' | 'denied' | 'lobby-full';
 
 /** One admitted participant, as the roster shows it. */
 export interface RosterEntry {
@@ -32,6 +32,10 @@ export interface KnockEntry {
   readonly peerId: string;
   readonly name: string;
   readonly kind: string;
+  /** The scopes a knock-only knock asks for (ADR 0070). */
+  readonly requested?: readonly string[];
+  /** How the knock arrived: knock-only link, room key, or a seat (ADR 0070). */
+  readonly via?: 'knock' | 'key' | 'seat';
   /** The seat hash a returning person knocks with: the host admits a match at once. */
   readonly resume?: string;
   /** True when the knocker declares itself an agent (ADR 0073 §4). */
@@ -59,6 +63,8 @@ export interface RoomState {
   readonly phase: RoomPhase;
   readonly isHost: boolean;
   readonly name: string;
+  /** True when this visit holds only a knock-only link (ADR 0070): its name is public to link holders. */
+  readonly knockOnly: boolean;
   readonly errorMessage: string;
   readonly inviteUrl: string;
   readonly ownPeerId: string;
@@ -100,6 +106,8 @@ export interface TransportEvents {
   onDisconnected?(retryInMs: number): void;
   onAdmitted?(): void;
   onDenied?(): void;
+  /** A knock-key reply refused the knock (`lobby-full`, ADR 0070 §3). */
+  onKnockRefusal?(reason: string): void;
   onError?(code: string, message: string): void;
 }
 
@@ -120,6 +128,8 @@ export interface RoomTransport {
   setResume?(seat: string): void;
   /** Declare this participant an agent in its knock (null: no declaration). */
   setAgent?(declared: AgentDeclaration | null): void;
+  /** Tell the transport the room's current knock epoch (ADR 0070 §4). */
+  setKnockEpoch?(epoch: number): void;
   /** Both. */
   chat(text: string): Promise<void>;
   /** Hosts only. */
@@ -180,6 +190,7 @@ export function initialState(inviteUrl = ''): RoomState {
     phase: 'name',
     isHost: false,
     name: '',
+    knockOnly: false,
     errorMessage: '',
     inviteUrl,
     ownPeerId: '',
@@ -220,10 +231,15 @@ export class RoomSession {
     /** Make the transport for a role; the session wires the events it needs. */
     readonly create: (role: 'host' | 'participant', events: TransportEvents) => RoomTransport;
     readonly inviteUrl?: string;
+    readonly knockOnly?: boolean;
     readonly host?: RoomHost;
     readonly name?: string;
   }) {
-    this.#state = { ...initialState(options.inviteUrl ?? ''), name: options.name ?? '' };
+    this.#state = {
+      ...initialState(options.inviteUrl ?? ''),
+      name: options.name ?? '',
+      knockOnly: options.knockOnly === true,
+    };
     this.#host = options.host ?? {};
     this.#create = options.create;
   }
@@ -439,6 +455,11 @@ export class RoomSession {
     this.#syncHostLists();
   }
 
+  /** Tell the transport the room's current knock epoch (ADR 0070 §4). */
+  setKnockEpoch(epoch: number): void {
+    this.#transport?.setKnockEpoch?.(epoch);
+  }
+
   /** Say something. The line shows locally at once, marked `sent`. */
   async send(text: string): Promise<void> {
     const body = text.trim();
@@ -492,6 +513,11 @@ export class RoomSession {
       },
       onAdmitted: () => this.#update({ phase: 'admitted' }),
       onDenied: () => this.#update({ phase: 'denied' }),
+      onKnockRefusal: (reason) => {
+        if (reason !== 'lobby-full') return;
+        this.#stopReknock();
+        this.#update({ phase: 'lobby-full' });
+      },
       onDisconnected: () =>
         this.#update({ connectionNote: 'The relay connection dropped; reconnecting…' }),
       onError: (code, message) => {

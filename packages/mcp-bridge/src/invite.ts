@@ -13,8 +13,10 @@ import { randomRoomId } from '@libcon/transport';
 export interface BridgeInvite {
   /** The room id, e.g. `r…`. */
   readonly roomId: string;
-  /** The 43-character base64url room key from `#k=`. */
-  readonly roomKey: string;
+  /** The 43-character base64url room key from `#k=` (absent for a knock-only link). */
+  readonly roomKey?: string;
+  /** The 43-character knock key from `#n=` (ADR 0070): can knock, cannot read yet. */
+  readonly knockKey?: string;
   /** The room kind the invite announces (ADR 0073 §1): `'agents'` for an agent assembly. */
   readonly assembly?: 'agents';
   /** `ws(s)://<origin>/room/<roomId>`, the relay the signaling Worker serves. */
@@ -39,6 +41,22 @@ export function parseBridgeInvite(invite: string): BridgeInvite {
   const roomId = decodeURIComponent(match[1] as string);
   const params = new URLSearchParams(url.hash.replace(/^#/, ''));
   const roomKey = params.get('k') ?? '';
+  const knockKey = params.get('n');
+  if (roomKey === '' && knockKey !== null) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(knockKey)) {
+      throw new Error('The knock-only link is missing its 43-character knock key (#n=...)');
+    }
+    const assembly = params.get('a') === 'agents' ? ('agents' as const) : undefined;
+    const relayUrl = new URL(`room/${encodeURIComponent(roomId)}`, `${url.origin}/`);
+    relayUrl.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    return {
+      roomId,
+      knockKey,
+      ...(assembly !== undefined ? { assembly } : {}),
+      relayUrl: relayUrl.toString(),
+      origin: url.origin,
+    };
+  }
   if (!/^[A-Za-z0-9_-]{43}$/.test(roomKey)) {
     throw new Error('The invite link is missing its 43-character room key (#k=…)');
   }
@@ -97,6 +115,9 @@ export function hostInviteFor(
  * (never sent to a server; the fragment carries both the room key and the member secret).
  */
 export function personalInviteUrl(invite: BridgeInvite, code: string): string {
+  if (invite.roomKey === undefined) {
+    throw new Error('A knock-only invite has no room key for a personal link');
+  }
   const url = new URL(
     `r/${encodeURIComponent(invite.roomId)}`,
     `${new URL(invite.origin).origin}/`,
@@ -110,6 +131,9 @@ export function personalInviteUrl(invite: BridgeInvite, code: string): string {
  * (ADR 0047). The fragment carries both secrets and never reaches a server.
  */
 export function guestInviteUrl(invite: BridgeInvite, code: string): string {
+  if (invite.roomKey === undefined) {
+    throw new Error('A knock-only invite has no room key for a guest link');
+  }
   const url = new URL(
     `r/${encodeURIComponent(invite.roomId)}`,
     `${new URL(invite.origin).origin}/`,

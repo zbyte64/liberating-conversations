@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useRoomControls, type AgentKnockForm } from '#lib/room-controls';
+  import { knockRefusalSentence } from '#lib/room/refusal';
 
   import type { RoomState } from './environment';
 
@@ -114,6 +115,11 @@
           {@attach focusOnMount}
         />
       </label>
+      {#if room.knockOnly}
+        <p class="text-sm leading-relaxed opacity-75" data-testid="knock-name-readable">
+          Your name is readable by anyone with this link.
+        </p>
+      {/if}
       {#if nameMissing}
         <p role="alert" class="text-sm text-error" data-testid="name-missing">
           Type your name first. The others in the room see it.
@@ -240,6 +246,14 @@
   <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
     <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">Not this time</h1>
     <p role="alert" class="text-lg" data-testid="denied">The host did not let you in.</p>
+    <a class="btn btn-outline self-start" href="/">Back to the start</a>
+  </div>
+{:else if room.phase === 'lobby-full'}
+  <div class="flex min-h-full flex-col justify-end gap-4 px-4 pb-8 md:px-8 md:pb-14">
+    <h1 class="font-display text-[clamp(2.5rem,7vw,5.5rem)]">The door is busy</h1>
+    <p role="alert" class="text-lg" data-testid="lobby-full">
+      {knockRefusalSentence('lobby-full')}
+    </p>
     <a class="btn btn-outline self-start" href="/">Back to the start</a>
   </div>
 {/if}

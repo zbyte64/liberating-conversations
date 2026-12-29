@@ -57,6 +57,8 @@ export interface RoomControls {
   readonly guestLinks: readonly GuestLink[];
   /** A string the room accepted, ready for the host's builder. */
   readonly adoptedDraft: AdoptedDraft | null;
+  /** The knock-only link (`#n=`, ADR 0070), empty until a room key and flow are known. */
+  readonly knockUrl: string;
   /** A refusal of the last admission attempt, shown at the door. */
   readonly lobbyNotice: string;
   /** True once the room has finished its first setup pass (the builder can open). */

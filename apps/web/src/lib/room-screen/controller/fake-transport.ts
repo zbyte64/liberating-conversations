@@ -91,6 +91,10 @@ export class FakeTransport implements RoomTransport {
     this.calls.push('closeDoor');
   }
 
+  setKnockEpoch(epoch: number): void {
+    this.calls.push(`setKnockEpoch:${epoch}`);
+  }
+
   close(): void {
     this.calls.push('close');
   }
@@ -101,6 +105,7 @@ export function factoryFor(transports: FakeTransport[]): RoomSessionFactory {
     new RoomSession({
       name: options.name,
       ...(options.inviteUrl !== undefined ? { inviteUrl: options.inviteUrl } : {}),
+      ...(options.knockOnly === true ? { knockOnly: true } : {}),
       host: {
         ...(options.onRememberName ? { rememberName: options.onRememberName } : {}),
         ...(options.onRememberHosting ? { rememberHosting: options.onRememberHosting } : {}),

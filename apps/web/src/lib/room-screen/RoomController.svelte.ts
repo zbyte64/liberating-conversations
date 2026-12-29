@@ -20,6 +20,7 @@ import {
   type SequencedEvent,
   type SessionState,
 } from '@libcon/engine';
+import { knockKeyOf } from '@libcon/protocol';
 import type { Ledger } from '@libcon/structures';
 
 import { draftFromPlan } from '#lib/builder/import';
@@ -54,7 +55,12 @@ import {
   type RoomState,
 } from '#lib/room-session';
 import { claimSeat } from '#lib/seat-claim.js';
-import { buildGuestInviteUrl, buildPersonalInviteUrl, insecureContextMessage } from '#lib/urls';
+import {
+  buildGuestInviteUrl,
+  buildKnockInviteUrl,
+  buildPersonalInviteUrl,
+  insecureContextMessage,
+} from '#lib/urls';
 import type { AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
 
 import { RoomAdmissions } from './controller/admissions.svelte.js';
@@ -67,6 +73,7 @@ import type { RoomEnvironment } from './environment.js';
 export interface RoomSessionFactoryOptions {
   readonly name: string;
   readonly inviteUrl?: string;
+  readonly knockOnly?: boolean;
   readonly onRememberName?: (name: string) => void;
   readonly onRememberHosting?: (roomId: string) => void;
 }
@@ -114,6 +121,7 @@ export class RoomController implements RoomControls {
   modelMissing = $state(false);
   inviteArrival = $state(false);
   inviteUrl = $state('');
+  knockUrl = $state('');
   personalLinks = $state<readonly PersonalLink[]>([]);
   guestLinks = $state<readonly GuestLink[]>([]);
   adoptedDraft = $state<AdoptedDraft | null>(null);
@@ -130,6 +138,8 @@ export class RoomController implements RoomControls {
   #invitedName = '';
   #personalLinkSeq = 0;
   #guestLinkSeq = 0;
+  /** Identifies the latest knock-link derivation, so a slower one cannot overwrite a newer. */
+  #knockUrlToken = '';
 
   get rejoinClaimed(): boolean {
     return this.#election.rejoinClaimed;
@@ -236,11 +246,18 @@ export class RoomController implements RoomControls {
 
   #makeSession(name: string): RoomSession {
     const env = this.environment;
+    const knockOnly = env.roomKey === null && env.knockKey !== null;
     return this.#sessionFactory(
-      { roomId: env.roomId, relayUrl: env.signalingUrl },
+      {
+        roomId: env.roomId,
+        relayUrl: env.signalingUrl,
+        ...(env.roomKey !== null ? { roomKey: env.roomKey } : {}),
+        ...(env.knockKey !== null ? { knockKey: env.knockKey } : {}),
+      },
       {
         name,
         ...(this.inviteUrl !== '' ? { inviteUrl: this.inviteUrl } : {}),
+        ...(knockOnly ? { knockOnly: true } : {}),
         onRememberName: (value) => saveDisplayName(value, env.localStorage),
         onRememberHosting: (roomId) => rememberHostedRoom(roomId, env.localStorage),
       },
@@ -279,7 +296,7 @@ export class RoomController implements RoomControls {
       });
       return;
     }
-    if (env.roomKey === null) {
+    if (env.roomKey === null && env.knockKey === null) {
       // No key in this link: say so instead of opening anything.
       this.#applyRoom({
         ...initialState(),
@@ -447,6 +464,8 @@ export class RoomController implements RoomControls {
     const created = attached.flow;
     this.#flow = created;
     this.sessionState = created.state;
+    this.#session?.setKnockEpoch(created.state.knockEpoch ?? 0);
+    void this.#refreshKnockUrl(created.state.knockEpoch ?? 0);
     this.removed = created.state.banned.includes(created.ownPeerId);
     trace('attach', {
       role: attached.isHostRole ? 'host' : 'guest',
@@ -466,6 +485,9 @@ export class RoomController implements RoomControls {
       const wasStopped = this.flowView?.stopped ?? false;
       this.flowView = next;
       this.sessionState = created.state;
+      const epoch = created.state.knockEpoch ?? 0;
+      this.#session?.setKnockEpoch(epoch);
+      void this.#refreshKnockUrl(epoch);
       this.removed = created.state.banned.includes(created.ownPeerId);
       // A personal link's invited name is the room's to say: once the roster names this
       // socket's member, show that name (and keep it for a later reload).
@@ -509,6 +531,26 @@ export class RoomController implements RoomControls {
       this.ownerAway = flow.ownerAway();
       this.#deriveRoles();
     }, 250);
+  }
+
+  /** Rebuild the knock-only link when the room key and knock epoch are known (ADR 0070). */
+  async #refreshKnockUrl(epoch: number): Promise<void> {
+    const env = this.environment;
+    if (env.roomKey === null || env.roomKey === '') {
+      this.knockUrl = '';
+      this.#knockUrlToken = '';
+      return;
+    }
+    const token = `${env.roomKey}:${epoch}`;
+    if (this.#knockUrlToken === token && this.knockUrl !== '') return;
+    this.#knockUrlToken = token;
+    try {
+      const knockKey = await knockKeyOf(env.roomKey, epoch);
+      if (this.#knockUrlToken !== token) return;
+      this.knockUrl = buildKnockInviteUrl(env.origin, env.roomId, knockKey, env.assembly);
+    } catch {
+      if (this.#knockUrlToken === token) this.knockUrl = '';
+    }
   }
 
   /** Who holds what, derived once per change by `lib/room-runtime.ts`. */

@@ -39,6 +39,19 @@ describe('parseBridgeInvite', () => {
   it('refuses something that is not a URL at all', () => {
     expect(() => parseBridgeInvite('room_01')).toThrow(/Not an invite link/);
   });
+
+  it('reads a knock-only link with #n= as a knock key and no room key (ADR 0070)', () => {
+    const knockKey = 'n'.repeat(43);
+    const invite = parseBridgeInvite(`https://app.test/r/room_01#n=${knockKey}`);
+    expect(invite.roomId).toBe('room_01');
+    expect(invite.knockKey).toBe(knockKey);
+    expect(invite.roomKey).toBeUndefined();
+    expect(invite.relayUrl).toBe('wss://app.test/room/room_01');
+    expect(parseBridgeInvite(`https://app.test/r/room_01#n=${knockKey}&a=agents`).assembly).toBe(
+      'agents',
+    );
+    expect(() => parseBridgeInvite('https://app.test/r/room_01#n=short')).toThrow(/knock key/);
+  });
 });
 
 describe('bridgeInviteUrl', () => {

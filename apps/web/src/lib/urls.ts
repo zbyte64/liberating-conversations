@@ -12,6 +12,9 @@ export const MEMBER_FRAGMENT_PARAM = 'm';
 /** A guest respondent link's secret also travels in the fragment, beside the room key. */
 export const GUEST_FRAGMENT_PARAM = 'g';
 
+/** A knock-only link's knock key, in place of the room key (ADR 0070). */
+export const KNOCK_FRAGMENT_PARAM = 'n';
+
 /** The room-kind hint an invite link carries for the knocker (ADR 0073 §1). */
 export const ASSEMBLY_FRAGMENT_PARAM = 'a';
 
@@ -33,6 +36,11 @@ export interface GuestInvite extends Invite {
   readonly key: string;
   /** The guest's seat secret (the `g` fragment parameter), 64 hex digits. */
   readonly guestSecret: string;
+}
+
+export interface KnockInvite extends Invite {
+  /** The knock key (the `n` fragment parameter): can knock, cannot read (ADR 0070). */
+  readonly knockKey: string;
 }
 
 /** Normalise an origin to `scheme://host[:port]` with no trailing slash. */
@@ -64,6 +72,39 @@ export function buildInviteUrl(
   const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
   url.hash = `${KEY_FRAGMENT_PARAM}=${key}${assembly === 'agents' ? `&${ASSEMBLY_FRAGMENT_PARAM}=agents` : ''}`;
   return url.toString();
+}
+
+/**
+ * Build a knock-only link for a room: `/r/<roomId>#n=<knock key>` (ADR 0070). Anyone who
+ * holds it can ask to join; the knock key decrypts nothing in the room.
+ */
+export function buildKnockInviteUrl(
+  origin: string,
+  roomId: string,
+  knockKey: string,
+  assembly?: 'agents' | null,
+): string {
+  const url = new URL(`r/${encodeURIComponent(roomId)}`, `${normalizeOrigin(origin)}/`);
+  url.hash = `${KNOCK_FRAGMENT_PARAM}=${knockKey}${assembly === 'agents' ? `&${ASSEMBLY_FRAGMENT_PARAM}=agents` : ''}`;
+  return url.toString();
+}
+
+/** Read a knock key out of a URL fragment (`#n=…`), null when absent or malformed. */
+export function readKnockKeyFromHash(hash: string): string | null {
+  const text = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (text === '') return null;
+  const key = new URLSearchParams(text).get(KNOCK_FRAGMENT_PARAM);
+  return key !== null && /^[A-Za-z0-9_-]{43}$/.test(key) ? key : null;
+}
+
+/** Read a knock-only link's room and knock key back out of the URL. */
+export function parseKnockInviteUrl(invite: string): KnockInvite {
+  const url = new URL(invite);
+  const roomId = decodeURIComponent(url.pathname.replace(/^\/r\//, ''));
+  if (!roomId) throw new Error('Knock-only link is missing a room id');
+  const knockKey = readKnockKeyFromHash(url.hash);
+  if (knockKey === null) throw new Error('Knock-only link is missing a knock key');
+  return { url: url.toString(), roomId, knockKey };
 }
 
 /** Read the assembly hint out of a URL fragment (`a=agents`), null otherwise. */
@@ -273,13 +314,15 @@ export function stripInviteSecretsFromHash(hash: string): string {
   if (
     !params.has(KEY_FRAGMENT_PARAM) &&
     !params.has(MEMBER_FRAGMENT_PARAM) &&
-    !params.has(GUEST_FRAGMENT_PARAM)
+    !params.has(GUEST_FRAGMENT_PARAM) &&
+    !params.has(KNOCK_FRAGMENT_PARAM)
   ) {
     return hash;
   }
   params.delete(KEY_FRAGMENT_PARAM);
   params.delete(MEMBER_FRAGMENT_PARAM);
   params.delete(GUEST_FRAGMENT_PARAM);
+  params.delete(KNOCK_FRAGMENT_PARAM);
   const rest = params.toString();
   return rest === '' ? '' : `#${rest}`;
 }

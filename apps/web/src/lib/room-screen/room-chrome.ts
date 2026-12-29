@@ -11,6 +11,14 @@ import type { RailItem } from '#lib/ui/Rail.svelte';
 import type { StageRailItemData, StageSheet } from './stage-model.js';
 import type { RoomRoles } from './types.js';
 
+/**
+ * Whether the room offers "Copy knock-only link" (ADR 0070 §5): it needs `host:admit`, the
+ * same capability that admits somebody at the door.
+ */
+export function canCopyKnockLink(view: Pick<FlowView, 'capabilities'> | null): boolean {
+  return view?.capabilities.includes('host:admit') === true;
+}
+
 /** True when this person's role is acting as session host (ADR 0033). */
 export function hostIsAgentOf(roles: RoomRoles | null): boolean {
   return roles?.entries.find((entry) => entry.peer === roles?.hostPeer)?.agent ?? false;

@@ -468,3 +468,38 @@ describe('RoomSession', () => {
     expect(made[0]!.calls).not.toContain('chat:   ');
   });
 });
+
+describe('RoomSession knock-only arrival (ADR 0070)', () => {
+  it('marks a knock-only visit so the form says the name is readable by link holders', async () => {
+    const made: FakeTransport[] = [];
+    const room = new RoomSession({
+      name: 'Visitor',
+      knockOnly: true,
+      create: (role, events) => {
+        const transport = new FakeTransport(role, events);
+        made.push(transport);
+        return transport;
+      },
+    });
+    expect(room.state.knockOnly).toBe(true);
+    await room.start(false);
+    expect(made[0]?.calls).toEqual(['connect', 'knock']);
+    expect(room.state.phase).toBe('lobby');
+  });
+
+  it('shows the busy phase when the state host replies lobby-full', async () => {
+    const made: FakeTransport[] = [];
+    const room = new RoomSession({
+      name: 'Visitor',
+      knockOnly: true,
+      create: (role, events) => {
+        const transport = new FakeTransport(role, events);
+        made.push(transport);
+        return transport;
+      },
+    });
+    await room.start(false);
+    made[0]?.events.onKnockRefusal?.('lobby-full');
+    expect(room.state.phase).toBe('lobby-full');
+  });
+});

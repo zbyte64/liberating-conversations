@@ -17,7 +17,12 @@ import {
   type SocketFactory,
 } from '@libcon/transport';
 
-import { rememberRoomKey, recallRoomKey, stripInviteSecretsFromHash } from './urls';
+import {
+  readKnockKeyFromHash,
+  rememberRoomKey,
+  recallRoomKey,
+  stripInviteSecretsFromHash,
+} from './urls';
 import { loadDisplayName } from './identity';
 import { RoomSession, type RoomTransport } from './room-session';
 import { browserTabStore } from './storage-environment';
@@ -26,6 +31,15 @@ import { browserTabStore } from './storage-environment';
 export interface RoomSetup {
   readonly roomId: string;
   readonly relayUrl: string;
+  /** The room key this page resolved, when known. */
+  readonly roomKey?: string | null;
+  /** The knock key from a `#n=` link (ADR 0070), or absent for a room-key visit. */
+  readonly knockKey?: string;
+}
+
+/** Resolve the knock key for a page load (`#n=`), null when absent or malformed. */
+export function resolveKnockKey(hash: string): string | null {
+  return readKnockKeyFromHash(hash);
 }
 
 /** Resolve the room key for a page load: the fragment wins, then this tab's memory. */
@@ -68,7 +82,8 @@ export function createHub(
 ): Hub {
   const hubOptions: HubOptions = {
     roomId: setup.roomId,
-    roomKey: resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? '',
+    roomKey:
+      setup.roomKey ?? resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? '',
     relayUrl: setup.relayUrl,
     displayName: name,
     forceRelay: options.forceRelay ?? false,
@@ -89,9 +104,14 @@ export function createParticipant(
     readonly kind?: 'browser' | 'guest';
   } = {},
 ): Participant {
+  const roomKey =
+    setup.roomKey ?? resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? null;
+  const knockKey =
+    roomKey === null ? (setup.knockKey ?? resolveKnockKey(window.location.hash)) : null;
   const participantOptions: ParticipantOptions = {
     roomId: setup.roomId,
-    roomKey: resolveRoomKey(window.location.hash, setup.roomId, browserTabStore()) ?? '',
+    ...(roomKey !== null ? { roomKey } : {}),
+    ...(knockKey !== null ? { knockKey } : {}),
     relayUrl: setup.relayUrl,
     displayName: name,
     kind: options.kind ?? 'browser',
@@ -130,6 +150,7 @@ export function sessionTransport(
       app: (topic, payload) => hub.app(topic, payload),
       appTo: (peerId, topic, payload) => hub.appTo(peerId, topic, payload),
       removeMember: (peerId) => hub.remove(peerId),
+      setKnockEpoch: (epoch) => hub.setKnockEpoch(epoch),
     };
   }
   const participant = transport as Participant;
@@ -143,6 +164,7 @@ export function sessionTransport(
     setResume: (seat) => participant.setResume(seat),
     setAgent: (declared) => participant.setAgent(declared),
     knock: () => participant.knock(),
+    setKnockEpoch: (epoch) => participant.setKnockEpoch(epoch),
     app: (topic, payload) => participant.app(topic, payload),
     // A participant addresses the hub by default; a promoted host needs both the room-wide
     // broadcast (its first beat, before anyone has re-admitted it) and one peer by address.
@@ -183,6 +205,7 @@ export function roomSessionFor(
   options: {
     readonly name: string;
     readonly inviteUrl?: string;
+    readonly knockOnly?: boolean;
     readonly forceRelay?: boolean;
     /** Report this participant as a guest respondent (a viewer outside the room; ADR 0047). */
     readonly participantKind?: 'browser' | 'guest';
@@ -200,6 +223,7 @@ export function roomSessionFor(
 ): RoomSession {
   return new RoomSession({
     ...(options.inviteUrl ? { inviteUrl: options.inviteUrl } : {}),
+    ...(options.knockOnly === true ? { knockOnly: true } : {}),
     name: options.name,
     host: {
       ...(options.onRememberName ? { rememberName: options.onRememberName } : {}),
@@ -234,6 +258,10 @@ export function roomSessionFor(
                 onRoster: (entries) => events.onRoster?.(entries),
                 onAdmitted: () => events.onAdmitted?.(),
                 onDenied: () => events.onDenied?.(),
+                onRoomKey: (roomKey) => {
+                  rememberRoomKey(setup.roomId, roomKey, browserTabStore());
+                },
+                onKnockRefusal: (reason) => events.onKnockRefusal?.(reason),
                 onChat: (from, text, info) => events.onChat?.(from, text, info),
                 onApp: (from, topic, payload) => events.onApp?.(from, topic, payload),
                 onDisconnected: (retryInMs) => events.onDisconnected?.(retryInMs),

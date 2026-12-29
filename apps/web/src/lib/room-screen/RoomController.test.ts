@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { fixedClock } from '@libcon/engine';
+import { knockKeyOf } from '@libcon/protocol';
+import { knockRefusalSentence } from '#lib/room/refusal';
 
 import { memoryRoomEnvironment, memoryStorage } from './memory-environment.js';
 import { RoomController } from './RoomController.svelte.js';
@@ -68,6 +70,97 @@ describe('RoomController', () => {
       expect(controller.phase).toBe('admitted');
       expect(controller.flowView).not.toBeNull();
       expect(controller.actions.ownPeerId).toBe('p1');
+    } finally {
+      controller.destroy();
+    }
+  });
+});
+
+describe('knock-only invites in the controller (ADR 0070)', () => {
+  it('derives the copyable knock link from the room key and knock epoch, and rotates it', async () => {
+    const transports: FakeTransport[] = [];
+    const environment = memoryRoomEnvironment({
+      roomId: ROOM_ID,
+      origin: 'https://app.test',
+      localStorage: memoryStorage({ 'libcon.displayName': 'Hosty' }),
+      roomKey: ROOM_KEY,
+      createdHere: true,
+    });
+    const controller = new RoomController({
+      environment,
+      clock: fixedClock(1_000),
+      sessionFactory: factoryFor(transports),
+    });
+    try {
+      await controller.start();
+      const first = await knockKeyOf(ROOM_KEY, 0);
+      await expect.poll(() => controller.knockUrl).toBe(`https://app.test/r/${ROOM_ID}#n=${first}`);
+      expect(controller.sessionState?.knockEpoch).toBe(0);
+      expect(transports[0]?.calls).toContain('setKnockEpoch:0');
+
+      controller.actions.dispatch({ type: 'rotateKnockLink' });
+      const second = await knockKeyOf(ROOM_KEY, 1);
+      await expect
+        .poll(() => controller.knockUrl)
+        .toBe(`https://app.test/r/${ROOM_ID}#n=${second}`);
+      expect(controller.sessionState?.knockEpoch).toBe(1);
+      expect(transports[0]?.calls).toContain('setKnockEpoch:1');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('opens a knock-only link as a visitor, not a host, and says its name is public to the link', async () => {
+    const transports: FakeTransport[] = [];
+    const environment = memoryRoomEnvironment({
+      roomId: ROOM_ID,
+      origin: 'https://app.test',
+      roomKey: null,
+      knockKey: 'n'.repeat(43),
+    });
+    const controller = new RoomController({
+      environment,
+      clock: fixedClock(1_000),
+      sessionFactory: factoryFor(transports),
+    });
+    try {
+      await controller.start();
+      expect(controller.phase).toBe('name');
+      expect(controller.room.knockOnly).toBe(true);
+      expect(controller.isHost).toBe(false);
+      controller.setName('Visitor');
+      controller.chooseRole(false);
+      await controller.startForm({ preventDefault() {} } as SubmitEvent);
+      expect(controller.phase).toBe('lobby');
+      expect(transports[0]?.role).toBe('participant');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('shows the busy message when a knock-only knock is refused lobby-full', async () => {
+    const transports: FakeTransport[] = [];
+    const environment = memoryRoomEnvironment({
+      roomId: ROOM_ID,
+      origin: 'https://app.test',
+      roomKey: null,
+      knockKey: 'n'.repeat(43),
+    });
+    const controller = new RoomController({
+      environment,
+      clock: fixedClock(1_000),
+      sessionFactory: factoryFor(transports),
+    });
+    try {
+      await controller.start();
+      controller.setName('Visitor');
+      controller.chooseRole(false);
+      await controller.startForm({ preventDefault() {} } as SubmitEvent);
+      transports[0]?.events.onKnockRefusal?.('lobby-full');
+      expect(controller.phase).toBe('lobby-full');
+      expect(knockRefusalSentence('lobby-full')).toBe(
+        "This group's door is busy. Try again later.",
+      );
     } finally {
       controller.destroy();
     }

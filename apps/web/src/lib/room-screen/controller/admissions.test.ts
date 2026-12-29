@@ -179,6 +179,7 @@ describe('RoomAdmissions', () => {
           agent: true,
           kind: 'mirror',
           name: 'Dee',
+          via: 'key',
         },
       ],
     ]);

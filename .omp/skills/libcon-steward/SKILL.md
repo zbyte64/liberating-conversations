@@ -71,6 +71,7 @@ never try to read or reconstruct hidden, sealed or `agents-excluded` content.
 | `libcon://activity` | The room's decisions and pressure record, newest first (`{ seq, at, actor, actorName, text, kind, agent }`). Source for digest re-entry; never add to it. |
 | `libcon://step` | Live step view: revealed `choices`, `placements`, `sealed` counts, gate, timer, groups. Revealed tallies/objections are the agenda's only source. |
 | `invite_member { name }` | Mint a personal member: returns `{ peer, name, code, link }` (`host:admit`); `link` is null in headless mode. Give `code`/`link` privately. |
+| `rotate_knock_link {}` | Rotate the knock-only link epoch (`host:admit`, ADR 0070): returns `{ knockEpoch }`. Old `#n=` links stop working; full `#k=` links keep working. |
 | `invite_guest { name, artifactId, readBack? }` | Mint a one-artifact guest respondent link (`host:admit`): returns `{ peer, name, code, link }`; `link` is null headless. `readBack` is an artifact id in the same step or `{ stepId, artifactId }`. The guest answers only that participant-scoped `score`, `choice` or `notes` artifact, is never in groups, quorums or counts, and their answers are marked external. |
 | `give_consent { onBehalfOf }` | Record a guest’s consent to the consent sentence (`relay`). Call it only from the guest’s own recorded answer — never assume consent from silence or from a message you drafted. |
 | `member_for_code { code }` | Bind a pasted member code to `{ peer, name }`; on error never guess another member. |

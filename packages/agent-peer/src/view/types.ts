@@ -545,6 +545,8 @@ export interface FrameView {
 export interface FlowView {
   /** True once the state host has started the structure. */
   readonly started: boolean;
+  /** The room's current knock-only link epoch (ADR 0070); rotates retire `#n=` links. */
+  readonly knockEpoch: number;
   /** The room kind fixed at creation (ADR 0073 §1): `'agents'` for an agent assembly, else null. */
   readonly assembly: 'agents' | null;
   /** True once the whole string is over (the closing summary is up). */
