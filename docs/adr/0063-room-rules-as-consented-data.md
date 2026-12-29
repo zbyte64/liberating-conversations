@@ -19,6 +19,16 @@ through a Consent Round decision (including its `retires` list), while the frame
 rules already in force. Carried rule and charter cards cannot be deleted, un-kept or marked
 without a consent decision (cross-kind offers excepted).
 
+**Review follow-up (2026-12-29).** Slow mode reads a host-clock `admittedAt` recorded by the
+reducer on admission (kept across rekeys and identity changes; a personally invited member’s
+first claim starts it), not the `joinedAt` admission counter, and a relayed content write is
+charged to its valid `relayFor` author. Active rules are read from the Decisions board copy
+(`@board`) only, so retiring a rule decided in the same run takes effect even though the step
+copy remains as a record; lazy-consent follows the same board-only rule. Every active `words`
+list is applied as a union, each keeping its own `action`, `match` and `text`, and every active
+`slow-mode` rule is applied independently (the strictest applicable `perMinute` wins). The link
+counter scans linearly, and `postNote` text is capped at 2000 characters like `editNote`.
+
 ## Context
 
 A public working group needs moderation, and the room is end-to-end encrypted (ADR 0009), so
@@ -101,7 +111,7 @@ to write, and a list chosen for everyone by the operator is where tone policing 
   clock-free, and every replica derives the same verdict.
 - **Time rules** (`rate`, `slow-mode`) are host-local, like the token bucket (ADR 0028). They
   are charged before validation, they aren't replicated, and a promoted deputy starts with
-  fresh counters. `slow-mode` reads the member's `joinedAt`.
+  fresh counters. `slow-mode` reads the member's host-clock `admittedAt`.
 - **Agents are bound by the same rules** as people.
 - **`agents-excluded` steps are checked the same way.** These checks run on the state host,
   which already holds the room's memory, so no new reader is added.

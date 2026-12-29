@@ -169,6 +169,13 @@ function reduceNoteWithheld(
       ? { ...artifact, withheld, updatedAt: Math.max(artifact.updatedAt, event.withheld.at) }
       : artifact,
   );
+  const history = (next.withheldHistory ?? []).filter(
+    (entry) => entry.artifactId !== event.artifactId || entry.noteId !== event.noteId,
+  );
+  next.withheldHistory = [
+    ...history,
+    { artifactId: event.artifactId, noteId: event.noteId, at: event.withheld.at },
+  ];
   return;
 }
 

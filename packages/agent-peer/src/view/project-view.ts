@@ -657,7 +657,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         label,
         declarationLabel: rawLabel,
         held: value?.held === true,
-        owner,
+        owner: placeholder ? '' : owner,
         text: placeholder ? '' : (value?.text ?? ''),
         entries: kindIsList(artifact.kind) ? (placeholder ? [] : listOf(value)) : [],
         ownerName: placeholder || owner === '' ? '' : nameOfOwner(owner),
@@ -1066,12 +1066,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
                 count.forId === artifact.id &&
                 count.forNote === value.noteId,
             )?.dots;
+            const placeholder = value.withheld !== undefined && value.owner !== ownPeer;
             return {
-              owner: value.owner,
-              ownerName:
-                value.withheld !== undefined && value.owner !== ownPeer
-                  ? ''
-                  : nameOfOwner(value.owner),
+              owner: placeholder ? '' : value.owner,
+              ownerName: placeholder ? '' : nameOfOwner(value.owner),
               text,
               ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
               ...(dots !== undefined ? { dots } : {}),

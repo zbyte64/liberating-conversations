@@ -9,7 +9,7 @@
  */
 import type { RoomRule, RoomRuleKind } from '@libcon/protocol';
 
-import type { Artifact, SessionMember, SessionState } from './model.js';
+import { BOARD_STEP_ID, type Artifact, type SessionMember, type SessionState } from './model.js';
 
 /** The metadata every active rule carries beside the rule's own closed fields. */
 export interface RoomRuleMeta {
@@ -67,6 +67,10 @@ function ruleCardIsRule(card: Artifact): boolean {
   if (card.deleted === true) return false;
   if (card.status === 'retired') return false;
   if (card.roomRule === undefined) return false;
+  // The active record lives on the Decisions (keep) board; a step copy of the same decision
+  // is a readable record only (ADR 0063 §2). Requiring the board copy means retiring the
+  // board copy in the same run also retires the rule.
+  if (card.stepId !== BOARD_STEP_ID) return false;
   // Only a decision the engine recorded from an agreed proposal, or a carried ledger entry, is
   // a group-consented rule; a bare card with the field is never active on its own.
   return card.decision !== undefined || card.ledger?.kind === 'board';
@@ -196,9 +200,11 @@ function compareStrength(candidate: ActiveRoomRule, current: ActiveRoomRule): nu
 }
 
 /**
- * The room's active rules in force: non-retired, rule-bearing decision cards (recorded or carried
- * by the ledger) with no cross-kind provenance, one per kind (stricter-rule-wins). The result is
- * deterministic in {@link ROOM_RULE_ORDER}.
+ * The room's active rules in force: non-retired, rule-bearing board decision cards (recorded or
+ * carried by the ledger) with no cross-kind provenance. One rule per kind normally
+ * (stricter-rule-wins); every active `words` list and every `slow-mode` rule stays in the list
+ * because those are set-valued or apply independently, and the effective check applies all of
+ * them. The result is deterministic in {@link ROOM_RULE_ORDER}.
  */
 export function roomRulesOf(state: SessionState): readonly ActiveRoomRule[] {
   const cards = new Map<string, Artifact>();
@@ -209,13 +215,25 @@ export function roomRulesOf(state: SessionState): readonly ActiveRoomRule[] {
     if (existing === undefined || card.updatedAt >= existing.updatedAt) cards.set(key, card);
   }
   const chosen = new Map<RoomRuleKind, ActiveRoomRule>();
+  const words: ActiveRoomRule[] = [];
+  const slowModes: ActiveRoomRule[] = [];
   for (const card of cards.values()) {
     const rule = activeRuleOfCard(state, card);
     if (rule === undefined) continue;
+    if (rule.kind === 'words') {
+      words.push(rule);
+      continue;
+    }
+    if (rule.kind === 'slow-mode') {
+      slowModes.push(rule);
+      continue;
+    }
     const current = chosen.get(rule.kind);
     if (current === undefined || compareStrength(rule, current) > 0) chosen.set(rule.kind, rule);
   }
   return ROOM_RULE_ORDER.flatMap((kind) => {
+    if (kind === 'words') return words;
+    if (kind === 'slow-mode') return slowModes;
     const rule = chosen.get(kind);
     return rule === undefined ? [] : [rule];
   });
@@ -266,9 +284,13 @@ function hasPhraseMatch(text: string, phrase: string, match: 'word' | 'phrase'):
   }
 }
 
-/** Count the `scheme://` or `www.` runs in a note (ADR 0063 §1). */
+/**
+ * Count the `scheme://` or `www.` runs in a note (ADR 0063 §1). The lookbehind anchors a
+ * scheme to the start of a token, so a long run of letters is scanned once instead of
+ * backtracking at every position.
+ */
 export function countLinks(text: string): number {
-  const matches = text.match(/(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s]+/gi);
+  const matches = text.match(/(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/\S+|www\.\S+/gi);
   return matches === null ? 0 : matches.length;
 }
 
@@ -376,6 +398,16 @@ export function contentRuleVerdict(
   return withholding === undefined ? { verdict: 'ok' } : { verdict: 'withhold', rule: withholding };
 }
 
+/** Whether `candidate` is the stricter applicable slow-mode rule than `current`. */
+function stricterSlowMode(
+  candidate: Extract<ActiveRoomRule, { kind: 'slow-mode' }>,
+  current: Extract<ActiveRoomRule, { kind: 'slow-mode' }>,
+): boolean {
+  if (candidate.perMinute !== current.perMinute) return candidate.perMinute < current.perMinute;
+  if (candidate.minutes !== current.minutes) return candidate.minutes > current.minutes;
+  return candidate.at > current.at;
+}
+
 /** The active time-rule limit for one member at `now`, or undefined when no time rule applies. */
 export function timeRuleLimitOf(
   state: SessionState,
@@ -387,14 +419,21 @@ export function timeRuleLimitOf(
   );
   const rules = roomRulesOf(state);
   const rate = rules.find((rule) => rule.kind === 'rate');
-  const slow = rules.find((rule) => rule.kind === 'slow-mode');
   const rateRule = rate?.kind === 'rate' ? { rule: rate, perMinute: rate.perMinute } : undefined;
-  const slowRule =
-    slow?.kind === 'slow-mode' &&
-    member !== undefined &&
-    now - member.joinedAt < slow.minutes * 60_000
-      ? { rule: slow, perMinute: slow.perMinute }
-      : undefined;
+  const admittedAt = member?.admittedAt ?? member?.joinedAt;
+  let slowRule: { readonly rule: ActiveRoomRule; readonly perMinute: number } | undefined;
+  if (member !== undefined && admittedAt !== undefined) {
+    for (const rule of rules) {
+      if (rule.kind !== 'slow-mode') continue;
+      if (now - admittedAt >= rule.minutes * 60_000) continue;
+      if (
+        slowRule === undefined ||
+        stricterSlowMode(rule, slowRule.rule as Extract<ActiveRoomRule, { kind: 'slow-mode' }>)
+      ) {
+        slowRule = { rule, perMinute: rule.perMinute };
+      }
+    }
+  }
   if (rateRule === undefined) return slowRule;
   if (slowRule === undefined) return rateRule;
   return slowRule.perMinute <= rateRule.perMinute ? slowRule : rateRule;

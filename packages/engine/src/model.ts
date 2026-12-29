@@ -66,6 +66,12 @@ export interface SessionMember {
   /** Admission order, used to pick deterministic tie-breaks (e.g. a new host). */
   readonly joinedAt: number;
   /**
+   * Host-clock time the member was admitted (ADR 0063 §3): slow mode measures from this,
+   * never from the admission counter `joinedAt`. Kept across rekeys; absent in older
+   * snapshots, where the reducer/engine falls back to `joinedAt`.
+   */
+  readonly admittedAt?: number;
+  /**
    * How the peer joined (`browser`, `node`, `bridge`), from its knock. Phase 4's deputy rule
    * prefers browser peers; absent means unknown, which ranks with the non-browsers.
    */
@@ -473,6 +479,14 @@ export interface NoteFlag {
   readonly at: number;
   /** The peer who relayed the person's flag (ADR 0062). */
   readonly relayedBy?: string;
+}
+
+/** One card that was withheld at some point, kept so old versions stay redacted after return. */
+export interface WithheldHistoryEntry {
+  readonly artifactId: string;
+  readonly noteId: string;
+  /** Host-clock time of the last withholding. */
+  readonly at: number;
 }
 
 /** The record a withheld card carries (ADR 0064 §1). */
@@ -1150,6 +1164,12 @@ export interface SessionState {
   readonly repliesOff?: { readonly stepId: string; readonly at: number };
   /** Humans who left during the running step (ADR 0064 §3 count, no names). */
   readonly stepDepartures?: number;
+  /**
+   * Cards that were withheld at some point (ADR 0064 §1): when a withheld card returns, its
+   * earlier versions stay out of other viewers' event logs even though the live card no
+   * longer carries `withheld`. Kept in event order.
+   */
+  readonly withheldHistory?: readonly WithheldHistoryEntry[];
   /** Host-clock timestamp of the last applied event. */
   readonly updatedAt: number;
   /** The highest event seq applied. 0 means "no events yet". */

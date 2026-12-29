@@ -285,6 +285,22 @@ function eventArtifactVisible(
   // An anonymous survey's per-person values never leave in a generic event payload; the
   // scored/list paths replace them with the viewer's own answer and the aggregate.
   if (anonymousScore(state, resolved) !== undefined) return false;
+  // A card that was withheld and later returned still hides its earlier versions from
+  // everybody but its author (ADR 0064 §1). The returning edit matches the live text and
+  // stays readable; an older version differs from it and is blanked.
+  if (viewer !== artifact.owner) {
+    const wasWithheld =
+      artifact.noteId !== undefined &&
+      (state.withheldHistory ?? []).some(
+        (entry) => entry.artifactId === artifact.artifactId && entry.noteId === artifact.noteId,
+      );
+    if (
+      wasWithheld &&
+      (current === undefined || current.withheld !== undefined || current.text !== artifact.text)
+    ) {
+      return false;
+    }
+  }
   return isVisibleTo(state, resolved, viewer);
 }
 

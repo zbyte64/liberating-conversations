@@ -263,9 +263,12 @@ export interface LazyConsentRule {
 function ruleCardIsRule(card: Artifact): boolean {
   if (card.deleted === true) return false;
   if (card.status === 'retired') return false;
+  if (card.stepId !== BOARD_STEP_ID) return false;
   if (card.rule !== 'lazy-consent') return false;
   // Only a decision the engine recorded from an agreed proposal, or a carried ledger entry,
   // is a group-consented rule; a bare board note with the flag is never active on its own.
+  // The decision lives on the Decisions board; a step copy is a readable record, not the
+  // active rule, so retiring the board copy also retires a same-run decision.
   return card.decision !== undefined || card.ledger?.kind === 'board';
 }
 

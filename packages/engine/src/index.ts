@@ -322,6 +322,7 @@ export type {
   Artifact,
   FlagNeed,
   NoteFlag,
+  WithheldHistoryEntry,
   WithheldInfo,
   RoomRule,
   RoomRuleKind,

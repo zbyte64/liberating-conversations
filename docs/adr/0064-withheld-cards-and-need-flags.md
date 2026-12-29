@@ -9,6 +9,12 @@ Status: accepted (implemented 2026-12-29). From `research/NONVIOLENT_COMMUNICATI
 reason and Revise, the placeholder, agent redaction, ledger/export exclusion, `unknown-note`
 replies and return by passing edit); this record adds the remaining return paths and §2–§4:
 
+**Review follow-up (2026-12-29).** Within §1, carried copies keep `withheld` so a card stays
+hidden when the board carries into the next step; shared JSON exports (through
+`redactEventForViewer`) blank the earlier versions of a returned card for viewers other than
+its author and for `viewer: null`, using `withheldHistory`; and agent-peer placeholders send an
+empty `owner` beside the blank name, text and ink.
+
 - **§2 Need flags.** `flagNote { artifactId, noteId, need: FlagNeed | null, relayFor? }`
   (`contribute`), `FlagNeed = safety | respect | on-topic | privacy`, state `flags: NoteFlag[]`
   and event `noteFlagged` (plus `noteFlagsCleared` for a `return-note` agreement). Only

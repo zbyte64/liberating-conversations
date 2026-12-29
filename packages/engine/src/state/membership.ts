@@ -37,8 +37,16 @@ function reduceMemberJoined(
   const removed = (next.removals ?? []).some(
     (record) => record.member === event.member.peer && record.review > utcDateAt(at),
   );
+  const existing = next.roster.find((member) => member.peer === event.member.peer);
   const others = next.roster.filter((member) => member.peer !== event.member.peer);
-  next.roster = [...others, { ...event.member, capabilities: [...event.member.capabilities] }];
+  next.roster = [
+    ...others,
+    {
+      ...event.member,
+      admittedAt: existing?.admittedAt ?? at,
+      capabilities: [...event.member.capabilities],
+    },
+  ];
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.member.peer);
   // `reduceMemberJoined` no longer lifts a removal or a suspension; only the review date, a
   // lift or the group's objection does (ADR 0065 §2, §3).
@@ -68,6 +76,7 @@ function reduceMemberInvited(
     capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
     agent: false,
     joinedAt: at,
+    admittedAt: at,
     seat: event.seat,
     invited: true,
   };
@@ -96,6 +105,7 @@ function reduceGuestInvited(
     capabilities: [],
     agent: false,
     joinedAt: at,
+    admittedAt: at,
     kind: 'guest',
     seat: event.seat,
     invited: true,
@@ -175,6 +185,11 @@ function reduceIdentityChanged(
     capabilities: previous.capabilities,
     agent: previous.agent,
     joinedAt: previous.joinedAt,
+    ...(previous.invited === true
+      ? { admittedAt: at }
+      : previous.admittedAt !== undefined
+        ? { admittedAt: previous.admittedAt }
+        : {}),
     ...(previous.kind !== undefined ? { kind: previous.kind } : {}),
     ...((event.seat ?? previous.seat) !== undefined
       ? { seat: (event.seat ?? previous.seat) as string }

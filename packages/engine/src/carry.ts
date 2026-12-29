@@ -137,6 +137,8 @@ export function carryArtifacts(
       ...(source.watcher === true ? { watcher: true as const } : {}),
       // Cross-kind ledger provenance travels with an imported card (ADR 0073 §6).
       ...(source.provenance !== undefined ? { provenance: source.provenance } : {}),
+      // A withheld card stays withheld when it moves to the next rung (ADR 0064 §1).
+      ...(source.withheld !== undefined ? { withheld: { ...source.withheld } } : {}),
       // A card's status, and the reason it carries, travel with it.
       ...(source.status !== undefined ? { status: source.status } : {}),
       ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),

@@ -385,7 +385,8 @@
             "host:settings"
           ],
           "agent": false,
-          "joinedAt": 0
+          "joinedAt": 0,
+          "admittedAt": 1700000030000
         },
         {
           "peer": "p1",
@@ -397,7 +398,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 1
+          "joinedAt": 1,
+          "admittedAt": 1700000090000
         },
         {
           "peer": "p2",
@@ -409,7 +411,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 2
+          "joinedAt": 2,
+          "admittedAt": 1700000150000
         },
         {
           "peer": "p3",
@@ -421,7 +424,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 3
+          "joinedAt": 3,
+          "admittedAt": 1700000210000
         },
         {
           "peer": "p4",
@@ -433,7 +437,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 4
+          "joinedAt": 4,
+          "admittedAt": 1700000270000
         },
         {
           "peer": "p5",
@@ -445,7 +450,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 5
+          "joinedAt": 5,
+          "admittedAt": 1700000330000
         },
         {
           "peer": "p6",
@@ -457,7 +463,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 6
+          "joinedAt": 6,
+          "admittedAt": 1700000390000
         },
         {
           "peer": "p7",
@@ -469,7 +476,8 @@
             "design"
           ],
           "agent": false,
-          "joinedAt": 7
+          "joinedAt": 7,
+          "admittedAt": 1700000450000
         }
       ],
       "lobby": [],

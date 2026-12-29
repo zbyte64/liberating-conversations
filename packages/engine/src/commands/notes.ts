@@ -198,6 +198,9 @@ export function postNote(
   }
   const entries = command.list?.map((entry) => entry.trim()).filter((entry) => entry !== '');
   const text = command.text?.trim();
+  if (text !== undefined && text.length > 2000) {
+    return reject('invalid', 'a note is at most 2000 characters');
+  }
   let value: string;
   if (entries !== undefined) {
     if (declared.kind !== 'list') {

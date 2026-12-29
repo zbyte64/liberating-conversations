@@ -15,6 +15,7 @@
  */
 import { generateCatalogueKeypair, type CatalogueKeypair } from '@libcon/protocol';
 import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands/index.js';
+import { RELAYABLE_COMMANDS } from './commands/shared.js';
 import { tickRemovalHearings } from './commands/process.js';
 import { tickDueReviews } from './ledger.js';
 import { timeRuleLimitOf } from './room-rules.js';
@@ -106,6 +107,28 @@ const CONTENT_COMMANDS: ReadonlySet<Command['type']> = new Set([
   'postBoardNote',
   'editBoardNote',
 ]);
+
+/** The person a content write belongs to: a valid relay target, otherwise the sender. */
+function contentAuthorOf(state: SessionState, from: string, command: Command): string {
+  if (
+    !('relayFor' in command) ||
+    typeof command.relayFor !== 'string' ||
+    command.relayFor === '' ||
+    state.assembly === 'agents' ||
+    RELAYABLE_COMMANDS[command.type] !== true
+  ) {
+    return from;
+  }
+  const sender = state.roster.find((member) => member.peer === from);
+  if (sender === undefined || isGuestMember(sender) || !sender.capabilities.includes('relay')) {
+    return from;
+  }
+  const target = state.roster.find((member) => member.peer === command.relayFor);
+  if (target === undefined || target.agent === true || state.banned.includes(command.relayFor)) {
+    return from;
+  }
+  return command.relayFor;
+}
 
 /** True when any event records a `visibility: 'listed'` charter decision without a keypair yet. */
 function eventsNeedCatalogueKey(events: readonly Event[]): boolean {
@@ -256,13 +279,14 @@ export class SessionHost {
       };
     }
     if (CONTENT_COMMANDS.has(command.type)) {
-      const limit = timeRuleLimitOf(this.#state, from, now);
+      const author = contentAuthorOf(this.#state, from, command);
+      const limit = timeRuleLimitOf(this.#state, author, now);
       if (limit !== undefined) {
-        const recent = (this.#contentStamps.get(from) ?? []).filter(
+        const recent = (this.#contentStamps.get(author) ?? []).filter(
           (stamp) => now - stamp < 60_000,
         );
         if (recent.length >= limit.perMinute) {
-          this.#contentStamps.set(from, recent);
+          this.#contentStamps.set(author, recent);
           return {
             accepted: false,
             reason: 'room-rule',
@@ -271,7 +295,7 @@ export class SessionHost {
           };
         }
         recent.push(now);
-        this.#contentStamps.set(from, recent);
+        this.#contentStamps.set(author, recent);
       }
     }
     const checked = this.#checkCommand?.(this.#state, command);

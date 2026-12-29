@@ -10,13 +10,17 @@ import {
   DEFAULT_MEMBER_CAPABILITIES,
   HOST_CAPABILITIES,
   SessionHost,
+  applyEvent,
   countLinks,
   fixedClock,
   isVisibleTo,
   ledgerOf,
+  redactEventForViewer,
   redactForAgent,
+  retireBoardNoteEvents,
   roomRulesOf,
   type Command,
+  type Event,
   type Ledger,
   type LsStringPlan,
   type RoomRule,
@@ -131,6 +135,53 @@ function consentPlan(): StructurePlan {
       },
     ],
   });
+}
+
+function carryingNotesPlan(): StructurePlan {
+  const step = (id: string) => ({
+    id,
+    title: id,
+    prompt: 'Write a note.',
+    grouping: { kind: 'all' as const },
+    durationMs: 60_000,
+    visibility: 'all' as const,
+    artifacts: [
+      {
+        id: 'notes',
+        kind: { kind: 'notes' as const, versioned: true },
+        multiple: true,
+        label: 'Notes',
+        scope: 'participant' as const,
+        carry: 'own' as const,
+      },
+    ],
+  });
+  return oneStep({ id: 'rules-carry', steps: [step('first'), step('second')] });
+}
+
+function consentPlanWithDecisions(): StructurePlan {
+  const base = consentPlan();
+  return {
+    ...base,
+    steps: base.steps.map((step) =>
+      step.id === 'decide'
+        ? {
+            ...step,
+            artifacts: [
+              ...step.artifacts,
+              {
+                id: 'decisions',
+                kind: 'notes' as const,
+                multiple: true,
+                label: 'Decision',
+                scope: 'participant' as const,
+                carry: 'none' as const,
+              },
+            ],
+          }
+        : step,
+    ),
+  };
 }
 
 function stringOf(plan: StructurePlan): LsStringPlan {
@@ -286,6 +337,9 @@ describe('content rules: refuse versus withhold (ADR 0063 §1, §3)', () => {
   it('counts links as scheme:// or www. runs and checks words without regular expressions', () => {
     expect(countLinks('see https://a.test and www.b.test')).toBe(2);
     expect(countLinks('no links here')).toBe(0);
+    const started = Date.now();
+    expect(countLinks('a'.repeat(200_000))).toBe(0);
+    expect(Date.now() - started).toBeLessThan(100);
 
     const wordHost = makeHost({
       rules: [
@@ -373,6 +427,56 @@ describe('content rules: refuse versus withhold (ADR 0063 §1, §3)', () => {
       }),
     ).toMatchObject({ reason: 'room-rule', detail: 'Keep it under 30.' });
   });
+
+  it('checks every active words list, each with its own action and text', () => {
+    const { host } = makeHost({
+      rules: [
+        {
+          id: 'no-blah',
+          kind: 'words',
+          list: ['blah'],
+          match: 'word',
+          action: 'refuse',
+          text: 'No blah.',
+        },
+        {
+          id: 'no-doh',
+          kind: 'words',
+          list: ['doh'],
+          match: 'word',
+          action: 'withhold',
+          text: 'No doh.',
+        },
+      ],
+    });
+    expect(
+      roomRulesOf(host.state)
+        .filter((rule) => rule.kind === 'words')
+        .map((rule) => rule.id),
+    ).toEqual(['no-blah', 'no-doh']);
+    expect(
+      refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'blah' }),
+    ).toMatchObject({ reason: 'room-rule', detail: 'No blah.' });
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'doh' });
+    expect(
+      host.state.artifacts.find((artifact) => artifact.text === 'doh')?.withheld,
+    ).toMatchObject({ rule: 'no-doh', at: NOW });
+    expect(
+      refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'blah doh' }),
+    ).toMatchObject({ reason: 'room-rule', detail: 'No blah.' });
+  });
+
+  it('caps a new step note at 2000 characters', () => {
+    const { host } = makeHost();
+    expect(
+      refuse(host, 'ada', {
+        type: 'postNote',
+        artifactId: 'notes',
+        text: 'x'.repeat(2001),
+      }),
+    ).toMatchObject({ reason: 'invalid' });
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'x'.repeat(2000) });
+  });
 });
 
 describe('replies rules (ADR 0063 §1)', () => {
@@ -450,7 +554,95 @@ describe('time rules are host-local and fresh after promotion (ADR 0063 §3)', (
     ).not.toThrow();
   });
 
-  it('enforces slow mode only while the member is new, reading joinedAt', () => {
+  it('enforces slow mode from the host-clock admittedAt, not admission order', () => {
+    const realNow = Date.now();
+    const clock = fixedClock(realNow);
+    const { host } = makeHost({
+      rules: [
+        {
+          id: 'ease-in',
+          kind: 'slow-mode',
+          minutes: 1,
+          perMinute: 1,
+          text: 'New members write one a minute for a minute.',
+        },
+      ],
+      clock,
+      joinedAt: 0,
+    });
+    const ada = host.state.roster.find((member) => member.peer === 'ada');
+    expect(ada?.joinedAt).toBe(0);
+    expect(ada?.admittedAt).toBe(realNow);
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'One' });
+    expect(
+      refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'Two' }),
+    ).toMatchObject({
+      reason: 'room-rule',
+      detail: 'New members write one a minute for a minute.',
+    });
+    clock.advance(61_000);
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'Three' });
+  });
+
+  it('keeps admittedAt across a rekey', () => {
+    const realNow = Date.now();
+    const clock = fixedClock(realNow);
+    const { host } = makeHost({
+      rules: [
+        {
+          id: 'ease-in',
+          kind: 'slow-mode',
+          minutes: 1,
+          perMinute: 1,
+          text: 'New members write one a minute for a minute.',
+        },
+      ],
+      clock,
+    });
+    const admitted = host.state.roster.find((member) => member.peer === 'ada')?.admittedAt;
+    expect(admitted).toBe(realNow);
+    clock.advance(20_000);
+    host.rekey('ada', 'ada2', 'Ada');
+    expect(host.state.roster.find((member) => member.peer === 'ada2')?.admittedAt).toBe(admitted);
+    accept(host, 'ada2', { type: 'postNote', artifactId: 'notes', text: 'One' });
+    expect(
+      refuse(host, 'ada2', { type: 'postNote', artifactId: 'notes', text: 'Two' }),
+    ).toMatchObject({ reason: 'room-rule' });
+  });
+
+  it('applies every active slow-mode rule to the newcomer window', () => {
+    const { host, clock } = makeHost({
+      rules: [
+        {
+          id: 'first-minute',
+          kind: 'slow-mode',
+          minutes: 1,
+          perMinute: 1,
+          text: 'One a minute for the first minute.',
+        },
+        {
+          id: 'first-hour',
+          kind: 'slow-mode',
+          minutes: 60,
+          perMinute: 10,
+          text: 'Ten a minute for the first hour.',
+        },
+      ],
+    });
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'One' });
+    expect(
+      refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'Two' }),
+    ).toMatchObject({ reason: 'room-rule', detail: 'One a minute for the first minute.' });
+    clock.advance(120_000);
+    for (const text of ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']) {
+      accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text });
+    }
+    expect(refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'K' })).toMatchObject(
+      { reason: 'room-rule', detail: 'Ten a minute for the first hour.' },
+    );
+  });
+
+  it('charges a relayed content write to the relayFor author, not the relayer', () => {
     const { host, clock } = makeHost({
       rules: [
         {
@@ -461,17 +653,33 @@ describe('time rules are host-local and fresh after promotion (ADR 0063 §3)', (
           text: 'New members write one a minute for a minute.',
         },
       ],
+    });
+    // The relayer was admitted long ago; the newcomer is admitted now.
+    clock.advance(120_000);
+    host.addMember({
+      peer: 'cy',
+      name: 'Cy',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
       joinedAt: 0,
     });
-    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'One' });
+    accept(host, 'host', {
+      type: 'postNote',
+      artifactId: 'notes',
+      text: 'One',
+      relayFor: 'cy',
+    });
     expect(
-      refuse(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'Two' }),
+      refuse(host, 'host', {
+        type: 'postNote',
+        artifactId: 'notes',
+        text: 'Two',
+        relayFor: 'cy',
+      }),
     ).toMatchObject({
       reason: 'room-rule',
       detail: 'New members write one a minute for a minute.',
     });
-    clock.advance(61_000);
-    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: 'Three' });
   });
 
   it('binds agents by the same content and time rules as people', () => {
@@ -600,6 +808,50 @@ describe('rule-bearing decision cards and ledgers (ADR 0063 §2)', () => {
     expect(roomRulesOf(carried.state)).toMatchObject([{ id: 'short-notes', max: 60 }]);
   });
 
+  it('ignores a step copy of a same-run decision when its board copy is retired', () => {
+    const { host } = makeHost({ plan: consentPlanWithDecisions() });
+    accept(host, 'ada', {
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose a short note limit.',
+      roomRule: newRule(),
+      review: '2027-01-01',
+    });
+    const proposal = host.state.artifacts.find(
+      (card) => card.artifactId === 'proposals' && card.text === 'We propose a short note limit.',
+    );
+    if (proposal?.noteId === undefined) throw new Error('proposal card missing');
+    for (const peer of ['host', 'ada', 'bo']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal.noteId,
+        option: 'agree',
+      });
+    }
+    accept(host, 'host', { type: 'advanceStep' });
+    const noteId = `decision-${proposal.noteId}-v1`;
+    expect(
+      host.state.artifacts.find((card) => card.stepId === '@board' && card.noteId === noteId),
+    ).toMatchObject({ roomRule: newRule() });
+    expect(
+      host.state.artifacts.find((card) => card.stepId === 'decide' && card.noteId === noteId),
+    ).toMatchObject({ roomRule: newRule() });
+    expect(roomRulesOf(host.state)).toMatchObject([{ id: 'short-notes', max: 50 }]);
+
+    const retirement = retireBoardNoteEvents(
+      host.state,
+      [{ noteId }],
+      'decisions',
+      'host',
+      NOW + 1,
+    );
+    if (!retirement.ok) throw new Error(retirement.detail);
+    let after = host.state;
+    for (const event of retirement.events) after = applyEvent(after, event, NOW + 1);
+    expect(roomRulesOf(after)).toEqual([]);
+  });
+
   it('never activates a rule imported across room kinds (ADR 0073 §6)', () => {
     const rule = newRule();
     const peopleToAgents = makeHost({
@@ -664,6 +916,63 @@ describe('withheld cards (ADR 0064 §1)', () => {
         replyTo: card.noteId,
       }),
     ).toMatchObject({ reason: 'unknown-note' });
+  });
+
+  it('keeps a withheld card withheld when it is carried to the next step', () => {
+    const { host } = makeHost({ plan: carryingNotesPlan(), rules: [withholdRule] });
+    accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: LONG });
+    accept(host, 'host', { type: 'advanceStep' });
+    const carried = host.state.artifacts.find(
+      (artifact) => artifact.stepId === 'second' && artifact.noteId !== undefined,
+    );
+    if (carried === undefined) throw new Error('carried card missing');
+    expect(carried.text).toBe(LONG);
+    expect(carried.withheld).toEqual({ rule: 'short-notes', at: NOW });
+    expect(isVisibleTo(host.state, carried, 'ada')).toBe(true);
+    expect(isVisibleTo(host.state, carried, 'bo')).toBe(false);
+  });
+
+  it('hides earlier withheld versions from other viewers after the card returns', () => {
+    const { host } = makeHost({ rules: [withholdRule] });
+    const posted = accept(host, 'ada', { type: 'postNote', artifactId: 'notes', text: LONG });
+    const card = host.state.artifacts.find(
+      (artifact) => artifact.stepId === 'write' && artifact.text === LONG,
+    );
+    if (card?.noteId === undefined) throw new Error('no card');
+    const noteId = card.noteId;
+    const stillLong = 'Another note that is still too long.';
+    const still = accept(host, 'ada', {
+      type: 'editNote',
+      artifactId: 'notes',
+      noteId,
+      text: stillLong,
+    });
+    const returned = accept(host, 'ada', {
+      type: 'editNote',
+      artifactId: 'notes',
+      noteId,
+      text: SHORT,
+    });
+    const postedEvent = posted.events.find((entry) => entry.event.type === 'artifactPosted')?.event;
+    const stillEvent = still.events.find((entry) => entry.event.type === 'noteEdited')?.event;
+    const returnEvent = returned.events.find((entry) => entry.event.type === 'noteEdited')?.event;
+    if (postedEvent === undefined || stillEvent === undefined || returnEvent === undefined) {
+      throw new Error('expected events missing');
+    }
+    const textFor = (event: Event, viewer: string | null): string => {
+      const redacted = redactEventForViewer(host.state, event, viewer);
+      if (redacted.type === 'artifactPosted' || redacted.type === 'noteEdited') {
+        return redacted.artifact.text;
+      }
+      throw new Error(`unexpected event ${redacted.type}`);
+    };
+    expect(textFor(postedEvent, 'bo')).toBe('');
+    expect(textFor(postedEvent, null)).toBe('');
+    expect(textFor(postedEvent, 'ada')).toBe(LONG);
+    expect(textFor(stillEvent, 'bo')).toBe('');
+    expect(textFor(stillEvent, null)).toBe('');
+    expect(textFor(returnEvent, 'bo')).toBe(SHORT);
+    expect(textFor(returnEvent, null)).toBe(SHORT);
   });
 
   it('returns on a passing edit, stays withheld while the rule still matches, and keeps a withheld board note out of the ledger', () => {

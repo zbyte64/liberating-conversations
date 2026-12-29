@@ -27,7 +27,7 @@ import {
   agreementsStartsOpen,
   frameRuleRows,
 } from '#lib/room/room-rules';
-import { exportSessionMarkdown } from '#lib/session-export/index.js';
+import { exportSessionJson, exportSessionMarkdown } from '#lib/session-export/index.js';
 import { agreeFrame } from './frame.js';
 
 const LONG = 'This note is far too long for the room rule.';
@@ -130,6 +130,41 @@ describe('room rules in the web surfaces (ADR 0063)', () => {
       viewer: 'host',
     });
     expect(ownCopy).toContain(LONG);
+
+    const card = host.state.artifacts.find((artifact) => artifact.text === LONG);
+    if (card?.noteId === undefined) throw new Error('withheld card missing');
+    const returned = host.run('host', {
+      type: 'editNote',
+      artifactId: 'check-in',
+      noteId: card.noteId,
+      text: 'Short.',
+    });
+    if (!returned.accepted) throw new Error(returned.detail);
+    const events = [...posted.events, ...returned.events];
+    const shared = exportSessionJson({
+      roomId: 'web-rules',
+      state: host.state,
+      events,
+      exportedAt: 20_000,
+      viewer: 'bo',
+    });
+    expect(shared).not.toContain(LONG);
+    expect(shared).toContain('Short.');
+    const anonymous = exportSessionJson({
+      roomId: 'web-rules',
+      state: host.state,
+      events,
+      exportedAt: 20_000,
+    });
+    expect(anonymous).not.toContain(LONG);
+    const author = exportSessionJson({
+      roomId: 'web-rules',
+      state: host.state,
+      events,
+      exportedAt: 20_000,
+      viewer: 'host',
+    });
+    expect(author).toContain(LONG);
   });
 
   it('drafts a room rule on a proposal card only where the artifact declares roomRules', () => {

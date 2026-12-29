@@ -90,7 +90,12 @@ describe('room rules and withheld cards in the flow view', () => {
 
     const theirs = p1.view().artifacts.find((candidate) => candidate.noteId === mine?.noteId);
     expect(theirs).toBeDefined();
-    expect(theirs).toMatchObject({ text: '', ownerName: '', withheld: { placeholder: true } });
+    expect(theirs).toMatchObject({
+      text: '',
+      owner: '',
+      ownerName: '',
+      withheld: { placeholder: true },
+    });
     expect(theirs?.ink).toBeUndefined();
     expect(JSON.stringify(p1.view().artifacts)).not.toContain(LONG);
 

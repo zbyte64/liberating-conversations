@@ -659,7 +659,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         return {
           noteId,
           text: placeholder ? '' : card.text,
-          owner: card.owner,
+          owner: placeholder ? '' : card.owner,
           ownerName: placeholder ? '' : ctx.nameOfOwner(card.owner),
           ...(!placeholder && card.ink !== undefined ? { ink: card.ink } : {}),
           ...(card.rule !== undefined && !placeholder ? { rule: card.rule } : {}),
@@ -1294,7 +1294,7 @@ export function boardViews(
         return {
           boardId: board.id,
           noteId: card.noteId as string,
-          owner: card.owner,
+          owner: placeholder ? '' : card.owner,
           ownerName: placeholder
             ? ''
             : card.ledger !== undefined
