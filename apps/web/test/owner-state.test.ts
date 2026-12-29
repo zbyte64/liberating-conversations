@@ -31,6 +31,17 @@ describe('the owner’s saved state store', () => {
     expect(loaded?.state.sessionId).toBe('r1');
   });
 
+  it('carries the catalogue keypair only inside the sealed record', async () => {
+    const store = memoryOwnerStateStore();
+    const roomKey = generateRoomKey();
+    const catalogue = { publicKey: 'A'.repeat(43), privateKey: 'B'.repeat(43) };
+    await store.save(snapshot({ catalogue }), roomKey);
+    const record = store.records.get('r1');
+    expect(JSON.stringify(record)).not.toContain(catalogue.privateKey);
+    const loaded = await store.load('r1', roomKey);
+    expect(loaded?.state.catalogue).toEqual(catalogue);
+  });
+
   it('refuses the record under another room key or another room id', async () => {
     const store = memoryOwnerStateStore();
     const roomKey = generateRoomKey();
