@@ -82,7 +82,6 @@ export function cloneState(state: SessionState): SessionState {
       : {}),
     settings: {
       ...state.settings,
-      ...(state.settings.removal !== undefined ? { removal: { ...state.settings.removal } } : {}),
     },
     ...(state.assemblyOptions !== undefined
       ? { assemblyOptions: { ...state.assemblyOptions } }

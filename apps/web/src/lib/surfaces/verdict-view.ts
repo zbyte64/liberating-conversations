@@ -14,6 +14,7 @@ import {
   type ChoiceView,
   type ConsentOutcome,
   type FlowView,
+  type WithheldView,
 } from '@libcon/agent-peer';
 import {
   RANGE_OF_TOLERANCE_VIEW,
@@ -27,6 +28,7 @@ export interface VerdictCardModel {
   readonly text: string;
   readonly owner: string;
   readonly ownerName: string;
+  readonly withheld?: WithheldView;
   readonly version: number;
   /** True when version/confirmed metadata should be shown (older votes exist or resolve step). */
   readonly showVersion: boolean;
@@ -134,6 +136,7 @@ export function verdictCardModel(options: {
     text: card.text,
     owner: card.owner,
     ownerName: card.ownerName,
+    ...(card.withheld !== undefined ? { withheld: card.withheld } : {}),
     version: meta.version,
     showVersion: (card.superseded?.length ?? 0) > 0 || options.stepId === 'resolve',
     ...(meta.driver !== undefined ? { driver: meta.driver } : {}),

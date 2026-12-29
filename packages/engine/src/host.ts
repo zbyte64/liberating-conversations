@@ -16,6 +16,7 @@
 import { extendedRotation, tickCadence, tickGate, validateCommand } from './commands/index.js';
 import { tickRemovalHearings } from './commands/process.js';
 import { tickDueReviews } from './ledger.js';
+import { timeRuleLimitOf } from './room-rules.js';
 import { applyEvent, cloneState, createSession, isGuestMember } from './state/index.js';
 import { holds } from './capabilities.js';
 import type {
@@ -96,6 +97,14 @@ export interface RateLimit {
 /** What one peer may send by default: a person clicks, an agent can loop. */
 export const DEFAULT_RATE_LIMIT: RateLimit = { burst: 30, perSecond: 5 };
 
+/** Commands that write content and so count against the room's `rate` / `slow-mode` rules. */
+const CONTENT_COMMANDS: ReadonlySet<Command['type']> = new Set([
+  'postNote',
+  'editNote',
+  'postBoardNote',
+  'editBoardNote',
+]);
+
 export class SessionHost {
   #state: SessionState;
   readonly #clock: Clock;
@@ -113,6 +122,11 @@ export class SessionHost {
    */
   readonly #rateLimit: RateLimit;
   readonly #buckets = new Map<string, { tokens: number; updated: number }>();
+  /**
+   * Host-local content-command timestamps per peer, for the room's `rate` and `slow-mode`
+   * rules (ADR 0063 §3): never replicated, so a promoted deputy starts with fresh counters.
+   */
+  readonly #contentStamps = new Map<string, number[]>();
   /** A host-runtime check run before the engine validates a command (e.g. plan checks). */
   readonly #checkCommand: ((state: SessionState, command: Command) => string | undefined) | null;
 
@@ -166,6 +180,25 @@ export class SessionHost {
         detail: 'too many commands; slow down',
         state: this.#state,
       };
+    }
+    if (CONTENT_COMMANDS.has(command.type)) {
+      const limit = timeRuleLimitOf(this.#state, from, now);
+      if (limit !== undefined) {
+        const recent = (this.#contentStamps.get(from) ?? []).filter(
+          (stamp) => now - stamp < 60_000,
+        );
+        if (recent.length >= limit.perMinute) {
+          this.#contentStamps.set(from, recent);
+          return {
+            accepted: false,
+            reason: 'room-rule',
+            detail: limit.rule.text,
+            state: this.#state,
+          };
+        }
+        recent.push(now);
+        this.#contentStamps.set(from, recent);
+      }
     }
     const checked = this.#checkCommand?.(this.#state, command);
     if (checked !== undefined) {
@@ -416,6 +449,7 @@ export class SessionHost {
    */
   adopt(state: SessionState): void {
     this.#state = cloneState(state);
+    this.#contentStamps.clear();
   }
 
   /**

@@ -185,6 +185,9 @@ export class RoomController implements RoomControls {
       get canFacilitate() {
         return viewOf()?.canFacilitate === true;
       },
+      get replyMode() {
+        return viewOf()?.replyMode ?? null;
+      },
       dispatch: (command) => {
         flowOf()?.command(command);
       },

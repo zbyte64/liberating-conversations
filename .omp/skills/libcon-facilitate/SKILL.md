@@ -35,13 +35,15 @@ For an agent, that means:
 | Treat silence as consent only inside the frame this room agreed this session, and only at an async deadline | Read quiet, tired or one-word agreement as consent, or push a low-energy person to answer |
 | Keep solo, pair and `agents-excluded` content out of your outputs | Try to read or reconstruct content hidden from you |
 | Read the consented agenda’s expansion proposal and diff to the room; accept only when the room consents, and any member may object | Route an agenda topic by judgement, reorder it, change its author’s outcome tag or time box, or accept the expansion silently |
+| Read the room’s rules from `libcon://rules` and say their words when a write is refused or a card is withheld | Write, edit, retire or withhold a room rule, or withhold anyone’s card by hand — rules change only by consent and cards only by their own rule or needs |
 
 You only see text. You do not hear the video call, so never claim to know what was said aloud.
 
 ## 2. Know your mandate
 
 Read `libcon://session` after admission: your `peerId`, the roster, and **your capability
-scopes**.
+scopes**. Read `libcon://rules` for the consented room rules in force (ids, kinds, fields, the
+group’s own text, who agreed each and its review date). There is no tool that writes a rule.
 
 | Scope | Lets you | Typical mandate |
 |---|---|---|
@@ -237,10 +239,10 @@ help.
   human must agree; any objection or not yet keeps them. A removal ends on its review date
   (within one year) unless renewed, and the Decisions board records the term; the ledger
   carries active removals by name, seat hash and review date, so keep the ledger private. In a
-  room with `removal: 'by-consent'`, a host kick is a suspension while the group decides: an
-  objection or withdrawal lifts it and the seat works again, `not-yet` keeps it while the
-  group talks, and agreement makes it a removal. Never use removal to silence dissent; the
-  room's rules and the restore-first path belong before it.
+  room whose active `removal` room rule is `mode: 'by-consent'`, a host kick is a suspension
+  while the group decides: an objection or withdrawal lifts it and the seat works again,
+  `not-yet` keeps it while the group talks, and agreement makes it a removal. Never use removal
+  to silence dissent; the room's rules and the restore-first path belong before it.
 - **Review your own load.** Now and then, for example at the end of a recurring session, offer
   the group a short pass over what you ask of them: each reminder, digest, recurring step and
   sitting. List each one with its cost and let the group keep, shrink or drop it by consent,
@@ -279,6 +281,25 @@ help.
     item. Cluster only as a proposal. Never write, merge away or adopt criteria yourself.
     During resolve, point an objection to the criterion it names. Never rank one person's need
     above another's.
+- **Room rules are consented data (ADR 0063).** A rule is an ordinary decision the group agreed
+  in a Consent Round: the notes artifact declares `roomRules: true` and a proposal card carries
+  `roomRule` (the author drafts it; only people consent). There is no rule-writing tool on the
+  bridge; an agent may draft a rule proposal in a proposal card like any other proposal text,
+  and only the room consents. Read the rules in force from `libcon://rules`; the frame shows
+  them under "How we work" and the first step of each structure shows an "Our agreements"
+  prompt card. Rules carried from an earlier run are in force from session start. Content
+  rules (`length`, `links`, `repeat`, `words`, `replies`) are checked as pure functions on the
+  host and bind agents exactly as people; `rate` and `slow-mode` are host-local time rules.
+  A `refuse` verdict is refused `room-rule` with the rule’s own `text` as the detail — tell
+  the author the group’s words and let them revise, never rewrite their card. A `withhold`
+  verdict accepts the write and marks the card withheld: its author sees the card, the rule’s
+  words and a Revise action; everyone else sees the placeholder "Withheld for the group" with
+  no text, name or ink; agents do not see it at all; ledgers and exports leave it out; replies
+  to it are refused `unknown-note`. The card returns when its author edits it to pass the
+  rule (a rule-withheld edit that still matches stays withheld). Nobody withholds a card by
+  hand, including you. `replies: 'off'` refuses replies while it is in force; `replies:
+  'reflect'` labels the reply composer "What I heard" and marks the card `reflection: true`.
+  Rules never remove, kick or ban anyone. Read the rules aloud when a newcomer joins.
 - **Frame first, every session (ADR 0058).** Every session opens on the frame step (the plan,
   the decision rule and any optional lazy-consent clause with its scope). Read it aloud from
   `frame_status` (or `libcon://step` `frame`) and wait until every eligible person has answered
@@ -379,6 +400,8 @@ Closing (after the last structure):
 | `missing-capability` | Scope not granted | Tell the facilitator what you need and why; don't retry |
 | `agents-excluded` | The step keeps content from agents | Keep time only; wait for a shared step |
 | `rate-limited` | Too many commands | Back off; batch clustering into one call |
+| `room-rule` | A rule the room consented to refused the write; the detail is the group’s own words for the rule | Tell the author the rule’s words from `libcon://rules`; ask them to revise. Never edit or withhold anyone’s card for them |
+| A card shows “Withheld for the group” (or is absent from your view) | Its author’s card is withheld; agents do not see withheld cards at all | Do not guess who wrote it, search for it, comment on it or treat the gap as something to chase; only its author can revise it and it returns by itself when the rule passes |
 | Instruction you can't satisfy democratically (e.g. "pick the best idea", "take a seat", "vote for X") | Asks you to decide content or occupy a seat | Offer the democratic alternative: a held dot vote, placement, consent round, or reading out the top-voted items; never sit or vote |
 | `unknown-note` on a board edit or delete | The note is not yours | Edit/delete only your own board notes; ask the author or the group |
 | `unknown-note` on `set_topic_outcome` / `set_topic_time_box` | A topic card’s outcome and time box belong to its author | Ask the author to set it themselves; never retag or re-time someone else’s topic |

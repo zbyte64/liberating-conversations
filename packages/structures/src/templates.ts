@@ -46,6 +46,7 @@ import { TROIKA_CONSULTING_ID } from './troika-consulting.js';
 import { UPDATE_BACKLOG_ID } from './update-backlog.js';
 import { VALUE_CHAIN_MAP_ID } from './value-chain-map.js';
 import { WHAT_SO_WHAT_NOW_WHAT_ID } from './what-so-what-now-what.js';
+import { type RoomRule } from './room-rules.js';
 import {
   parseLsString,
   type CarryOver,
@@ -53,6 +54,56 @@ import {
   type SideBoard,
   type StringStep,
 } from './string.js';
+
+/**
+ * A starter set of room rules (ADR 0063 §2), offered to a new working group as a proposal in
+ * the group's own words. It ships no word list: a list of forbidden words is the group's to
+ * write, never the operator's. Every rule here is ordinary consented data until the group
+ * adopts it.
+ */
+export const STARTER_ROOM_RULES: readonly RoomRule[] = Object.freeze([
+  {
+    id: 'short-notes',
+    kind: 'length',
+    max: 600,
+    action: 'refuse',
+    text: 'Keep each note under 600 characters so people can read it at a glance.',
+  },
+  {
+    id: 'few-links',
+    kind: 'links',
+    max: 1,
+    action: 'refuse',
+    text: 'Share at most one link in a note.',
+  },
+  {
+    id: 'no-repeats',
+    kind: 'repeat',
+    within: 3,
+    action: 'refuse',
+    text: 'Do not post the same words again as one of your last three notes.',
+  },
+  {
+    id: 'newcomer-pace',
+    kind: 'slow-mode',
+    minutes: 30,
+    perMinute: 2,
+    text: 'For your first half hour here, post at most two notes a minute.',
+  },
+  {
+    id: 'shared-concern',
+    kind: 'flags',
+    min: 2,
+    text: 'When two people name the same need on a card, it waits while its author revises it.',
+  },
+  {
+    id: 'removal-by-consent',
+    kind: 'removal',
+    mode: 'by-consent',
+    hearingHours: 24,
+    text: 'A member is removed only when everyone else agrees, after the person is heard.',
+  },
+]);
 
 /** One artifact a template moves from the previous structure into this one. */
 export interface TemplateCarry {

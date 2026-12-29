@@ -14,6 +14,7 @@ import {
   processChangeCost,
   processChangeLabel,
   processChangeRecordStatusOf,
+  roomRulesOf,
 } from '@libcon/engine';
 import { STRUCTURES, summarizeStructure, toJsonSchemas } from '@libcon/structures';
 
@@ -136,6 +137,18 @@ export function registerResources(ctx: McpContext): void {
         })),
       });
     },
+  );
+
+  server.registerResource(
+    'rules',
+    'libcon://rules',
+    {
+      title: 'Room rules in force',
+      description:
+        'The consented room rules currently in force (ADR 0063): ids, kinds, fields, the group’s own text, who agreed each and its review date. Read-only; rules change only by consent.',
+      mimeType: 'application/json',
+    },
+    async (uri) => json(uri.href, { rules: roomRulesOf(servedState()) }),
   );
 
   server.registerResource(

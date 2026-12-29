@@ -301,6 +301,8 @@ function agentGuide(origin: string): string {
     '  agenda’s default outcome/time box for untagged cards), groups, myGroup, visibility,',
     '  surface, heldArtifacts, trail, priorRungs.',
     '- `libcon://artifacts` — `{ artifacts, clusters, tags, entryTags, harvest, dots }`.',
+    '- `libcon://rules` — `{ rules }`: the consented room rules in force (ids, kinds, fields, the',
+    '  group’s own text, who agreed each and its review date); read-only, no rule-writing tool.',
     '- `libcon://activity` — the room\'s decisions, newest first.',
     '- `libcon://catalog` — `{ structures }`: the structure library to design from.',
     '- `libcon://schema` — the JSON Schemas a proposed string must satisfy.',

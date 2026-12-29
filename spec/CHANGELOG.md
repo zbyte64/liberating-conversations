@@ -3,6 +3,29 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+
+## 2026-12-29 — room rules as consented data, and withheld cards
+
+Additive for conforming peers, no version bump (ADR 0063, ADR 0064 §1). Structure schema gains
+`roomRules` on notes artifacts; new `room-rule.schema.json`; ledger schema gains `roomRule`.
+
+- **Room rules.** `RoomRule` is a closed shape of nine kinds (`length`, `links`, `repeat`,
+  `words`, `replies`, `rate`, `slow-mode`, `flags`, `removal`), with the group’s own `text`
+  and, for content kinds, `action` (`refuse | withhold`). `postNote`/`editNote` accept
+  `roomRule` only on a versioned notes artifact declaring `roomRules: true`; `postBoardNote`
+  refuses it; `markBoardNote` cannot retire a rule card. `LedgerEntry` gains optional
+  `roomRule`. `postNote` with `replyTo` under `replies: 'reflect'` marks the card `reflection:
+  true`; `'off'` refuses the reply. Refusals report reason `room-rule` with the rule’s `text`
+  as detail. `SessionSettings.removal` is removed: removal by consent is the `removal` room
+  rule (`hearingHours` 1–168, default 24).
+- **Withheld cards.** `Artifact` gains `withheld?: { rule?, need?, at }`; new events
+  `noteWithheld { artifactId, noteId, withheld }` and `noteReturned { artifactId, noteId, by }`.
+  A withheld card is visible to its author (with the reason) and to no one else, is excluded
+  from ledgers and shared exports (`isVisibleTo(state, card, null)` is false), and refuses
+  replies with `unknown-note`; an author edit that passes the withholding rule returns it.
+- **Tools and exports.** MCP gains read-only `libcon://rules` (the rules in force); the
+  Markdown export lists rules in force with who agreed each and its review date; the flow view
+  carries `roomRules` and `replyMode`.
 ## 2026-12-29 — knock-only invite links
 
 Additive for conforming peers, no version bump (ADR 0070). No structure schema change.

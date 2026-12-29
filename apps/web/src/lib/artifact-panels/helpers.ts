@@ -48,7 +48,12 @@ export function shownArtifact(artifact: ArtifactView, choiceTargets: ReadonlySet
     artifact.kind !== 'votes' &&
     artifact.kind !== 'choice' &&
     artifact.kind !== 'placement' &&
-    !(artifact.scope === 'participant' && artifact.kind === 'notes' && !artifact.text) &&
+    !(
+      artifact.scope === 'participant' &&
+      artifact.kind === 'notes' &&
+      !artifact.text &&
+      artifact.withheld === undefined
+    ) &&
     !(artifact.kind === 'notes' && choiceTargets.has(artifact.artifactId))
   );
 }

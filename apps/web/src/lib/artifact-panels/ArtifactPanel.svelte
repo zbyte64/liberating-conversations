@@ -322,6 +322,15 @@
       {visibility}
       {groupingKind}
     />
+  {:else if artifact.withheld?.placeholder === true}
+    <article
+      class="note-face panel-note withheld-placeholder"
+      data-testid="withheld-placeholder"
+      data-note-id={artifact.noteId}
+      style:background="var(--color-base-200)"
+    >
+      <p class="note-text" data-testid="artifact-value">Withheld for the group</p>
+    </article>
   {:else if artifact.kind === 'notes' || artifact.kind === 'commitment'}
     {#if artifact.text}
       <article
@@ -332,6 +341,21 @@
         style:background={inkOfCard(artifact, roster)}
         style:--tilt={artifact.noteId !== undefined ? `${tiltOf(artifact.noteId)}deg` : '0deg'}
       >
+        {#if artifact.withheld !== undefined && !artifact.withheld.placeholder}
+          <div class="note-withheld-author" data-testid="withheld-author-notice">
+            <p>Withheld for the group: {artifact.withheld.reason ?? 'revise it to return it.'}</p>
+            {#if ownEditable}
+              <button
+                type="button"
+                class="note-choice"
+                data-testid="withheld-revise"
+                onclick={() => ownEditor?.startEditing()}
+              >
+                Revise
+              </button>
+            {/if}
+          </div>
+        {/if}
         {#if ownEditable}
           <OwnCardEditor
             bind:this={ownEditor}

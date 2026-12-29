@@ -4,6 +4,7 @@
 import { type CommandContext, reject } from './shared.js';
 import { watcherFlag } from './organize.js';
 import { holds } from '../capabilities.js';
+import { contentRuleVerdict } from '../room-rules.js';
 import {
   isCalendarDate,
   keptEntryCount,
@@ -15,6 +16,7 @@ import type {
   BoardPlan,
   Command,
   CommandResult,
+  Event,
   SessionMember,
   SessionState,
 } from '../model.js';
@@ -56,6 +58,11 @@ export function postBoardNote(
   if (command.rule !== undefined) {
     return reject('invalid', 'a rule is recorded only by a consent decision');
   }
+  if (command.roomRule !== undefined) {
+    return reject('invalid', 'a room rule is recorded only by a consent decision');
+  }
+  const verdict = contentRuleVerdict(state, { text, author: from });
+  if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
   const artifact: Artifact = {
     stepId: BOARD_STEP_ID,
     artifactId: board.id,
@@ -67,7 +74,22 @@ export function postBoardNote(
     ...watcherFlag(state, from),
     updatedAt: context.now,
   };
-  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+  return {
+    ok: true,
+    events: [
+      { type: 'artifactPosted', artifact },
+      ...(verdict.verdict === 'withhold' && artifact.noteId !== undefined
+        ? [
+            {
+              type: 'noteWithheld' as const,
+              artifactId: board.id,
+              noteId: artifact.noteId,
+              withheld: { rule: verdict.rule.id, at: context.now },
+            },
+          ]
+        : []),
+    ],
+  };
 }
 
 /** Edit one of the sender's own board notes; another author's card is unknown to them. */
@@ -94,10 +116,42 @@ export function editBoardNote(
   if (text.length > LEDGER_TEXT_MAX) {
     return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
   }
-  return {
-    ok: true,
-    events: [{ type: 'noteEdited', artifact: { ...card, text, updatedAt: context.now } }],
-  };
+  const verdict = contentRuleVerdict(state, {
+    text,
+    author: card.owner,
+    exclude: {
+      stepId: card.stepId,
+      artifactId: card.artifactId,
+      owner: card.owner,
+      noteId: card.noteId,
+    },
+  });
+  if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
+  const events: Event[] = [
+    { type: 'noteEdited', artifact: { ...card, text, updatedAt: context.now } },
+  ];
+  if (verdict.verdict === 'withhold') {
+    if (
+      card.withheld === undefined ||
+      card.withheld.rule !== verdict.rule.id ||
+      card.withheld.need !== undefined
+    ) {
+      events.push({
+        type: 'noteWithheld',
+        artifactId: board.id,
+        noteId: command.noteId,
+        withheld: { rule: verdict.rule.id, at: context.now },
+      });
+    }
+  } else if (card.withheld !== undefined) {
+    events.push({
+      type: 'noteReturned',
+      artifactId: board.id,
+      noteId: command.noteId,
+      by: from,
+    });
+  }
+  return { ok: true, events };
 }
 
 /** Tear off one of the sender's own board notes. */
@@ -141,7 +195,7 @@ export function markBoardNote(
   }
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
-  if (card.rule !== undefined) {
+  if (card.rule !== undefined || card.roomRule !== undefined) {
     return reject('invalid', 'a consented rule is changed only by a consent decision');
   }
   const sender = memberOf(state, from);

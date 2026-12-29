@@ -126,6 +126,19 @@
   style:background={inkOfCard(card ?? { owner: ownPeerId, ink: $preferredInk }, roster)}
   style:--tilt={card?.noteId !== undefined ? `${tiltOf(card.noteId)}deg` : '0deg'}
 >
+  {#if card?.withheld !== undefined && !card.withheld.placeholder}
+    <div class="note-withheld-author" data-testid="withheld-author-notice">
+      <p>Withheld for the group: {card.withheld.reason ?? 'revise it to return it.'}</p>
+      <button
+        type="button"
+        class="btn btn-xs btn-outline"
+        data-testid="withheld-revise"
+        onclick={() => void startEditing()}
+      >
+        Revise
+      </button>
+    </div>
+  {/if}
   {#if writing}
     <label class="own-answer-field">
       <span class="sr-only">{declaration.label}</span>

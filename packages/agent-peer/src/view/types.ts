@@ -3,11 +3,13 @@
  * They are pure data, derived from a `SessionState` by `projectView`.
  */
 import type {
+  ActiveRoomRule,
   CadenceStatus,
   DerivationMethod,
   FrameOption,
   GateCloseReason,
   LsStringPlan,
+  RoomRule,
   ProcessChangeKind,
   ProcessChangeOption,
   PromptAnswer,
@@ -30,6 +32,7 @@ import type {
   ScoreView,
   SealedView,
   SlotTally,
+  WithheldView,
 } from '../flow-primitives.js';
 
 /** One person shown in the session. */
@@ -163,6 +166,12 @@ export interface NoteCardView {
   readonly driver?: string;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
+  /** Set while the card is withheld from the group (ADR 0064 §1). */
+  readonly withheld?: WithheldView;
+  /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
+  readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
   readonly version?: number;
   /** The version the proposer confirmed (ADR 0049). */
@@ -240,6 +249,12 @@ export interface ArtifactView {
   readonly driver?: string;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
+  /** Set while the card is withheld from the group (ADR 0064 §1). */
+  readonly withheld?: WithheldView;
+  /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
+  readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
   readonly version?: number;
   /** The version the proposer confirmed (ADR 0049). */
@@ -251,6 +266,8 @@ export interface ArtifactView {
   readonly reviewable?: boolean;
   readonly driverLine?: boolean;
   readonly rules?: readonly string[];
+  /** True when proposal cards of this artifact may carry a consented room rule (ADR 0063). */
+  readonly roomRules?: boolean;
   /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
   readonly outcome?: 'report' | 'explore' | 'decide';
   /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
@@ -785,6 +802,10 @@ export interface FlowView {
   readonly processChanges: readonly ProcessChangeView[];
   /** The session frame step (ADR 0058), or null before the session starts. */
   readonly frame: FrameView | null;
+  /** The room rules in force (ADR 0063), strictest per kind, with who agreed and when to review. */
+  readonly roomRules: readonly ActiveRoomRule[];
+  /** The active replies rule's mode (ADR 0063), absent when no replies rule is in force. */
+  readonly replyMode?: 'on' | 'reflect' | 'off';
   /** The current step's clusters, with member values resolved for display. */
   readonly clusters: readonly {
     readonly artifactId: string;

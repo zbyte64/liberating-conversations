@@ -16,7 +16,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
-import { seatBarredAt } from '../removal.js';
+import { removesByConsent, seatBarredAt } from '../removal.js';
 import { invitedPeerId, isSeatValue } from '../seat.js';
 import { isGuestMember, memberOf, unique } from '../state/index.js';
 
@@ -386,7 +386,7 @@ export function kick(
   const kicked: Event = { type: 'kicked', peer: target.peer, rotation, name: target.name };
   // Where the room removes by consent (ADR 0065 §3), a kick is a suspension while the group
   // decides: the seat is barred and a `remove-member` question opens with the kicker.
-  if (state.settings.removal?.mode !== 'by-consent') {
+  if (!removesByConsent(state)) {
     return { ok: true, events: [kicked] };
   }
   return {
@@ -400,20 +400,6 @@ export function settings(command: Extract<Command, { type: 'settings' }>): Comma
   // changes them, and a settings command that names them is refused.
   if ('assembly' in command.settings || 'assemblyOptions' in command.settings) {
     return reject('invalid', 'the room kind is fixed when the room is created');
-  }
-  const removal = command.settings.removal;
-  if (removal !== undefined) {
-    if (removal.mode !== 'by-consent') {
-      return reject('invalid', 'the removal rule takes mode by-consent');
-    }
-    if (
-      removal.hearingHours !== undefined &&
-      (!Number.isInteger(removal.hearingHours) ||
-        removal.hearingHours < 1 ||
-        removal.hearingHours > 168)
-    ) {
-      return reject('invalid', 'hearingHours is a whole number from 1 to 168');
-    }
   }
   // The room kind fields were refused above; never carry them into the session settings.
   const { assembly: _assembly, assemblyOptions: _assemblyOptions, ...settings } = command.settings;

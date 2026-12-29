@@ -315,6 +315,11 @@ export const artifactKindSchema = z
           .max(4)
           .optional(),
         /**
+         * Proposal cards of this artifact may carry a consented room rule (`Artifact.roomRule`,
+         * ADR 0063 §2). Only the Consent Round's proposals declare it today.
+         */
+        roomRules: z.literal(true).optional(),
+        /**
          * Proposal cards of this artifact may declare earlier board entries their decision
          * retires (`Artifact.retires`, ADR 0049, ADR 0051); versioned with the card.
          */

@@ -32,6 +32,7 @@ import {
   removalTargetOf,
   remainingForClient,
   roleHoldersOf,
+  roomRulesOf,
   roleInGroup,
   rolesOf,
   runningRound,
@@ -61,6 +62,8 @@ import {
   scoreViews,
   sealedViews,
   slotTallies,
+  isWithheldPlaceholder,
+  withheldViewFor,
   type PrimitiveContext,
 } from '../flow-primitives.js';
 import { copyBoardPlan } from './boards.js';
@@ -92,12 +95,55 @@ import type {
   ViewInput,
 } from './types.js';
 
+/** An artifact as this viewer may see it: a withheld card loses its words and marks. */
+function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
+  if (value.withheld === undefined || value.owner === ownPeer) return value;
+  const {
+    ink: _ink,
+    status: _status,
+    statusBy: _statusBy,
+    reason: _reason,
+    review: _review,
+    reviewBy: _reviewBy,
+    driver: _driver,
+    rule: _rule,
+    roomRule: _roomRule,
+    relayedBy: _relayedBy,
+    attachedTo: _attachedTo,
+    replyTo: _replyTo,
+    slot: _slot,
+    outcome: _outcome,
+    timeBoxMinutes: _timeBoxMinutes,
+    deleted: _deleted,
+    ...rest
+  } = value;
+  return { ...rest, text: '' };
+}
+
+function stateForViewer(state: SessionState, ownPeer: string): SessionState {
+  const withheld = [...state.outputs, ...state.artifacts].some(
+    (value) => value.withheld !== undefined && value.owner !== ownPeer,
+  );
+  if (!withheld) return state;
+  return {
+    ...state,
+    artifacts: state.artifacts.map((value) => visibleArtifact(value, ownPeer)),
+    outputs: state.outputs.map((value) => visibleArtifact(value, ownPeer)),
+    summary: state.summary
+      ? {
+          ...state.summary,
+          artifacts: state.summary.artifacts.map((value) => visibleArtifact(value, ownPeer)),
+        }
+      : null,
+  };
+}
+
 /** Everything the page renders, derived from the current state. */
-export function projectView(state: SessionState, viewer: ViewInput): FlowView {
+export function projectView(sourceState: SessionState, viewer: ViewInput): FlowView {
   const { peer: ownPeer, now, hostOffset, log } = viewer;
   const refusal = viewer.refusal ?? { reason: '', id: 0, command: null };
-  const me = state.roster.find((member) => member.peer === ownPeer);
-  const isAssembly = state.assembly === 'agents';
+  const me = sourceState.roster.find((member) => member.peer === ownPeer);
+  const isAssembly = sourceState.assembly === 'agents';
   // An agent's view is filtered in a people room; a person's is not. The event stream itself
   // stays whole (the room key is the trust boundary, see ADR 0028): this is where an agent's
   // reading of the room is bounded, together with the snapshot it is served and the MCP
@@ -106,6 +152,8 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   // so losing membership never widens what it can read.
   const meAgent = me === undefined || me.agent === true;
   const agentBounded = !isAssembly && meAgent;
+  const state = stateForViewer(sourceState, ownPeer);
+  const roomRules = roomRulesOf(sourceState);
   const iAmDeciding = me !== undefined && isAssemblyMember(state, me);
   /** Each member's last command time (never content), for an assembly's frame (ADR 0073 §5). */
   const lastActiveAt = new Map<string, number>();
@@ -255,7 +303,9 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   // 'role'` likewise keeps it from the step's role holders (the nominee steps aside for the
   // room's consent, ADR 0050).
   const visible = (value: Artifact): boolean =>
-    (value.held !== true || value.owner === ownPeer) &&
+    // Agents never read a withheld card, even the placeholder (ADR 0064 §1).
+    !(value.withheld !== undefined && meAgent) &&
+    (value.held !== true || value.owner === ownPeer || value.withheld !== undefined) &&
     !outsideMyGroup(value) &&
     !keptBack(value) &&
     !(
@@ -418,6 +468,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
       ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
       ...(value.driver !== undefined ? { driver: value.driver } : {}),
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
+      ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
       ...(value.version !== undefined ? { version: value.version } : {}),
       ...(value.confirmedVersion !== undefined ? { confirmedVersion: value.confirmedVersion } : {}),
       ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
@@ -449,7 +500,8 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         !ratingIds.has(artifact.artifactId) &&
         !scoreIds.has(artifact.artifactId) &&
         artifact.stepId === step?.id &&
-        visible(artifact),
+        visible(artifact) &&
+        !isWithheldPlaceholder(artifact, ownPeer),
     )
     .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
 
@@ -569,6 +621,7 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
           ? helpersOf(state, step.id, artifact.id, owner)
           : undefined;
       const bornStructure = value !== undefined ? bornStructureOf(value) : undefined;
+      const placeholder = value !== undefined && isWithheldPlaceholder(value, ownPeer);
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
@@ -579,9 +632,9 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         declarationLabel: rawLabel,
         held: value?.held === true,
         owner,
-        text: value?.text ?? '',
-        entries: kindIsList(artifact.kind) ? listOf(value) : [],
-        ownerName: owner === '' ? '' : nameOfOwner(owner),
+        text: placeholder ? '' : (value?.text ?? ''),
+        entries: kindIsList(artifact.kind) ? (placeholder ? [] : listOf(value)) : [],
+        ownerName: placeholder || owner === '' ? '' : nameOfOwner(owner),
         stepId: value?.stepId ?? step?.id ?? '',
         ...(value?.noteId !== undefined ? { noteId: value.noteId } : {}),
         ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
@@ -637,6 +690,9 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
         ...(value?.driver !== undefined ? { driver: value.driver } : {}),
         ...(value?.rule !== undefined ? { rule: value.rule } : {}),
+        ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),
+        ...(withheld !== undefined ? { withheld } : {}),
+        ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(value?.version !== undefined ? { version: value.version } : {}),
         ...(value?.confirmedVersion !== undefined
           ? { confirmedVersion: value.confirmedVersion }
@@ -648,7 +704,10 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         ...(artifact.review === true ? { reviewable: true } : {}),
         ...(artifact.driver === true ? { driverLine: true } : {}),
         ...(artifact.rules !== undefined ? { rules: [...artifact.rules] } : {}),
-        ...(value?.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
+        ...(artifact.roomRules === true ? { roomRules: true as const } : {}),
+        ...(!placeholder && value?.relayedBy !== undefined
+          ? { relayedBy: nameOfOwner(value.relayedBy) }
+          : {}),
         ...(artifact.statuses !== undefined ? { statuses: [...artifact.statuses] } : {}),
         ...(artifact.carryStatus !== undefined ? { carryStatus: [...artifact.carryStatus] } : {}),
         ...(artifact.marker !== undefined ? { marker: artifact.marker } : {}),
@@ -715,8 +774,8 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
   const sealed = primitiveContext === null ? [] : sealedViews(primitiveContext);
   const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
   const heldCounts = primitiveContext === null ? {} : heldCountsOf(primitiveContext);
-  const boards = boardViews(state, nameOfOwner);
-  const dueForReview = dueForReviewViews(state);
+  const boards = boardViews(state, nameOfOwner, { ownPeerId: ownPeer, agent: meAgent });
+  const dueForReview = dueForReviewViews(state, { ownPeerId: ownPeer, agent: meAgent });
   const openCommitments = openCommitmentViews(state);
   const openSeats = step === undefined ? undefined : openSeatsView(state, step, ownPeer);
   const timer = step?.timer;
@@ -825,7 +884,11 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
               candidate.artifactId === member.artifactId &&
               candidate.owner === member.owner,
           );
-          return { ownerName: nameOfOwner(member.owner), text: value?.text ?? '' };
+          const placeholder = value?.withheld !== undefined && value.owner !== ownPeer;
+          return {
+            ownerName: placeholder ? '' : nameOfOwner(member.owner),
+            text: placeholder ? '' : (value?.text ?? ''),
+          };
         }),
       })),
     }));
@@ -973,7 +1036,10 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
             )?.dots;
             return {
               owner: value.owner,
-              ownerName: nameOfOwner(value.owner),
+              ownerName:
+                value.withheld !== undefined && value.owner !== ownPeer
+                  ? ''
+                  : nameOfOwner(value.owner),
               text,
               ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
               ...(dots !== undefined ? { dots } : {}),
@@ -1166,6 +1232,15 @@ export function projectView(state: SessionState, viewer: ViewInput): FlowView {
         }),
     myNotes: overview ? '' : ownNotes.join('\n\n'),
     myNotesBoard: overview ? [] : myNotesBoard,
+    roomRules,
+    ...(roomRules.some((rule) => rule.kind === 'replies')
+      ? {
+          replyMode: (() => {
+            const rule = roomRules.find((candidate) => candidate.kind === 'replies');
+            return rule?.kind === 'replies' ? rule.mode : undefined;
+          })(),
+        }
+      : {}),
     myCard: overview ? null : myCard,
     myScore: overview ? null : myScore,
     routing: overview ? null : routingView,

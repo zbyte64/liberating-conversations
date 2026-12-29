@@ -13,6 +13,7 @@ import type {
   LsStringPlan,
   ProcessChangeOption,
   PromptAnswer,
+  RoomRule,
   StepRef,
   TopicOutcome,
 } from './model.js';
@@ -47,6 +48,7 @@ export interface NoteEditOptions {
   readonly review?: string | null;
   readonly driver?: string | null;
   readonly rule?: 'lazy-consent' | null;
+  readonly roomRule?: RoomRule | null;
 }
 
 export interface SpotlightChange {
@@ -193,6 +195,7 @@ export const build = {
       ...(options.review !== undefined ? { review: options.review } : {}),
       ...(options.driver !== undefined ? { driver: options.driver } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
+      ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
     };
   },
 

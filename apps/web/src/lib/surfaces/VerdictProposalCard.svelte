@@ -84,20 +84,33 @@
   <article
     class="proposal-sheet note-face panel-note"
     data-note-id={card.noteId}
-    style:background={inkOfCard(card, view.roster)}
+    style:background={card.withheld?.placeholder === true
+      ? 'var(--color-base-200)'
+      : inkOfCard(card, view.roster)}
     style:--tilt="{tiltOf(card.noteId)}deg"
   >
-    <p class="proposal-text note-text" data-testid="verdict-card-text">
-      {#if symbolsOf(card.text)}
-        <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
-        <span class="sr-only">{card.text}</span>
-      {:else}
-        {card.text}
+    {#if card.withheld?.placeholder === true}
+      <p class="proposal-text note-text" data-testid="withheld-placeholder">
+        Withheld for the group
+      </p>
+    {:else}
+      {#if card.withheld !== undefined && card.withheld.reason !== undefined}
+        <p class="text-sm" data-testid="withheld-author-notice">
+          Withheld for the group: {card.withheld.reason}
+        </p>
       {/if}
-    </p>
-    <footer class="note-foot">
-      <span class="note-author">{card.ownerName}</span>
-    </footer>
+      <p class="proposal-text note-text" data-testid="verdict-card-text">
+        {#if symbolsOf(card.text)}
+          <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
+          <span class="sr-only">{card.text}</span>
+        {:else}
+          {card.text}
+        {/if}
+      </p>
+      <footer class="note-foot">
+        <span class="note-author">{card.ownerName}</span>
+      </footer>
+    {/if}
     <div class="note-strip">
       {#if card.topicMeta !== undefined}
         <p class="proposal-meta" data-testid="proposal-topic-meta">{card.topicMeta}</p>

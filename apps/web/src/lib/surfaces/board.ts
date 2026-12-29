@@ -1,3 +1,5 @@
+import type { WithheldView } from '@libcon/agent-peer';
+
 /**
  * One note card as a board renders it: identity, author, place and provenance. The shape is
  * `NoteCardView` from the flow layer; surfaces pass their cards straight through.
@@ -24,6 +26,10 @@ export interface BoardCard {
   readonly reason?: string;
   /** The relayer's display name, when a proxy wrote this card for its author. */
   readonly relayedBy?: string;
+  /** A withheld card (ADR 0064 §1): reason to its author, a placeholder to everyone else. */
+  readonly withheld?: WithheldView;
+  /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
+  readonly reflection?: true;
   /** The ink the author chose for this card (0–5, an index of `NOTE_COLORS`); absent = their own. */
   readonly ink?: number;
   /** The card (noteId) this one answers: it stacks under that card while the card is shown. */

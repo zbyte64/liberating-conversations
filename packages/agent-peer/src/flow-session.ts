@@ -32,6 +32,7 @@ import {
   type NoteOrigin,
   type ProcessChangeKind,
   type PromotionInfo,
+  type RoomRule,
   type SequencedEvent,
   type SessionState,
   type Tempo,
@@ -1227,6 +1228,7 @@ export class FlowSession {
       readonly review?: string;
       readonly driver?: string;
       readonly rule?: 'lazy-consent';
+      readonly roomRule?: RoomRule;
       readonly relayFor?: string;
       readonly ink?: number;
       readonly replyTo?: string;
@@ -1248,6 +1250,7 @@ export class FlowSession {
       ...(options.review !== undefined && options.review !== '' ? { review: options.review } : {}),
       ...(options.driver !== undefined && options.driver !== '' ? { driver: options.driver } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
+      ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
       ...(options.relayFor !== undefined ? { relayFor: options.relayFor } : {}),
       ...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
       ...(ink !== undefined ? { ink } : {}),

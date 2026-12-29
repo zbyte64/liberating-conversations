@@ -122,10 +122,14 @@
             class="note-face panel-note min-w-0"
             class:choice-ref-face={referred}
             data-note-id={card.noteId}
-            style:background={inkOfCard(card, roster)}
+            style:background={card.withheld?.placeholder === true
+              ? 'var(--color-base-200)'
+              : inkOfCard(card, roster)}
             style:--tilt="{tiltOf(card.noteId)}deg"
           >
-            {#if referred}
+            {#if card.withheld?.placeholder === true}
+              <p class="note-text" data-testid="withheld-placeholder">Withheld for the group</p>
+            {:else if referred}
               <p class="choice-ref" data-testid="choice-card-ref">
                 <span class="choice-ref-lead">About:</span>
                 {card.text}
@@ -142,58 +146,62 @@
               </footer>
             {/if}
             <div class="note-strip">
-              <div class="choice-options" role="group" aria-label={`Choose for ${card.text}`}>
-                {#each choice.options as option (option.id)}
-                  {@const glyph = optionGlyph(option.id)}
-                  {@const Glyph = glyph.Glyph}
-                  <button
-                    type="button"
-                    class="note-choice choice-option"
-                    aria-pressed={card.mine === option.id}
-                    disabled={choice.readOnly === true || choice.hidden === true}
-                    data-testid="choice-option"
-                    data-option={option.id}
-                    onclick={() =>
-                      actions.dispatch(
-                        build.choose(
-                          choice.artifactId,
-                          card.noteId,
-                          card.mine === option.id ? null : option.id,
-                        ),
-                      )}
-                  >
-                    <Glyph
-                      size={16}
-                      strokeWidth={1.75}
-                      class={iconClass(glyph.role)}
-                      aria-hidden="true"
-                    />
-                    {optionLabel(choice, option)}
-                  </button>
-                {/each}
-              </div>
-              {#if choice.consent && card.outcome !== undefined}
-                <p class="choice-outcome" data-testid="consent-outcome">
-                  {card.outcome === 'agreed'
-                    ? card.agreedLabel !== undefined
-                      ? card.agreedLabel.charAt(0).toUpperCase() + card.agreedLabel.slice(1)
-                      : 'Agreed'
-                    : card.outcome === 'objected'
-                      ? 'Objected'
-                      : card.outcome === 'unanswered'
-                        ? 'No one responded'
-                        : 'Waiting for the reveal'}
-                </p>
-              {/if}
-              {#if choice.revealed}
-                <ul class="choice-tallies" data-testid="choice-tallies">
-                  {#each card.tallies as tally (tally.option)}
-                    <li data-testid="choice-tally" data-option={tally.option}>
-                      {optionLabel(choice, { id: tally.option, label: tally.label })}:
-                      <strong>{tally.count}</strong>
-                    </li>
+              {#if card.withheld?.placeholder === true}
+                <p class="text-xs opacity-75">Waiting for its author to revise it.</p>
+              {:else}
+                <div class="choice-options" role="group" aria-label={`Choose for ${card.text}`}>
+                  {#each choice.options as option (option.id)}
+                    {@const glyph = optionGlyph(option.id)}
+                    {@const Glyph = glyph.Glyph}
+                    <button
+                      type="button"
+                      class="note-choice choice-option"
+                      aria-pressed={card.mine === option.id}
+                      disabled={choice.readOnly === true || choice.hidden === true}
+                      data-testid="choice-option"
+                      data-option={option.id}
+                      onclick={() =>
+                        actions.dispatch(
+                          build.choose(
+                            choice.artifactId,
+                            card.noteId,
+                            card.mine === option.id ? null : option.id,
+                          ),
+                        )}
+                    >
+                      <Glyph
+                        size={16}
+                        strokeWidth={1.75}
+                        class={iconClass(glyph.role)}
+                        aria-hidden="true"
+                      />
+                      {optionLabel(choice, option)}
+                    </button>
                   {/each}
-                </ul>
+                </div>
+                {#if choice.consent && card.outcome !== undefined}
+                  <p class="choice-outcome" data-testid="consent-outcome">
+                    {card.outcome === 'agreed'
+                      ? card.agreedLabel !== undefined
+                        ? card.agreedLabel.charAt(0).toUpperCase() + card.agreedLabel.slice(1)
+                        : 'Agreed'
+                      : card.outcome === 'objected'
+                        ? 'Objected'
+                        : card.outcome === 'unanswered'
+                          ? 'No one responded'
+                          : 'Waiting for the reveal'}
+                  </p>
+                {/if}
+                {#if choice.revealed}
+                  <ul class="choice-tallies" data-testid="choice-tallies">
+                    {#each card.tallies as tally (tally.option)}
+                      <li data-testid="choice-tally" data-option={tally.option}>
+                        {optionLabel(choice, { id: tally.option, label: tally.label })}:
+                        <strong>{tally.count}</strong>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
               {/if}
             </div>
           </article>

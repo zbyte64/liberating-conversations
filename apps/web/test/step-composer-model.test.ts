@@ -358,6 +358,7 @@ describe('step composer drafts and save state', () => {
       driver: 'deadline',
       review: '',
       rule: true,
+      roomRule: null,
     });
     expect(proposalMetadataChanged(proposal, extraFor(extras, 'notes'), undefined)).toBe(true);
     const existing = card({ driver: 'deadline', rule: 'lazy-consent' });

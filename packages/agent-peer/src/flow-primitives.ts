@@ -19,6 +19,7 @@ import {
   isAssemblyMember,
   isGuestMember,
   lazyConsentRuleOf,
+  roomRulesOf,
   parseChoiceValue,
   parseScoreText,
   placementsOf,
@@ -29,7 +30,9 @@ import {
   votesOf,
   type Artifact,
   type ArtifactPlan,
+  type FlagNeed,
   type GridCellValue,
+  type RoomRule,
   type ScoreScale,
   type ScoreTotal,
   type ScoreValue,
@@ -37,6 +40,46 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
+
+/** How a withheld card (ADR 0064 §1) appears: reason to the author, a placeholder to the rest. */
+export interface WithheldView {
+  readonly rule?: string;
+  readonly need?: FlagNeed;
+  readonly at: number;
+  /** The rule’s own words (or the need line), only in the author’s view. */
+  readonly reason?: string;
+  /** True for everybody else: a placeholder with no text, name or ink. */
+  readonly placeholder?: true;
+}
+
+/** Whether `value` is withheld from this viewer: author sees the card, others a placeholder. */
+export function isWithheldPlaceholder(value: Artifact, viewerPeer: string): boolean {
+  return value.withheld !== undefined && value.owner !== viewerPeer;
+}
+
+/** The withheld view: reason to its author, a bare placeholder to everyone else (ADR 0064 §1). */
+export function withheldViewFor(
+  state: SessionState,
+  value: Artifact,
+  viewerPeer: string,
+): WithheldView | undefined {
+  if (value.withheld === undefined) return undefined;
+  if (value.owner !== viewerPeer) return { at: value.withheld.at, placeholder: true };
+  const ruleId = value.withheld.rule;
+  const ruleText =
+    ruleId === undefined
+      ? undefined
+      : (roomRulesOf(state).find((rule) => rule.id === ruleId)?.text ??
+        [...state.outputs, ...state.artifacts].find((card) => card.roomRule?.id === ruleId)
+          ?.roomRule?.text);
+  const reason =
+    ruleText ??
+    (value.withheld.need !== undefined ? `people asked for: ${value.withheld.need}` : undefined);
+  return {
+    ...value.withheld,
+    ...(reason !== undefined ? { reason } : {}),
+  };
+}
 
 /** One owner's visible placement on a card: the peer or group id and its axis fractions. */
 export interface PlacementEntry {
@@ -134,6 +177,12 @@ export interface ChoiceCardView {
    * unanswered (no one responded), or pending while the ballot is still held.
    */
   readonly outcome?: ConsentOutcome;
+  /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
+  readonly rule?: 'lazy-consent';
+  /** A consented room rule this card carries (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
+  /** Set while the card is withheld from the group (ADR 0064 §1). */
+  readonly withheld?: WithheldView;
   /** A proposal card's version (1 when absent; ADR 0049). */
   readonly version?: number;
   /** Consent only, once open: eligible people who have not answered this version. */
@@ -209,6 +258,10 @@ export interface BoardNoteView {
   readonly zone?: string;
   /** A group-consented rule this note states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule this note carries (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
+  /** Set while the note is withheld from the group (ADR 0064 §1). */
+  readonly withheld?: WithheldView;
   /** True once its author marked it Keep for the ledger (ADR 0046). */
   readonly kept?: boolean;
   /** True when the entry was brought in from a ledger; its text is read-only. */
@@ -577,12 +630,17 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
             }
           }
         }
+        const placeholder = isWithheldPlaceholder(card, ctx.ownPeerId);
+        const withheld = withheldViewFor(ctx.state, card, ctx.ownPeerId);
         return {
           noteId,
-          text: card.text,
+          text: placeholder ? '' : card.text,
           owner: card.owner,
-          ownerName: ctx.nameOfOwner(card.owner),
-          ...(card.ink !== undefined ? { ink: card.ink } : {}),
+          ownerName: placeholder ? '' : ctx.nameOfOwner(card.owner),
+          ...(!placeholder && card.ink !== undefined ? { ink: card.ink } : {}),
+          ...(card.rule !== undefined && !placeholder ? { rule: card.rule } : {}),
+          ...(card.roomRule !== undefined && !placeholder ? { roomRule: card.roomRule } : {}),
+          ...(withheld !== undefined ? { withheld } : {}),
           tallies,
           mine,
           ...(outcome !== undefined ? { outcome } : {}),
@@ -1177,6 +1235,7 @@ export function slotTallies(ctx: PrimitiveContext): SlotTally[] {
 export function boardViews(
   state: SessionState,
   nameOfOwner: (owner: string) => string,
+  options: { readonly ownPeerId?: string; readonly agent?: boolean } = {},
 ): BoardView[] {
   return (state.string.boards ?? []).map((board) => ({
     id: board.id,
@@ -1193,32 +1252,44 @@ export function boardViews(
           })),
         }
       : {}),
-    notes: boardNotesOf(state, board.id).map((card) => {
-      const attribution = (value: string | undefined): string | undefined =>
-        value === undefined
-          ? undefined
-          : (state.roster.find((member) => member.peer === value)?.name ?? value);
-      const statusByName = attribution(card.statusBy);
-      const reviewByName = attribution(card.reviewBy);
-      return {
-        boardId: board.id,
-        noteId: card.noteId as string,
-        owner: card.owner,
-        ownerName:
-          card.ledger !== undefined ? `${card.ledger.by.name} (earlier)` : nameOfOwner(card.owner),
-        text: card.text,
-        ...(card.status !== undefined ? { status: card.status } : {}),
-        ...(card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
-        ...(statusByName !== undefined ? { statusByName } : {}),
-        ...(card.review !== undefined ? { review: card.review } : {}),
-        ...(card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
-        ...(reviewByName !== undefined ? { reviewByName } : {}),
-        ...(card.zone !== undefined ? { zone: card.zone } : {}),
-        ...(card.rule !== undefined ? { rule: card.rule } : {}),
-        ...(card.kept === true ? { kept: true } : {}),
-        ...(card.ledger !== undefined ? { imported: true } : {}),
-      };
-    }),
+    notes: boardNotesOf(state, board.id)
+      .filter((card) => !(options.agent === true && card.withheld !== undefined))
+      .map((card) => {
+        const attribution = (value: string | undefined): string | undefined =>
+          value === undefined
+            ? undefined
+            : (state.roster.find((member) => member.peer === value)?.name ?? value);
+        const statusByName = attribution(card.statusBy);
+        const reviewByName = attribution(card.reviewBy);
+        const placeholder =
+          card.withheld !== undefined &&
+          options.ownPeerId !== undefined &&
+          card.owner !== options.ownPeerId;
+        const withheld = withheldViewFor(state, card, options.ownPeerId ?? '');
+        return {
+          boardId: board.id,
+          noteId: card.noteId as string,
+          owner: card.owner,
+          ownerName: placeholder
+            ? ''
+            : card.ledger !== undefined
+              ? `${card.ledger.by.name} (earlier)`
+              : nameOfOwner(card.owner),
+          text: placeholder ? '' : card.text,
+          ...(!placeholder && card.status !== undefined ? { status: card.status } : {}),
+          ...(!placeholder && card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
+          ...(!placeholder && statusByName !== undefined ? { statusByName } : {}),
+          ...(!placeholder && card.review !== undefined ? { review: card.review } : {}),
+          ...(!placeholder && card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
+          ...(!placeholder && reviewByName !== undefined ? { reviewByName } : {}),
+          ...(card.zone !== undefined ? { zone: card.zone } : {}),
+          ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
+          ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
+          ...(withheld !== undefined ? { withheld } : {}),
+          ...(!placeholder && card.kept === true ? { kept: true } : {}),
+          ...(card.ledger !== undefined && !placeholder ? { imported: true } : {}),
+        };
+      }),
   }));
 }
 
@@ -1227,7 +1298,10 @@ export function boardViews(
  * recorded them (ADR 0051), with each card's live words. An entry that has since been
  * retired, unkept or given a different date is left out.
  */
-export function dueForReviewViews(state: SessionState): DueReviewView[] {
+export function dueForReviewViews(
+  state: SessionState,
+  options: { readonly ownPeerId?: string; readonly agent?: boolean } = {},
+): DueReviewView[] {
   const views: DueReviewView[] = [];
   for (const due of state.dueReviews ?? []) {
     if (due.removal !== undefined) {
@@ -1253,6 +1327,10 @@ export function dueForReviewViews(state: SessionState): DueReviewView[] {
     );
     if (board === undefined || card === undefined) continue;
     if (card.kept !== true || card.status === 'retired' || card.review !== due.review) continue;
+    if (card.withheld !== undefined) {
+      if (options.agent === true) continue;
+      if (options.ownPeerId !== undefined && card.owner !== options.ownPeerId) continue;
+    }
     const ownerName =
       card.ledger !== undefined
         ? `${card.ledger.by.name} (earlier)`

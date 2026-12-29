@@ -215,6 +215,7 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
         ? { driver: saveOptions.driver }
         : {}),
       ...(saveOptions.rule !== undefined ? { rule: saveOptions.rule } : {}),
+      ...(saveOptions.roomRule !== undefined ? { roomRule: saveOptions.roomRule } : {}),
       ...(saveOptions.relayFor !== undefined ? { relayFor: saveOptions.relayFor } : {}),
       ...(saveOptions.replyTo !== undefined ? { replyTo: saveOptions.replyTo } : {}),
       ...(ink !== undefined ? { ink } : {}),
@@ -242,6 +243,9 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
     },
     get canFacilitate() {
       return screenView().canFacilitate === true;
+    },
+    get replyMode() {
+      return screenView().replyMode ?? null;
     },
     dispatch(command) {
       run(command);

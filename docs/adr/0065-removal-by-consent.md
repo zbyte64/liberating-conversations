@@ -109,13 +109,14 @@ its date, so the group notices it in time.
 A removal ends by default because a sanction on a person shouldn't outlive the group's
 continued agreement to it. Nobody is re-admitted without a person choosing to admit them.
 
-**Implementation note.** ADR 0063 (room rules) is not implemented yet, so the
-`removal: 'by-consent'` rule and its `hearingHours` (1–168, default 24) live in
-`SessionSettings.removal` (`host:settings`) as a stand-in until room rules arrive. ADR 0069
-(keys) is not implemented either: `key?` fields are carried in the types (`SessionMember`,
-`RemovalRecord`, `memberRemoved`, ledger removals) but no key is ever set, so a removal
-currently sticks to the seat alone. ADR 0068 (Restorative Circle) is not implemented:
-`repair` is a recorded enum only.
+**Implementation note.** ADR 0063 (room rules) is implemented, so the stand-in
+`SessionSettings.removal` setting is gone: the `removal` room rule (`mode: 'by-consent'`,
+`hearingHours` 1–168, default 24) now carries this switch, and `removesByConsent` /
+`removalHearingHoursOf` read the active rule. A room seeds the rule from its ledger or agrees
+it in a Consent Round like any other room rule. ADR 0069 (keys) is not implemented either:
+`key?` fields are carried in the types (`SessionMember`, `RemovalRecord`, `memberRemoved`,
+ledger removals) but no key is ever set, so a removal currently sticks to the seat alone. ADR
+0068 (Restorative Circle) is not implemented: `repair` is a recorded enum only.
 
 ## Consequences
 

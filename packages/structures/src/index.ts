@@ -255,6 +255,7 @@ export {
   SHIPPED_BOARDS,
   SHOWCASE_TEMPLATE_ID,
   SIDE_BOARD_PRESETS,
+  STARTER_ROOM_RULES,
   STRATEGY_CHECK_TEMPLATE_ID,
   TACTICAL_MEETING_TEMPLATE_ID,
   TEAM_AGREEMENTS_TEMPLATE_ID,
@@ -326,3 +327,19 @@ export {
   type LedgerRemoval,
 } from './ledger.js';
 export { schemaEntries, toJsonSchemas } from './json-schema.js';
+export {
+  ROOM_RULE_ACTIONS,
+  ROOM_RULE_ID_PATTERN,
+  ROOM_RULE_KINDS,
+  ROOM_RULE_PHRASE_MAX,
+  ROOM_RULE_REPLY_MODES,
+  ROOM_RULE_TEXT_MAX,
+  ROOM_RULE_WORD_MATCHES,
+  ROOM_RULE_WORDS_MAX,
+  roomRuleSchema,
+  type RoomRule,
+  type RoomRuleAction,
+  type RoomRuleKind,
+  type RoomRuleReplyMode,
+  type RoomRuleWordsMatch,
+} from './room-rules.js';

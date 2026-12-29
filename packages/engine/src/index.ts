@@ -100,6 +100,24 @@ export {
   type ProcessChangeTally,
 } from './process.js';
 export {
+  ROOM_RULE_ORDER,
+  activeRepliesMode,
+  contentRuleVerdict,
+  countLinks,
+  normalizeRuleText,
+  removalRuleOf,
+  roomRuleCardActive,
+  roomRuleLines,
+  roomRuleSummary,
+  roomRulesInForce,
+  roomRulesOf,
+  timeRuleLimitOf,
+  type ActiveRoomRule,
+  type ContentRuleContext,
+  type ContentRuleVerdict,
+  type RoomRuleMeta,
+} from './room-rules.js';
+export {
   DEFAULT_HEARING_HOURS,
   MAX_HEARING_HOURS,
   MIN_HEARING_HOURS,
@@ -274,6 +292,10 @@ export { FRAME_STEP_ID } from './model.js';
 export type {
   ExpansionRulePlan,
   Artifact,
+  FlagNeed,
+  WithheldInfo,
+  RoomRule,
+  RoomRuleKind,
   FrameAnswer,
   FrameLazyConsent,
   FrameOption,

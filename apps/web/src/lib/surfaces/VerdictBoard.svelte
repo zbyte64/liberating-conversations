@@ -188,10 +188,16 @@
             <article
               class="proposal-sheet note-face panel-note"
               data-note-id={card.noteId}
-              style:background={inkOfCard(card, view.roster)}
+              style:background={card.withheld?.placeholder === true
+                ? 'var(--color-base-200)'
+                : inkOfCard(card, view.roster)}
               style:--tilt="{tiltOf(card.noteId ?? '')}deg"
             >
-              {#if canEditOwnCard(card, ownPeerId)}
+              {#if card.withheld?.placeholder === true}
+                <p class="proposal-text note-text" data-testid="withheld-placeholder">
+                  Withheld for the group
+                </p>
+              {:else if canEditOwnCard(card, ownPeerId)}
                 <button
                   type="button"
                   class="note-body"
@@ -222,9 +228,11 @@
                   {/if}
                 </p>
               {/if}
-              <footer class="note-foot">
-                <span class="note-author">{card.ownerName}</span>
-              </footer>
+              {#if card.withheld?.placeholder !== true}
+                <footer class="note-foot">
+                  <span class="note-author">{card.ownerName}</span>
+                </footer>
+              {/if}
               <div class="note-strip">
                 {#if topicMeta !== undefined}
                   <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>

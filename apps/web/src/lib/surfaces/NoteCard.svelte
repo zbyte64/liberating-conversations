@@ -100,6 +100,9 @@
   const noteActions = getRoomActions();
   const symbols = $derived(symbolsOf(card.text));
   const mine = $derived(card.owner === ownPeerId && !readOnly);
+  const withheldPlaceholder = $derived(card.withheld?.placeholder === true);
+  const reflectionReply = $derived(noteActions?.replyMode === 'reflect');
+  const effectiveInk = $derived(withheldPlaceholder ? 'var(--color-base-200)' : ink);
   /** Replies are for other people's notes: nobody answers their own card. */
   const replyable = $derived(canReply && card.owner !== ownPeerId);
 
@@ -288,7 +291,7 @@
 
 <StickyCard
   {card}
-  {ink}
+  ink={effectiveInk}
   {place}
   {placed}
   {movable}
@@ -300,226 +303,261 @@
   {cardStrip}
   onintent={onIntent}
 >
-  {#if editing}
-    <div class="note-edit-tools">
-      <textarea
-        class="note-edit-field"
-        data-testid="note-edit"
-        data-note-edit
-        data-note-icon
-        aria-label="Edit note"
-        value={editDraft}
-        bind:this={editEl}
-        oninput={(event) => {
-          editDraft = event.currentTarget.value;
-        }}
-        onkeydown={editKey}
-        onblur={editBlur}
-        maxlength="2000"
-        rows="3"></textarea>
-      <div
-        class="note-edit-controls"
-        role="group"
-        aria-label="Note edit tools"
-        onpointerdown={editToolDown}
-      >
-        <EmojiPicker
-          target={() => editEl}
-          noteIcon
-          onInput={(value) => {
-            editDraft = value;
-          }}
-        />
-      </div>
+  {#if withheldPlaceholder}
+    <div class="note-withheld-placeholder" data-testid="withheld-placeholder">
+      <p class="note-text">Withheld for the group</p>
     </div>
-  {:else if mine}
-    <button
-      type="button"
-      class="note-body"
-      data-testid="note-body"
-      data-note-icon
-      onclick={startEdit}
-      onkeydown={(event) => onKey(event, card, index)}
-    >
+  {:else}
+    {#if card.withheld !== undefined && !card.withheld.placeholder && card.withheld.reason}
+      <div class="note-withheld-author" data-testid="withheld-author-notice">
+        <p>Withheld for the group: {card.withheld.reason}</p>
+        {#if mine && !editing}
+          <button
+            type="button"
+            class="btn btn-xs btn-outline"
+            data-testid="withheld-revise"
+            data-note-icon
+            onclick={(event) => {
+              event.stopPropagation();
+              startEdit();
+            }}
+          >
+            Revise
+          </button>
+        {/if}
+      </div>
+    {/if}
+    {#if editing}
+      <div class="note-edit-tools">
+        <textarea
+          class="note-edit-field"
+          data-testid="note-edit"
+          data-note-edit
+          data-note-icon
+          aria-label="Edit note"
+          value={editDraft}
+          bind:this={editEl}
+          oninput={(event) => {
+            editDraft = event.currentTarget.value;
+          }}
+          onkeydown={editKey}
+          onblur={editBlur}
+          maxlength="2000"
+          rows="3"></textarea>
+        <div
+          class="note-edit-controls"
+          role="group"
+          aria-label="Note edit tools"
+          onpointerdown={editToolDown}
+        >
+          <EmojiPicker
+            target={() => editEl}
+            noteIcon
+            onInput={(value) => {
+              editDraft = value;
+            }}
+          />
+        </div>
+      </div>
+    {:else if mine}
+      <button
+        type="button"
+        class="note-body"
+        data-testid="note-body"
+        data-note-icon
+        onclick={startEdit}
+        onkeydown={(event) => onKey(event, card, index)}
+      >
+        {#if symbols !== null}
+          <span class="note-text symbol-text" data-testid="note-text">
+            <span class="symbol-glyphs" aria-hidden="true">
+              {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
+            </span>
+            <span class="sr-only">{card.text}</span>
+          </span>
+        {:else}
+          <span
+            class="note-text"
+            class:clamped={!expanded.has(card.noteId)}
+            data-testid="note-text"
+            {@attach clipWatch(card.noteId)}
+          >
+            {card.text}
+          </span>
+        {/if}<span class="sr-only"> Enter edits, Delete removes.</span>
+      </button>
+    {:else}
       {#if symbols !== null}
-        <span class="note-text symbol-text" data-testid="note-text">
+        <p class="note-text symbol-text" data-testid="note-text">
           <span class="symbol-glyphs" aria-hidden="true">
             {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
           </span>
           <span class="sr-only">{card.text}</span>
-        </span>
+        </p>
       {:else}
-        <span
+        <p
           class="note-text"
           class:clamped={!expanded.has(card.noteId)}
           data-testid="note-text"
           {@attach clipWatch(card.noteId)}
         >
           {card.text}
-        </span>
-      {/if}<span class="sr-only"> Enter edits, Delete removes.</span>
-    </button>
-  {:else}
-    {#if symbols !== null}
-      <p class="note-text symbol-text" data-testid="note-text">
-        <span class="symbol-glyphs" aria-hidden="true">
-          {#each symbols as symbol, symbolIndex (symbolIndex)}<span>{symbol}</span>{/each}
-        </span>
-        <span class="sr-only">{card.text}</span>
-      </p>
-    {:else}
-      <p
-        class="note-text"
-        class:clamped={!expanded.has(card.noteId)}
-        data-testid="note-text"
-        {@attach clipWatch(card.noteId)}
-      >
-        {card.text}
-      </p>
+        </p>
+      {/if}
     {/if}
-  {/if}
-  {#if !editing && symbols === null && (clipped.has(card.noteId) || expanded.has(card.noteId))}
-    <button
-      type="button"
-      class="note-more"
-      data-note-icon
-      aria-expanded={expanded.has(card.noteId)}
-      onclick={toggleExpanded}
-    >
-      {expanded.has(card.noteId) ? 'Show less' : 'Read all of it'}
-    </button>
-  {/if}
-  {#if cardAttachments}
-    {@render cardAttachments(card)}
-  {/if}
-  <footer class="note-foot">
-    <span class="note-author">{card.ownerName}</span>
-    {#if provenance}
-      <span class="note-provenance" data-testid="note-born" title={provenance.title}>
-        {provenance.label}
-      </span>
-    {/if}
-    <RelayedBy name={card.relayedBy} />
-    {#if card.held}
-      <AudienceTag audience="you" label="Only you" testId="note-held" />
-    {/if}
-    {#if mayRecolor()}
-      <InkMenu
-        ink={inkIndexOfCard(card, roster)}
-        onPick={(value) => recolorCard(value)}
-        palette
-        testId="note-colour"
-      />
-    {/if}
-    {#if replyable}
+    {#if !editing && symbols === null && (clipped.has(card.noteId) || expanded.has(card.noteId))}
       <button
         type="button"
-        class="note-reply tip"
-        data-testid="note-reply"
+        class="note-more"
         data-note-icon
-        data-tip="Reply"
-        data-tip-align="end"
-        aria-label={`Reply to ${card.ownerName}'s card`}
-        aria-expanded={replying}
-        bind:this={replyButtonEl}
+        aria-expanded={expanded.has(card.noteId)}
+        onclick={toggleExpanded}
+      >
+        {expanded.has(card.noteId) ? 'Show less' : 'Read all of it'}
+      </button>
+    {/if}
+    {#if cardAttachments}
+      {@render cardAttachments(card)}
+    {/if}
+    <footer class="note-foot">
+      <span class="note-author">{card.ownerName}</span>
+      {#if provenance}
+        <span class="note-provenance" data-testid="note-born" title={provenance.title}>
+          {provenance.label}
+        </span>
+      {/if}
+      <RelayedBy name={card.relayedBy} />
+      {#if card.held}
+        <AudienceTag audience="you" label="Only you" testId="note-held" />
+      {/if}
+      {#if card.reflection === true}
+        <span class="note-tag" data-testid="note-reflection">What I heard</span>
+      {/if}
+      {#if mayRecolor()}
+        <InkMenu
+          ink={inkIndexOfCard(card, roster)}
+          onPick={(value) => recolorCard(value)}
+          palette
+          testId="note-colour"
+        />
+      {/if}
+      {#if replyable}
+        <button
+          type="button"
+          class="note-reply tip"
+          data-testid="note-reply"
+          data-note-icon
+          data-tip="Reply"
+          data-tip-align="end"
+          aria-label={`Reply to ${card.ownerName}'s card`}
+          aria-expanded={replying}
+          bind:this={replyButtonEl}
+          onclick={(event) => {
+            event.stopPropagation();
+            toggleReply();
+          }}
+          {@attach longPressTip}
+        >
+          <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
+        </button>
+      {/if}
+      {#if onDot}
+        {@const count = dotCount?.(card) ?? 0}
+        {@const dotted = myDot?.(card) ?? false}
+        <button
+          type="button"
+          class="note-dot tip"
+          data-note-icon
+          class:on={dotted}
+          data-testid="note-dot"
+          data-tip={dotted ? 'Take your dot back' : 'Put a dot on this note'}
+          data-tip-align="end"
+          aria-pressed={dotted}
+          aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
+          disabled={!dotted && (dotsLeft ?? 0) <= 0}
+          onclick={(event) => {
+            event.stopPropagation();
+            onDot?.(card);
+          }}
+          {@attach longPressTip}
+        >
+          <span class="dot-mark {iconClass('action')}" aria-hidden="true"></span>
+          {#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
+        </button>
+      {/if}
+      {#if cardExtras}
+        {@render cardExtras(card)}
+      {/if}
+      <!-- A card placed on a diagram is a compact chip: its counts show, the trigger does not. -->
+      <NoteReactions
+        target={noteTarget(card.noteId)}
+        about={`${card.ownerName}'s note`}
+        readonly={placed}
+      />
+    </footer>
+    {#if mine}
+      <button
+        type="button"
+        class="note-tear tip"
+        data-testid="note-tear"
+        data-note-icon
+        data-tip="Set aside"
+        data-tip-side="left"
+        aria-label="Set this note aside"
         onclick={(event) => {
           event.stopPropagation();
-          toggleReply();
+          onTear();
         }}
         {@attach longPressTip}
       >
-        <Reply size={16} strokeWidth={1.75} class={iconClass('action')} aria-hidden="true" />
+        <X size={16} class={iconClass('negate')} aria-hidden="true" />
       </button>
     {/if}
-    {#if onDot}
-      {@const count = dotCount?.(card) ?? 0}
-      {@const dotted = myDot?.(card) ?? false}
-      <button
-        type="button"
-        class="note-dot tip"
-        data-note-icon
-        class:on={dotted}
-        data-testid="note-dot"
-        data-tip={dotted ? 'Take your dot back' : 'Put a dot on this note'}
-        data-tip-align="end"
-        aria-pressed={dotted}
-        aria-label={dotted ? 'Take your dot back' : 'Put a dot on this note'}
-        disabled={!dotted && (dotsLeft ?? 0) <= 0}
-        onclick={(event) => {
-          event.stopPropagation();
-          onDot?.(card);
+    {#if replying}
+      <form
+        class="note-reply-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          postReply();
         }}
-        {@attach longPressTip}
       >
-        <span class="dot-mark {iconClass('action')}" aria-hidden="true"></span>
-        {#if count > 0}<span data-testid="note-dot-count">{count}</span>{/if}
-      </button>
+        {#if reflectionReply}
+          <span class="note-reply-label label-caps" data-testid="reply-reflection-label">
+            What I heard
+          </span>
+        {/if}
+        <textarea
+          class="textarea textarea-sm note-reply-input"
+          data-testid="reply-input"
+          data-note-icon
+          data-reply-to={card.noteId}
+          aria-label={reflectionReply ? 'What I heard' : `Reply to ${card.ownerName}`}
+          placeholder={reflectionReply
+            ? forPointer('What I heard… Enter to post')
+            : forPointer(`Reply to ${card.ownerName}… Enter to post`)}
+          rows="1"
+          maxlength="2000"
+          bind:this={replyEl}
+          bind:value={replyDraft}
+          onkeydown={replyKey}></textarea>
+        <EmojiPicker
+          target={() => replyEl}
+          noteIcon
+          onInput={(value) => {
+            replyDraft = value;
+          }}
+        />
+        <button
+          type="submit"
+          class="btn btn-primary btn-circle btn-sm"
+          data-testid="reply-save"
+          data-note-icon
+          aria-label="Post reply"
+        >
+          <Reply size={15} aria-hidden="true" />
+        </button>
+      </form>
     {/if}
-    {#if cardExtras}
-      {@render cardExtras(card)}
-    {/if}
-    <!-- A card placed on a diagram is a compact chip: its counts show, the trigger does not. -->
-    <NoteReactions
-      target={noteTarget(card.noteId)}
-      about={`${card.ownerName}'s note`}
-      readonly={placed}
-    />
-  </footer>
-  {#if mine}
-    <button
-      type="button"
-      class="note-tear tip"
-      data-testid="note-tear"
-      data-note-icon
-      data-tip="Set aside"
-      data-tip-side="left"
-      aria-label="Set this note aside"
-      onclick={(event) => {
-        event.stopPropagation();
-        onTear();
-      }}
-      {@attach longPressTip}
-    >
-      <X size={16} class={iconClass('negate')} aria-hidden="true" />
-    </button>
-  {/if}
-  {#if replying}
-    <form
-      class="note-reply-form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        postReply();
-      }}
-    >
-      <textarea
-        class="textarea textarea-sm note-reply-input"
-        data-testid="reply-input"
-        data-note-icon
-        data-reply-to={card.noteId}
-        aria-label={`Reply to ${card.ownerName}`}
-        placeholder={forPointer(`Reply to ${card.ownerName}… Enter to post`)}
-        rows="1"
-        maxlength="2000"
-        bind:this={replyEl}
-        bind:value={replyDraft}
-        onkeydown={replyKey}></textarea>
-      <EmojiPicker
-        target={() => replyEl}
-        noteIcon
-        onInput={(value) => {
-          replyDraft = value;
-        }}
-      />
-      <button
-        type="submit"
-        class="btn btn-primary btn-circle btn-sm"
-        data-testid="reply-save"
-        data-note-icon
-        aria-label="Post reply"
-      >
-        <Reply size={15} aria-hidden="true" />
-      </button>
-    </form>
   {/if}
 </StickyCard>
 

@@ -1085,6 +1085,10 @@
                 ]
               }
             },
+            "roomRules": {
+              "type": "boolean",
+              "const": true
+            },
             "retires": {
               "type": "boolean"
             }

@@ -68,6 +68,50 @@ function reduceLazyConsented(
   return;
 }
 
+/** Reduce `noteWithheld`: set the withheld record on every live copy of one card (ADR 0064 §1). */
+function reduceNoteWithheld(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'noteWithheld' }>,
+  _at: number,
+): void {
+  const matches = (artifact: Artifact): boolean =>
+    artifact.artifactId === event.artifactId &&
+    artifact.noteId === event.noteId &&
+    artifact.deleted !== true;
+  const withheld = { ...event.withheld };
+  next.artifacts = next.artifacts.map((artifact) =>
+    matches(artifact)
+      ? { ...artifact, withheld, updatedAt: Math.max(artifact.updatedAt, event.withheld.at) }
+      : artifact,
+  );
+  next.outputs = next.outputs.map((artifact) =>
+    matches(artifact)
+      ? { ...artifact, withheld, updatedAt: Math.max(artifact.updatedAt, event.withheld.at) }
+      : artifact,
+  );
+  return;
+}
+
+/** Reduce `noteReturned`: clear the withheld record on every copy of one card (ADR 0064 §1). */
+function reduceNoteReturned(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'noteReturned' }>,
+  at: number,
+): void {
+  const matches = (artifact: Artifact): boolean =>
+    artifact.artifactId === event.artifactId &&
+    artifact.noteId === event.noteId &&
+    artifact.withheld !== undefined;
+  const cleared = (artifact: Artifact): Artifact => {
+    if (!matches(artifact)) return artifact;
+    const { withheld: _withheld, ...rest } = artifact;
+    return { ...rest, updatedAt: Math.max(artifact.updatedAt, at) };
+  };
+  next.artifacts = next.artifacts.map(cleared);
+  next.outputs = next.outputs.map(cleared);
+  return;
+}
+
 /** Reduce `noteKept` / `commitmentMarked` / `noteMarked`. */
 function reduceNoteKept(
   next: Draft,
@@ -401,6 +445,8 @@ export const artifactReducers = {
   noteKept: reduceNoteKept,
   commitmentMarked: reduceNoteKept,
   noteMarked: reduceNoteKept,
+  noteWithheld: reduceNoteWithheld,
+  noteReturned: reduceNoteReturned,
   noteDeleted: reduceNoteDeleted,
   voted: reduceVoted,
   rated: reduceVoted,
@@ -431,6 +477,8 @@ export const artifactReducers = {
   | 'noteKept'
   | 'commitmentMarked'
   | 'noteMarked'
+  | 'noteWithheld'
+  | 'noteReturned'
   | 'noteDeleted'
   | 'voted'
   | 'rated'

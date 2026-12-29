@@ -47,6 +47,7 @@ export function redactForAgent(state: SessionState, agentPeer: string): SessionS
   // A held value is its author's until released (ADR 0035 §3): an agent's snapshot obeys the
   // same boundary as its live view, including held ballots.
   const keep = (artifact: Artifact): boolean =>
+    artifact.withheld === undefined &&
     (declaredVisibility(state, artifact.stepId, artifact.artifactId) === 'all' ||
       artifact.owner === agentPeer) &&
     (artifact.held !== true || artifact.owner === agentPeer);

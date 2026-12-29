@@ -4,6 +4,13 @@ Status: proposed (not implemented). From `research/NONVIOLENT_COMMUNICATION.md` 
 `research/CHEAP_MODERATION.md` §3.1 and §4.5. Builds on ADR 0054 (process changes), ADR 0056
 (counts, not names) and ADR 0063 (room rules). Model-based holds and signals are out of scope.
 
+**Implementation note (2026-12-29).** Section 1 (withheld cards) landed with ADR 0063: the
+`withheld` field on notes and board notes, `noteWithheld` / `noteReturned`, rule withholding,
+author view with reason and Revise, the "Withheld for the group" placeholder, agent redaction,
+ledger/export exclusion, `unknown-note` replies and return by a passing edit. Need flags,
+`flagNote`, `heatOf`, `return-note` and `replies-off` (§2–§4) remain for this proposed record;
+`withheld.need` is carried in the type but nothing sets it yet.
+
 ## Context
 
 Usual moderation removes a message. The NVC study sets a different goal: everyone can say what

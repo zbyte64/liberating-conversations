@@ -8,6 +8,7 @@
   import { build } from '@libcon/engine';
   import { diffStrings } from '#lib/proposal-diff';
   import Proposals from '#lib/room/Proposals.svelte';
+  import { frameRuleRows } from '#lib/room/room-rules';
   import { useRoomActions } from '#lib/room-actions';
 
   interface Props {
@@ -35,6 +36,7 @@
   let scope = $state('');
   let editing = $state(false);
 
+  const ruleRows = $derived(frameRuleRows(view.roomRules));
   const offered = $derived(
     frame?.offer !== null &&
       frame?.offer !== undefined &&
@@ -100,6 +102,24 @@
         </ul>
       {/if}
     </section>
+
+    {#if view.roomRules.length > 0}
+      <section class="flex flex-col gap-1" aria-labelledby="frame-rules-heading">
+        <h2 id="frame-rules-heading" class="label-caps opacity-80">How we work</h2>
+        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-room-rules">
+          {#each ruleRows as row (row.id)}
+            <li data-testid="frame-room-rule" data-rule-kind={row.kind}>
+              <span class="font-semibold">“{row.text}”</span>
+              <span class="opacity-75">({row.meta})</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="text-xs opacity-75" data-testid="frame-room-rules-note">
+          Rules carried from an earlier run are in force from the start of this session. A rule
+          changes or drops only by a consented decision.
+        </p>
+      </section>
+    {/if}
 
     <section class="flex flex-col gap-1" aria-labelledby="frame-rule-heading">
       <h2 id="frame-rule-heading" class="label-caps opacity-80">How we decide</h2>

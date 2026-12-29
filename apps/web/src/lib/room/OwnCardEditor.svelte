@@ -12,6 +12,8 @@
     proposalHasExtras,
     type ProposalExtras,
   } from '#lib/room/composer';
+  import { proposalMetadataChanged } from '#lib/room/step-composer-model.js';
+  import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -80,11 +82,7 @@
     const text = slotFullText(draft, prefix);
     if (text === '') return;
     const options = proposalEditOptions(artifact, extra);
-    const metadataChanged =
-      extra.driver.trim() !== (card.driver ?? '') ||
-      extra.review.trim() !== (card.review ?? '') ||
-      (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
-        (card.rule === 'lazy-consent');
+    const metadataChanged = proposalMetadataChanged(artifact, extra, card);
     if (text !== card.text || metadataChanged) {
       actions.dispatch(build.editNote(artifact.artifactId, card.noteId, text, undefined, options));
     }
@@ -193,6 +191,15 @@
               />
               <span>Tag this as the room’s lazy-consent rule</span>
             </label>
+          {/if}
+          {#if artifact.roomRules === true}
+            <div class="col-span-full">
+              <RoomRuleEditor
+                value={extra.roomRule}
+                onChange={(roomRule) => (extra = { ...extra, roomRule })}
+                testIdPrefix="proposal-edit-room-rule"
+              />
+            </div>
           {/if}
         </div>
       {/if}

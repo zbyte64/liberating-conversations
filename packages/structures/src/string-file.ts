@@ -176,6 +176,7 @@ export interface ResolvableStructure {
         readonly review?: boolean;
         readonly driver?: boolean;
         readonly rules?: readonly 'lazy-consent'[];
+        readonly roomRules?: true;
         readonly retires?: boolean;
         readonly prefix?: string;
         readonly slots?: readonly {
@@ -483,6 +484,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.rules !== undefined
           ? { rules: [...artifact.kind.rules] }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.roomRules === true
+          ? { roomRules: true as const }
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.retires === true
           ? { retires: true }
@@ -1133,6 +1137,7 @@ function readPlans(
                   ),
                 }
               : {}),
+            ...(item['roomRules'] === true ? { roomRules: true as const } : {}),
             ...(item['retires'] === true ? { retires: true as const } : {}),
             ...(typeof item['prefix'] === 'string' ? { prefix: item['prefix'] } : {}),
             ...(Array.isArray(item['slots'])

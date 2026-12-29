@@ -6,6 +6,8 @@
  * ledger and turns it into the plan and artifacts a `start` seeds with. The engine keeps no
  * server storage of its own; a ledger travels as an interchange file.
  */
+import { roomRuleSchema } from '@libcon/protocol';
+
 import type {
   Artifact,
   ArtifactPlan,
@@ -20,6 +22,7 @@ import type {
   LsStringPlan,
   RejectionReason,
   RemovalRecord,
+  RoomRule,
   SessionState,
   ZonePlan,
 } from './model.js';
@@ -210,6 +213,10 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       if (rule !== undefined && rule !== 'lazy-consent') {
         return `${entryWhere}.rule is lazy-consent or absent`;
       }
+      const roomRule = entry['roomRule'];
+      if (roomRule !== undefined && !roomRuleSchema.safeParse(roomRule).success) {
+        return `${entryWhere}.roomRule is not a valid room rule`;
+      }
       const provenance = entry['provenance'];
       if (
         provenance !== undefined &&
@@ -390,6 +397,8 @@ export interface AgreedDecisionInput {
   readonly review?: string;
   /** A group-consented rule attached to the entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule recorded with this decision (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
   readonly retires?: readonly RetireTarget[];
   /** The deciding members whose agreement recorded this decision (ADR 0073 §6). */
@@ -491,6 +500,9 @@ export function recordAgreedDecision(
   if (input.rule !== undefined && input.rule !== 'lazy-consent') {
     return { ok: false, reason: 'invalid', detail: 'a board note rule is lazy-consent or absent' };
   }
+  if (input.roomRule !== undefined && !roomRuleSchema.safeParse(input.roomRule).success) {
+    return { ok: false, reason: 'invalid', detail: 'a decision carries a valid room rule or none' };
+  }
   const boardId = input.boardId ?? DECISIONS_BOARD_ID;
   const board = (state.string.boards ?? []).find((candidate) => candidate.id === boardId);
   if (board === undefined) {
@@ -524,6 +536,7 @@ export function recordAgreedDecision(
     ...(board.keep === true ? { kept: true } : {}),
     ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
     ...(input.rule !== undefined ? { rule: input.rule } : {}),
+    ...(input.roomRule !== undefined ? { roomRule: input.roomRule } : {}),
     ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };
@@ -648,6 +661,11 @@ export function ledgerOf(
         ...(card.rule !== undefined &&
         (card.decision !== undefined || card.ledger?.kind === 'board')
           ? { rule: card.rule }
+          : {}),
+        // A room rule carries the same provenance rule (ADR 0063 §2).
+        ...(card.roomRule !== undefined &&
+        (card.decision !== undefined || card.ledger?.kind === 'board')
+          ? { roomRule: card.roomRule }
           : {}),
         ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
       });
@@ -874,6 +892,7 @@ export function seedLedger(
           : {}),
         ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
         ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
+        ...(entry.roomRule !== undefined ? { roomRule: entry.roomRule } : {}),
         ...(provenance !== undefined ? { provenance } : {}),
         ledger: { kind: 'board', by: clonePerson(entry.by), at: entry.at },
         updatedAt: now,

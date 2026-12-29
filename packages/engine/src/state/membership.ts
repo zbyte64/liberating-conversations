@@ -381,7 +381,6 @@ function reduceSettingsChanged(
   // rule (ADR 0065) are the ones the room acts on today.
   next.settings = {
     ...event.settings,
-    ...(event.settings.removal !== undefined ? { removal: { ...event.settings.removal } } : {}),
   };
   return;
 }

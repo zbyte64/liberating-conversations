@@ -38,6 +38,7 @@ const PROPOSALS: ArtifactInput = {
     review: true,
     driver: true,
     rules: ['lazy-consent'],
+    roomRules: true,
     retires: true,
   },
   scope: 'participant',

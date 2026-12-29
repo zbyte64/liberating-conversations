@@ -16,11 +16,13 @@ import type {
   ArtifactPlan,
   Command,
   CommandResult,
+  Event,
   RejectionReason,
   SessionMember,
   SessionState,
   StepPlan,
 } from '../model.js';
+import { activeRepliesMode, contentRuleVerdict } from '../room-rules.js';
 import { groupOf, memberOf } from '../state/index.js';
 
 /**
@@ -172,6 +174,11 @@ export function postNote(
       return reject('invalid', `${declared.id} does not take the ${command.rule} rule`);
     }
   }
+  if (command.roomRule !== undefined) {
+    if (declared.kind !== 'notes' || declared.roomRules !== true || declared.versioned !== true) {
+      return reject('invalid', `${declared.id} does not take a room rule`);
+    }
+  }
   let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
   if (command.retires !== undefined) {
     if (declared.kind !== 'notes' || declared.retires !== true) {
@@ -297,12 +304,28 @@ export function postNote(
     const parent = liveNotes(state, step.id, declared.id).find(
       (value) => value.noteId === command.replyTo,
     );
-    if (!parent || (parent.held === true && parent.owner !== from)) {
+    if (
+      !parent ||
+      ((parent.held === true || parent.withheld !== undefined) && parent.owner !== from)
+    ) {
       return reject('unknown-note', `no live card ${command.replyTo} on ${declared.id}`);
     }
     // Stacks are one level deep: a reply to a reply stacks under the root card.
     replyRoot = parent.replyTo ?? parent.noteId;
   }
+  const reply = command.replyTo !== undefined;
+  const ruleText = declared.kind === 'list' ? (text ?? '') : value;
+  const verdict = contentRuleVerdict(state, {
+    text: ruleText,
+    author: owner,
+    ...(reply ? { reply: true } : {}),
+  });
+  if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
+  if (verdict.verdict === 'withhold' && declared.kind !== 'notes') {
+    return reject('room-rule', verdict.rule.text);
+  }
+  const withheldBy = verdict.verdict === 'withhold' ? verdict.rule : undefined;
+  const reflection = reply && activeRepliesMode(state) === 'reflect';
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,
@@ -316,6 +339,8 @@ export function postNote(
     ...(command.review !== undefined ? { review: command.review } : {}),
     ...(driver !== undefined ? { driver } : {}),
     ...(command.rule !== undefined ? { rule: command.rule } : {}),
+    ...(command.roomRule !== undefined ? { roomRule: command.roomRule } : {}),
+    ...(reflection ? { reflection: true as const } : {}),
     ...(retires !== undefined ? { retires } : {}),
     ...(declared.kind === 'notes' && declared.versioned === true ? { version: 1 } : {}),
     ...(command.slot !== undefined ? { slot: command.slot } : {}),
@@ -334,7 +359,22 @@ export function postNote(
     ...watcherFlag(state, owner),
     updatedAt: context.now,
   };
-  return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
+  return {
+    ok: true,
+    events: [
+      { type: 'artifactPosted', artifact },
+      ...(withheldBy !== undefined && artifact.noteId !== undefined
+        ? [
+            {
+              type: 'noteWithheld' as const,
+              artifactId: declared.id,
+              noteId: artifact.noteId,
+              withheld: { rule: withheldBy.id, at: context.now },
+            },
+          ]
+        : []),
+    ],
+  };
 }
 
 /**
@@ -436,6 +476,11 @@ export function editNote(
       return reject('invalid', `${command.artifactId} does not take the ${command.rule} rule`);
     }
   }
+  if (command.roomRule !== undefined) {
+    if (declared?.kind !== 'notes' || declared.roomRules !== true || declared.versioned !== true) {
+      return reject('invalid', `${command.artifactId} does not take a room rule`);
+    }
+  }
   let retires: readonly { readonly boardId?: string; readonly noteId: string }[] | undefined;
   if (command.retires !== undefined) {
     if (declared?.retires !== true) {
@@ -493,6 +538,7 @@ export function editNote(
     review: previousReview,
     driver: previousDriver,
     rule: previousRule,
+    roomRule: previousRoomRule,
     retires: previousRetires,
     ...base
   } = found.artifact;
@@ -510,16 +556,37 @@ export function editNote(
         : command.driver.trim();
   const nextRule =
     command.rule === undefined ? previousRule : command.rule === null ? undefined : command.rule;
+  const nextRoomRule =
+    command.roomRule === undefined
+      ? previousRoomRule
+      : command.roomRule === null
+        ? undefined
+        : command.roomRule;
   const nextRetires = command.retires === undefined ? previousRetires : retires;
   const retiresChanged =
     JSON.stringify(previousRetires ?? null) !== JSON.stringify(nextRetires ?? null);
   const ruleChanged = nextRule !== previousRule;
+  const roomRuleChanged =
+    JSON.stringify(previousRoomRule ?? null) !== JSON.stringify(nextRoomRule ?? null);
+  const verdict = contentRuleVerdict(state, {
+    text,
+    author: found.artifact.owner,
+    exclude: {
+      stepId: step.id,
+      artifactId: command.artifactId,
+      owner: found.artifact.owner,
+      noteId: command.noteId,
+    },
+  });
+  if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
   // An edit that changes the text, rule or retires list of a versioned proposal creates a new
   // version (ADR 0049); its confirmation and every verdict on the old version stop counting.
   const version =
     declared?.versioned === true
       ? proposalVersionOf(found.artifact) +
-        (text === found.artifact.text && !retiresChanged && !ruleChanged ? 0 : 1)
+        (text === found.artifact.text && !retiresChanged && !ruleChanged && !roomRuleChanged
+          ? 0
+          : 1)
       : found.artifact.version;
   // A topic card's author edits their own topic: the edit is its own confirmation, so
   // only the room's votes on the new version are needed (ADR 0053).
@@ -527,26 +594,48 @@ export function editNote(
     declared?.topic === true && version !== undefined && version !== found.artifact.version
       ? { confirmedVersion: version }
       : {};
-  return {
-    ok: true,
-    events: [
-      {
-        type: 'noteEdited',
-        artifact: {
-          ...base,
-          text,
-          ...(review !== undefined ? { review } : {}),
-          ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
-          ...(nextRule !== undefined ? { rule: nextRule } : {}),
-          ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
-          ...(version !== undefined ? { version } : {}),
-          ...topicConfirmed,
-          ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
-          updatedAt: context.now,
-        },
+  const withheldNow = found.artifact.withheld;
+  const events: Event[] = [
+    {
+      type: 'noteEdited',
+      artifact: {
+        ...base,
+        text,
+        ...(review !== undefined ? { review } : {}),
+        ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
+        ...(nextRule !== undefined ? { rule: nextRule } : {}),
+        ...(nextRoomRule !== undefined ? { roomRule: nextRoomRule } : {}),
+        ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
+        ...(version !== undefined ? { version } : {}),
+        ...topicConfirmed,
+        ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+        updatedAt: context.now,
       },
-    ],
-  };
+    },
+  ];
+  if (verdict.verdict === 'withhold') {
+    const ruleId = verdict.rule.id;
+    if (
+      withheldNow === undefined ||
+      withheldNow.rule !== ruleId ||
+      withheldNow.need !== undefined
+    ) {
+      events.push({
+        type: 'noteWithheld',
+        artifactId: command.artifactId,
+        noteId: command.noteId,
+        withheld: { rule: ruleId, at: context.now },
+      });
+    }
+  } else if (withheldNow !== undefined) {
+    events.push({
+      type: 'noteReturned',
+      artifactId: command.artifactId,
+      noteId: command.noteId,
+      by: from,
+    });
+  }
+  return { ok: true, events };
 }
 
 /**

@@ -7,6 +7,7 @@
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { proposalHasExtras, type ComposerCards, type ProposalExtras } from '#lib/room/composer';
+  import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
 
   interface Props {
     readonly artifact: ArtifactView;
@@ -208,6 +209,15 @@
           />
           <span>Tag this as the room’s lazy-consent rule</span>
         </label>
+      {/if}
+      {#if artifact.roomRules === true}
+        <div class="col-span-full">
+          <RoomRuleEditor
+            value={extra.roomRule}
+            onChange={(roomRule) => onPatchExtra(artifact.artifactId, { roomRule })}
+            testIdPrefix="proposal-room-rule"
+          />
+        </div>
       {/if}
     </div>
   {/if}

@@ -24,6 +24,7 @@ import {
   utcDateAt,
   type Command,
   type FlowInbound,
+  type Ledger,
   type LsStringPlan,
   type SessionMember,
 } from '../src/index.js';
@@ -90,19 +91,44 @@ function room(options: { readonly byConsent?: boolean; readonly hearingHours?: n
   });
   must(host, 'host', { type: 'admit', peer: 'ada' });
   must(host, 'host', { type: 'admit', peer: 'bo' });
-  must(host, 'host', { type: 'start', string: removalString() });
+  const ledger: Ledger | undefined =
+    options.byConsent === true || options.hearingHours !== undefined
+      ? {
+          format: 'libcon.ledger',
+          version: '0.1',
+          roomId: 'removal-room',
+          exportedAt: NOW,
+          boards: [
+            {
+              id: 'decisions',
+              label: 'Decisions',
+              entries: [
+                {
+                  text: 'Removal by consent, with a hearing.',
+                  by: { name: 'Ada', peer: 'ada' },
+                  at: NOW,
+                  roomRule: {
+                    id: 'removal-by-consent',
+                    kind: 'removal',
+                    mode: 'by-consent',
+                    ...(options.hearingHours !== undefined
+                      ? { hearingHours: options.hearingHours }
+                      : {}),
+                    text: 'Removal by consent, with a hearing.',
+                  },
+                },
+              ],
+            },
+          ],
+          commitments: [],
+        }
+      : undefined;
+  must(host, 'host', {
+    type: 'start',
+    string: removalString(),
+    ...(ledger !== undefined ? { ledger } : {}),
+  });
   agreeFrame(host);
-  if (options.byConsent === true || options.hearingHours !== undefined) {
-    must(host, 'host', {
-      type: 'settings',
-      settings: {
-        removal: {
-          mode: 'by-consent',
-          ...(options.hearingHours !== undefined ? { hearingHours: options.hearingHours } : {}),
-        },
-      },
-    });
-  }
   return { host, clock };
 }
 

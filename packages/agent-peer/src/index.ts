@@ -76,6 +76,7 @@ export type {
   ScoreView,
   SealedView,
   SlotTally,
+  WithheldView,
 } from './flow-primitives.js';
 export type {
   ArtifactView,

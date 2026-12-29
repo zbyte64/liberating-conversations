@@ -324,7 +324,8 @@
         !(
           artifact.kind === 'notes' &&
           artifact.scope === 'participant' &&
-          artifact.text.trim() === ''
+          artifact.text.trim() === '' &&
+          artifact.withheld === undefined
         ),
     ) ||
       attachedGroups.length > 0 ||

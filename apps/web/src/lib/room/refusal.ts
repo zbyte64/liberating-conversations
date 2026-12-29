@@ -52,6 +52,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   'assembly-excluded-step':
     'An agent assembly cannot run an agents-excluded step. Use a group-visible assembly variant.',
   'seat-taken': 'Someone with that model already has a seat in this assembly.',
+  'room-rule': 'That breaks a rule the room agreed to. Revise it to fit the rule above.',
 };
 
 const GENERIC = 'That did not go through. Try again, or ask the facilitator if it keeps happening.';

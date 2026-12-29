@@ -47,7 +47,34 @@ function room(): Map<string, FlowSession> {
   host.admitPeer('bo', 'Bo', ['contribute']);
   sessions.get('ada')?.resync();
   sessions.get('bo')?.resync();
-  host.command(build.startString(removalPlan()));
+  host.command(
+    build.startString(removalPlan(), {
+      format: 'libcon.ledger',
+      version: '0.1',
+      roomId: 'removal-flow',
+      exportedAt: 10_000,
+      boards: [
+        {
+          id: 'decisions',
+          label: 'Decisions',
+          entries: [
+            {
+              text: 'Removal by consent, with a hearing.',
+              by: { name: 'Ada', peer: 'ada' },
+              at: 10_000,
+              roomRule: {
+                id: 'removal-by-consent',
+                kind: 'removal',
+                mode: 'by-consent',
+                text: 'Removal by consent, with a hearing.',
+              },
+            },
+          ],
+        },
+      ],
+      commitments: [],
+    }),
+  );
   agreeFrame(host);
   return sessions;
 }
@@ -114,10 +141,6 @@ describe('removal by consent in the flow view (ADR 0065)', () => {
     const sessions = room();
     const host = sessions.get('host') as FlowSession;
     const ada = sessions.get('ada') as FlowSession;
-    host.command({
-      type: 'settings',
-      settings: { removal: { mode: 'by-consent', hearingHours: 2 } },
-    });
     host.command(build.kick('bo'));
     const changeId = host.view().processChanges[0]?.id ?? '';
     const suspended = activityOf(host.state, host.log).map((entry) => entry.text);

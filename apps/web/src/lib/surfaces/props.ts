@@ -18,7 +18,8 @@ export interface SurfaceProps {
 
 /** An artifact value of the current step as a board card (notes values only). */
 export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
-  if (value.noteId === undefined || value.text === '') return null;
+  if (value.noteId === undefined || (value.text === '' && value.withheld === undefined))
+    return null;
   return {
     artifactId: value.artifactId,
     noteId: value.noteId,
@@ -34,6 +35,8 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
     ...(value.reason !== undefined ? { reason: value.reason } : {}),
     ...(value.relayedBy ? { relayedBy: value.relayedBy } : {}),
+    ...(value.withheld !== undefined ? { withheld: value.withheld } : {}),
+    ...(value.reflection === true ? { reflection: true as const } : {}),
     ...(value.ink !== undefined ? { ink: value.ink } : {}),
     ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
     ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),

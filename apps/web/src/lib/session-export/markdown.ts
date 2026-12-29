@@ -9,6 +9,7 @@ import {
   isVisibleTo,
   ownerLabel,
   processChangeLines,
+  roomRuleLines,
   turnRoundLines,
   valuesAt,
   type SessionState,
@@ -65,6 +66,11 @@ export function exportSessionMarkdown(options: {
   if (frame.length > 0) {
     blocks.push('## Frame');
     blocks.push(frame.join('\n'));
+  }
+  const rules = roomRuleLines(state);
+  if (rules.length > 0) {
+    blocks.push('## Rules in force');
+    blocks.push(rules.join('\n'));
   }
 
   blocks.push('## Agenda');

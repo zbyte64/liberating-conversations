@@ -3,8 +3,10 @@
   import { quintOut } from 'svelte/easing';
   import type { FlowView } from '@libcon/agent-peer';
 
+  import AgreementsCard from '#lib/room/AgreementsCard.svelte';
   import FacilitatorCard from '#lib/room/FacilitatorCard.svelte';
   import PromptCard from '#lib/room/PromptCard.svelte';
+  import { agreementsCardShown } from '#lib/room/room-rules';
   import { reducedMotion } from '#lib/surfaces/motion';
 
   import type { RoomEnvironment } from './environment.js';
@@ -45,6 +47,16 @@
     {/key}
     {#if stage.facilitatorGuide && view.canFacilitate}
       <FacilitatorCard guide={stage.facilitatorGuide} />
+    {/if}
+    {#if agreementsCardShown(view)}
+      {#key `${view.structureIndex}:${view.stepId}`}
+        <AgreementsCard
+          rules={view.roomRules}
+          {ownPeerId}
+          roomId={environment.roomId}
+          storage={environment.localStorage}
+        />
+      {/key}
     {/if}
   </div>
 {/if}

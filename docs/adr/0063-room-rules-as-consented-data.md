@@ -1,11 +1,21 @@
 # 63. Room rules are consented data, checked by the state host
 
-Status: proposed (not implemented). From `research/HORIZON.md` §2, §6 and
+Status: accepted (implemented 2026-12-29). From `research/HORIZON.md` §2, §6 and
 `research/CHEAP_MODERATION.md` §4.1 (tier T0) and §4.3. Builds on ADR 0028 (rate limits), ADR
 0041 (reply stacks), ADR 0049/0051 (rule-bearing decision cards), ADR 0057 (prompt cards) and
 ADR 0058 (frame step). Model-based moderation (the T2 classifier, a `moderate` capability for
 agents and the bridge's decisions-only mode) is deliberately left out and will get its own
 record.
+
+**Implementation note (2026-12-29).** Implemented end to end: the closed `RoomRule` schema
+(canonical in `@libcon/protocol`, re-exported from `@libcon/structures` and generated into
+`spec/schemas/room-rule.schema.json`), `STARTER_ROOM_RULES`, content checks on the state host,
+host-local time rules, rule-bearing Consent Round cards and ledger rows, `roomRulesOf` with
+stricter-rule-wins, the frame's "How we work" section, the "Our agreements" prompt card, the
+read-only `libcon://rules` MCP resource and the Markdown export. Two notes: the `flags` rule
+kind is validated data only — its withholding effect arrives with ADR 0064 §2; and no separate
+frame command edits a room rule: a rule changes or drops only through a Consent Round decision
+(including its `retires` list), while the frame re-adopts the rules already in force.
 
 ## Context
 

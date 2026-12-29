@@ -115,6 +115,8 @@ export function isVisibleTo(
 ): boolean {
   const mine = viewer !== null && value.owner === viewer;
   if (mine) return true;
+  // A withheld card belongs to its author alone until it returns (ADR 0064 §1).
+  if (value.withheld !== undefined) return false;
   const declared = declarationFor(state, value);
   if (value.held === true || declared?.reveal === 'never') return false;
   if (value.noteId !== undefined) {

@@ -17,6 +17,8 @@
  */
 import type { z } from 'zod';
 
+import type { RoomRule } from '@libcon/protocol';
+export type { RoomRule, RoomRuleKind } from '@libcon/protocol';
 import type {
   Command as WireCommand,
   DeepReadonly,
@@ -320,6 +322,8 @@ export interface LedgerEntry {
   readonly zone?: string;
   /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule carried as an entry (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
   /** Cross-kind provenance when imported across room kinds (ADR 0073 §6). */
   readonly provenance?: 'agreed by an agent assembly' | 'agreed by people';
 }
@@ -440,6 +444,19 @@ export interface NoteOrigin {
   readonly stepId: string;
 }
 
+/** Why a flag names a need (ADR 0064 §2): kept in the withheld record; flags arrive later. */
+export type FlagNeed = 'safety' | 'respect' | 'on-topic' | 'privacy';
+
+/** The record a withheld card carries (ADR 0064 §1). */
+export interface WithheldInfo {
+  /** The room rule id that withheld it, when a rule did. */
+  readonly rule?: string;
+  /** The need two or more flags agreed on, when flags did (ADR 0064 §2). */
+  readonly need?: FlagNeed;
+  /** Host-clock time the card was withheld. */
+  readonly at: number;
+}
+
 /**
  * One artifact value. A `notes` value is one note card: writing appends a card, it never
  * replaces another — each card keeps its identity (`noteId`), its author, its place on the
@@ -517,6 +534,16 @@ export interface Artifact {
   readonly reviewBy?: string;
   /** A group-consented rule this side-board note or proposal states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
+  /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
+  readonly roomRule?: RoomRule;
+  /**
+   * Set when this card is withheld from the group (ADR 0064 §1). Its presence hides the card
+   * from everyone but its author, excludes it from ledgers and exports, and refuses replies to
+   * it; `rule` names the room rule that withheld it.
+   */
+  readonly withheld?: WithheldInfo;
+  /** True on a reply card written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
+  readonly reflection?: true;
   /** A proposal card's version (1 when absent; an amendment increments it, ADR 0049). */
   readonly version?: number;
   /** The proposal version the proposer confirmed (`confirmProposal`, ADR 0049). */
@@ -1291,16 +1318,6 @@ export interface SessionSettings {
    * enforcement mechanism: every peer receives every artifact anyway.
    */
   readonly disableLocalSaving?: boolean;
-  /**
-   * The room's removal rule (ADR 0065). This is the stand-in for the consented room-rules
-   * family (ADR 0063): `mode: 'by-consent'` makes a host kick open a suspension and a
-   * `remove-member` question instead of a direct removal; `hearingHours` (1–168, default 24)
-   * is how long the person concerned has to respond.
-   */
-  readonly removal?: {
-    readonly mode: 'by-consent';
-    readonly hearingHours?: number;
-  };
 }
 
 /** One applyable fact, written by the engine from a permitted, valid command. */
@@ -1629,6 +1646,20 @@ export type Event =
   | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
   /** One note card's status was set or cleared; the record is the whole card. */
   | { readonly type: 'noteMarked'; readonly artifact: Artifact }
+  /** A card was withheld from the group by a room rule (ADR 0063 §3, ADR 0064 §1). */
+  | {
+      readonly type: 'noteWithheld';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly withheld: WithheldInfo;
+    }
+  /** A withheld card returned to the group after its author's revision (ADR 0064 §1). */
+  | {
+      readonly type: 'noteReturned';
+      readonly artifactId: string;
+      readonly noteId: string;
+      readonly by: string;
+    }
   /** One board note's review date was set or cleared (ADR 0051). */
   | { readonly type: 'noteReviewed'; readonly artifact: Artifact }
   /** A proposer confirmed an amended proposal's current version (ADR 0049). */
@@ -1835,7 +1866,8 @@ export type RejectionReason =
   | 'turn-no-pass'
   | 'removed'
   | 'assembly-excluded-step'
-  | 'seat-taken';
+  | 'seat-taken'
+  | 'room-rule';
 
 /** The outcome of asking the engine to apply a command. */
 export type CommandResult =

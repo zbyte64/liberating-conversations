@@ -6,6 +6,7 @@
  * suspensions a kick holds while the group decides, and the hearing window of a removal
  * question. Dates are compared with the UTC calendar date of the supplied time, as ADR 0051.
  */
+import { removalRuleOf } from './room-rules.js';
 import type {
   LedgerRemoval,
   ProcessChange,
@@ -65,16 +66,17 @@ export function removalReviewDateValid(review: string, now: number): boolean {
   return review > today && review <= addYearToDate(today);
 }
 
-/** The hearing hours in force, from the host's `removal` setting (ADR 0065 stand-in). */
+/** The hearing hours in force, from the active removal room rule (ADR 0063, ADR 0065). */
 export function removalHearingHoursOf(state: SessionState): number {
-  const hours = state.settings.removal?.hearingHours;
+  const rule = removalRuleOf(state);
+  const hours = rule?.kind === 'removal' ? rule.hearingHours : undefined;
   if (hours === undefined || !Number.isFinite(hours)) return DEFAULT_HEARING_HOURS;
   return Math.min(MAX_HEARING_HOURS, Math.max(MIN_HEARING_HOURS, Math.trunc(hours)));
 }
 
-/** Whether the room has adopted removal by consent (ADR 0065 §3; stands in for ADR 0063). */
+/** Whether the room has adopted removal by consent (the `removal` room rule, ADR 0063). */
 export function removesByConsent(state: SessionState): boolean {
-  return state.settings.removal?.mode === 'by-consent';
+  return removalRuleOf(state) !== undefined;
 }
 
 /** Whether a process change kind concerns a removal (ADR 0065). */

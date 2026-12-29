@@ -9,7 +9,7 @@
  */
 import { getContext, setContext } from 'svelte';
 
-import type { Command, NoteOrigin, ProcessChangeKind } from '@libcon/engine';
+import type { Command, NoteOrigin, ProcessChangeKind, RoomRule } from '@libcon/engine';
 import type { PromptAnswer, PromptAnswerTally } from '#lib/prompt-answers';
 import type { BoardCard } from '#lib/surfaces/board';
 
@@ -20,6 +20,7 @@ export interface RoomSaveNoteOptions {
   readonly review?: string;
   readonly driver?: string;
   readonly rule?: 'lazy-consent';
+  readonly roomRule?: RoomRule;
   readonly relayFor?: string;
   readonly ink?: number;
   readonly replyTo?: string;
@@ -42,6 +43,8 @@ export interface RoomActions {
   readonly ownPeerId: string;
   /** True when this person holds `facilitate`. */
   readonly canFacilitate: boolean;
+  /** The active replies room rule’s mode, or null when no replies rule is in force. */
+  readonly replyMode: 'on' | 'reflect' | 'off' | null;
   /** Send one command through the room's flow session. */
   dispatch(command: Command): void;
 

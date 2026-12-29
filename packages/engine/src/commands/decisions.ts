@@ -166,6 +166,7 @@ export function decisionEventsFor(
         noteId,
         ...(card.review !== undefined ? { review: card.review } : {}),
         ...(card.rule !== undefined ? { rule: card.rule } : {}),
+        ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
         agreedBy: [...card.agree],
       });
@@ -203,6 +204,7 @@ export function decisionEventsFor(
           noteId,
           ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
           ...(card.rule !== undefined ? { rule: card.rule } : {}),
+          ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
           agreedBy: [...card.agree],
           decision: {
             proposal: card.noteId,

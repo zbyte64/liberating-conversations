@@ -121,179 +121,196 @@
     data-note={note.noteId}
     data-note-id={note.noteId}
   >
-    <div
-      class="board-note note-face"
-      class:addressed
-      class:retired
-      data-testid="board-note"
-      data-note={note.noteId}
-      data-note-id={note.noteId}
-      data-status={note.status ?? 'open'}
-      data-zone={note.zone ?? ''}
-      style:background={inkOfCard(note, roster)}
-      style:--tilt="{tiltOf(note.noteId)}deg"
-    >
-      <FaceText
-        text={note.text}
-        editable={note.owner === ownPeerId && !note.imported}
-        label="your note"
-        textClass="board-note-text"
-        editTestId="board-edit"
-        inputTestId="board-edit-input"
-        onSave={(text) => actions.dispatch(build.editBoardNote(board.id, note.noteId, text))}
-        {...mayDelete(note) ? { onDelete: () => deleteNote(board.id, note.noteId) } : {}}
-      />
-      <footer class="note-foot">
-        <span class="note-author">{note.ownerName}</span>
-        <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
-      </footer>
-      {#if mayDelete(note)}
-        <NoteTear
-          note={note.noteId}
-          testId="board-delete"
-          onTear={() => deleteNote(board.id, note.noteId)}
+    {#if note.withheld?.placeholder === true}
+      <div
+        class="board-note note-face withheld-placeholder"
+        data-testid="withheld-placeholder"
+        data-note={note.noteId}
+        data-note-id={note.noteId}
+        style:background="var(--color-base-200)"
+      >
+        <p class="note-text">Withheld for the group</p>
+      </div>
+    {:else}
+      <div
+        class="board-note note-face"
+        class:addressed
+        class:retired
+        data-testid="board-note"
+        data-note={note.noteId}
+        data-note-id={note.noteId}
+        data-status={note.status ?? 'open'}
+        data-zone={note.zone ?? ''}
+        style:background={inkOfCard(note, roster)}
+        style:--tilt="{tiltOf(note.noteId)}deg"
+      >
+        <FaceText
+          text={note.text}
+          editable={note.owner === ownPeerId && !note.imported}
+          label="your note"
+          textClass="board-note-text"
+          editTestId="board-edit"
+          inputTestId="board-edit-input"
+          onSave={(text) => actions.dispatch(build.editBoardNote(board.id, note.noteId, text))}
+          {...mayDelete(note) ? { onDelete: () => deleteNote(board.id, note.noteId) } : {}}
         />
-      {/if}
-      <div class="board-note-strip note-strip" data-testid="board-note-strip">
-        {#if note.status}
-          <span class="note-tag" data-testid="board-note-status">{note.status}</span>
+        {#if note.withheld !== undefined && !note.withheld.placeholder}
+          <p class="board-note-withheld text-sm" data-testid="withheld-author-notice">
+            Withheld for the group: {note.withheld.reason ?? 'revise it to return it.'}
+          </p>
         {/if}
-        {#if retired && note.statusByName}
-          <span class="note-tag" data-testid="board-note-retired-by">
-            retired by {note.statusByName}
-          </span>
+        <footer class="note-foot">
+          <span class="note-author">{note.ownerName}</span>
+          <NoteReactions target={noteTarget(note.noteId)} about={`${note.ownerName}'s note`} />
+        </footer>
+        {#if mayDelete(note)}
+          <NoteTear
+            note={note.noteId}
+            testId="board-delete"
+            onTear={() => deleteNote(board.id, note.noteId)}
+          />
         {/if}
-        {#if note.review}
-          <span class="note-tag" data-testid="board-note-review">review {note.review} (UTC)</span>
-        {/if}
-        {#if note.reviewByName}
-          <span class="note-tag" data-testid="board-note-review-by">
-            review set by {note.reviewByName}
-          </span>
-        {/if}
-        {#if note.kept}
-          <span class="note-tag" data-testid="board-note-kept">kept</span>
-        {/if}
-        {#if retired}
-          <button
-            type="button"
-            class="note-choice"
-            data-testid="board-restore"
-            onclick={() => actions.dispatch(build.markBoardNote(board.id, note.noteId, null))}
-          >
-            <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>Restore</span>
-          </button>
-        {:else}
-          <button
-            type="button"
-            class="note-choice"
-            aria-pressed={addressed}
-            aria-label={addressed ? 'Reopen this note' : 'Mark this note addressed'}
-            data-testid="board-mark"
-            onclick={() =>
-              actions.dispatch(
-                build.markBoardNote(board.id, note.noteId, addressed ? null : 'addressed'),
-              )}
-          >
-            <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>Addressed</span>
-          </button>
-          {#if pendingRetire === key}
+        <div class="board-note-strip note-strip" data-testid="board-note-strip">
+          {#if note.status}
+            <span class="note-tag" data-testid="board-note-status">{note.status}</span>
+          {/if}
+          {#if retired && note.statusByName}
+            <span class="note-tag" data-testid="board-note-retired-by">
+              retired by {note.statusByName}
+            </span>
+          {/if}
+          {#if note.review}
+            <span class="note-tag" data-testid="board-note-review">review {note.review} (UTC)</span>
+          {/if}
+          {#if note.reviewByName}
+            <span class="note-tag" data-testid="board-note-review-by">
+              review set by {note.reviewByName}
+            </span>
+          {/if}
+          {#if note.kept}
+            <span class="note-tag" data-testid="board-note-kept">kept</span>
+          {/if}
+          {#if retired}
             <button
               type="button"
               class="note-choice"
-              data-testid="board-retire-confirm"
-              onclick={() => clickRetire(board.id, note.noteId)}
+              data-testid="board-restore"
+              onclick={() => actions.dispatch(build.markBoardNote(board.id, note.noteId, null))}
             >
-              <Check size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>Confirm</span>
-            </button>
-            <button
-              type="button"
-              class="note-choice"
-              data-testid="board-retire-cancel"
-              onclick={() => (pendingRetire = null)}
-            >
-              <X size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>Cancel</span>
+              <ArchiveRestore size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Restore</span>
             </button>
           {:else}
             <button
               type="button"
               class="note-choice"
-              data-testid="board-retire"
-              onclick={() => clickRetire(board.id, note.noteId)}
+              aria-pressed={addressed}
+              aria-label={addressed ? 'Reopen this note' : 'Mark this note addressed'}
+              data-testid="board-mark"
+              onclick={() =>
+                actions.dispatch(
+                  build.markBoardNote(board.id, note.noteId, addressed ? null : 'addressed'),
+                )}
             >
-              <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>Retire</span>
+              <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Addressed</span>
+            </button>
+            {#if pendingRetire === key}
+              <button
+                type="button"
+                class="note-choice"
+                data-testid="board-retire-confirm"
+                onclick={() => clickRetire(board.id, note.noteId)}
+              >
+                <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>Confirm</span>
+              </button>
+              <button
+                type="button"
+                class="note-choice"
+                data-testid="board-retire-cancel"
+                onclick={() => (pendingRetire = null)}
+              >
+                <X size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>Cancel</span>
+              </button>
+            {:else}
+              <button
+                type="button"
+                class="note-choice"
+                data-testid="board-retire"
+                onclick={() => clickRetire(board.id, note.noteId)}
+              >
+                <Archive size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>Retire</span>
+              </button>
+            {/if}
+          {/if}
+          {#if board.keep && note.owner === ownPeerId}
+            <button
+              type="button"
+              class="note-choice"
+              aria-pressed={note.kept === true}
+              aria-label="Keep for next time"
+              data-testid="board-keep"
+              onclick={() =>
+                actions.dispatch(build.keepBoardNote(board.id, note.noteId, note.kept !== true))}
+            >
+              <Bookmark size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Keep</span>
             </button>
           {/if}
-        {/if}
-        {#if board.keep && note.owner === ownPeerId}
+          <label class="board-control">
+            <span class="sr-only">Review date for this note (UTC)</span>
+            <input
+              type="date"
+              class="input input-xs"
+              data-testid="board-review-date"
+              data-note={note.noteId}
+              title="Review date (UTC)"
+              value={reviewInputValue(reviewDrafts[key], note.review)}
+              oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
+            />
+          </label>
           <button
             type="button"
             class="note-choice"
-            aria-pressed={note.kept === true}
-            aria-label="Keep for next time"
-            data-testid="board-keep"
-            onclick={() =>
-              actions.dispatch(build.keepBoardNote(board.id, note.noteId, note.kept !== true))}
+            aria-label="Set review date (UTC)"
+            title="Set review date (UTC)"
+            data-testid="board-review-set"
+            disabled={reviewDrafts[key] === undefined}
+            onclick={() => saveReview(board.id, note.noteId)}
           >
-            <Bookmark size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>Keep</span>
+            <CalendarClock size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>Set review</span>
           </button>
-        {/if}
-        <label class="board-control">
-          <span class="sr-only">Review date for this note (UTC)</span>
-          <input
-            type="date"
-            class="input input-xs"
-            data-testid="board-review-date"
-            data-note={note.noteId}
-            title="Review date (UTC)"
-            value={reviewInputValue(reviewDrafts[key], note.review)}
-            oninput={(event) => (reviewDrafts[key] = event.currentTarget.value)}
-          />
-        </label>
-        <button
-          type="button"
-          class="note-choice"
-          aria-label="Set review date (UTC)"
-          title="Set review date (UTC)"
-          data-testid="board-review-set"
-          disabled={reviewDrafts[key] === undefined}
-          onclick={() => saveReview(board.id, note.noteId)}
-        >
-          <CalendarClock size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>Set review</span>
-        </button>
-        {#if board.zones !== undefined && board.zones.length > 0}
-          <label class="board-control">
-            <span class="sr-only">Zone for this note</span>
-            <select
-              class="select select-xs"
-              data-testid="board-zone-select"
-              data-note={note.noteId}
-              value={note.zone ?? ''}
-              onchange={(event) => {
-                event.currentTarget.value = setZoneFromSelect(
-                  board.id,
-                  note.noteId,
-                  event.currentTarget.value,
-                  note.zone,
-                );
-              }}
-            >
-              <option value="">No zone</option>
-              {#each board.zones as zone (zone.id)}
-                <option value={zone.id}>{zone.label}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
+          {#if board.zones !== undefined && board.zones.length > 0}
+            <label class="board-control">
+              <span class="sr-only">Zone for this note</span>
+              <select
+                class="select select-xs"
+                data-testid="board-zone-select"
+                data-note={note.noteId}
+                value={note.zone ?? ''}
+                onchange={(event) => {
+                  event.currentTarget.value = setZoneFromSelect(
+                    board.id,
+                    note.noteId,
+                    event.currentTarget.value,
+                    note.zone,
+                  );
+                }}
+              >
+                <option value="">No zone</option>
+                {#each board.zones as zone (zone.id)}
+                  <option value={zone.id}>{zone.label}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        </div>
       </div>
-    </div>
+    {/if}
   </li>
 {/snippet}
 

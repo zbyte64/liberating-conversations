@@ -140,9 +140,19 @@ describe('composer card rules', () => {
         review: '2027-01-15',
         rule: 'lazy-consent',
       }),
-    ).toEqual({ driver: 'Keep meetings short', review: '2027-01-15', rule: true });
+    ).toEqual({
+      driver: 'Keep meetings short',
+      review: '2027-01-15',
+      rule: true,
+      roomRule: null,
+    });
 
-    const extras = { driver: '  Keep meetings short ', review: '2027-01-15', rule: true };
+    const extras = {
+      driver: '  Keep meetings short ',
+      review: '2027-01-15',
+      rule: true,
+      roomRule: null,
+    };
     expect(proposalAddOptions(proposal, extras)).toEqual({
       driver: 'Keep meetings short',
       review: '2027-01-15',
@@ -158,6 +168,7 @@ describe('composer card rules', () => {
         driver: '',
         review: '2027-01-15',
         rule: true,
+        roomRule: null,
       }),
     ).toEqual({});
     expect(
@@ -165,6 +176,7 @@ describe('composer card rules', () => {
         driver: '',
         review: '2027-01-15',
         rule: true,
+        roomRule: null,
       }),
     ).toEqual({ driver: null });
     expect(proposalEditOptions(note(), extras)).toEqual({});
