@@ -5,7 +5,10 @@ room cap, 40 peers), ADR 0049–0051 (consent, roles and decision cards), ADR 00
 0063 (room rules) and ADR 0066/0069/0070 (nudges, keys and knock-only links). ADR 0072 depends
 on it.
 
-**Implementation note (2026-12-29).** Implemented end to end: the closed `Charter` schema
+**Implementation note (2026-12-29).** Implemented end to end, with one addition from ADR 0072:
+the `name` charter field (1–60 characters, the catalogue's validation) is offered in the founding
+string's first sitting beside `aim`, because the public catalogue needs a consented display name.
+Implemented end to end: the closed `Charter` schema
 (canonical in `@libcon/protocol`, re-exported from `@libcon/structures` and generated as
 `spec/schemas/charter.schema.json`), `charter: true` on the Consent Round proposals, charter
 proposal cards with change-versioning and automatic same-field retirement, `charterOf` /
@@ -63,6 +66,7 @@ charter. A room with no charter behaves exactly as today.
 
 | Field | Values | The room enforces |
 |---|---|---|
+| `name` | Text, 1–60 characters | The group's public name: shown on the frame step and, if listed, in the catalogue (ADR 0072) |
 | `aim` | Text, 1–280 characters | Shown on the frame step and, if listed, in the catalogue |
 | `visibility` | `hidden` \| `listed` | Only a `listed` group may publish a catalogue entry (ADR 0072) |
 | `joinRule` | `invite` \| `knock` | `invite`: a knock without a seat, by room key or knock-only link, is dropped as `invite-only`. `knock`: the lobby, as today |
@@ -95,7 +99,7 @@ group to the public, or let agents in, just by being in the room.
 A starter string, `found-a-working-group`, runs as three sittings. Each can be `async` through
 personal links, so founding doesn't need everyone in one long meeting:
 
-1. **Aim.** Proposal Forming, then a Consent Round on the `aim`.
+1. **Name and aim.** Proposal Forming, then a Consent Round on the `name` (a starter card beside the aim drafts) and the `aim`.
 2. **Membership.** A Consent Round with one proposal card per field (`joinRule`, `size`,
    `identity`, `visibility`, `agents`, `languages`, `nudges`), each prefilled with a
    conservative default (`invite`, 12, `names`, `hidden`, `observe`, the browser's language,

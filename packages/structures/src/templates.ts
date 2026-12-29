@@ -830,6 +830,7 @@ export function foundingNameProposal(): StarterCard {
   };
 }
 
+/**
  * The seven prefilled membership proposal cards of the founding string (ADR 0071 §3): one per
  * field, each with its conservative default. The language card carries the browser's language
  * when the template is instantiated.
