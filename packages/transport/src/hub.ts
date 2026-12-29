@@ -84,6 +84,8 @@ export interface HubEvents {
   readonly onJoined?: (info: { peerId: string; roomId: string }) => void;
   readonly onPresence?: (peers: readonly string[]) => void;
   readonly onKnock?: (knock: Knock) => void;
+  /** A pending knock-only knock was dropped because the knock link rotated (ADR 0070 §4). */
+  readonly onKnockRemoved?: (knock: Knock) => void;
   readonly onAdmitted?: (entry: { peerId: string; name: string }) => void;
   readonly onLeft?: (peerId: string) => void;
   readonly onChat?: (
@@ -165,7 +167,17 @@ export class Hub {
     if (!Number.isInteger(epoch) || epoch < 0) {
       throw new RangeError('knock epoch must be a non-negative integer');
     }
+    if (this.#knockEpoch === epoch) return;
+    const previous = this.#knockEpoch;
     this.#knockEpoch = epoch;
+    // A rotated link retires pending knocks from the old epoch: they must not keep counting
+    // against the cap, nor be admittable (their knock key no longer opens their welcome).
+    for (const [peerId, knock] of [...this.#knocks]) {
+      if (knock.via !== 'knock') continue;
+      if ((knock.knockEpoch ?? previous) === epoch) continue;
+      this.#knocks.delete(peerId);
+      this.#events.onKnockRemoved?.(knock);
+    }
   }
 
   get peerId(): string | null {
@@ -294,6 +306,7 @@ export class Hub {
         roomKey: this.#options.roomKey,
         roomId: this.#options.roomId,
         knockEpoch: this.#knockEpoch,
+        knockedEpoch: epoch,
         knockerEphemeralKey: knock.ephemeralKey,
       });
       await this.#sendKnock(epoch, peerId, welcome);

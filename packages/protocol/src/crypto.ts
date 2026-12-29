@@ -209,6 +209,12 @@ export interface WelcomePlaintext {
   readonly epoch: number;
   /** The room's current knock epoch, so the admitted peer follows later rotations. */
   readonly knockEpoch: number;
+  /**
+   * The knock epoch under which the knock that triggered this welcome was sealed. The knocker
+   * checks that deriving the knock key from `roomKey` at this epoch reproduces the key it holds,
+   * so another knock-key holder cannot forge a welcome with an attacker-chosen room key.
+   */
+  readonly knockedEpoch: number;
 }
 
 /** Validate a base64url P-256 public key and return its 65 raw bytes. */
@@ -291,6 +297,7 @@ export async function sealWelcomeWithKey(options: {
   readonly roomKey: string;
   readonly epoch: number;
   readonly knockEpoch: number;
+  readonly knockedEpoch: number;
   readonly roomId: string;
   readonly knockerPublicKey: string;
   readonly hostPublicKey: string;
@@ -306,6 +313,9 @@ export async function sealWelcomeWithKey(options: {
   if (!Number.isInteger(options.knockEpoch) || options.knockEpoch < 0) {
     throw new Error('Knock epoch must be a non-negative integer');
   }
+  if (!Number.isInteger(options.knockedEpoch) || options.knockedEpoch < 0) {
+    throw new Error('Knocked epoch must be a non-negative integer');
+  }
   parseEphemeralPublicKey(options.knockerPublicKey);
   parseEphemeralPublicKey(options.hostPublicKey);
   if (options.iv.length !== 12) throw new Error('AES-GCM nonce must be 12 bytes');
@@ -315,6 +325,7 @@ export async function sealWelcomeWithKey(options: {
     roomKey: options.roomKey,
     epoch: options.epoch,
     knockEpoch: options.knockEpoch,
+    knockedEpoch: options.knockedEpoch,
   };
   const ct = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: options.iv, additionalData: aad, tagLength: 128 },
@@ -341,6 +352,7 @@ export async function sealWelcome(
   roomKey: string,
   epoch: number,
   knockEpoch: number,
+  knockedEpoch: number,
   roomId: string,
   knockerPublicKey: string,
   crypto: WebCryptoLike = getCrypto(),
@@ -351,6 +363,7 @@ export async function sealWelcome(
     roomKey,
     epoch,
     knockEpoch,
+    knockedEpoch,
     roomId,
     knockerPublicKey,
     hostPublicKey: host.publicKey,
@@ -391,6 +404,7 @@ export async function openWelcome(
   const roomKey = record['roomKey'];
   const epoch = record['epoch'];
   const knockEpoch = record['knockEpoch'];
+  const knockedEpoch = record['knockedEpoch'];
   if (typeof roomKey !== 'string') throw new Error('Welcome is missing its room key');
   parseRoomKey(roomKey);
   if (typeof epoch !== 'number' || !Number.isInteger(epoch) || epoch < 1) {
@@ -399,5 +413,8 @@ export async function openWelcome(
   if (typeof knockEpoch !== 'number' || !Number.isInteger(knockEpoch) || knockEpoch < 0) {
     throw new Error('Welcome carries an invalid knock epoch');
   }
-  return { roomKey, epoch, knockEpoch };
+  if (typeof knockedEpoch !== 'number' || !Number.isInteger(knockedEpoch) || knockedEpoch < 0) {
+    throw new Error('Welcome carries an invalid knocked epoch');
+  }
+  return { roomKey, epoch, knockEpoch, knockedEpoch };
 }

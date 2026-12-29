@@ -114,7 +114,7 @@ carries the state host, its deputy and the rest of the room through a host loss.
 | `flow-snapshot-request` | `afterSeq`                                                       | peer → state host           | "Send me the state; I am behind."                                                                                                                                                             |
 | `flow-snapshot`         | `snapshot: { seq, at, state }`                                   | state host → peer / room    | The whole state.                                                                                                                                                                              |
 | `flow-knock`            | `requested`, `name?`, `kind?`, `agent?`, `ephemeralKey?`, `via?` | peer → state host           | A lobby fact (not a command). `agent: true` badges the peer as an agent and requests the scopes in `requested`. A knock-only frame carries its ephemeral P-256 public key and `via: 'knock'`. |
-| `flow-welcome`          | `welcome: { ephemeralKey, iv, ct }`                              | state host → knocker        | The room key and current epochs, encrypted to the knocker's ephemeral key and bound to both ephemeral public keys (ADR 0070 §2).                                                              |
+| `flow-welcome`          | `welcome: { ephemeralKey, iv, ct }`                              | state host → knocker        | The room key and epochs, encrypted to the knocker's ephemeral key and bound to both ephemeral public keys (ADR 0070 §2); the inner plaintext carries the knock's `knockedEpoch`.              |
 | `flow-refusal`          | `command`, `reason`, `detail`                                    | state host → sender         | A command was refused; refusals are not events; `reason: 'lobby-full'` answers a knock past the pending cap.                                                                                  |
 | `flow-replicate`        | `snapshot?`, `events`                                            | state host → deputy         | The replication stream. A new deputy gets the snapshot once, then the events after it.                                                                                                        |
 | `flow-replica-ack`      | `throughSeq`                                                     | deputy → state host         | "I hold everything up to here." **The commit rule: nothing is broadcast to the room until this arrives.**                                                                                     |
@@ -139,14 +139,20 @@ sealed under the knock key. Its inner `welcome` is AES-256-GCM ciphertext encryp
 `HKDF-SHA-256(ECDH-P-256(knocker ephemeral private, host ephemeral public))` (empty salt,
 info `libcon welcome v1`) and AAD
 `libcon-welcome|<length of roomId>:<roomId>|<knocker ephemeral public>|<host ephemeral public>`;
-the plaintext is the JSON `{ roomKey, epoch, knockEpoch }`. Anyone else holding the knock key
-sees only that a welcome happened; only the ephemeral private key holder reads the room key.
-The ephemeral key is single use: a welcome replay is refused and a repeated knock with the same
-key is ignored. A denied knock gets nothing. The state host keeps at most 20 pending
-knock-only knocks; a new one beyond the cap gets `flow-refusal { command: 'flow-knock', reason:
-'lobby-full' }` sealed under the knock key. Room-key and seat knocks do not count against the
-cap. Test vectors for the knock key derivation and welcome encryption are in
-[`knock-vectors.json`](knock-vectors.json).
+the plaintext is the JSON `{ roomKey, epoch, knockEpoch, knockedEpoch }`, where
+`knockedEpoch` is the knock epoch under which the knock being answered was sealed.
+Anyone else holding the knock key sees only that a welcome happened; only the ephemeral
+private key holder reads the room key. The knocker additionally verifies
+`knockKeyOf(roomKey, knockedEpoch)` equals the knock key it holds and that
+`knockedEpoch <= knockEpoch` before switching to the room key: another holder of the same
+knock link cannot forge a welcome with an attacker-chosen room key, and a refused forged
+welcome does not consume the ephemeral key. The ephemeral key is single use: a welcome replay
+is refused and a repeated knock with the same key is ignored. A denied knock gets nothing.
+Rotation drops pending knocks from the old epoch at the door and in the engine lobby. The
+state host keeps at most 20 pending knock-only knocks; a new one beyond the cap gets
+`flow-refusal { command: 'flow-knock', reason: 'lobby-full' }` sealed under the knock key.
+Room-key and seat knocks do not count against the cap. Test vectors for the knock key
+derivation and welcome encryption are in [`knock-vectors.json`](knock-vectors.json).
 
 **The commit rule.** An event enters the host's log, is replicated to the deputy, and is
 broadcast to the room only after `flow-replica-ack` names it. A command from another peer is

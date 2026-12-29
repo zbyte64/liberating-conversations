@@ -353,6 +353,10 @@ export class RoomProtocol {
       this.sendError(socket, 'invalid_envelope', 'Envelope room does not match this room');
       return;
     }
+    if (envelope.from !== peer) {
+      this.sendError(socket, 'invalid_envelope', 'Envelope sender does not match this socket');
+      return;
+    }
     if (envelope.v.split('.')[0] !== RELAY_VERSION.split('.')[0]) {
       this.sendError(socket, 'major_mismatch', 'Unsupported envelope major version');
       return;

@@ -35,6 +35,7 @@ interface KnockVectorFile {
     readonly roomKey: string;
     readonly epoch: number;
     readonly knockEpoch: number;
+    readonly knockedEpoch: number;
     readonly knockerPublicKey: string;
     readonly knockerPrivateJwk: JsonWebKeyLike;
     readonly hostPublicKey: string;
@@ -172,6 +173,7 @@ describe('welcome encryption to the knocker ephemeral key (ADR 0070)', () => {
       roomKey: vector.roomKey,
       epoch: vector.epoch,
       knockEpoch: vector.knockEpoch,
+      knockedEpoch: vector.knockedEpoch,
       roomId: vector.roomId,
       knockerPublicKey: vector.knockerPublicKey,
       hostPublicKey: vector.hostPublicKey,
@@ -185,6 +187,7 @@ describe('welcome encryption to the knocker ephemeral key (ADR 0070)', () => {
       roomKey: vector.roomKey,
       epoch: vector.epoch,
       knockEpoch: vector.knockEpoch,
+      knockedEpoch: vector.knockedEpoch,
     });
 
     // Another knock-key holder has the public welcome but not the ephemeral private key.
@@ -197,12 +200,13 @@ describe('welcome encryption to the knocker ephemeral key (ADR 0070)', () => {
   it('round-trips a fresh welcome and rejects a wrong room binding', async () => {
     const roomKey = generateRoomKey();
     const knocker = await generateEphemeralKeyPair();
-    const welcome = await sealWelcome(roomKey, 1, 3, meta.roomId, knocker.publicKey);
+    const welcome = await sealWelcome(roomKey, 1, 3, 2, meta.roomId, knocker.publicKey);
     expect(welcome.ephemeralKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
     expect(await openWelcome(welcome, knocker.privateKey, knocker.publicKey, meta.roomId)).toEqual({
       roomKey,
       epoch: 1,
       knockEpoch: 3,
+      knockedEpoch: 2,
     });
     await expect(
       openWelcome(welcome, knocker.privateKey, knocker.publicKey, 'room_other'),

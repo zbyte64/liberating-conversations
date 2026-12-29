@@ -3,14 +3,14 @@
  * reads nothing else, gets the room key only through its ephemeral welcome, and is bounded by
  * the pending cap; rotation retires the old link.
  */
-import { generateRoomKey, knockKeyOf } from '@libcon/protocol';
+import { generateRoomKey, knockKeyOf, sealWelcome } from '@libcon/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { MAX_PENDING_KNOCKS } from '../src/knock.js';
 import type { Knock } from '../src/hub.js';
 import { Hub } from '../src/hub.js';
 import { Participant, type ParticipantEvents } from '../src/participant.js';
-import type { SocketFactory, SocketLike } from '../src/envelope-box.js';
+import { EnvelopeBox, type SocketFactory, type SocketLike } from '../src/envelope-box.js';
 import { fakeRoom } from './fake-relay.js';
 
 const ROOM = 'room_fake_0000001';
@@ -106,6 +106,7 @@ async function hostWith(
   roomKey: string,
   events: {
     onKnock?: (knock: Knock) => void;
+    onKnockRemoved?: (knock: Knock) => void;
     onApp?: (from: string, topic: string, payload: Readonly<Record<string, unknown>>) => void;
   } = {},
 ) {
@@ -286,6 +287,78 @@ describe('knock-only links at the transport (ADR 0070)', () => {
       for (const peer of links) peer.participant.close();
     }
   }, 20_000);
+
+  it('refuses a forged welcome from another knock-key holder without consuming the ephemeral key', async () => {
+    const roomKey = generateRoomKey();
+    const knockKey = await knockKeyOf(roomKey, 0);
+    const { hub, factory } = await hostWith(roomKey);
+    const link = knocker(factory, knockKey, 'Lin');
+    // Another holder of the same link can open the knock broadcast and craft a welcome under
+    // the knock key with a room key of its choosing (ECDH needs only Lin's public key).
+    const rogue = knocker(factory, knockKey, 'Rogue', { roomKey: knockKey });
+    try {
+      await link.participant.connect();
+      await link.participant.knock();
+      await waitFor(() => hub.lobby.length === 1, 'the knock');
+      const knock = hub.lobby[0] as Knock;
+      await rogue.participant.connect();
+      const roguePeer = rogue.participant.peerId as string;
+      const forgedKey = generateRoomKey();
+      const forged = await sealWelcome(forgedKey, 1, 0, 0, ROOM, knock.ephemeralKey as string);
+      const box = new EnvelopeBox(knockKey, ROOM, roguePeer);
+      const envelope = await box.seal('relay', {
+        type: 'flow-welcome',
+        seq: 0,
+        clock: { offset: 0, age: 0 },
+        welcome: forged,
+      });
+      rogue.socket.send(JSON.stringify({ type: 'chat', envelope }));
+      await waitFor(() => link.participant.lastDropReason === 'welcome-forged', 'the forged drop');
+      expect(link.roomKeys).toEqual([]);
+      expect(link.participant.knockOnly).toBe(true);
+      expect(link.admitted).toBe(false);
+
+      // The real host's welcome still goes through: the forged attempt did not spend the key.
+      await hub.admit(knock.peerId);
+      await waitFor(() => link.admitted && link.roomKeys.length === 1, 'the real welcome');
+      expect(link.roomKeys).toEqual([roomKey]);
+      expect(link.participant.knockOnly).toBe(false);
+    } finally {
+      hub.close();
+      link.participant.close();
+      rogue.participant.close();
+    }
+  });
+
+  it('drops pending knocks from the old epoch when the knock link rotates', async () => {
+    const roomKey = generateRoomKey();
+    const oldKey = await knockKeyOf(roomKey, 0);
+    const newKey = await knockKeyOf(roomKey, 1);
+    const removed: Knock[] = [];
+    const { hub, factory } = await hostWith(roomKey, {
+      onKnockRemoved: (knock) => removed.push(knock),
+    });
+    const oldLink = knocker(factory, oldKey, 'Old');
+    const newLink = knocker(factory, newKey, 'New');
+    try {
+      await oldLink.participant.connect();
+      await oldLink.participant.knock();
+      await waitFor(() => hub.lobby.length === 1, 'the old-epoch knock');
+      hub.setKnockEpoch(1);
+      expect(hub.lobby).toEqual([]);
+      expect(removed.map((knock) => knock.name)).toEqual(['Old']);
+      await expect(hub.admit(oldLink.participant.peerId as string)).rejects.toThrow(/no knock/);
+
+      await newLink.participant.connect();
+      await newLink.participant.knock();
+      await waitFor(() => hub.lobby.length === 1, 'the new-epoch knock');
+      expect(hub.lobby[0]?.name).toBe('New');
+    } finally {
+      hub.close();
+      oldLink.participant.close();
+      newLink.participant.close();
+    }
+  });
 
   it('retires the old knock link when the knock epoch rotates', async () => {
     const roomKey = generateRoomKey();

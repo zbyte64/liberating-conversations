@@ -156,6 +156,17 @@ describe('room relay: forwarding rules', () => {
     expect(b.sent).toEqual([]);
   });
 
+  it('refuses an envelope forged with another peer id (the socket owns its from)', () => {
+    const { protocol, a, b, c } = room();
+    // Socket a is p1; an envelope claiming to come from p2 (a knocker's peer id) is refused.
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p2', 'p3') }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_envelope' });
+    protocol.receive(a, JSON.stringify({ type: 'chat', envelope: envelope('p2') }));
+    expect(lastFrame(a)).toMatchObject({ type: 'error', code: 'invalid_envelope' });
+    expect(b.sent).toEqual([]);
+    expect(c.sent).toEqual([]);
+  });
+
   it('rate-limits per socket and reports it as `rate_limited`', () => {
     const { protocol, a, b } = room();
     // The bucket holds RATE_LIMIT_BURST frames; the next one in the same instant is refused.

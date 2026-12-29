@@ -985,7 +985,13 @@ export class Participant {
    * replayed welcome is refused.
    */
   async #acceptWelcome(body: FlowWelcomeBody): Promise<void> {
-    if (this.#ephemeralUsed || this.#ephemeral === null || this.#roomKey !== null) {
+    const heldKnockKey = this.#knockKey;
+    if (
+      this.#ephemeralUsed ||
+      this.#ephemeral === null ||
+      this.#roomKey !== null ||
+      heldKnockKey === null
+    ) {
       this.#noteDrop('welcome-replayed');
       return;
     }
@@ -999,6 +1005,20 @@ export class Participant {
       );
     } catch {
       this.#noteDrop('welcome-unreadable');
+      return;
+    }
+    // Another knock-key holder can see the broadcast knock and seal a welcome under the same
+    // knock key with a room key of their choosing. Accept a welcome only when the delivered
+    // room key at the knock's epoch derives *our* knock key, and the epochs are coherent. A
+    // refused welcome does not consume the ephemeral key, so the real one can still arrive.
+    try {
+      const derived = await knockKeyOf(delivered.roomKey, delivered.knockedEpoch);
+      if (derived !== heldKnockKey || delivered.knockedEpoch > delivered.knockEpoch) {
+        this.#noteDrop('welcome-forged');
+        return;
+      }
+    } catch {
+      this.#noteDrop('welcome-forged');
       return;
     }
     this.#ephemeralUsed = true;

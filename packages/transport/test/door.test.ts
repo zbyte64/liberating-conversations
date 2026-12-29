@@ -202,6 +202,46 @@ describe('a door on a promoted state host', () => {
     }
   });
 
+  it('drops pending knocks from the old epoch when the door rotates its knock link', async () => {
+    const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
+    const oldKey = await knockKeyOf(roomKey, 0);
+    const newKey = await knockKeyOf(roomKey, 1);
+    const knocker = (key: string, name: string) =>
+      new Participant(
+        { roomId: ROOM, knockKey: key, relayUrl: RELAY, displayName: name, webSocket: factory },
+        {},
+      );
+    const old = knocker(oldKey, 'Old');
+    const fresh = knocker(newKey, 'Fresh');
+    try {
+      const bobId = bob.participant.peerId as string;
+      const knocks: Knock[] = [];
+      const removed: Knock[] = [];
+      const door = ann.participant.openDoor([{ peerId: bobId, name: 'Bob' }], {
+        onKnock: (knock) => knocks.push(knock),
+        onKnockRemoved: (knock) => removed.push(knock),
+      });
+      expect(door).toBe(ann.participant.door);
+      await old.connect();
+      await old.knock();
+      await waitFor(() => door.lobby.length === 1, 'the old-epoch knock');
+      expect(knocks.map((knock) => knock.name)).toEqual(['Old']);
+      ann.participant.setKnockEpoch(1);
+      expect(door.lobby).toEqual([]);
+      expect(removed.map((knock) => knock.name)).toEqual(['Old']);
+      await expect(door.admit(old.peerId as string)).rejects.toThrow(/no knock/);
+
+      await fresh.connect();
+      await fresh.knock();
+      await waitFor(() => door.lobby.length === 1, 'the new-epoch knock');
+      expect(door.lobby[0]?.name).toBe('Fresh');
+    } finally {
+      old.close();
+      fresh.close();
+      for (const member of [ann, bob]) member.participant.close();
+    }
+  });
+
   it('refuses a knock, and only members are heard', async () => {
     const { factory, roomKey, ann, bob } = await roomWithoutItsHub();
     const eve = peer(factory, roomKey, 'Eve');

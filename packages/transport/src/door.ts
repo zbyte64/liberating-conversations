@@ -33,6 +33,8 @@ import {
 /** What the door reports to the app (the same events the hub reports for these duties). */
 export interface DoorEvents {
   readonly onKnock?: (knock: Knock) => void;
+  /** A pending knock-only knock was dropped because the knock link rotated (ADR 0070 §4). */
+  readonly onKnockRemoved?: (knock: Knock) => void;
   readonly onAdmitted?: (entry: { peerId: string; name: string }) => void;
   readonly onLeft?: (peerId: string) => void;
   readonly onChat?: (
@@ -115,7 +117,18 @@ export class RelayDoor {
 
   /** Change the knock epoch accepted for new knock-only knocks (ADR 0070 §4). */
   setKnockEpoch(epoch: number): void {
+    if (!Number.isInteger(epoch) || epoch < 0) {
+      throw new RangeError('knock epoch must be a non-negative integer');
+    }
+    if (this.#knockEpoch === epoch) return;
+    const previous = this.#knockEpoch;
     this.#knockEpoch = epoch;
+    for (const [peerId, knock] of [...this.#knocks]) {
+      if (knock.via !== 'knock') continue;
+      if ((knock.knockEpoch ?? previous) === epoch) continue;
+      this.#knocks.delete(peerId);
+      this.#events.onKnockRemoved?.(knock);
+    }
   }
 
   /** Members, in admission order. */
@@ -285,13 +298,14 @@ export class RelayDoor {
       if (roomKey === undefined || roomId === undefined || this.#sendKnock === undefined) {
         throw new Error('this door cannot welcome a knock-only knocker');
       }
+      const epoch = knock.knockEpoch ?? this.#knockEpoch;
       const welcome = await welcomeBody({
         roomKey,
         roomId,
         knockEpoch: this.#knockEpoch,
+        knockedEpoch: epoch,
         knockerEphemeralKey: knock.ephemeralKey,
       });
-      const epoch = knock.knockEpoch ?? this.#knockEpoch;
       await this.#sendKnock(peerId, welcome, epoch);
       this.#welcomedEphemerals.add(knock.ephemeralKey);
     }

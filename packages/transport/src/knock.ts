@@ -82,12 +82,14 @@ export async function welcomeBody(options: {
   readonly roomKey: string;
   readonly roomId: string;
   readonly knockEpoch: number;
+  readonly knockedEpoch: number;
   readonly knockerEphemeralKey: string;
 }): Promise<FlowWelcomeBody> {
   const welcome = await sealWelcome(
     options.roomKey,
     ROOM_ENVELOPE_EPOCH,
     options.knockEpoch,
+    options.knockedEpoch,
     options.roomId,
     options.knockerEphemeralKey,
   );

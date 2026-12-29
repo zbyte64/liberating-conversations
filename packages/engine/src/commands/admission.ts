@@ -291,7 +291,14 @@ export function deny(
 export function rotateKnockLink(state: SessionState): CommandResult {
   return {
     ok: true,
-    events: [{ type: 'knockLinkRotated', epoch: (state.knockEpoch ?? 0) + 1 }],
+    events: [
+      { type: 'knockLinkRotated', epoch: (state.knockEpoch ?? 0) + 1 },
+      // Retire pending knock-only knocks: their link's epoch is gone, so they cannot be
+      // welcomed; `lobbyDenied` is the same record `dropKnock` writes.
+      ...state.lobby
+        .filter((knock) => knock.via === 'knock')
+        .map((knock) => ({ type: 'lobbyDenied' as const, peer: knock.peer, name: knock.name })),
+    ],
   };
 }
 
