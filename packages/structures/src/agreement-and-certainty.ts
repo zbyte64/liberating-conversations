@@ -144,6 +144,8 @@ export const agreementAndCertainty: StructureInput = {
       title: '3 — How we approach it',
       prompt:
         "For each challenge on the matrix, write how the group is approaching it, and attach that card to the challenge it answers. Look for an approach that does not fit its challenge's place: a simple challenge handled as if it were chaotic, or the reverse. That mismatch is what to talk about.",
+      assemblyPrompt:
+        "For each challenge on the matrix, write a card on how the group is approaching it, and attach that card to the challenge it answers. Look for an approach that does not fit its challenge's place: a simple challenge handled as if it were chaotic, or the reverse. Write about that mismatch on a card.",
       facilitatorNote:
         'Keep approaches short and concrete. An approach that says "we will see" is a finding about certainty, so write it down.',
       grouping: { kind: 'groupsOf', min: 4, max: 6 },

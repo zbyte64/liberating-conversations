@@ -115,6 +115,8 @@ export const generativeRelationshipsStar: StructureInput = {
       title: '2 — Our compass',
       prompt:
         "Everyone's dots now sit on one compass, without names. Look for the axis where they spread furthest apart and talk about why. Move your own dots if the talk changes your mind.",
+      assemblyPrompt:
+        "Every member's dots now sit on one compass, without names. Look for the axis where they spread furthest apart, and write a card on why you think that is. Move your own dots if what you read changes your mind.",
       facilitatorNote: 'Point groups at the widest spread first, not at every axis in turn.',
       say: 'Look for the axis where the dots spread furthest apart, and talk about why that might be. Move your own dots if the conversation changes your mind.',
       grouping: { kind: 'groupsOf', min: 4, max: 7 },

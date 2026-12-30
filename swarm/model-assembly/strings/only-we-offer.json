@@ -156,6 +156,65 @@
             }
           },
           {
+            "id": "tidy",
+            "title": "One card per alternative",
+            "prompt": "Read the alternatives on every reason. If one of your cards says what another card already says, tear yours off, so each alternative is on the board once before anyone dots. Tear off only your own cards.",
+            "facilitatorNote": "Each member tears off only their own repeats; nobody merges or removes another's card.",
+            "say": "If your alternative repeats one already on the board, tear yours off.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 300000,
+            "artifacts": [
+              {
+                "id": "reasons",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "jobs",
+                      "label": "Jobs it does",
+                      "prompt": "A practical job someone needs done when they reach for it."
+                    },
+                    {
+                      "id": "feelings",
+                      "label": "Feelings it meets",
+                      "prompt": "A feeling or emotional need it meets for them."
+                    },
+                    {
+                      "id": "moments",
+                      "label": "The moment",
+                      "prompt": "The situation they are in when they go looking."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Reason"
+              },
+              {
+                "id": "alternatives",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "reasons"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Alternative"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "template-board",
+              "board": "reasons",
+              "artifacts": ["reasons", "alternatives"]
+            }
+          },
+          {
             "id": "shortlist",
             "title": "Shortlist the alternatives",
             "prompt": "Spend five dots, at most two on one card, on the alternatives people would most likely choose over us. Dots go on other members' alternative cards, not on reasons and not on your own. Dots stay hidden until the step ends.",

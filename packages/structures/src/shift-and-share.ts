@@ -61,6 +61,8 @@ function roundSteps(round: number): StepInput[] {
       title: `Round ${round} — present at your station`,
       prompt:
         'Each group sits at one station. The presenter talks for five to seven minutes; the audience listens and asks nothing yet.',
+      assemblyPrompt:
+        'Each group reads one station card. The presenter writes what they will show, five to seven minutes’ worth, on the station card. The audience reads it and holds questions until feedback.',
       facilitatorNote:
         'Keep the time. Presenters, you are speaking to the group at your station, not to the room.',
       say: 'Each group sits at one station. Presenter, talk for five to seven minutes; audience, listen and hold your questions.',

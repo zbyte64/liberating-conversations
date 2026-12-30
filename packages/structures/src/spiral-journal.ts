@@ -237,6 +237,8 @@ export const spiralJournal: StructureInput = {
       title: 'Share — your circled ideas',
       prompt:
         'Share your circled ideas with your partner or trio, one quarter at a time. Listen for what they circled too, and where your circles differ.',
+      assemblyPrompt:
+        'Read the circled ideas of your partner or trio, one quarter at a time. Write a card on where your circles differ from theirs, and what they circled that you did not.',
       facilitatorNote:
         'Only circled ideas are shared here. Keep the talk on the ideas, not on the person who wrote them.',
       say: 'Share your circled ideas with your partner or trio, one quarter at a time. Listen for where your circles differ.',

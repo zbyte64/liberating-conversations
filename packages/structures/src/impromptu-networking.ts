@@ -64,6 +64,8 @@ export const impromptuNetworking: StructureInput = {
       title: 'Think for a minute',
       prompt:
         'Before you speak to anybody: write down your own answer to the question, and one thing you would like to hear from somebody else.',
+      assemblyPrompt:
+        'Before you read anyone else’s cards: write your own answer to the question, and one thing you would like to read from another member.',
       facilitatorNote:
         'Keep this very short. It exists so that nobody has to invent an answer on the spot.',
       say: 'Before you talk to anyone, take a minute to write your answer to the question and one thing you hope to hear from someone else.',
@@ -87,6 +89,8 @@ export const impromptuNetworking: StructureInput = {
       title: 'Meet, in rounds',
       prompt:
         'Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. When the round ends you meet somebody new — no repeated partners.',
+      assemblyPrompt:
+        'Write a card that replies to your partner’s answer and asks them one question. Read their reply to yours. When the round ends, reply to someone new: no repeated partners.',
       facilitatorNote:
         'Three rounds by default. Call the change of round loudly; people lose track when they are talking.',
       say: 'Find a partner you have not spoken to yet. Take one minute each: say your answer, then ask theirs and listen. When the round ends, find someone new.',

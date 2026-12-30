@@ -103,6 +103,8 @@ function roundSteps(round: number): StructureInput['steps'] {
       title: `Round ${n} — Consult`,
       prompt:
         'The client turns their back and listens. The consultants build advice on each other’s ideas and write it on the shared pad. Observers note what they see, privately. The client may write private takeaways.',
+      assemblyPrompt:
+        'The client stops reading and waits. The consultants build advice on each other’s cards and write it on the shared pad. Observers write private notes on what they see. The client may write private takeaways.',
       facilitatorNote:
         'The consultants talk to each other, not to the client. The client listens without answering.',
       say: 'Client, turn your back and listen. Consultants, build on each other’s ideas and write them on the pad. Observers, take private notes.',

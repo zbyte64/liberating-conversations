@@ -99,6 +99,8 @@ export const fishbowl: StructureInput = {
       title: 'The open circle',
       prompt:
         'Five seats are open. Take a free seat if you have experience to share; leave it whenever you want to listen, so someone else can sit. Everyone outside the circle observes and writes notes.',
+      assemblyPrompt:
+        'Five seats are open. Take a free seat if you have something to add from what you have seen or read, and write it on a card while you sit; leave the seat once you have, so someone else can sit. Members outside the circle read the cards and write notes.',
       facilitatorNote:
         'Nobody is chosen for a seat, and agents never sit. If someone has stepped away, a facilitator may free their seat; when someone wants in and the circle is full, ask a seated person to free a chair.',
       say: 'Five seats are open. Take a seat if you have experience to share; leave whenever you want to listen so someone else can sit. Everyone outside, observe and take notes.',

@@ -42,6 +42,8 @@ function roundSteps(round: number): StructureInput['steps'] {
       title: `Round ${n} — Present`,
       prompt:
         'The client describes their challenge in their own words and says what help they want. Consultants listen; no questions yet.',
+      assemblyPrompt:
+        'The client writes their challenge in their own words on their card, and writes what help they want. Consultants read it; no questions yet.',
       facilitatorNote:
         'Keep the client on their challenge for the full two minutes. Consultants hold their questions until the next step.',
       say: 'Client, describe your challenge and what help you want. Consultants listen for now — no questions yet.',
@@ -72,6 +74,8 @@ function roundSteps(round: number): StructureInput['steps'] {
       title: `Round ${n} — Consult`,
       prompt:
         'The client turns their back and listens. The consultants talk about the challenge among themselves and write their ideas on the shared pad. The client may write private takeaways.',
+      assemblyPrompt:
+        'The client stops reading and waits. The consultants build ideas on each other’s cards and write them on the shared pad. The client may write private takeaways.',
       facilitatorNote:
         'The consultants talk to each other, not to the client. The client listens without answering.',
       say: 'Client, turn your back and listen. Consultants, talk about the challenge among yourselves and write your ideas on the pad.',

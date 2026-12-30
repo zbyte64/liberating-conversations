@@ -187,6 +187,8 @@ export const whatSoWhatNowWhat: StructureInput = {
       title: 'So What — in small groups',
       prompt:
         'Bring your meanings into the group and listen for the ones that clash or surprise. Put the meanings you want the room to hear on "So what it means", and dot the ones that matter most.',
+      assemblyPrompt:
+        'Read the other meanings on the board. Write a card on any that clash with yours or surprise you. Put the meanings you want the room to read on "So what it means", and dot the ones that matter most.',
       facilitatorNote: 'Ask for the meaning that is hardest to say, not just the agreed one.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
       // The room step repeats this conversation; a room too small to split skips this one.
@@ -280,6 +282,8 @@ export const whatSoWhatNowWhat: StructureInput = {
       title: 'Now What — in small groups',
       prompt:
         'Say your next steps out loud. Then help each other: what would make them easier, and who else could help? Sharpen your own cards as you go.',
+      assemblyPrompt:
+        'Read each other’s next-step cards. Under each one, write what would make it easier and who else could help. Sharpen your own card as you go.',
       facilitatorNote: 'This is consultation, not vetting: the person keeps their own commitment.',
       grouping: { kind: 'groupsOf', min: 3, max: 4 },
       // The room step repeats this conversation; a room too small to split skips this one.

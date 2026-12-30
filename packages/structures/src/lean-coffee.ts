@@ -74,6 +74,7 @@ function discussRound(round: number): StepInput {
     id: `r${round}`,
     title: `Round ${round} — discuss`,
     prompt: `Talk about the topic ranked number ${round} by the revealed vote. Keep to this round’s timebox; at the end, vote whether to keep going or move on.`,
+    assemblyPrompt: `Write a card that answers the topic ranked number ${round} by the revealed vote, or builds on a card already there. Keep to this round’s timebox; at the end, vote whether to keep going or move on.`,
     facilitatorNote:
       'The room’s poll is public. Extend the timer if most people vote keep going; advance the step when most are ready to move on.',
     say: `Talk about the topic ranked number ${round} by the vote. Keep to this round’s timebox; at the end, vote whether to keep going or move on.`,
@@ -148,6 +149,8 @@ export const leanCoffee: StructureInput = {
       title: 'Introduce topics',
       prompt:
         'Read each topic aloud and say one sentence about why it matters. Merge duplicate topics if the room agrees they are the same conversation.',
+      assemblyPrompt:
+        'Read each topic card and write one sentence under it about why it matters. Merge duplicate topics if the members agree they are the same conversation.',
       facilitatorNote: 'Keep each introduction to a sentence; the dot vote will set the order.',
       say: 'Read each topic aloud and say one sentence about why it matters. If two say the same thing, the room can merge them.',
       grouping: { kind: 'all' },

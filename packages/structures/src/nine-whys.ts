@@ -97,6 +97,8 @@ export const nineWhys: StructureInput = {
       title: 'Share the end of the chain',
       prompt:
         'Take turns reading the last card of your chain to your partner, then say what shifted for you as you answered each why. Listen without advising.',
+      assemblyPrompt:
+        'Read the last card of your chain and your partner’s, then write a card on what shifted for you as you answered each why. Do not advise each other.',
       facilitatorNote:
         'Pairs only listen; this is not a consultation. Ask which card carried the most weight.',
       say: 'Take turns reading the last card of your chain to your partner, then say what shifted for you. Listen without advising.',

@@ -506,9 +506,9 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Steps:**
 - `next-step` · **My next step** · all · 3 min · `all`
-  - **Prompt:** In one line: what will you do next, and what would help? Keep the commitment you already made if it still fits, or say what changed and why.
-  - **Say:** In one line: what will you do next, and what would help? Read back your commitment if you made one earlier, and keep or revise it.
-  - **Note:** Read the commitments back; nobody approves them, the group hears them so it can help.
+  - **Prompt:** In one line: what will you do next, and what would help? If you made a commitment earlier it is here: keep it if it still fits, or say what changed. If you cannot act after the session yourself, name the step and who could carry it.
+  - **Say:** In one line: what will you do next, and what would help? If you made a commitment earlier, keep or revise it.
+  - **Note:** Read the commitments back; nobody approves them, the group sees them so it can help.
 
 **Agent moves:**
 - The commitment is `due: true` and `joinable: true`: people add themselves as helpers; an

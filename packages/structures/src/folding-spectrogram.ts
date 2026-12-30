@@ -82,6 +82,8 @@ function statementSteps(index: number, placePrompt: string): StepInput[] {
       title: `Statement ${index} — Across the fold`,
       prompt:
         'The line has folded: you now face someone from the other side of it. Each of you says why you stand where you do, and listens without arguing back.',
+      assemblyPrompt:
+        'The line has folded: you now face someone from the other side. Write a card saying why you stand where you do, read theirs, and reply on a card without arguing back.',
       facilitatorNote:
         'With a large room, fold again into fours. Keep each person to about a minute before the pair swaps.',
       say: 'The line has folded. Facing your partner, each of you says why you stand where you do, and listens without arguing back.',

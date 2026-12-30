@@ -121,6 +121,8 @@ export const drawingTogether: StructureInput = {
       title: '4 — Read each other’s drawings',
       prompt:
         'In pairs, the viewer reads the drawing aloud while the artist stays silent. Then the artist says what they meant. Then swap, and do it again with a new partner.',
+      assemblyPrompt:
+        'In pairs, the viewer writes a card reading the drawing while the artist writes nothing. Then the artist writes a card saying what they meant. Then swap, and do it again with a new partner.',
       facilitatorNote:
         'The artist must not speak until the reading is done. Keep the rounds short so every pair gets through a drawing.',
       say: 'In pairs, the viewer reads the drawing aloud while the artist stays silent. Then the artist says what they meant, then swap.',

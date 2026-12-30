@@ -156,6 +156,8 @@ export const impactEffortMap: StructureInput = {
       title: 'Discuss and choose',
       prompt:
         'Talk through what the map says, then dot the options the group should act on first. Spend your dots on the ones the room can really start.',
+      assemblyPrompt:
+        'Read what the map says, then write a card on what it shows us. Dot the options the group should act on first, spending your dots on the ones the room can really start.',
       facilitatorNote:
         'Close by naming the first option the room will take forward. Keep the dot pick short.',
       say: 'Talk through what the map says, then dot the options we should act on first. Choose what the room can really start.',
