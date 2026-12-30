@@ -21,6 +21,7 @@ import {
   processChangeRecordStatusOf,
   roomRulesOf,
   type SessionState,
+  type StructurePlan,
   votePointsOf,
 } from '@libcon/engine';
 import { STRUCTURES, summarizeStructure, toJsonSchemas } from '@libcon/structures';
@@ -70,7 +71,14 @@ function render(value: unknown, compact: boolean): string {
   return compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
 }
 
-interface VoteRow {
+/** The card a tally row names: its text (cut to a line), slot and author. */
+interface CardFacts {
+  readonly owner?: string;
+  readonly text?: string;
+  readonly slot?: string;
+}
+
+interface VoteRow extends CardFacts {
   readonly stepId: string;
   readonly votesArtifactId: string;
   readonly artifactId: string;
@@ -80,34 +88,66 @@ interface VoteRow {
   readonly voters: readonly string[];
 }
 
-interface ChoiceRow {
+interface ChoiceRow extends CardFacts {
   readonly stepId: string;
   readonly choiceArtifactId: string;
   readonly artifactId: string;
   readonly noteId: string;
-  readonly owner?: string;
   readonly counts: Readonly<Record<string, number>>;
   readonly total: number;
 }
 
+/** One string entry's tally. */
+interface EntryTally {
+  readonly stringIndex: number;
+  readonly structureId: string;
+  readonly votes: readonly VoteRow[];
+  readonly choices: readonly ChoiceRow[];
+}
+
+/** A tally row's card text is cut here: enough to recognise the card, not to reprint it. */
+const TALLY_TEXT_MAX = 160;
+
 /**
- * The votes and choices cast on the cards of the running structure, for the current string
- * entry. Held (sealed) values are skipped, so a tally appears only once its step has revealed.
- * Only yes-side dots count as points.
+ * The votes and choices cast on cards, for the running string entry and (`earlier`, newest
+ * first) every earlier entry that had any, so a later structure can still read which piece won
+ * each slot. Held (sealed) values are skipped, so a tally appears only once its step has
+ * revealed. Only yes-side dots count as points.
  */
 export function tallyOf(state: SessionState): Record<string, unknown> {
   const structure = currentStructure(state);
   const entry = state.stringIndex;
   if (structure === undefined || entry === null) {
-    return { structureId: null, stringIndex: null, votes: [], choices: [] };
+    return { structureId: null, stringIndex: null, votes: [], choices: [], earlier: [] };
   }
+  const current = entryTallyOf(state, entry, structure);
+  const earlier: EntryTally[] = [];
+  for (let index = entry - 1; index >= 0; index -= 1) {
+    const structureId = state.string.steps[index]?.structureId;
+    const plan = state.string.structures.find((candidate) => candidate.id === structureId);
+    if (plan === undefined) continue;
+    const tally = entryTallyOf(state, index, plan);
+    if (tally.votes.length > 0 || tally.choices.length > 0) earlier.push(tally);
+  }
+  return { ...current, earlier };
+}
+
+function entryTallyOf(state: SessionState, entry: number, structure: StructurePlan): EntryTally {
+  // A value without `entry` predates entry stamping: it can only belong to the running entry.
   const revealed = state.outputs.filter(
-    (value) => value.held !== true && (value.entry === undefined || value.entry === entry),
+    (value) =>
+      value.held !== true &&
+      (value.entry === entry || (value.entry === undefined && entry === state.stringIndex)),
   );
-  const ownerOf = new Map<string, string>();
+  const cardOf = new Map<string, CardFacts>();
   for (const value of revealed) {
-    if (value.noteId !== undefined)
-      ownerOf.set(`${value.artifactId}\n${value.noteId}`, value.owner);
+    if (value.noteId === undefined) continue;
+    const text = typeof value.text === 'string' ? value.text.slice(0, TALLY_TEXT_MAX) : undefined;
+    cardOf.set(`${value.artifactId}\n${value.noteId}`, {
+      owner: value.owner,
+      ...(text !== undefined && text !== '' ? { text } : {}),
+      ...(value.slot !== undefined ? { slot: value.slot } : {}),
+    });
   }
   const votes: VoteRow[] = [];
   const choices: ChoiceRow[] = [];
@@ -138,11 +178,14 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
           }
         }
         for (const card of cards.values()) {
+          const facts = cardOf.get(`${card.artifactId}\n${card.noteId}`);
           votes.push({
             stepId: step.id,
             votesArtifactId: declared.id,
             artifactId: card.artifactId,
             noteId: card.noteId,
+            ...(facts?.slot !== undefined ? { slot: facts.slot } : {}),
+            ...(facts?.text !== undefined ? { text: facts.text } : {}),
             owner: card.owner,
             points: card.points,
             voters: [...card.voters],
@@ -162,13 +205,13 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
           }
         }
         for (const [noteId, counts] of cards) {
-          const owner = ownerOf.get(`${declared.of}\n${noteId}`);
+          const facts = cardOf.get(`${declared.of}\n${noteId}`);
           choices.push({
             stepId: step.id,
             choiceArtifactId: declared.id,
             artifactId: declared.of,
             noteId,
-            ...(owner !== undefined ? { owner } : {}),
+            ...facts,
             counts,
             total: Object.values(counts).reduce((sum, n) => sum + n, 0),
           });

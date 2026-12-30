@@ -31,7 +31,12 @@ async function read(client: Client, args: Record<string, unknown>): Promise<stri
   return textOf(result);
 }
 
-async function startAssembly(roomId: string, structureId: string, stepId: string) {
+async function startAssembly(
+  roomId: string,
+  structureId: string,
+  stepId: string,
+  string?: Record<string, unknown>,
+) {
   const peer = await BridgePeer.start({
     headless: true,
     invite: inviteOf(roomId),
@@ -41,7 +46,11 @@ async function startAssembly(roomId: string, structureId: string, stepId: string
     model: 'member-model',
   });
   const client = await connectInProcess(peer, 'reads-client');
-  await client.callTool({ name: 'start_session', arguments: { structureId } });
+  const started = await client.callTool({
+    name: 'start_session',
+    arguments: string !== undefined ? { string } : { structureId },
+  });
+  expect(started.isError ?? false, textOf(started)).toBe(false);
   await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
   await peer.waitFor(() => peer.view.stepId === stepId);
   return { peer, client };
@@ -134,7 +143,13 @@ describe('read_resource on artifacts (ADR 0073 agent reads)', () => {
 
 describe('libcon://tally (ADR 0073 agent reads)', () => {
   it('hides a sealed ballot until its step releases, then tallies its yes-dots', async () => {
-    const { peer, client } = await startAssembly('readstally', 'statement-builder', 'draft');
+    const { peer, client } = await startAssembly('readstally', 'statement-builder', 'draft', {
+      id: 'tally-two',
+      title: 'Tally across entries',
+      summary: 'Two structures, to read an earlier tally.',
+      invitation: 'Who could we serve?',
+      steps: [{ structureId: 'statement-builder' }, { structureId: 'consent-round' }],
+    });
     try {
       const posted = await client.callTool({
         name: 'post_note',
@@ -161,13 +176,27 @@ describe('libcon://tally (ADR 0073 agent reads)', () => {
       await client.callTool({ name: 'advance_step', arguments: {} });
       await peer.waitFor(() => peer.view.stepId === 'assemble');
       const revealed = JSON.parse(await read(client, { name: 'tally' }));
-      expect(revealed.votes).toEqual([
-        expect.objectContaining({
-          artifactId: 'pieces',
-          noteId: card?.noteId,
-          owner: card?.owner,
-          points: 1,
-        }),
+      const row = expect.objectContaining({
+        artifactId: 'pieces',
+        noteId: card?.noteId,
+        owner: card?.owner,
+        slot: 'who',
+        text: 'small groups',
+        points: 1,
+      });
+      expect(revealed.votes).toEqual([row]);
+
+      // The next structure still sees which piece won, under `earlier`.
+      for (let index = 0; index < 8 && peer.view.structureId !== 'consent-round'; index += 1) {
+        const before = peer.state.seq;
+        await client.callTool({ name: 'advance_step', arguments: {} });
+        await peer.waitFor(() => peer.state.seq > before);
+      }
+      expect(peer.view.structureId).toBe('consent-round');
+      const later = JSON.parse(await read(client, { name: 'tally' }));
+      expect(later).toMatchObject({ structureId: 'consent-round', votes: [] });
+      expect(later.earlier).toEqual([
+        expect.objectContaining({ stringIndex: 0, structureId: 'statement-builder', votes: [row] }),
       ]);
     } finally {
       peer.close();
