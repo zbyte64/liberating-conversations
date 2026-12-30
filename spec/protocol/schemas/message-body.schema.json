@@ -1388,6 +1388,9 @@
             "retires": {
               "$ref": "#/$defs/RetiresList"
             },
+            "source": {
+              "$ref": "#/$defs/CardSource"
+            },
             "slot": {
               "type": "string"
             },
@@ -1487,6 +1490,16 @@
             },
             "retires": {
               "$ref": "#/$defs/RetiresList"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CardSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "relayFor": {
               "type": "string"
@@ -4111,9 +4124,20 @@
                           "knows",
                           "influences",
                           "advises",
-                          "depends-on"
+                          "depends-on",
+                          "part-of"
                         ]
                       }
+                    },
+                    "wholes": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "sources": {
+                      "type": "string",
+                      "enum": [
+                        "optional",
+                        "required"
+                      ]
                     },
                     "statuses": {
                       "maxItems": 4,
@@ -4956,6 +4980,17 @@
         "required": [
           "noteId"
         ]
+      }
+    },
+    "CardSource": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "cite": {
+          "type": "string"
+        }
       }
     },
     "NoteOrigin": {

@@ -112,6 +112,7 @@ function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
     review: _review,
     reviewBy: _reviewBy,
     driver: _driver,
+    source: _source,
     rule: _rule,
     roomRule: _roomRule,
     charter: _charter,

@@ -305,7 +305,9 @@ function eventArtifactVisible(
 }
 
 function hiddenArtifact(artifact: Artifact): Artifact {
-  return { ...artifact, text: '' };
+  // A card's source goes with its words (ADR 0074 §1).
+  const { source: _source, ...rest } = artifact;
+  return { ...rest, text: '' };
 }
 
 /** The declaration of an anonymous score artifact, or undefined for every other value. */

@@ -159,10 +159,14 @@ export const artifactPlanSchema = z.object({
   axes: z.array(artifactIdSchema).min(1).max(4).readonly().optional(),
   between: artifactIdSchema.optional(),
   relations: z
-    .array(z.enum(['knows', 'influences', 'advises', 'depends-on']))
+    .array(z.enum(['knows', 'influences', 'advises', 'depends-on', 'part-of']))
     .max(3)
     .readonly()
     .optional(),
+  /** A `part-of` links artifact's wholes zone of its `between` artifact (ADR 0074 §2). */
+  wholes: artifactIdSchema.optional(),
+  /** Whether cards of this notes artifact may, or must, name a source (ADR 0074 §1). */
+  sources: z.enum(['optional', 'required']).optional(),
   statuses: z.array(z.string()).max(4).readonly().optional(),
   marker: z.enum(['author', 'group']).optional(),
   zones: z.array(zoneSchema).max(12).readonly().optional(),
@@ -356,6 +360,27 @@ export const structurePlanSchema = z
             message: `${artifact.id} takes a retires list only when versioned`,
             path: ['steps', index, 'artifacts'],
           });
+        }
+        if (artifact.sources !== undefined && artifact.kind !== 'notes') {
+          ctx.addIssue({
+            code: 'custom',
+            message: `${artifact.id} takes sources only as a notes artifact`,
+            path: ['steps', index, 'artifacts'],
+          });
+        }
+        if (artifact.wholes !== undefined) {
+          const between = step.artifacts.find((other) => other.id === artifact.between);
+          if (
+            artifact.kind !== 'links' ||
+            artifact.relations?.includes('part-of') !== true ||
+            between?.zones?.some((zone) => zone.id === artifact.wholes) !== true
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `${artifact.id} names wholes ${artifact.wholes}, which needs part-of and a zone of ${artifact.between ?? 'its between artifact'}`,
+              path: ['steps', index, 'artifacts'],
+            });
+          }
         }
       }
       const consent = consentTempoIssue({

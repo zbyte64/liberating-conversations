@@ -1095,6 +1095,13 @@
             },
             "retires": {
               "type": "boolean"
+            },
+            "sources": {
+              "type": "string",
+              "enum": [
+                "optional",
+                "required"
+              ]
             }
           },
           "required": [
@@ -1306,9 +1313,13 @@
                   "knows",
                   "influences",
                   "advises",
-                  "depends-on"
+                  "depends-on",
+                  "part-of"
                 ]
               }
+            },
+            "wholes": {
+              "$ref": "#/$defs/ArtifactId"
             }
           },
           "required": [
@@ -1717,7 +1728,8 @@
             "statement-builder",
             "grid-board",
             "score-board",
-            "side-boards"
+            "side-boards",
+            "bundle-board"
           ]
         },
         "artifacts": {

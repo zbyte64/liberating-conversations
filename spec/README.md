@@ -5,7 +5,7 @@ protocol, the structure and LS-string JSON Schemas, and the agent peer interface
 licensed **MIT** (`LICENSE`), so anyone can use it to build clients, agents, or bridges
 against any instance.
 
-> **Status:** draft. Current version [`0.4.0-draft`](VERSION) — a 0.x draft (see
+> **Status:** draft. Current version [`0.5.0-draft`](VERSION) — a 0.x draft (see
 > [`CHANGELOG.md`](CHANGELOG.md)). Nothing here is frozen until the spec reaches 1.0
 > (ROADMAP Phase 10).
 

@@ -200,7 +200,7 @@ export const groupingRuleSchema = z
   .meta({ id: 'GroupingRule' });
 
 /** The relations a `links` artifact may name between two cards (contract §1.2, ADR 0035 §14). */
-export const LINK_RELATIONS = ['knows', 'influences', 'advises', 'depends-on'] as const;
+export const LINK_RELATIONS = ['knows', 'influences', 'advises', 'depends-on', 'part-of'] as const;
 
 /**
  * What a step collects (ROADMAP Phase 3, "Artifact types"). Every kind except `none` is
@@ -329,6 +329,12 @@ export const artifactKindSchema = z
          * retires (`Artifact.retires`, ADR 0049, ADR 0051); versioned with the card.
          */
         retires: z.boolean().optional(),
+        /**
+         * Cards of this artifact may name where their claim comes from (`Artifact.source`, an
+         * https link and/or a short citation; ADR 0074 §1): `optional`, or `required` so every
+         * card must. Absent: a card takes no source.
+         */
+        sources: z.enum(['optional', 'required']).optional(),
       })
       .meta({ title: 'NotesArtifact' }),
     z
@@ -428,9 +434,18 @@ export const artifactKindSchema = z
         between: artifactIdSchema,
         /** The relation names a person may give a link (one to three, unique). */
         relations: z.array(z.enum(LINK_RELATIONS)).min(1).max(3),
+        /**
+         * The zone of the `between` artifact that holds the wholes of `part-of` links (ADR 0074
+         * §2): a part-of link runs from a card outside it to a card inside it. Requires
+         * `part-of` among `relations`.
+         */
+        wholes: artifactIdSchema.optional(),
       })
       .refine((link) => new Set(link.relations).size === link.relations.length, {
         message: 'relations must be unique',
+      })
+      .refine((link) => link.wholes === undefined || link.relations.includes('part-of'), {
+        message: 'wholes needs the part-of relation',
       })
       .meta({ title: 'LinksArtifact' }),
     z.strictObject({ kind: z.literal('drawing') }).meta({ title: 'DrawingArtifact' }),
@@ -898,6 +913,7 @@ export const surfaceSchema = z
       'grid-board',
       'score-board',
       'side-boards',
+      'bundle-board',
     ]),
     /** Artifact ids this surface reads (defaults to all the step's artifacts when absent). */
     artifacts: z.array(artifactIdSchema).max(8).optional(),
@@ -1647,11 +1663,21 @@ export const structureDefinitionSchema = z
         }
         if (artifact.kind.kind === 'links') {
           const between = artifact.kind.between;
+          const wholes = artifact.kind.wholes;
           const target = step.artifacts.find((other) => other.id === between);
           if (between === artifact.id || target?.kind.kind !== 'notes') {
             ctx.addIssue({
               code: 'custom',
               message: `links artifact ${artifact.id} joins ${between}, which is not a notes artifact of step ${step.id}`,
+              path: ['steps'],
+            });
+          } else if (
+            wholes !== undefined &&
+            !(target.kind.zones ?? []).some((zone) => zone.id === wholes)
+          ) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `links artifact ${artifact.id} names wholes ${wholes}, which is not a zone of ${between}`,
               path: ['steps'],
             });
           }
@@ -1857,6 +1883,17 @@ export const structureDefinitionSchema = z
         step.artifacts.filter((a) => a.kind.kind === 'drawing').length > 1
       ) {
         issue(`drawing-board in step ${step.id} takes at most one drawing artifact`);
+      }
+      if (
+        surface?.component === 'bundle-board' &&
+        !step.artifacts.some(
+          (artifact) =>
+            (surface.artifacts ?? [artifact.id]).includes(artifact.id) &&
+            artifact.kind.kind === 'links' &&
+            artifact.kind.wholes !== undefined,
+        )
+      ) {
+        issue(`bundle-board in step ${step.id} needs a links artifact with a wholes zone`);
       }
       if (surface?.weaveFrom !== undefined) {
         const weave = structure.steps.findIndex((other) => other.id === surface.weaveFrom);

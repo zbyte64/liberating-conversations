@@ -119,6 +119,8 @@ export function carryArtifacts(
       ...(source.review !== undefined ? { review: source.review } : {}),
       ...(source.reviewBy !== undefined ? { reviewBy: source.reviewBy } : {}),
       ...(source.driver !== undefined ? { driver: source.driver } : {}),
+      // A card's source travels with its claim (ADR 0074 §1).
+      ...(source.source !== undefined ? { source: { ...source.source } } : {}),
       ...(source.rule !== undefined ? { rule: source.rule } : {}),
       ...(source.retires !== undefined
         ? { retires: source.retires.map((target) => ({ ...target })) }

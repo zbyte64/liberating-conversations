@@ -7,6 +7,7 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
+import { sourceLabel } from './card-source.js';
 import { cellsOf, listOf, placementsOf, votesOf } from './commands/index.js';
 import { consentStateOf, lazyConsentRuleOf, parseChoiceValue } from './consent.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
@@ -113,6 +114,56 @@ function cardText(
   return best?.text ?? 'a card';
 }
 
+/**
+ * Whether the newest copy of a card (by `updatedAt`, across the instance and the outputs) is
+ * still on the board: a link whose end was torn off is left out of every reading (ADR 0074 §2).
+ */
+function linkEndLive(
+  instance: readonly Artifact[],
+  outputs: readonly Artifact[],
+  noteId: string,
+): boolean {
+  let newest: Artifact | undefined;
+  for (const artifact of [...instance, ...outputs]) {
+    if (artifact.noteId !== noteId) continue;
+    if (newest === undefined || artifact.updatedAt >= newest.updatedAt) newest = artifact;
+  }
+  return newest !== undefined && newest.deleted !== true;
+}
+
+/** One whole and the parts `part-of` links give it (ADR 0074 §2). */
+export interface Bundle<T extends Pick<Artifact, 'noteId'>> {
+  readonly whole: T;
+  readonly parts: readonly T[];
+}
+
+/**
+ * The bundles of a `part-of` links artifact, in link order: each whole with its parts. `links`
+ * are the artifact's link cards; `cards` are the live cards of its `between` artifact a reader
+ * may see. A link with an end missing from `cards` (torn off, or hidden from this reader) is
+ * skipped, so a bundle never lists a fragment the room deleted. Only wholes with at least one
+ * visible part are returned.
+ */
+export function bundlesOf<T extends Pick<Artifact, 'noteId'>>(
+  links: readonly Pick<Artifact, 'text' | 'deleted'>[],
+  cards: readonly T[],
+): Bundle<T>[] {
+  const byId = new Map(cards.flatMap((card) => (card.noteId ? [[card.noteId, card]] : [])));
+  const bundles = new Map<string, { whole: T; parts: T[] }>();
+  for (const value of links) {
+    if (value.deleted === true) continue;
+    const link = JSON.parse(value.text) as LinkValue;
+    if (link.relation !== 'part-of') continue;
+    const part = byId.get(link.from);
+    const whole = byId.get(link.to);
+    if (part === undefined || whole === undefined) continue;
+    const bundle = bundles.get(link.to) ?? { whole, parts: [] };
+    if (!bundle.parts.includes(part)) bundle.parts.push(part);
+    bundles.set(link.to, bundle);
+  }
+  return [...bundles.values()];
+}
+
 function labelOf(artifacts: readonly ArtifactPlan[], id: string): string {
   return artifacts.find((artifact) => artifact.id === id)?.label ?? id;
 }
@@ -171,11 +222,17 @@ export function linesOf(
         ),
       );
     case 'links':
-      return live.map((artifact) => {
+      return live.flatMap((artifact) => {
         const link = JSON.parse(artifact.text) as LinkValue;
+        if (
+          !linkEndLive(instance, outputs, link.from) ||
+          !linkEndLive(instance, outputs, link.to)
+        ) {
+          return [];
+        }
         const from = cardText(instance, outputs, link.from);
         const to = cardText(instance, outputs, link.to);
-        return `“${from}” ${link.relation} “${to}”`;
+        return [`“${from}” ${link.relation} “${to}”`];
       });
     case 'rating':
       return live.map((artifact) => {
@@ -440,8 +497,9 @@ function noteLines(cards: readonly Artifact[]): string[] {
       meta.push(card.outcome.charAt(0).toUpperCase() + card.outcome.slice(1));
     }
     if (card.timeBoxMinutes !== undefined) meta.push(`${card.timeBoxMinutes} min`);
+    const source = card.source !== undefined ? ` (source: ${sourceLabel(card.source)})` : '';
     lines.push(
-      `${'  '.repeat(depth)}${card.text}${meta.length > 0 ? ` (${meta.join(', ')})` : ''}`,
+      `${'  '.repeat(depth)}${card.text}${meta.length > 0 ? ` (${meta.join(', ')})` : ''}${source}`,
     );
     if (card.noteId === undefined) return;
     for (const child of children.get(card.noteId) ?? []) emit(child, depth + 1);

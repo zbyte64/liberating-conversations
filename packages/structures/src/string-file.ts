@@ -179,6 +179,7 @@ export interface ResolvableStructure {
         readonly roomRules?: true;
         readonly charter?: true;
         readonly retires?: boolean;
+        readonly sources?: 'optional' | 'required';
         readonly prefix?: string;
         readonly slots?: readonly {
           readonly id: string;
@@ -194,6 +195,7 @@ export interface ResolvableStructure {
         readonly axes?: readonly string[];
         readonly between?: string;
         readonly relations?: ArtifactPlan['relations'];
+        readonly wholes?: string;
         readonly statuses?: readonly string[];
         readonly marker?: 'author' | 'group';
         readonly rows?: GridRows;
@@ -495,6 +497,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.kind.kind === 'notes' && artifact.kind.retires === true
           ? { retires: true }
           : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.sources !== undefined
+          ? { sources: artifact.kind.sources }
+          : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.zones !== undefined
           ? {
               zones: artifact.kind.zones.map((zone) => ({
@@ -590,6 +595,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
         ...(artifact.kind.relations !== undefined
           ? { relations: [...artifact.kind.relations] }
           : {}),
+        ...(artifact.kind.wholes !== undefined ? { wholes: artifact.kind.wholes } : {}),
         ...(artifact.kind.kind === 'grid' &&
         artifact.kind.rows !== undefined &&
         artifact.kind.columns !== undefined &&
@@ -1144,6 +1150,9 @@ function readPlans(
             ...(item['roomRules'] === true ? { roomRules: true as const } : {}),
             ...(item['charter'] === true ? { charter: true as const } : {}),
             ...(item['retires'] === true ? { retires: true as const } : {}),
+            ...(item['sources'] === 'optional' || item['sources'] === 'required'
+              ? { sources: item['sources'] }
+              : {}),
             ...(typeof item['prefix'] === 'string' ? { prefix: item['prefix'] } : {}),
             ...(Array.isArray(item['slots'])
               ? {
@@ -1174,6 +1183,7 @@ function readPlans(
             ...(item['due'] === true ? { due: true as const } : {}),
             ...(item['joinable'] === true ? { joinable: true as const } : {}),
             ...(typeof item['between'] === 'string' ? { between: item['between'] } : {}),
+            ...(typeof item['wholes'] === 'string' ? { wholes: item['wholes'] } : {}),
             ...(Array.isArray(item['relations'])
               ? {
                   relations: (item['relations'] as unknown[]).filter(

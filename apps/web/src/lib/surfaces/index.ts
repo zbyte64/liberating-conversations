@@ -69,6 +69,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> 
   'grid-board': GridBoard,
   'score-board': ScoreBoard,
   'side-boards': SideBoardsSurface,
+  'bundle-board': null,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

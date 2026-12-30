@@ -8,12 +8,14 @@ import { externalFlag, heldFlag, watcherFlag } from './organize.js';
 import { routedFor } from './seating.js';
 import { type CommandContext, reject } from './shared.js';
 import { holds } from '../capabilities.js';
+import { readCardSource, SOURCE_REQUIRED_DETAIL } from '../card-source.js';
 import { openNodeOf } from '../cohort.js';
 import { proposalVersionOf } from '../consent.js';
 import { isCalendarDate } from '../ledger.js';
 import type {
   Artifact,
   ArtifactPlan,
+  CardSource,
   Command,
   CommandResult,
   Event,
@@ -196,6 +198,21 @@ export function postNote(
     if (!read.ok) return reject('invalid', read.detail);
     retires = read.value;
   }
+  let source: CardSource | undefined;
+  if (command.source !== undefined) {
+    if (declared.kind !== 'notes' || declared.sources === undefined) {
+      return reject('invalid', `${declared.id} does not take a source`);
+    }
+    // A source is the author's (ADR 0074 §1, D4): an agent never names one for somebody else.
+    if (sender.agent === true && forOwner !== from) {
+      return reject('invalid', 'an agent never adds a source to somebody else’s card');
+    }
+    const read = readCardSource(command.source);
+    if (!read.ok) return reject('invalid', read.detail);
+    source = read.value;
+  } else if (declared.kind === 'notes' && declared.sources === 'required') {
+    return reject('invalid', SOURCE_REQUIRED_DETAIL);
+  }
   const entries = command.list?.map((entry) => entry.trim()).filter((entry) => entry !== '');
   const text = command.text?.trim();
   if (text !== undefined && text.length > 2000) {
@@ -357,6 +374,7 @@ export function postNote(
     ...(command.charter !== undefined ? { charter: command.charter } : {}),
     ...(reflection ? { reflection: true as const } : {}),
     ...(retires !== undefined ? { retires } : {}),
+    ...(source !== undefined ? { source } : {}),
     ...(declared.kind === 'notes' && declared.versioned === true ? { version: 1 } : {}),
     ...(command.slot !== undefined ? { slot: command.slot } : {}),
     ...(command.zone !== undefined ? { zone: command.zone } : {}),
@@ -514,6 +532,24 @@ export function editNote(
     if (!read.ok) return reject('invalid', read.detail);
     retires = read.value;
   }
+  let source: CardSource | undefined;
+  if (command.source !== undefined) {
+    if (declared?.sources === undefined) {
+      return reject('invalid', `${command.artifactId} does not take a source`);
+    }
+    // A source is the author's (ADR 0074 §1, D4): an agent never changes one on another's card.
+    const sender = memberOf(state, from) as SessionMember;
+    if (sender.agent === true && found.artifact.owner !== from) {
+      return reject('invalid', 'an agent never changes the source of somebody else’s card');
+    }
+    if (command.source === null) {
+      if (declared.sources === 'required') return reject('invalid', SOURCE_REQUIRED_DETAIL);
+    } else {
+      const read = readCardSource(command.source);
+      if (!read.ok) return reject('invalid', read.detail);
+      source = read.value;
+    }
+  }
   if (command.attachedTo !== undefined) {
     if (declared?.attachTo === undefined) {
       return reject(
@@ -565,8 +601,10 @@ export function editNote(
     roomRule: previousRoomRule,
     charter: previousCharter,
     retires: previousRetires,
+    source: previousSource,
     ...base
   } = found.artifact;
+  const nextSource = command.source === undefined ? previousSource : source;
   const review =
     command.review === undefined
       ? previousReview
@@ -644,6 +682,7 @@ export function editNote(
         ...(nextRoomRule !== undefined ? { roomRule: nextRoomRule } : {}),
         ...(nextCharter !== undefined ? { charter: nextCharter } : {}),
         ...(nextRetires !== undefined ? { retires: nextRetires } : {}),
+        ...(nextSource !== undefined ? { source: nextSource } : {}),
         ...(version !== undefined ? { version } : {}),
         ...topicConfirmed,
         ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
@@ -740,6 +779,44 @@ function shownOnMoverBoard(
 }
 
 /**
+ * Why moving `card` into `zone` would turn a bundle into a fragment or the other way round
+ * (ADR 0074 §2), or undefined. A links artifact of the step that names a `wholes` zone of the
+ * card's artifact keeps a whole with parts in that zone, and a part of a whole out of it.
+ */
+function bundleMoveRefusal(
+  state: SessionState,
+  step: StepPlan,
+  card: Artifact,
+  zone: string,
+): string | undefined {
+  if (card.noteId === undefined || card.zone === zone) return undefined;
+  for (const links of step.artifacts) {
+    if (
+      links.kind !== 'links' ||
+      links.wholes === undefined ||
+      links.between !== card.artifactId ||
+      (card.zone !== links.wholes && zone !== links.wholes)
+    ) {
+      continue;
+    }
+    for (const value of state.artifacts) {
+      if (value.stepId !== step.id || value.artifactId !== links.id || value.deleted === true) {
+        continue;
+      }
+      const link = JSON.parse(value.text) as { from: string; to: string; relation: string };
+      if (link.relation !== 'part-of') continue;
+      if (card.zone === links.wholes && link.to === card.noteId) {
+        return 'this bundle has parts: unlink its parts first';
+      }
+      if (zone === links.wholes && link.from === card.noteId) {
+        return 'this card is part of a bundle: unlink it from its bundles first';
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * Move one of the sender's own cards (ADR 0040 §7): a position (fractions of the board, 0–1),
  * a zone its artifact declares, or both. A position-only move keeps the stored zone; a
  * zone-only move leaves `pos` unchanged; a zone the artifact does not declare is refused.
@@ -784,6 +861,8 @@ export function moveNote(
     if (!zone) {
       return reject('invalid', `${command.zone} is not a zone of ${command.artifactId}`);
     }
+    const bundled = bundleMoveRefusal(state, found.step, found.artifact, zone.id);
+    if (bundled !== undefined) return reject('invalid', bundled);
     if (zone.capacity !== undefined && found.artifact.zone !== zone.id) {
       const occupants = state.artifacts.filter(
         (value) =>

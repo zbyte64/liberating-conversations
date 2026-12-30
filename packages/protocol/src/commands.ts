@@ -240,6 +240,15 @@ const retiresSchema = z
   .meta({ id: 'RetiresList' });
 
 /**
+ * Where a card's claim comes from (ADR 0074 §1): an https link, a short plain-text citation, or
+ * both. The state host checks the scheme, credentials and lengths; the shape is loose here so a
+ * refusal names the rule instead of failing the parse.
+ */
+const cardSourceSchema = z
+  .object({ url: z.string().optional(), cite: z.string().optional() })
+  .meta({ id: 'CardSource' });
+
+/**
  * Command field schemas shared by the command objects below and by the MCP bridge tools
  * that map onto them. Keep the names the commands use so a tool can reuse a field verbatim.
  */
@@ -290,6 +299,7 @@ export const commandFields = {
   consultants: z.array(z.string()).readonly(),
   capabilities: z.array(z.string()),
   retires: retiresSchema,
+  source: cardSourceSchema,
   ink: z.number().int().min(0).max(5),
   minutes: z.number(),
   seconds: z.number(),
@@ -549,6 +559,7 @@ const postNoteCommandSchema = z.object({
   roomRule: f.roomRule.optional(),
   charter: f.charter.optional(),
   retires: f.retires.optional(),
+  source: f.source.optional(),
   slot: f.slot.optional(),
   zone: f.zone.optional(),
   artifact: f.artifactId.optional(),
@@ -571,6 +582,7 @@ const editNoteCommandSchema = z.object({
   roomRule: f.roomRule.nullable().optional(),
   charter: f.charter.nullable().optional(),
   retires: f.retires.optional(),
+  source: f.source.nullable().optional(),
   relayFor: f.relayFor.optional(),
 });
 

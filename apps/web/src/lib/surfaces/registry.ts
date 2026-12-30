@@ -31,6 +31,7 @@ export const SURFACE_COMPONENTS = [
   'grid-board',
   'score-board',
   'side-boards',
+  'bundle-board',
 ] as const;
 
 /** A component name a definition may declare. */

@@ -499,6 +499,12 @@ export interface WithheldInfo {
   readonly at: number;
 }
 
+/** A card's source (ADR 0074 §1): at least one of an https link and a short citation. */
+export interface CardSource {
+  readonly url?: string;
+  readonly cite?: string;
+}
+
 /**
  * One artifact value. A `notes` value is one note card: writing appends a card, it never
  * replaces another — each card keeps its identity (`noteId`), its author, its place on the
@@ -594,6 +600,12 @@ export interface Artifact {
   readonly confirmedVersion?: number;
   /** An optional driver line on a proposal card (ADR 0049). */
   readonly driver?: string;
+  /**
+   * Where the card's claim comes from (ADR 0074 §1), when its artifact declares `sources`: an
+   * https `url`, a plain-text `cite`, or both. The author's, like the text: held, revealed,
+   * carried and blanked with the card.
+   */
+  readonly source?: CardSource;
   /**
    * Earlier board entries this proposal's agreed decision retires (ADR 0049, ADR 0051),
    * declared on the proposal card and versioned with it.

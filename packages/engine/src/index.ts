@@ -320,6 +320,7 @@ export { flagNote, flagThresholdOf, flagsOnCard, isProtectedRecordCard } from '.
 export type {
   ExpansionRulePlan,
   Artifact,
+  CardSource,
   FlagNeed,
   NoteFlag,
   WithheldHistoryEntry,
@@ -536,6 +537,16 @@ export {
   type ScoreValue,
 } from './score.js';
 export {
+  readCardSource,
+  sourceHost,
+  sourceLabel,
+  SOURCE_CITE_MAX,
+  SOURCE_REQUIRED_DETAIL,
+  SOURCE_URL_MAX,
+} from './card-source.js';
+export { BUNDLE_PART_MAX } from './commands/links.js';
+export {
+  bundlesOf,
   chainGroups,
   commitmentLine,
   linesOf,
@@ -545,6 +556,7 @@ export {
   structureOf,
   turnRoundLines,
   valuesAt,
+  type Bundle,
   type ChainCard,
   type ChainGroup,
   type ChainNode,

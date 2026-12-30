@@ -703,9 +703,20 @@
                           "knows",
                           "influences",
                           "advises",
-                          "depends-on"
+                          "depends-on",
+                          "part-of"
                         ]
                       }
+                    },
+                    "wholes": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
+                    "sources": {
+                      "type": "string",
+                      "enum": [
+                        "optional",
+                        "required"
+                      ]
                     },
                     "statuses": {
                       "maxItems": 4,

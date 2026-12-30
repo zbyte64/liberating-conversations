@@ -3,6 +3,31 @@
 Versions are semantic (see [`README.md`](README.md)): minor versions add optional fields and
 message types, major versions break. The current version is in [`VERSION`](VERSION).
 
+## 0.5.0-draft — sources on cards, and bundles that share their parts
+
+Minor version bump (ADR 0074, ADR 0014). `postNote` is a non-strict object, so a state host
+older than this version silently drops `source`; a client offers the field only when the
+host's own plan for the artifact declares `sources`.
+
+- **Sources.** A `notes` artifact gains `sources: 'optional' | 'required'`. `postNote` and
+  `editNote` gain `source: { url?, cite? }` (`CardSource`; `editNote` takes `null` to clear).
+  At least one field is present; `url` parses with `URL`, uses `https:`, carries no
+  credentials and is at most 500 characters (stored as the parsed `href`); `cite` is 1–120
+  characters of one-line plain text. A source on an artifact without `sources`, a missing
+  source on a `required` artifact, and an agent naming a source on somebody else's card
+  (`forOwner`) are refused `invalid`. `Artifact.source` belongs to the card's author: it is
+  edited like the text (the author, or a relayer for them), travels through carries, and is
+  dropped with the text wherever a held, author-only or withheld card is blanked. Readable
+  lines append `(source: cite, host)`. No libcon component fetches a source.
+- **Bundles.** `LINK_RELATIONS` gains `part-of` (`from` is the part, `to` the whole). A
+  `links` artifact gains `wholes`, a zone id of its `between` artifact, valid only with
+  `part-of` among its relations. With `wholes` set, a `part-of` link needs `to` inside the zone
+  and `from` outside it; `moveNote` refuses to move a whole with parts out of the zone or a
+  part into it. A whole holds at most 12 parts; a part may belong to any number of wholes. A
+  link whose end was torn off is left out of readable lines, for every relation.
+- **Surface.** `StepSurface.component` gains `bundle-board`, valid only in a step whose surface
+  reads a links artifact with `wholes`.
+
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 
 Additive for conforming peers, no version bump (ADR 0071, ADR 0072, ADR 0073 §6).

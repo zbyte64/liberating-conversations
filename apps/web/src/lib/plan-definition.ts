@@ -117,6 +117,8 @@ interface PlanArtifactLike {
   readonly axes?: readonly string[];
   readonly between?: string;
   readonly relations?: readonly string[];
+  readonly wholes?: string;
+  readonly sources?: string;
   readonly statuses?: readonly string[];
   readonly marker?: string;
   readonly zones?: readonly {
@@ -203,6 +205,9 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
           : {}),
         ...(artifact.prefix !== undefined ? { prefix: artifact.prefix } : {}),
         ...(artifact.versioned === true ? { versioned: true } : {}),
+        ...(artifact.sources === 'optional' || artifact.sources === 'required'
+          ? { sources: artifact.sources }
+          : {}),
         ...(artifact.slots !== undefined
           ? {
               slots: artifact.slots.flatMap((slot) =>
@@ -260,6 +265,7 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
         kind: 'links',
         between: artifact.between ?? '',
         relations: artifact.relations ?? [],
+        ...(artifact.wholes !== undefined ? { wholes: artifact.wholes } : {}),
       };
     case 'drawing':
       return { kind: 'drawing' };
