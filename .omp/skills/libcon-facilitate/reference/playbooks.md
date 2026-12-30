@@ -1103,12 +1103,12 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Hear the objection, then amend: modify it, shorten the term, measure the concern or defer it. The proposer confirms the amended text and the objector clears the objection.
   - **Note:** Objections are information about the proposal, not the person. Never outvote an objection. An amendment creates a new version: verdicts on the old version stay in the trail but stop counting, so the room consents again.
 - `reconsent` · **Re-consent amended proposals** · all · 4 min · `all`
-  - **Prompt:** Only proposals that were amended or still have an objection are here. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.
+  - **Prompt:** Only proposals that were amended or still have an objection are here; an agreed proposal stays agreed. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.
   - **Say:** Consent again to the amended proposals only. Agree if you can live with the new text; not yet sends it back to questions; object sends it back to resolve.
   - **Note:** The step repeats by rule while any proposal still has an objection, asks to be heard, or awaits a clear or confirmation, at most three passes (loop.max). At the bound unresolved proposals stay unrecorded and the round reaches decisions. Unanswered stays no answer yet and is never consent.
   - **Held:** `reconsent` (step-end)
 - `decide` · **Record decisions** · all · 2 min · `all`
-  - **Prompt:** Proposals that reached consent are recorded here as decisions, with their review date. Proposals that did not reach consent stay in the record unanswered; nothing is recorded as a decision unless everyone eligible agreed.
+  - **Prompt:** Proposals that reached consent are recorded here as decisions, with their review date. Proposals that did not reach consent are not decisions: they stay on the proposals board with their status and what kept them open, so a next step can pick them up. Nothing is recorded as a decision unless everyone eligible agreed.
   - **Say:** These are the decisions that reached consent, with their review dates. Anything not agreed is not a decision.
   - **Note:** Decisions are recorded automatically from the tally when this step opens: on the Decisions side board when the room has one, and in the decisions list here. A decision tagged as the lazy-consent rule applies to async consent gates at their deadline.
 
@@ -1240,7 +1240,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   (`invalid`). At `budget`, the totals appear when you leave `budget` (`reveal: 'step-end'`).
   Never vote or write a build for someone.
 
-## Statement Builder · `statement-builder` · ~12 min
+## Statement Builder · `statement-builder` · ~13 min
 
 **Promise:** Build one shared sentence by writing pieces for who, what and why, then voting in each slot.
 **Summary:** Write cards for the who, what and why of a shared sentence, then vote in each slot separately. The assembled statement takes the most-voted card in every slot.
@@ -1250,7 +1250,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 **Tips:**
 - Keep each card short; the sentence works best when each piece can be read on its own.
 - Write and vote in the same slots so the final sentence stays grammatical.
-- If the assembled sentence sounds flat, read it aloud and offer the room a chance to rework one slot.
+- If a slot comes back amber or red, offer the room a chance to rework that slot.
 
 **Steps:**
 - `draft` · **Write the pieces** · solo · 5 min · `group`
@@ -1262,10 +1262,11 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Read the columns together, then vote in each slot separately: which who, what and why should compose our statement? Votes stay hidden until the end.
   - **Note:** Each slot gets its own allocation of votes; the tally opens at step end.
   - **Held:** `slot-dots` (step-end)
-- `assemble` · **Read the statement** · all · 2 min · `all`
-  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it aloud and check that it says what the room means.
-  - **Say:** Here is our statement: every slot shows its most-voted card. Let’s read it aloud and check that it says what the room means.
-  - **Note:** If a slot is empty or unsatisfying, say so; the room can choose to rework it. If a slot ties, read both and let the group talk; never pick one yourself.
+- `assemble` · **Read the statement** · all · 3 min · `all`
+  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. A slot you leave unanswered is no answer, never a yes.
+  - **Say:** Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework.
+  - **Note:** The fit answers show where the room is not yet behind the sentence; the room can choose to rework an amber or red slot. If a slot ties, read both and let the room talk it through; never pick one yourself.
+  - **Held:** `fit` (step-end)
 
 **Agent moves:**
 - The sentence template is `{who} will {what} so that {why}`; in `choose`, dots apply per slot

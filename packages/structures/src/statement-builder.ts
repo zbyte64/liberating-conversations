@@ -40,10 +40,31 @@ const SLOT_DOTS: ArtifactInput = {
 };
 
 /**
+ * Each member's own answer on whether every slot of the assembled statement fits, so a check
+ * is recorded rather than read from silence: green fits, amber needs a small change, red
+ * rework.
+ */
+const FIT: ArtifactInput = {
+  id: 'fit',
+  kind: {
+    kind: 'score',
+    questions: [
+      { id: 'who', label: 'Does the Who say who we mean?' },
+      { id: 'what', label: 'Does the What say what we will do?' },
+      { id: 'why', label: 'Does the Why say why it matters?' },
+    ],
+    scale: 'rag',
+  },
+  scope: 'participant',
+  carry: 'none',
+  label: 'Does it fit?',
+};
+
+/**
  * Statement Builder.
  *
  * Steps: write a card for each slot → vote in each slot separately, held until step end →
- * read the assembled statement.
+ * read the assembled statement and answer, slot by slot, whether it fits.
  */
 export const statementBuilder: StructureInput = {
   id: STATEMENT_BUILDER_ID,
@@ -55,7 +76,7 @@ export const statementBuilder: StructureInput = {
   tips: [
     'Keep each card short; the sentence works best when each piece can be read on its own.',
     'Write and vote in the same slots so the final sentence stays grammatical.',
-    'If the assembled sentence sounds flat, read it aloud and offer the room a chance to rework one slot.',
+    'If a slot comes back amber or red, offer the room a chance to rework that slot.',
   ],
   attribution: {
     authors: 'Liberating Conversations',
@@ -65,7 +86,7 @@ export const statementBuilder: StructureInput = {
   serves: ['purpose', 'choose'],
   tends: ['direction'],
   produces: ['pieces'],
-  totalDurationMs: 5 * MINUTE + 5 * MINUTE + 2 * MINUTE,
+  totalDurationMs: 5 * MINUTE + 5 * MINUTE + 3 * MINUTE,
   steps: [
     {
       id: 'draft',
@@ -102,17 +123,17 @@ export const statementBuilder: StructureInput = {
       id: 'assemble',
       title: 'Read the statement',
       prompt:
-        'The assembled statement is ready: every slot shows its most-voted card. Read it aloud and check that it says what the room means.',
+        'The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. A slot you leave unanswered is no answer, never a yes.',
       facilitatorNote:
-        'If a slot is empty or unsatisfying, say so; the room can choose to rework it. If a slot ties, read both and let the group talk; never pick one yourself.',
-      say: 'Here is our statement: every slot shows its most-voted card. Let’s read it aloud and check that it says what the room means.',
+        'The fit answers show where the room is not yet behind the sentence; the room can choose to rework an amber or red slot. If a slot ties, read both and let the room talk it through; never pick one yourself.',
+      say: 'Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework.',
       grouping: { kind: 'all' },
-      durationMs: 2 * MINUTE,
+      durationMs: 3 * MINUTE,
       rounds: 1,
-      artifacts: [PIECES],
+      artifacts: [PIECES, FIT],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots'] },
+      surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots', 'fit'] },
     },
   ],
 };

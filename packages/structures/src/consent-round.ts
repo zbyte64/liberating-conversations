@@ -262,7 +262,7 @@ export const consentRound: StructureInput = {
       id: 'reconsent',
       title: 'Re-consent amended proposals',
       prompt:
-        'Only proposals that were amended or still have an objection are here. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.',
+        'Only proposals that were amended or still have an objection are here; an agreed proposal stays agreed. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.',
       facilitatorNote:
         'The step repeats by rule while any proposal still has an objection, asks to be heard, or awaits a clear or confirmation, at most three passes (loop.max). At the bound unresolved proposals stay unrecorded and the round reaches decisions. Unanswered stays no answer yet and is never consent.',
       say: 'Consent again to the amended proposals only. Agree if you can live with the new text; not yet sends it back to questions; object sends it back to resolve.',
@@ -286,7 +286,7 @@ export const consentRound: StructureInput = {
       id: 'decide',
       title: 'Record decisions',
       prompt:
-        'Proposals that reached consent are recorded here as decisions, with their review date. Proposals that did not reach consent stay in the record unanswered; nothing is recorded as a decision unless everyone eligible agreed.',
+        'Proposals that reached consent are recorded here as decisions, with their review date. Proposals that did not reach consent are not decisions: they stay on the proposals board with their status and what kept them open, so a next step can pick them up. Nothing is recorded as a decision unless everyone eligible agreed.',
       facilitatorNote:
         'Decisions are recorded automatically from the tally when this step opens: on the Decisions side board when the room has one, and in the decisions list here. A decision tagged as the lazy-consent rule applies to async consent gates at their deadline.',
       say: 'These are the decisions that reached consent, with their review dates. Anything not agreed is not a decision.',

@@ -9,6 +9,7 @@
   import type { SealedView, SlotTally } from '@libcon/agent-peer';
 
   import PurposeBanner from './PurposeBanner.svelte';
+  import ScorePanel from './ScorePanel.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import CardSource from '#lib/notes/CardSource.svelte';
@@ -631,6 +632,17 @@
         </section>
       {/each}
     </div>
+    <!-- A step that asks whether the assembled sentence fits records each member's answer here. -->
+    {#each view.scores as score (score.artifactId)}
+      <ScorePanel
+        {score}
+        sealed={view.sealed.find((entry) => entry.artifactId === score.artifactId)}
+        structureId={view.structureId}
+        roster={view.roster}
+        artifacts={view.artifacts}
+        readOnly={view.surface?.readOnly === true}
+      />
+    {/each}
   {/if}
 </section>
 

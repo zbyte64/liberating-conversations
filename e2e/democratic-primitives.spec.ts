@@ -652,6 +652,14 @@ test.describe('democratic primitives in the browser', () => {
       );
       await expect(slot(room.page, 'who').getByTestId('slot-leading')).toHaveCount(1);
       await expect(slot(room.page, 'what').getByTestId('slot-leading')).toHaveCount(1);
+
+      // Each person answers, slot by slot, whether the assembled sentence fits.
+      const fitWho = ada.locator('[data-testid="score-question"][data-question="who"]');
+      await expect(ada.getByTestId('score-question')).toHaveCount(3);
+      await fitWho.locator('[data-testid="score-level"][data-level="green"]').click();
+      await expect(
+        fitWho.locator('[data-testid="score-level"][data-level="green"]'),
+      ).toHaveAttribute('aria-pressed', 'true');
     } finally {
       await room.close();
     }
