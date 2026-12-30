@@ -1,6 +1,6 @@
-# 74. Proposed: sources on cards, and bundles that share their parts
+# 74. Sources on cards, and bundles that share their parts
 
-Status: proposed.
+Status: accepted (implemented 2026-12-29).
 
 To help position libcon for community organizers. Builds on ADR 0001 (data channels only), ADR 0003
 (memory-only signalling), ADR 0009 (E2E encryption), ADR 0035 §4 and §14 (chains and `links`),
