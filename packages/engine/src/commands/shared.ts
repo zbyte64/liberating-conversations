@@ -33,6 +33,7 @@ export const RELAYABLE_COMMANDS: Readonly<Partial<Record<Command['type'], true>>
   markBoardNote: true,
   setBoardReview: true,
   setBoardFollowUp: true,
+  foldNote: true,
   // ADR 0062: a member's own consent and prompt answers may arrive from outside the app.
   answerExpansion: true,
   answerProcessChange: true,

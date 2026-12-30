@@ -116,10 +116,20 @@ export interface PlacementSpread {
   readonly maxOwners: readonly string[];
 }
 
+/** A card folded into another (ADR 0080), as the card shows it. */
+export interface FoldedCardView {
+  readonly owner: string;
+  readonly ownerName: string;
+  readonly noteId: string;
+  readonly text: string;
+}
+
 /** A card of the placement's target artifact, with its visible placements and spread. */
 export interface PlacementCardView {
   readonly noteId: string;
   readonly text: string;
+  /** Cards their authors folded into this one (ADR 0080). */
+  readonly folded?: readonly FoldedCardView[];
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   readonly owner: string;
@@ -534,6 +544,16 @@ export function placementViews(ctx: PrimitiveContext): PlacementView[] {
             ...(card.source !== undefined ? { source: { ...card.source } } : {}),
             owner: card.owner,
             ownerName: ctx.nameOfOwner(card.owner),
+            ...(card.folded !== undefined
+              ? {
+                  folded: card.folded.map((entry) => ({
+                    owner: entry.owner,
+                    ownerName: ctx.nameOfOwner(entry.owner),
+                    noteId: entry.noteId,
+                    text: entry.text,
+                  })),
+                }
+              : {}),
             ...(card.ink !== undefined ? { ink: card.ink } : {}),
             placements,
             spread,

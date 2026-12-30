@@ -1032,6 +1032,31 @@ export function registerNotesTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'fold_note',
+    {
+      title: 'Fold your card into the card it repeats',
+      description:
+        'Fold one of your own cards into another card of the same artifact that says the same thing (contribute; ADR 0080). Your card leaves the board like a torn card, so it takes no more dots, placements or consent answers, and your words stay on the target as "also written by". Only between cards everyone can already read, never on a dealt card, and before counting: dots already on your card are not moved. Fold only your own card; with onBehalfOf, only the named author’s own fold (`relay`).',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        into: commandFields.noteId.describe('the card yours repeats'),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ artifactId, noteId, into, onBehalfOf }) => {
+      const result = await run({
+        type: 'foldNote',
+        artifactId,
+        noteId,
+        into,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ folded: noteId, into }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'place_in_zone',
     {
       title: 'Place a card in a zone',

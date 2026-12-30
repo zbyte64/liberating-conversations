@@ -508,7 +508,13 @@ named in `omitted`, so a reader never gets half a JSON document.
 own event; absent for a list) and takes `zone` (a zone the artifact declares). A bridge runs its
 commands one at a time, so parallel tool calls each get their own outcome. `delete_note { artifactId, noteId }`
 tears off one of your own cards in the current step (`deleteNote`; in a people room only your
-own). `choose_many { artifactId, choices: [{ noteId, option | null }] }` (1–200) runs `choose`
+own). `fold_note { artifactId, noteId, into, onBehalfOf? }` sends `foldNote` (ADR 0080,
+`contribute`, relayable): the author folds their own card into `into`, another live card of
+the same notes artifact, on a step with `visibility: 'all'`, between cards everyone can read
+and never on a dealt artifact. The folded card leaves as if torn (event `noteFolded {
+artifact, into }`), and the target gains `folded: [{ owner, noteId, text, source? }]`
+(`ArtifactView` and `PlacementCardView` carry `folded` with `ownerName`); dots already on the
+folded card don't move. `choose_many { artifactId, choices: [{ noteId, option | null }] }` (1–200) runs `choose`
 once per entry in an agent assembly and returns `{ chosen, refused: [{ noteId, reason }] }`; it
 takes no `onBehalfOf`, so a people room refuses it. `score` without `onBehalfOf` is refused in a
 people room like the other ballots. A refused command's tool error carries the engine's own

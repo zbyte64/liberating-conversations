@@ -192,7 +192,7 @@ export function linesOf(
   const live = values.filter((artifact) => artifact.deleted !== true);
   switch (declared.kind) {
     case 'notes':
-      return noteLines(live);
+      return noteLines(live, (owner) => ownerLabel(state, owner));
     case 'commitment':
       return live.map((artifact) => commitmentLine(state, artifact));
     case 'list':
@@ -474,7 +474,7 @@ function gridLines(
  * Note texts in card order: a reply is indented under its parent when both are listed (ADR
  * 0041). A reply whose parent is absent (deleted or not carried) is a root. One level deep.
  */
-function noteLines(cards: readonly Artifact[]): string[] {
+function noteLines(cards: readonly Artifact[], nameOf: (owner: string) => string): string[] {
   const ids = new Set(cards.flatMap((card) => (card.noteId !== undefined ? [card.noteId] : [])));
   const children = new Map<string, Artifact[]>();
   const roots: Artifact[] = [];
@@ -501,6 +501,12 @@ function noteLines(cards: readonly Artifact[]): string[] {
     lines.push(
       `${'  '.repeat(depth)}${card.text}${meta.length > 0 ? ` (${meta.join(', ')})` : ''}${source}`,
     );
+    // Folded-in cards keep their authors' words under the card they joined (ADR 0080).
+    for (const folded of card.folded ?? []) {
+      lines.push(
+        `${'  '.repeat(depth + 1)}also written by ${nameOf(folded.owner)}: ${folded.text}`,
+      );
+    }
     if (card.noteId === undefined) return;
     for (const child of children.get(card.noteId) ?? []) emit(child, depth + 1);
   };

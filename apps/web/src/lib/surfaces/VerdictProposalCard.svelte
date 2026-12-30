@@ -19,6 +19,7 @@
   import { inkOfCard, tiltOf } from './board';
   import type { VerdictCardModel } from './verdict-view';
   import FollowUpLine from './FollowUpLine.svelte';
+  import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -127,6 +128,7 @@
       {#if card.followUp !== undefined}
         <FollowUpLine followUp={card.followUp} />
       {/if}
+      <FoldedLines folded={card.folded} />
       {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
         <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
           {#if card.showVersion}

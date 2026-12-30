@@ -8,6 +8,7 @@
 
   import type { Zone } from '@libcon/protocol';
   import CardSource from '#lib/notes/CardSource.svelte';
+  import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
@@ -88,6 +89,7 @@
       </span>
     {/if}
   </p>
+  <FoldedLines folded={card.folded} />
   {#if myValues !== undefined}
     <p class="text-xs opacity-75" data-testid="placement-mine">
       {scope === 'group' ? 'Your group: ' : 'You: '}{placementPointText(myValues, axes, board)}

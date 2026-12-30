@@ -1416,3 +1416,67 @@ describe('who follows a decision up (ADR 0079)', () => {
     expect(multiline.accepted).toBe(false);
   });
 });
+
+describe('folding a duplicate card (ADR 0080)', () => {
+  it('folds a duplicate proposal into the one it repeats, keeping its words and leaving the round', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const kept = postProposal(host, 'bob', 'We propose that we meet on Fridays');
+    const duplicate = postProposal(host, 'carol', 'We propose that Friday is our meeting day');
+    const third = postProposal(host, 'alice', 'We propose that we keep a decision log');
+    // Proposals are held while composing: a fold would reveal them early.
+    const early = host.run('carol', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: duplicate,
+      into: kept,
+    });
+    expect(early.accepted).toBe(false);
+
+    nextStep(host); // clarifying questions: the proposals are on the shared board
+    const notMine = host.run('carol', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: kept,
+      into: duplicate,
+    });
+    expect(notMine.accepted).toBe(false);
+    expect(
+      host.run('carol', {
+        type: 'foldNote',
+        artifactId: 'proposals',
+        noteId: duplicate,
+        into: duplicate,
+      }).accepted,
+    ).toBe(false);
+    accept(host, 'carol', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: duplicate,
+      into: kept,
+    });
+    // Folding a card that holds folds moves them along, oldest first.
+    accept(host, 'bob', { type: 'foldNote', artifactId: 'proposals', noteId: kept, into: third });
+
+    const live = host.state.artifacts.filter((artifact) => artifact.artifactId === 'proposals');
+    expect(live.map((card) => card.noteId)).toEqual([third]);
+    expect(live[0]?.folded).toEqual([
+      { owner: 'carol', noteId: duplicate, text: 'We propose that Friday is our meeting day' },
+      { owner: 'bob', noteId: kept, text: 'We propose that we meet on Fridays' },
+    ]);
+    expect(live[0]?.version).toBe(1);
+    const plan = host.state.string.structures[0] as StructurePlan;
+    expect(
+      consentStateOf(host.state, plan, 0, 'proposals').cards.map((card) => card.noteId),
+    ).toEqual([third]);
+    const proposals = plan.steps
+      .find((step) => step.id === 'clarify')
+      ?.artifacts.find((artifact) => artifact.id === 'proposals');
+    if (proposals === undefined) throw new Error('no proposals declaration');
+    const lines = linesOf(host.state, proposals, live, host.state.outputs, [proposals]);
+    expect(lines.join('\n')).toContain(
+      'also written by Carol: We propose that Friday is our meeting day',
+    );
+  });
+});

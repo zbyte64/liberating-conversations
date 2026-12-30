@@ -53,7 +53,7 @@ import { answerFrame, setFrameRule, settleFrameAfterRosterChange } from './frame
 import { closeGate, closeGateAfterCommand, markDone, recordReach } from './gates.js';
 import { flagNote } from './flags.js';
 import { link } from './links.js';
-import { deleteNote, markNote } from './note-status.js';
+import { deleteNote, foldNote, markNote } from './note-status.js';
 import { colorNote, editNote, moveNote, postNote } from './notes.js';
 import { cluster, flagEntry, release, spotlight, tag, targetedStep } from './organize.js';
 import {
@@ -126,6 +126,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   respondToRemoval: null,
   moveNote: 'contribute',
   deleteNote: 'contribute',
+  foldNote: 'contribute',
   flagNote: 'contribute',
   makeListener: 'facilitate',
   proposeString: 'design',
@@ -305,6 +306,7 @@ const HANDLERS: CommandHandlers = {
     respondToRemoval(state, context.author.peer, command, context),
   moveNote: (state, command, context) => moveNote(state, context.author.peer, command, context),
   deleteNote: (state, command, context) => deleteNote(state, context.author.peer, command),
+  foldNote: (state, command, context) => foldNote(state, context.author.peer, command),
   makeListener: (state, command) => makeListener(state, command),
   markNote: (state, command, context) => markNote(state, context.author.peer, command, context),
   confirmProposal: (state, command, context) =>

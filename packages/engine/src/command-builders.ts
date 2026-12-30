@@ -461,6 +461,10 @@ export const build = {
   setBoardFollowUp(boardId: string, noteId: string, followUp: string | null): Command {
     return { type: 'setBoardFollowUp', boardId, noteId, followUp };
   },
+  /** Fold one's own card into another card of the same artifact (ADR 0080). */
+  foldNote(artifactId: string, noteId: string, into: string): Command {
+    return { type: 'foldNote', artifactId, noteId, into };
+  },
 
   /** Place a side-board note in one of its board's zones, or clear it with `null`. */
   moveBoardNote(boardId: string, noteId: string, zone: string | null): Command {

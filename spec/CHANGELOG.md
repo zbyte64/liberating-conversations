@@ -128,6 +128,14 @@ host's own plan for the artifact declares `sources`.
   emitted as
   `noteReviewed`, and MCP tool `set_board_follow_up`. Consent Round's proposals declare
   `followUp: 'optional'`.
+- **Folding a duplicate.** New command `foldNote { artifactId, noteId, into, relayFor? }`
+  (`contribute`, ADR 0080) and event `noteFolded { artifact, into }`: the author folds their
+  own card into another live card of the same notes artifact on a step with `visibility:
+  'all'`; held, author-only, withheld and dealt cards are refused. The folded card leaves like
+  a torn card; `Artifact.folded: FoldedCard[]` (`{ owner, noteId, text, source? }`) on the
+  target keeps its words, carries with it and is blanked with it, and readable lines add "also
+  written by …". MCP tool `fold_note`. Consent Round's questions step and Impact & Effort's
+  placement step ask for folds.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

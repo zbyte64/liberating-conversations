@@ -391,6 +391,7 @@ const SAMPLE: Record<Command['type'], Command> = {
     noteId: 'n1',
     followUp: 'Dee',
   },
+  foldNote: { type: 'foldNote', artifactId: 'notes', noteId: 'n1', into: 'n2' },
   moveBoardNote: {
     type: 'moveBoardNote',
     boardId: 'parking-lot',
@@ -750,7 +751,7 @@ describe('permission matrix: every command needs its capability', () => {
                     ? CANVAS_FIXTURE
                     : type === 'markNote'
                       ? STATUS_FIXTURE
-                      : type === 'choose' || type === 'placeCard'
+                      : type === 'choose' || type === 'placeCard' || type === 'foldNote'
                         ? BALLOT_FIXTURE
                         : type === 'confirmProposal'
                           ? 'proposal-fixture'
@@ -905,6 +906,12 @@ describe('permission matrix: every command needs its capability', () => {
           };
         } else if (type === 'deleteNote') {
           sample = { type: 'deleteNote', artifactId: 'notes', noteId: ownNoteId };
+        } else if (type === 'foldNote') {
+          const otherNoteId =
+            host.state.artifacts.find(
+              (value) => value.owner === 'mate' && value.artifactId === 'notes' && value.noteId,
+            )?.noteId ?? 'n1';
+          sample = { type: 'foldNote', artifactId: 'notes', noteId: ownNoteId, into: otherNoteId };
         } else if (type === 'markNote') {
           sample = {
             type: 'markNote',

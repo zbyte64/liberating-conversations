@@ -745,6 +745,15 @@ const setBoardReviewCommandSchema = z.object({
   relayFor: f.relayFor.optional(),
 });
 
+/** The author folds their own card into another card of the same artifact (ADR 0080). */
+const foldNoteCommandSchema = z.object({
+  type: z.literal('foldNote'),
+  artifactId: f.artifactId,
+  noteId: f.noteId,
+  into: f.noteId,
+  relayFor: f.relayFor.optional(),
+});
+
 /** Set or change who follows a board entry up (ADR 0079 §2); `null` clears it. */
 const setBoardFollowUpCommandSchema = z.object({
   type: z.literal('setBoardFollowUp'),
@@ -965,6 +974,7 @@ export const commandSchema = z
     markBoardNoteCommandSchema,
     setBoardReviewCommandSchema,
     setBoardFollowUpCommandSchema,
+    foldNoteCommandSchema,
     moveBoardNoteCommandSchema,
     confirmProposalCommandSchema,
     recordDecisionsCommandSchema,

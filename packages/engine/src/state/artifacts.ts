@@ -244,6 +244,17 @@ function reduceNoteDeleted(
   return;
 }
 
+/** Reduce `noteFolded` (ADR 0080): the folded card leaves as if torn; the target now carries it. */
+function reduceNoteFolded(
+  next: Draft,
+  event: Extract<Event, { readonly type: 'noteFolded' }>,
+  at: number,
+): void {
+  reduceNoteDeleted(next, { type: 'noteDeleted', artifact: event.artifact }, at);
+  next.artifacts = upsertArtifact(next.artifacts, event.into);
+  next.outputs = upsertArtifact(next.outputs, recorded(event.into, next.stringIndex));
+}
+
 /** Reduce `voted` / `rated` / `chose` / `placed` / `cellSet` / `scored`. */
 function reduceVoted(
   next: Draft,
@@ -551,6 +562,7 @@ export const artifactReducers = {
   noteFlagged: reduceNoteFlagged,
   noteFlagsCleared: reduceNoteFlagsCleared,
   noteDeleted: reduceNoteDeleted,
+  noteFolded: reduceNoteFolded,
   voted: reduceVoted,
   rated: reduceVoted,
   chose: reduceVoted,
@@ -585,6 +597,7 @@ export const artifactReducers = {
   | 'noteFlagged'
   | 'noteFlagsCleared'
   | 'noteDeleted'
+  | 'noteFolded'
   | 'voted'
   | 'rated'
   | 'chose'

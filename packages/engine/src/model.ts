@@ -505,6 +505,14 @@ export interface WithheldInfo {
   readonly at: number;
 }
 
+/** One card folded into another (ADR 0080): who wrote it and what it said. */
+export interface FoldedCard {
+  readonly owner: string;
+  readonly noteId: string;
+  readonly text: string;
+  readonly source?: CardSource;
+}
+
 /** A card's source (ADR 0074 §1): at least one of an https link and a short citation. */
 export interface CardSource {
   readonly url?: string;
@@ -619,6 +627,11 @@ export interface Artifact {
    * carried and blanked with the card.
    */
   readonly source?: CardSource;
+  /**
+   * Cards their authors folded into this one (ADR 0080), oldest first: each author's own words,
+   * shown on the card, carried and blanked with it. The folded cards themselves have left.
+   */
+  readonly folded?: readonly FoldedCard[];
   /**
    * Earlier board entries this proposal's agreed decision retires (ADR 0049, ADR 0051),
    * declared on the proposal card and versioned with it.
@@ -1768,6 +1781,11 @@ export type Event =
   | { type: 'noteMoved'; readonly artifact: Artifact }
   /** One note card was torn off. The removed card travels with the event: undo re-posts it. */
   | { readonly type: 'noteDeleted'; readonly artifact: Artifact }
+  /**
+   * An author folded their card into another (ADR 0080): `artifact` leaves like a torn card,
+   * and `into` is the target card as it now reads, with the folded words in `folded`.
+   */
+  | { readonly type: 'noteFolded'; readonly artifact: Artifact; readonly into: Artifact }
   /** One note card's status was set or cleared; the record is the whole card. */
   | { readonly type: 'noteMarked'; readonly artifact: Artifact }
   /** A card was withheld from the group by a room rule (ADR 0063 §3, ADR 0064 §1). */

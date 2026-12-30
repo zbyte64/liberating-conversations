@@ -78,6 +78,7 @@ and marking the old one superseded; decisions are not edited away.
 | 70  | Proposed: join policies, and free-forming overflow rooms behind a public door                             | [0077](0077-join-policies-and-free-forming-overflow.md)                                                                       |
 | 71  | Proposed: personal block lists, kept on the person's own device                                           | [0078](0078-personal-block-lists.md)                                                                                          |
 | 72  | A decision names who follows it up, or says "none yet"                                                    | [0079](0079-decisions-name-who-follows-up.md)                                                                                 |
+| 73  | Fold a duplicate card into the one it repeats                                                             | [0080](0080-fold-a-duplicate-card.md)                                                                                         |
 
 ## Format
 

@@ -38,6 +38,8 @@ export interface VerdictCardModel {
   readonly driver?: string;
   /** Who follows the proposal up, or `none yet` (ADR 0079). */
   readonly followUp?: string;
+  /** Proposals their authors folded into this one (ADR 0080). */
+  readonly folded?: ArtifactView['folded'];
   readonly review?: string;
   readonly rule?: 'lazy-consent';
   /** Effective outcome/time-box line for an agenda topic card, with agenda defaults applied. */
@@ -89,7 +91,15 @@ function proposalMeta(
   topicDefaults?: FlowView['topicDefaults'],
 ): Pick<
   VerdictCardModel,
-  'source' | 'driver' | 'followUp' | 'review' | 'rule' | 'confirmed' | 'version' | 'topicMeta'
+  | 'source'
+  | 'driver'
+  | 'followUp'
+  | 'folded'
+  | 'review'
+  | 'rule'
+  | 'confirmed'
+  | 'version'
+  | 'topicMeta'
 > {
   if (artifactId === undefined) return { version: 1, confirmed: false };
   const card = artifacts.find(
@@ -109,6 +119,7 @@ function proposalMeta(
     ...(card?.source !== undefined ? { source: card.source } : {}),
     ...(card?.driver !== undefined ? { driver: card.driver } : {}),
     ...(card?.followUp !== undefined ? { followUp: card.followUp } : {}),
+    ...(card?.folded !== undefined ? { folded: card.folded } : {}),
     ...(card?.review !== undefined ? { review: card.review } : {}),
     ...(card?.rule !== undefined ? { rule: card.rule } : {}),
     ...(topicMeta !== undefined ? { topicMeta } : {}),
@@ -158,6 +169,7 @@ export function verdictCardModel(options: {
     showVersion: (card.superseded?.length ?? 0) > 0 || options.stepId === 'resolve',
     ...(meta.driver !== undefined ? { driver: meta.driver } : {}),
     ...(meta.followUp !== undefined ? { followUp: meta.followUp } : {}),
+    ...(meta.folded !== undefined ? { folded: meta.folded } : {}),
     ...(meta.review !== undefined ? { review: meta.review } : {}),
     ...(meta.rule !== undefined ? { rule: meta.rule } : {}),
     ...(meta.topicMeta !== undefined ? { topicMeta: meta.topicMeta } : {}),

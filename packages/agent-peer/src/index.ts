@@ -61,6 +61,7 @@ export type {
   ChoiceView,
   ConsentOutcome,
   DueReviewView,
+  FoldedCardView,
   GridCellAuthorView,
   GridColumnView,
   GridRowView,

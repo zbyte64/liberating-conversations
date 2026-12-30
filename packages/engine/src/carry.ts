@@ -124,6 +124,10 @@ export function carryArtifacts(
       ...(source.followUpBy !== undefined ? { followUpBy: source.followUpBy } : {}),
       // A card's source travels with its claim (ADR 0074 §1).
       ...(source.source !== undefined ? { source: { ...source.source } } : {}),
+      // Folded-in cards ride with the card they joined (ADR 0080).
+      ...(source.folded !== undefined
+        ? { folded: source.folded.map((entry) => ({ ...entry })) }
+        : {}),
       ...(source.rule !== undefined ? { rule: source.rule } : {}),
       // A charter or room-rule proposal keeps the field it would set (ADR 0071 §1).
       ...(source.charter !== undefined ? { charter: source.charter } : {}),

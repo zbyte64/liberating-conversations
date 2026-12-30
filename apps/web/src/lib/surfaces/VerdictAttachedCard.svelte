@@ -15,6 +15,7 @@
   import { effectiveTopicMeta } from './topics';
   import { attachedNotesOf } from './verdict-view';
   import FollowUpLine from './FollowUpLine.svelte';
+  import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import { useRoomActions } from '#lib/room-actions';
 
   interface Props {
@@ -102,6 +103,7 @@
         {#if card.followUp !== undefined}
           <FollowUpLine followUp={card.followUp} />
         {/if}
+        <FoldedLines folded={card.folded} />
         {#if card.review !== undefined || card.rule === 'lazy-consent'}
           <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
             {#if card.review !== undefined}

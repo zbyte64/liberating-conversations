@@ -332,6 +332,7 @@ function hiddenArtifact(artifact: Artifact): Artifact {
     followUp: _followUp,
     followUpBy: _followUpBy,
     source: _source,
+    folded: _folded,
     retires: _retires,
     decision: _decision,
     agreedBy: _agreedBy,
@@ -500,6 +501,15 @@ export function redactEventForViewer(
   viewer: string | null = null,
 ): Event {
   switch (event.type) {
+    case 'noteFolded': {
+      const artifact = eventArtifactVisible(state, event.artifact, viewer)
+        ? event.artifact
+        : hiddenArtifact(event.artifact);
+      const into = eventArtifactVisible(state, event.into, viewer)
+        ? event.into
+        : hiddenArtifact(event.into);
+      return { ...event, artifact, into };
+    }
     case 'artifactPosted':
     case 'proposalConfirmed':
     case 'noteEdited':

@@ -53,6 +53,7 @@
   import { createPointerDrag } from './interaction/pointer-drag.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import FoldPanel from '#lib/notes/FoldPanel.svelte';
 
   const actions = useRoomActions();
 
@@ -515,6 +516,10 @@
           {sealedVotes}
           {voteBudget}
         />
+        {#if !placement.revealed && scope === 'participant'}
+          <!-- Before anything is counted, an author may fold a duplicate option (ADR 0080). -->
+          <FoldPanel artifactId={placement.of} cards={placement.cards} {ownPeerId} noun="option" />
+        {/if}
 
         {#if column}
           <PlacementColumnGroups

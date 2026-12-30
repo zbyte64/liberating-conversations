@@ -32,6 +32,7 @@ import type {
   BoardView,
   ChoiceView,
   DueReviewView,
+  FoldedCardView,
   GridView,
   OpenCommitmentView,
   OpenSeatsView,
@@ -179,6 +180,8 @@ export interface NoteCardView {
   readonly driver?: string;
   /** Who follows a proposal or decision up, or `none yet` (ADR 0079). */
   readonly followUp?: string;
+  /** Cards their authors folded into this one, with each author's words (ADR 0080). */
+  readonly folded?: readonly FoldedCardView[];
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -287,6 +290,8 @@ export interface ArtifactView {
   readonly driver?: string;
   /** Who follows a proposal or decision up, or `none yet` (ADR 0079). */
   readonly followUp?: string;
+  /** Cards their authors folded into this one, with each author's words (ADR 0080). */
+  readonly folded?: readonly FoldedCardView[];
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */

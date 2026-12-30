@@ -194,7 +194,7 @@ export const consentRound: StructureInput = {
       id: 'clarify',
       title: 'Clarifying questions',
       prompt:
-        'Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. Hold opinions for the reactions round.',
+        'Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. If your proposal repeats another, fold yours into it. Hold opinions for the reactions round.',
       facilitatorNote:
         'Questions clarify the what, never the why. Opinion questions wait for the reactions round; the proposal’s author answers with a reply (ADR 0041).',
       say: 'Ask only what you need to understand a proposal. Hang each question on the proposal; the author answers under it. Hold opinions for reactions.',

@@ -121,6 +121,7 @@ function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
     driver: _driver,
     followUp: _followUp,
     followUpBy: _followUpBy,
+    folded: _folded,
     source: _source,
     rule: _rule,
     roomRule: _roomRule,
@@ -498,6 +499,16 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
       ...(value.driver !== undefined ? { driver: value.driver } : {}),
       ...(value.followUp !== undefined ? { followUp: value.followUp } : {}),
+      ...(value.folded !== undefined
+        ? {
+            folded: value.folded.map((entry) => ({
+              owner: entry.owner,
+              ownerName: nameOfOwner(entry.owner),
+              noteId: entry.noteId,
+              text: entry.text,
+            })),
+          }
+        : {}),
       ...(value.source !== undefined ? { source: { ...value.source } } : {}),
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
       ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
@@ -811,6 +822,16 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
         ...(value?.driver !== undefined ? { driver: value.driver } : {}),
         ...(value?.followUp !== undefined ? { followUp: value.followUp } : {}),
+        ...(value?.folded !== undefined && !placeholder
+          ? {
+              folded: value.folded.map((entry) => ({
+                owner: entry.owner,
+                ownerName: nameOfOwner(entry.owner),
+                noteId: entry.noteId,
+                text: entry.text,
+              })),
+            }
+          : {}),
         ...(value?.source !== undefined && !placeholder ? { source: { ...value.source } } : {}),
         ...(value?.rule !== undefined ? { rule: value.rule } : {}),
         ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),

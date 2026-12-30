@@ -13,6 +13,7 @@ import type {
   SessionState,
   StepPlan,
 } from '../model.js';
+import { isVisibleTo } from '../privacy.js';
 import { groupOf, memberOf } from '../state/index.js';
 
 /**
@@ -159,6 +160,63 @@ export function deleteNote(
       )
     : undefined;
   return { ok: true, events: [{ type: 'noteDeleted', artifact: live ?? found.artifact }] };
+}
+
+/**
+ * Fold one's own card into another card of the same notes artifact (ADR 0080): the card leaves
+ * like a torn card and its words ride on the target as a `folded` entry. Only the author (or a
+ * relay for them) may, only between cards everyone can already read, and never during a deal.
+ */
+export function foldNote(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'foldNote' }>,
+): CommandResult {
+  const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
+  if (!found.ok) return found;
+  const { step, artifact: card } = found;
+  if (step.routing !== undefined && command.artifactId === step.routing.of) {
+    return reject(
+      'invalid',
+      `the ${command.artifactId} cards are dealt for this round; fold a card once the round ends`,
+    );
+  }
+  // Folding never reveals a card early: the step shows the board to everyone, and both cards
+  // are already readable there.
+  if (step.visibility !== 'all') {
+    return reject('invalid', 'fold on a step where the whole room sees the board');
+  }
+  if (command.into === command.noteId) return reject('invalid', 'a card cannot fold into itself');
+  const target = state.artifacts.find(
+    (value) =>
+      value.stepId === step.id &&
+      value.artifactId === command.artifactId &&
+      value.noteId === command.into,
+  );
+  if (target === undefined) {
+    return reject('unknown-note', `no live card ${command.into} on ${command.artifactId}`);
+  }
+  if (!isVisibleTo(state, card, null) || !isVisibleTo(state, target, null)) {
+    return reject(
+      'invalid',
+      'fold only between cards everyone can read; a held, author-only or withheld card stays put',
+    );
+  }
+  const folded = [
+    ...(target.folded ?? []),
+    ...(card.folded ?? []),
+    {
+      owner: card.owner,
+      noteId: command.noteId,
+      text: card.text,
+      ...(card.source !== undefined ? { source: { ...card.source } } : {}),
+    },
+  ];
+  const { folded: _folded, ...plain } = card;
+  return {
+    ok: true,
+    events: [{ type: 'noteFolded', artifact: plain, into: { ...target, folded } }],
+  };
 }
 
 /** The root card a chain grows from (the card itself when it hangs on nothing). */

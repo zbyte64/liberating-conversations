@@ -25,6 +25,8 @@
   import VerdictAttached from './VerdictAttached.svelte';
   import VerdictDecisions from './VerdictDecisions.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
+  import FoldPanel from '#lib/notes/FoldPanel.svelte';
+  import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import VerdictProposalCard from './VerdictProposalCard.svelte';
   import { canEditOwnCard } from '../room/composer';
   let { view, ownPeerId }: SurfaceProps = $props();
@@ -167,6 +169,19 @@
     </PhoneFold>
   {/if}
 
+  {#if consentChoices.length === 0 && attachedId !== null && proposalCards.length > 1}
+    <!-- Clarifying questions / reactions: an author may fold a duplicate proposal (ADR 0080). -->
+    <FoldPanel
+      artifactId={proposalCards[0]?.artifactId ?? ''}
+      cards={proposalCards.flatMap((card) =>
+        card.noteId !== undefined && card.withheld === undefined
+          ? [{ noteId: card.noteId, owner: card.owner, ownerName: card.ownerName, text: card.text }]
+          : [],
+      )}
+      {ownPeerId}
+      noun="proposal"
+    />
+  {/if}
   {#if consentChoices.length === 0 && isDecisionsStep}
     <!-- Record decisions step: agreed decisions are recorded from the tally. -->
     <VerdictDecisions {view} {proposalCards} {isResolveStep} {column} />
@@ -249,6 +264,7 @@
                 {#if card.followUp !== undefined}
                   <FollowUpLine followUp={card.followUp} />
                 {/if}
+                <FoldedLines folded={card.folded} />
                 {#if card.review !== undefined || card.rule === 'lazy-consent'}
                   <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
                     {#if card.review !== undefined}

@@ -7,6 +7,7 @@
   import { iconClass } from '#lib/icon-roles';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import CardSource from '#lib/notes/CardSource.svelte';
+  import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget, valueNoteId } from '#lib/prompt-answers';
@@ -154,6 +155,7 @@
       {expansion.expanded.has(groupId) ? 'Show less' : 'Read all of it'}
     </button>
   {/if}
+  <FoldedLines folded={artifact.folded} />
 {/snippet}
 
 {#snippet faceFoot()}

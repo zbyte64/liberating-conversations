@@ -2112,6 +2112,33 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "foldNote"
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "noteId": {
+              "type": "string"
+            },
+            "into": {
+              "type": "string"
+            },
+            "relayFor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "artifactId",
+            "noteId",
+            "into"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "moveBoardNote"
             },
             "boardId": {
