@@ -260,7 +260,13 @@ export function postNote(
     }
     const zone = declared.zones?.find((candidate) => candidate.id === command.zone);
     if (zone === undefined) {
-      return reject('invalid', `${command.zone} is not a zone of ${declared.id}`);
+      const isSlot = declared.slots?.some((slot) => slot.id === command.zone) === true;
+      return reject(
+        'invalid',
+        isSlot
+          ? `${command.zone} is a slot of ${declared.id}, not a zone: name it as the card's slot`
+          : `${command.zone} is not a zone of ${declared.id}`,
+      );
     }
     if (zone.capacity !== undefined) {
       const occupants = state.artifacts.filter(

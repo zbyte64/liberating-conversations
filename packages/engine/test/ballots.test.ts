@@ -1060,6 +1060,19 @@ describe('sentence slots and per-slot votes (ADR 0035 §8)', () => {
       { type: 'postNote', artifactId: 'lines', text: 'bad slot', slot: 'when' },
       'invalid',
     );
+    // The refusal names the slots, and a slot id sent as a zone is told it is a slot.
+    expect(host.run('bob', { type: 'postNote', artifactId: 'lines', text: 'x' })).toMatchObject({
+      detail: 'a card on lines must name its slot (slot: what, why)',
+    });
+    expect(
+      host.run('bob', {
+        type: 'postNote',
+        artifactId: 'lines',
+        text: 'x',
+        slot: 'what',
+        zone: 'why',
+      }),
+    ).toMatchObject({ detail: "why is a slot of lines, not a zone: name it as the card's slot" });
     const card = post(host, 'bob', 'lines', 'ship it', 'what');
     const stored = host.state.artifacts.find((artifact) => artifact.noteId === card);
     expect(stored?.slot).toBe('what');

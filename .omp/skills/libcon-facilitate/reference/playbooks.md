@@ -1254,7 +1254,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Steps:**
 - `draft` · **Write the pieces** · solo · 5 min · `group`
-  - **Prompt:** Write one card for each part of the shared statement: who, what and why. Choose the slot for each card before you write.
+  - **Prompt:** Write one card for each part of the shared statement: who, what and why. The cards fill “[Who] will [What] so that [Why]”, so write the What as the action after “will” and the Why as what follows “so that”, without repeating those words. Choose the slot for each card before you write.
   - **Say:** Write one card for each part of our shared statement: who, what and why. Choose the slot for each card before you write.
   - **Note:** Each column collects the cards for that slot; keep cards short. Phrase What cards as the action that follows “will” (for example “meet every Friday”).
 - `choose` · **Vote in each slot** · all · 5 min · `all`

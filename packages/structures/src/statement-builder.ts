@@ -92,7 +92,7 @@ export const statementBuilder: StructureInput = {
       id: 'draft',
       title: 'Write the pieces',
       prompt:
-        'Write one card for each part of the shared statement: who, what and why. Choose the slot for each card before you write.',
+        'Write one card for each part of the shared statement: who, what and why. The cards fill “[Who] will [What] so that [Why]”, so write the What as the action after “will” and the Why as what follows “so that”, without repeating those words. Choose the slot for each card before you write.',
       facilitatorNote:
         'Each column collects the cards for that slot; keep cards short. Phrase What cards as the action that follows “will” (for example “meet every Friday”).',
       say: 'Write one card for each part of our shared statement: who, what and why. Choose the slot for each card before you write.',
