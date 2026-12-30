@@ -62,6 +62,7 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
+        ' The result carries the new card’s `noteId` (absent for a list or an edit in place). `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
         ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -78,6 +79,11 @@ export function registerNotesTools(ctx: McpContext): void {
         retires: commandFields.retires.optional(),
         ink: commandFields.ink.optional(),
         replyTo: commandFields.replyTo.optional(),
+        zone: commandFields.zone
+          .optional()
+          .describe(
+            'a zone id the artifact declares (libcon://board lists them); the card lands in it',
+          ),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
@@ -96,8 +102,16 @@ export function registerNotesTools(ctx: McpContext): void {
       retires,
       ink,
       replyTo,
+      zone,
       onBehalfOf,
     }) => {
+      // The card's owner: a forOwner write belongs to that owner, else to the relayed member or the sender.
+      const owner = forOwner ?? onBehalfOf ?? peer.peerId;
+      const known = new Set(
+        peer.state.artifacts
+          .filter((value) => value.artifactId === artifactId)
+          .map((value) => value.noteId),
+      );
       const result = await run({
         type: 'postNote',
         artifactId,
@@ -114,9 +128,21 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(retires !== undefined ? { retires } : {}),
         ...(ink !== undefined ? { ink } : {}),
         ...(replyTo !== undefined ? { replyTo } : {}),
+        ...(zone !== undefined ? { zone } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ posted: artifactId }) : result.result;
+      if (!result.ok) return result.result;
+      const created = peer.state.artifacts.find(
+        (value) =>
+          value.artifactId === artifactId &&
+          value.noteId !== undefined &&
+          !known.has(value.noteId) &&
+          value.owner === owner,
+      );
+      return ok({
+        posted: artifactId,
+        ...(created?.noteId !== undefined ? { noteId: created.noteId } : {}),
+      });
     },
   );
 
@@ -530,6 +556,49 @@ export function registerNotesTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'choose_many',
+    {
+      title: 'Choose several cards at once',
+      description:
+        'Choose an option for several cards of one choice artifact in one call (consent included): the same as `choose` once per entry, run in order. `option: null` clears that card. As with `choose`, an agent chooses for itself only in an agent assembly (ADR 0073); this tool takes no onBehalfOf, so it is refused in a people room (use `choose` to relay one member’s answer). Each refused entry reports its reason; the call is an error only when every entry was refused.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        choices: z
+          .array(
+            z.object({ noteId: commandFields.noteId, option: commandFields.option.nullable() }),
+          )
+          .min(1)
+          .max(200),
+      },
+    },
+    async ({ artifactId, choices }) => {
+      if (peer.state.assembly !== 'agents') {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'choose_many refused: in a people room an agent chooses for members only one at a time, with choose and onBehalfOf',
+            },
+          ],
+        };
+      }
+      let chosen = 0;
+      const refused: Array<{ noteId: string; reason: string }> = [];
+      for (const { noteId, option } of choices) {
+        const result = await run({ type: 'choose', artifactId, noteId, option });
+        if (result.ok) chosen += 1;
+        else {
+          const reason = result.result.content.map((part) => part.text).join('\n');
+          refused.push({ noteId, reason });
+        }
+      }
+      const body = ok({ chosen, refused });
+      return refused.length === choices.length ? { ...body, isError: true as const } : body;
+    },
+  );
+
+  server.registerTool(
     'confirm_proposal',
     {
       title: 'Confirm or relay a proposer’s confirmation',
@@ -607,6 +676,8 @@ export function registerNotesTools(ctx: McpContext): void {
       },
     },
     async ({ artifactId, noteId, criterion, question, value, onBehalfOf }) => {
+      const refused = ownBallotRefusal('score', onBehalfOf);
+      if (refused) return refused;
       const result = await run({
         type: 'score',
         artifactId,
@@ -782,6 +853,37 @@ export function registerNotesTools(ctx: McpContext): void {
   );
 
   server.registerTool(
+    'delete_note',
+    {
+      title: 'Tear off a card',
+      description:
+        'Tear one of your own cards off an artifact of the current step (contribute; ADR 0035 §14). The engine checks ownership like any note deletion; in a people room an agent tears off only its own cards, never the group’s.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+      },
+    },
+    async ({ artifactId, noteId }) => {
+      const card = peer.state.artifacts.find(
+        (value) => value.artifactId === artifactId && value.noteId === noteId,
+      );
+      if (card !== undefined && card.owner !== peer.peerId && peer.state.assembly !== 'agents') {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'delete_note refused: in a people room an agent tears off only its own cards',
+            },
+          ],
+        };
+      }
+      const result = await run({ type: 'deleteNote', artifactId, noteId });
+      return result.ok ? ok({ deleted: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'place_in_zone',
     {
       title: 'Place a card in a zone',
@@ -804,7 +906,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Mark done',
       description:
-        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
+        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). Async steps only: a sync step has no gate, so the call is refused there. With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
         RELAY_RULE,
       inputSchema: { done: commandFields.done, onBehalfOf: commandFields.relayFor.optional() },
     },
