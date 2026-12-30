@@ -294,11 +294,12 @@ export function projectSummaryOutputs(
       };
       const fieldsOf = (
         value: Artifact,
-      ): Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo'> => ({
+      ): Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo' | 'source'> => ({
         ...(value.scope === 'participant' ? { owner: value.owner } : {}),
         ...(value.ink !== undefined ? { ink: value.ink } : {}),
         ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
         ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+        ...(value.source !== undefined ? { source: { ...value.source } } : {}),
       });
       /**
        * The label a summary card carries. Normally the artifact's last declaration names the
@@ -474,6 +475,7 @@ export function projectSummaryOutputs(
           .map((value) => ({
             noteId: value.noteId as string,
             text: value.text,
+            ...(value.source !== undefined ? { source: { ...value.source } } : {}),
             ownerName: nameOfOwner(value.owner),
             mine: value.owner === peer,
           }));
@@ -538,7 +540,7 @@ export function projectSummaryOutputs(
           let item: string;
           let ownerName: string;
           let labelOwner: string;
-          let fields: Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo'>;
+          let fields: Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo' | 'source'>;
           if (candidate.note !== undefined) {
             const card = visibleCardOf(candidate.note);
             const owner = card?.owner ?? candidate.forOwner;

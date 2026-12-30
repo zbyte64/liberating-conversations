@@ -267,9 +267,17 @@ open seats for the presenters, outer room observing and contributing insights.
 - **Large room (20–30):** prefer structures that run in parallel groups (1-2-4-All, W3, 25/10,
   Brainwriting Round, Shift & Share) over ones that spotlight a few people (Wise Crowds, a
   Fishbowl with 3–8 seats).
-- **Agents in the room:** solo and pair steps of 1-2-4-All and Impromptu Networking are
-  `agents-excluded` by design; an agent facilitator keeps time there and works at the harvests.
-  Agents never vote, place cards, choose, consent or take a seat; they may maintain the side
-  boards (`parking-lot`, `agreements`, `decisions`), which everyone including agents can read.
+ - **Agents in the room:** solo and pair steps of 1-2-4-All and Impromptu Networking are
+   `agents-excluded` by design; an agent facilitator keeps time there and works at the harvests.
+   Agents never vote, place cards, choose, consent or take a seat; they may maintain the side
+   boards (`parking-lot`, `agreements`, `decisions`), which everyone including agents can read.
+- **Sources and bundles (ADR 0074):** declare `sources: 'optional' | 'required'` on a `notes`
+   artifact to let (or require) each card to carry a `{ url?, cite? }` source — an `https` link
+   only (≤500 chars, no credentials), a one-line citation (≤120 chars), or both — and declare a
+   `links` artifact with `relations: ['part-of']` plus a `wholes` zone of its `between` notes
+   artifact to bundle fragments many-to-many (at most 12 parts per whole, a part in any number
+   of bundles; `bundle-board` surface). A source belongs to its card's author; bundling is the
+   group's act (D4) — an agent never adds or changes a source on someone else's card or
+   bundles as its own reading.
 - **Side boards:** turn on the ones the session needs; they persist across every step and
   structure and are reviewed in `next-step` (open items first).

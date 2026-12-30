@@ -31,6 +31,7 @@ import {
   votesOf,
   type Artifact,
   type ArtifactPlan,
+  type CardSource,
   type Charter,
   type FlagNeed,
   type GridCellValue,
@@ -119,6 +120,8 @@ export interface PlacementSpread {
 export interface PlacementCardView {
   readonly noteId: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly owner: string;
   readonly ownerName: string;
   /** The ink the author chose for this card (0–5); absent means their own roster ink. */
@@ -180,6 +183,8 @@ export function consentOutcomeFromTallies(
 export interface ChoiceCardView {
   readonly noteId: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly owner: string;
   readonly ownerName: string;
   /** The ink the author chose for this card (0–5); absent means their own roster ink. */
@@ -262,6 +267,8 @@ export interface BoardNoteView {
   readonly owner: string;
   readonly ownerName: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly status?: string;
   readonly statusBy?: string;
   /** The display name of whoever set `status` (ADR 0051). */
@@ -321,6 +328,8 @@ export interface DueReviewView {
   readonly owner: string;
   readonly ownerName: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly review: string;
   readonly reviewBy?: string;
   readonly reviewByName?: string;
@@ -336,6 +345,8 @@ export interface OpenCommitmentView {
   readonly owner: string;
   readonly ownerName: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly due?: string;
   readonly helpers: readonly string[];
   readonly status?: 'done' | 'dropped';
@@ -510,6 +521,7 @@ export function placementViews(ctx: PrimitiveContext): PlacementView[] {
           return {
             noteId,
             text: card.text,
+            ...(card.source !== undefined ? { source: { ...card.source } } : {}),
             owner: card.owner,
             ownerName: ctx.nameOfOwner(card.owner),
             ...(card.ink !== undefined ? { ink: card.ink } : {}),
@@ -659,6 +671,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         return {
           noteId,
           text: placeholder ? '' : card.text,
+          ...(!placeholder && card.source !== undefined ? { source: { ...card.source } } : {}),
           owner: placeholder ? '' : card.owner,
           ownerName: placeholder ? '' : ctx.nameOfOwner(card.owner),
           ...(!placeholder && card.ink !== undefined ? { ink: card.ink } : {}),
@@ -724,6 +737,8 @@ export interface ScoreItemView {
   readonly key: string;
   /** The card text or the question label. */
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); absent on a survey item. */
+  readonly source?: CardSource;
   /** Scoring form: the card's author. Absent on a survey item. */
   readonly owner?: string;
   readonly ownerName?: string;
@@ -850,6 +865,7 @@ export function scoreViews(ctx: PrimitiveContext): ScoreView[] {
       return {
         key: noteId,
         text: card.text,
+        ...(card.source !== undefined ? { source: { ...card.source } } : {}),
         owner: card.owner,
         ownerName: ctx.nameOfOwner(card.owner),
         mine: mineFor(noteId),
@@ -895,6 +911,8 @@ export interface GridColumnView {
 export interface GridRowView {
   readonly id: string;
   readonly label: string;
+  /** Notes rows: the card's source as stored (ADR 0074 §1). */
+  readonly source?: CardSource;
   /** Where the row came from: a person's row, a declared label, or a notes card. */
   readonly kind: 'people' | 'labels' | 'notes';
   /** People rows: the peer whose row it is. Notes rows: the card's author. */
@@ -1014,6 +1032,7 @@ export function gridViews(ctx: PrimitiveContext): GridView[] {
         rows.push({
           id: card.noteId,
           label: card.text,
+          ...(card.source !== undefined ? { source: { ...card.source } } : {}),
           kind: 'notes',
           owner: card.owner,
           writable: rowWritable(card.owner),
@@ -1301,6 +1320,7 @@ export function boardViews(
               ? `${card.ledger.by.name} (earlier)`
               : nameOfOwner(card.owner),
           text: placeholder ? '' : card.text,
+          ...(!placeholder && card.source !== undefined ? { source: { ...card.source } } : {}),
           ...(!placeholder && card.status !== undefined ? { status: card.status } : {}),
           ...(!placeholder && card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
           ...(!placeholder && statusByName !== undefined ? { statusByName } : {}),
@@ -1384,6 +1404,7 @@ export function dueForReviewViews(
       owner: card.owner,
       ownerName,
       text: card.text,
+      ...(card.source !== undefined ? { source: { ...card.source } } : {}),
       review: due.review,
       ...(card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
       ...(reviewByName !== undefined ? { reviewByName } : {}),
@@ -1408,6 +1429,7 @@ export function openCommitmentViews(state: SessionState): OpenCommitmentView[] {
       owner: card.owner,
       ownerName: `${card.ledger?.by.name ?? ''} (earlier)`,
       text: card.text,
+      ...(card.source !== undefined ? { source: { ...card.source } } : {}),
       ...(card.due !== undefined ? { due: card.due } : {}),
       helpers: [...(card.ledger?.helpers ?? [])],
       ...(card.status === 'done' || card.status === 'dropped' ? { status: card.status } : {}),

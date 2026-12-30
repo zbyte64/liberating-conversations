@@ -357,9 +357,28 @@ The definitions are data; these declarations are the choices available when adap
   `peak` or `wave`) and `lanes { lanes, time }` (2–5 horizontal lanes with a shared time axis).
   The balance board draws no weight totals (cards have no per-card score); `gridBoard` covers
   columns and cells, while `lanesBoard` is the horizontal lanes-plus-time form.
-  `template-board`, `axis-board`, `placement-board`, `topic-queue`, `network-map` and
-  `chain-ladder` (`surface.direction`) draw cards on boards; `surface.artifacts` limits what a
-  surface reads.
+  `template-board`, `axis-board`, `placement-board`, `topic-queue`, `network-map`,
+  `chain-ladder` (`surface.direction`) and `bundle-board` draw cards on boards;
+  `surface.artifacts` limits what a surface reads.
+- **Card sources (`sources`).** A `notes` artifact may declare `sources: 'optional' | 'required'`:
+  each card then takes a `source: { url?, cite? }` (ADR 0074 §1) — an `https` link only (no
+  credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters),
+  or both; a `required` board refuses a card without one and `editNote` takes `source: null` to
+  clear it when optional. A source belongs to the card's author: an agent never adds or changes
+  one on someone else's card (D4), only relays the author's own words and source with
+  `onBehalfOf`. Readable lines show `cite, host` (the host is always visible beside a cite) and
+  nothing fetches a source — no previews, favicons or unfurls.
+- **Bundles (`part-of`, `wholes`, `bundle-board`).** A `links` artifact may declare
+  `relations: ['part-of']` and `wholes: '<zoneId>'`, a zone of its `between` notes artifact.
+  `from` is the part and `to` the whole: the whole must sit in the `wholes` zone and the part
+  must not; the engine refuses moving a whole with parts out of the zone or a part into it
+  (`moveNote`), and caps a whole at 12 parts (`BUNDLE_PART_MAX`) while a part may belong to any
+  number of bundles. Anyone who may write the links artifact may bundle (no `organize`
+  capability needed): bundling is the group's act, not an agent's reading (D4). Use the
+  `bundle-board` surface (valid only on a step whose surface reads a links artifact with
+  `wholes`): parts show "in N bundles", bundles list their parts as chips, and links whose end
+  was torn off are skipped. Dragging a part onto a bundle or choosing "Add to bundle…" sends
+  `link` with `part-of`; a chip's × sends `deleteNote`.
 - **Custom structures (`x-` ids).** A string may carry its own definitions in
   `structures: [StructureDefinition]` (at most six), each with an id starting `x-`;
   `attribution.authors` is free text and `url` is optional. The host validates every plan; a

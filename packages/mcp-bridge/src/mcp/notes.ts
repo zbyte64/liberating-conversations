@@ -62,7 +62,7 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
-        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051).',
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         text: commandFields.text.optional(),
@@ -73,6 +73,7 @@ export function registerNotesTools(ctx: McpContext): void {
         due: commandFields.due.optional(),
         review: commandFields.review.optional(),
         driver: commandFields.driver.optional(),
+        source: commandFields.source.optional(),
         rule: commandFields.rule.optional(),
         retires: commandFields.retires.optional(),
         ink: commandFields.ink.optional(),
@@ -90,6 +91,7 @@ export function registerNotesTools(ctx: McpContext): void {
       due,
       review,
       driver,
+      source,
       rule,
       retires,
       ink,
@@ -107,6 +109,7 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(due !== undefined ? { due } : {}),
         ...(review !== undefined ? { review } : {}),
         ...(driver !== undefined ? { driver } : {}),
+        ...(source !== undefined ? { source } : {}),
         ...(rule !== undefined ? { rule } : {}),
         ...(retires !== undefined ? { retires } : {}),
         ...(ink !== undefined ? { ink } : {}),
@@ -147,7 +150,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Edit a note',
       description:
-        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. ' +
+        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. When the notes artifact declares `sources`, `source` replaces the card’s source and `null` clears it (an `https` link at most 500 characters with no credentials, a plain-text citation at most 120 characters, or both; ADR 0074). A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own edit and source verbatim. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -155,12 +158,13 @@ export function registerNotesTools(ctx: McpContext): void {
         text: commandFields.text,
         review: commandFields.review.nullable().optional(),
         driver: commandFields.driver.nullable().optional(),
+        source: commandFields.source.nullable().optional(),
         rule: commandFields.rule.nullable().optional(),
         retires: commandFields.retires.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, noteId, text, review, driver, rule, retires, onBehalfOf }) => {
+    async ({ artifactId, noteId, text, review, driver, source, rule, retires, onBehalfOf }) => {
       const result = await run({
         type: 'editNote',
         artifactId,
@@ -168,6 +172,7 @@ export function registerNotesTools(ctx: McpContext): void {
         text,
         ...(review !== undefined ? { review } : {}),
         ...(driver !== undefined ? { driver } : {}),
+        ...(source !== undefined ? { source } : {}),
         ...(rule !== undefined ? { rule } : {}),
         ...(retires !== undefined ? { retires } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
@@ -647,6 +652,70 @@ export function registerNotesTools(ctx: McpContext): void {
         relayFor: onBehalfOf,
       });
       return result.ok ? ok({ cell: `${row}:${column}`, value }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'link',
+    {
+      title: 'Link two cards',
+      description:
+        'Join two live cards of a `links` artifact with a declared relation (contribute): `from` and `to` are live cards of its `between` notes artifact; `relation` must be one the artifact declares (ADR 0035 §14). For `part-of` (ADR 0074 §2), `from` is the part and `to` is the whole: when the artifact declares a `wholes` zone, the whole must sit in that zone and the part must not, and a whole holds at most 12 parts (a part may belong to any number of bundles). Bundling is the group’s act (D4): link only from the group’s decision or instruction, never as your own reading of the cards. Each link is its own card; remove it with `unlink { artifactId, noteId }` using the `noteId` this tool returns.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        from: commandFields.from,
+        to: commandFields.to,
+        relation: commandFields.relation,
+      },
+    },
+    async ({ artifactId, from, to, relation }) => {
+      const result = await run({ type: 'link', artifactId, from, to, relation });
+      if (!result.ok) return result.result;
+      const created = peer.view.artifacts.find(
+        (entry) =>
+          entry.artifactId === artifactId &&
+          entry.ends?.[0] === from &&
+          entry.ends?.[1] === to &&
+          entry.relation === relation,
+      );
+      return ok({
+        linked: artifactId,
+        from,
+        to,
+        relation,
+        ...(created?.noteId !== undefined ? { noteId: created.noteId } : {}),
+      });
+    },
+  );
+
+  server.registerTool(
+    'unlink',
+    {
+      title: 'Unlink two cards',
+      description:
+        'Remove one link card from a `links` artifact of the current step (contribute; ADR 0035 §14, ADR 0074 §2). `noteId` is the link card’s own noteId — the `noteId` returned by `link` (or listed in `libcon://artifacts`). Refused unless `artifactId` is a links artifact of the current step; the engine checks ownership like any note deletion.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+      },
+    },
+    async ({ artifactId, noteId }) => {
+      const isLinks = peer.view.artifacts.some(
+        (artifact) => artifact.artifactId === artifactId && artifact.kind === 'links',
+      );
+      if (!isLinks) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `unlink refused: ${artifactId} is not a links artifact of the current step`,
+            },
+          ],
+        };
+      }
+      const result = await run({ type: 'deleteNote', artifactId, noteId });
+      return result.ok ? ok({ unlinked: artifactId, noteId }) : result.result;
     },
   );
 

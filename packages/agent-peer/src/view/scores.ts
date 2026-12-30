@@ -46,6 +46,7 @@ export function projectScores(
   const routing = step?.routing;
   const routedCards: RoutedCard[] = [];
   const cardText = new Map<string, string>();
+  const cardSource = new Map<string, NonNullable<Artifact['source']>>();
   for (const value of state.artifacts) {
     if (
       routing === undefined ||
@@ -58,13 +59,22 @@ export function projectScores(
     }
     routedCards.push({ noteId: value.noteId, owner: value.owner });
     cardText.set(value.noteId, value.text);
+    if (value.source !== undefined) cardSource.set(value.noteId, value.source);
   }
   const dealt =
     routing === undefined
       ? null
       : routedTo(routingOrder(routedCards), routing.round, peer, routing.deal ?? 'rotate');
   const myCard =
-    dealt === null ? null : { noteId: dealt.noteId, text: cardText.get(dealt.noteId) ?? '' };
+    dealt === null
+      ? null
+      : {
+          noteId: dealt.noteId,
+          text: cardText.get(dealt.noteId) ?? '',
+          ...(cardSource.get(dealt.noteId) !== undefined
+            ? { source: { ...(cardSource.get(dealt.noteId) as NonNullable<Artifact['source']>) } }
+            : {}),
+        };
   const myRating = state.artifacts.find(
     (value) => value.stepId === step?.id && value.owner === peer && ratingIds.has(value.artifactId),
   );
@@ -89,6 +99,7 @@ export function projectScores(
           {
             noteId: value.noteId,
             text: value.text,
+            ...(value.source !== undefined ? { source: { ...value.source } } : {}),
             ownerName: nameOfOwner(value.owner),
             mine: value.owner === peer,
           },

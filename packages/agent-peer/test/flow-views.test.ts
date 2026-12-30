@@ -1698,3 +1698,123 @@ describe('composer attachments and accurate summaries', () => {
     expect(JSON.stringify(summary)).not.toContain('{what}');
   });
 });
+
+describe('card sources and part-of bundles in the agent view (ADR 0074)', () => {
+  const plan = (): LsStringPlan => {
+    const structure = summarizeStructure(
+      structureDefinitionSchema.parse({
+        id: 'x-sources-bundles',
+        title: 'Sources and bundles',
+        summary: 'Cards carry sources; parts join wholes in bundles.',
+        attribution: { authors: 'Tests', url: 'https://example.test/sources-bundles' },
+        invitation: 'Where does each claim come from, and what does it support?',
+        steps: [
+          {
+            id: 'bundle',
+            title: 'Bundle the values',
+            prompt: 'Write values with sources, then bundle them into offerings.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'values',
+                kind: {
+                  kind: 'notes',
+                  sources: 'optional',
+                  zones: [
+                    { id: 'fragments', label: 'Fragments' },
+                    { id: 'offerings', label: 'Offerings' },
+                  ],
+                },
+                scope: 'participant',
+                carry: 'own',
+                label: 'Values',
+              },
+              {
+                id: 'bundling',
+                kind: {
+                  kind: 'links',
+                  between: 'values',
+                  relations: ['part-of'],
+                  wholes: 'offerings',
+                },
+                scope: 'group',
+                carry: 'group',
+                label: 'Bundles',
+              },
+            ],
+            visibility: 'all',
+            surface: { component: 'bundle-board', artifacts: ['values', 'bundling'] },
+          },
+        ],
+      }),
+    );
+    return {
+      id: 'sources-bundles',
+      title: 'Sources and bundles',
+      summary: 'Cards carry sources; parts join wholes in bundles.',
+      invitation: 'Where does each claim come from, and what does it support?',
+      steps: [{ structureId: 'x-sources-bundles', run: 'full', carryOver: [] }],
+      structures: [structure],
+    };
+  };
+
+  it('exposes source and declaration fields, and skips a link whose end was torn off', () => {
+    const sessions = roomOf(1);
+    const host = session(sessions, 'host');
+    const p1 = session(sessions, 'p1');
+    host.command(build.startString(plan()));
+    agreeFrame(host);
+    p1.saveNote('values', 'smaller', undefined, undefined, {
+      source: { url: 'https://reports.example.org/2026', cite: 'annual report' },
+    });
+    p1.command({
+      type: 'postNote',
+      artifactId: 'values',
+      text: 'travel kit',
+      zone: 'offerings',
+    });
+    let view = p1.view();
+    const part = view.artifacts.find(
+      (artifact) => artifact.artifactId === 'values' && artifact.text === 'smaller',
+    );
+    const whole = view.artifacts.find(
+      (artifact) => artifact.artifactId === 'values' && artifact.text === 'travel kit',
+    );
+    if (part?.noteId === undefined || whole?.noteId === undefined) {
+      throw new Error('the two value cards exist');
+    }
+    expect(part.source).toEqual({
+      url: 'https://reports.example.org/2026',
+      cite: 'annual report',
+    });
+    expect(part).toMatchObject({ sources: 'optional' });
+    const declaration = view.artifacts.find((artifact) => artifact.artifactId === 'bundling');
+    expect(declaration).toMatchObject({ relations: ['part-of'], wholes: 'offerings' });
+    expect(view.myNotesBoard.find((card) => card.noteId === part.noteId)?.source).toEqual({
+      url: 'https://reports.example.org/2026',
+      cite: 'annual report',
+    });
+
+    p1.command({
+      type: 'link',
+      artifactId: 'bundling',
+      from: part.noteId,
+      to: whole.noteId,
+      relation: 'part-of',
+    });
+    view = p1.view();
+    expect(view.artifacts.find((artifact) => artifact.artifactId === 'bundling')).toMatchObject({
+      ends: [part.noteId, whole.noteId],
+      relation: 'part-of',
+    });
+
+    p1.command(build.deleteNote('values', part.noteId));
+    view = p1.view();
+    expect(
+      view.artifacts
+        .filter((artifact) => artifact.artifactId === 'bundling')
+        .some((artifact) => artifact.ends !== undefined),
+    ).toBe(false);
+  });
+});

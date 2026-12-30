@@ -488,6 +488,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       ...(value.review !== undefined ? { review: value.review } : {}),
       ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
       ...(value.driver !== undefined ? { driver: value.driver } : {}),
+      ...(value.source !== undefined ? { source: { ...value.source } } : {}),
       ...(value.rule !== undefined ? { rule: value.rule } : {}),
       ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
       ...(value.charter !== undefined ? { charter: value.charter } : {}),
@@ -529,7 +530,11 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         visible(artifact) &&
         !isWithheldPlaceholder(artifact, ownPeer),
     )
-    .map((artifact) => ({ name: nameOfOwner(artifact.owner), text: artifact.text }));
+    .map((artifact) => ({
+      name: nameOfOwner(artifact.owner),
+      text: artifact.text,
+      ...(artifact.source !== undefined ? { source: { ...artifact.source } } : {}),
+    }));
 
   const remainingMs = remainingForClient(state.timer, hostOffset, now);
   const activeTurnRecord = state.turn ?? null;
@@ -618,9 +623,33 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const artifacts: ArtifactView[] = [];
   for (const artifact of declared) {
     if (artifact.kind === 'none' || artifact.kind === 'score') continue;
+    const between = artifact.between ?? '';
+    const liveEnds =
+      artifact.kind === 'links'
+        ? new Set(
+            state.artifacts
+              .filter(
+                (value) =>
+                  value.stepId === step?.id &&
+                  value.artifactId === between &&
+                  value.noteId !== undefined &&
+                  value.deleted !== true,
+              )
+              .map((value) => value.noteId as string),
+          )
+        : undefined;
+    const liveLink = (value: Artifact): boolean => {
+      if (liveEnds === undefined) return true;
+      try {
+        return linkView(value.text).ends.every((end) => liveEnds.has(end));
+      } catch {
+        return false;
+      }
+    };
     const mine = state.artifacts
       .filter((value) => value.artifactId === artifact.id && value.stepId === step?.id)
-      .filter(visible);
+      .filter(visible)
+      .filter(liveLink);
     const shown = mine.length > 0 ? mine : [undefined];
     for (const value of shown) {
       const owner = value?.owner ?? (artifact.scope === 'group' ? '' : ownPeer);
@@ -716,6 +745,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.review !== undefined ? { review: value.review } : {}),
         ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
         ...(value?.driver !== undefined ? { driver: value.driver } : {}),
+        ...(value?.source !== undefined && !placeholder ? { source: { ...value.source } } : {}),
         ...(value?.rule !== undefined ? { rule: value.rule } : {}),
         ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),
         ...(value?.charter !== undefined && !placeholder ? { charter: value.charter } : {}),
@@ -735,6 +765,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(artifact.versioned === true ? { versioned: true } : {}),
         ...(artifact.review === true ? { reviewable: true } : {}),
         ...(artifact.driver === true ? { driverLine: true } : {}),
+        ...(artifact.sources !== undefined ? { sources: artifact.sources } : {}),
         ...(artifact.rules !== undefined ? { rules: [...artifact.rules] } : {}),
         ...(artifact.roomRules === true ? { roomRules: true as const } : {}),
         ...(artifact.charter === true ? { charterProposals: true as const } : {}),
@@ -751,6 +782,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(artifact.axes !== undefined ? { axes: [...artifact.axes] } : {}),
         ...(artifact.between !== undefined ? { between: artifact.between } : {}),
         ...(artifact.relations !== undefined ? { relations: [...artifact.relations] } : {}),
+        ...(artifact.wholes !== undefined ? { wholes: artifact.wholes } : {}),
         ...(artifact.kind === 'links' && value !== undefined ? linkView(value.text) : {}),
         ...(artifact.kind === 'position' && value !== undefined
           ? { position: positionOfText(value.text) }
@@ -921,6 +953,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           return {
             ownerName: placeholder ? '' : nameOfOwner(member.owner),
             text: placeholder ? '' : (value?.text ?? ''),
+            ...(!placeholder && value?.source !== undefined ? { source: { ...value.source } } : {}),
           };
         }),
       })),
@@ -1075,6 +1108,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
               ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
               ...(dots !== undefined ? { dots } : {}),
               ...(value.status !== undefined ? { status: value.status } : {}),
+              ...(value.source !== undefined ? { source: { ...value.source } } : {}),
               ...(value.zone !== undefined ? { zone: value.zone } : {}),
               ...(value.ink !== undefined ? { ink: value.ink } : {}),
               ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),

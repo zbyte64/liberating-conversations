@@ -109,6 +109,61 @@ function boardPlan(): LsStringPlan {
   };
 }
 
+function sourcesBundlesPlan(): LsStringPlan {
+  return {
+    id: 'mcp-sources-bundles',
+    title: 'MCP sources and bundles',
+    summary: 'Cards carry sources and parts join wholes.',
+    invitation: 'Where does each claim come from, and what does it support?',
+    steps: [{ structureId: 'x-mcp-sources-bundles', run: 'full', carryOver: [] }],
+    structures: [
+      {
+        id: 'x-mcp-sources-bundles',
+        title: 'MCP sources and bundles',
+        summary: 'Cards carry sources and parts join wholes.',
+        invitation: 'Where does each claim come from, and what does it support?',
+        attribution: { authors: 'Test', url: 'https://example.test/sources-bundles' },
+        steps: [
+          {
+            id: 'bundle',
+            title: 'Bundle the values',
+            prompt: 'Write values with sources, then bundle them into offerings.',
+            grouping: { kind: 'all' },
+            visibility: 'all',
+            durationMs: 60_000,
+            rounds: 1,
+            artifacts: [
+              {
+                id: 'values',
+                kind: 'notes',
+                sources: 'optional',
+                zones: [
+                  { id: 'fragments', label: 'Fragments' },
+                  { id: 'offerings', label: 'Offerings' },
+                ],
+                scope: 'participant',
+                carry: 'own',
+                label: 'Values',
+              },
+              {
+                id: 'bundling',
+                kind: 'links',
+                between: 'values',
+                relations: ['part-of'],
+                wholes: 'offerings',
+                scope: 'group',
+                carry: 'group',
+                label: 'Bundles',
+              },
+            ],
+            surface: { component: 'bundle-board', artifacts: ['values', 'bundling'] },
+          },
+        ],
+      },
+    ],
+  };
+}
+
 describe('MCP board authoring and placement', () => {
   it('generates boards, exposes the current board and moves a card into a zone', async () => {
     const peer = await BridgePeer.start({
@@ -290,6 +345,204 @@ describe('MCP board authoring and placement', () => {
       });
       expect(refusedCard.isError).toBe(true);
       expect(textOf(refusedCard)).toContain('unknown-note');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('posts and edits sources and bundles parts through link (ADR 0074)', async () => {
+    const peer = await BridgePeer.start({
+      host: true,
+      invite: inviteOf('rmcpsources'),
+      name: 'Claude',
+      scope: [],
+      relay: true,
+      webSocket: fakeRoom().factory,
+    });
+    try {
+      peer.startString(sourcesBundlesPlan());
+      agreeFrame(peer);
+      await peer.waitFor(() => peer.view.stepId === 'bundle');
+      const client = await clientFor(peer);
+      const listed = (await client.listTools()).tools;
+      const postTool = listed.find((tool) => tool.name === 'post_note');
+      expect(postTool?.description).toContain('https');
+      expect(postTool?.description).toContain('500');
+      expect(postTool?.description).toContain('120');
+      const editTool = listed.find((tool) => tool.name === 'edit_note');
+      expect(editTool?.description).toContain('`null` clears');
+      const linkTool = listed.find((tool) => tool.name === 'link');
+      expect(linkTool?.description).toContain('part-of');
+      expect(linkTool?.description).toContain('at most 12 parts');
+      expect(linkTool?.description).toContain('`unlink { artifactId, noteId }`');
+      const unlinkTool = listed.find((tool) => tool.name === 'unlink');
+      expect(unlinkTool?.description).toContain('links artifact');
+
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: {
+          artifactId: 'values',
+          text: 'smaller',
+          source: { url: ' https://reports.example.org/2026 ', cite: 'annual report' },
+        },
+      });
+      expect(posted.isError ?? false, textOf(posted)).toBe(false);
+      const stored = () =>
+        peer.state.artifacts.find(
+          (artifact) => artifact.artifactId === 'values' && artifact.text === 'smaller',
+        );
+      expect(stored()?.source).toEqual({
+        url: 'https://reports.example.org/2026',
+        cite: 'annual report',
+      });
+      const partId = stored()?.noteId;
+      if (partId === undefined) throw new Error('the part card exists');
+
+      const replaced = await client.callTool({
+        name: 'edit_note',
+        arguments: {
+          artifactId: 'values',
+          noteId: partId,
+          text: 'smaller',
+          source: { cite: 'tenant interview, 12 Dec' },
+        },
+      });
+      expect(replaced.isError ?? false, textOf(replaced)).toBe(false);
+      expect(stored()?.source).toEqual({ cite: 'tenant interview, 12 Dec' });
+
+      const wholePost = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'values', text: 'travel kit' },
+      });
+      expect(wholePost.isError ?? false, textOf(wholePost)).toBe(false);
+      const artifacts = await client.readResource({ uri: 'libcon://artifacts' });
+      const parsed = JSON.parse(resourceText(artifacts.contents) || '{}') as {
+        artifacts: Array<{
+          artifactId: string;
+          noteId?: string;
+          text: string;
+          source?: { url?: string; cite?: string };
+          sources?: string;
+          wholes?: string;
+          relations?: string[];
+          ends?: [string, string];
+          relation?: string;
+        }>;
+      };
+      const viewPart = parsed.artifacts.find(
+        (artifact) => artifact.artifactId === 'values' && artifact.noteId === partId,
+      );
+      expect(viewPart?.source).toEqual({ cite: 'tenant interview, 12 Dec' });
+      expect(viewPart?.sources).toBe('optional');
+      const viewWhole = parsed.artifacts.find(
+        (artifact) => artifact.artifactId === 'values' && artifact.text === 'travel kit',
+      );
+      const wholeId = viewWhole?.noteId;
+      if (wholeId === undefined) throw new Error('the whole card exists');
+      const bundling = parsed.artifacts.find((artifact) => artifact.artifactId === 'bundling');
+      expect(bundling).toMatchObject({ wholes: 'offerings', relations: ['part-of'] });
+      expect(bundling?.sources).toBeUndefined();
+
+      for (const [noteId, zone] of [
+        [partId, 'fragments'],
+        [wholeId, 'offerings'],
+      ] as const) {
+        const placed = await client.callTool({
+          name: 'place_in_zone',
+          arguments: { artifactId: 'values', noteId, zone },
+        });
+        expect(placed.isError ?? false, textOf(placed)).toBe(false);
+      }
+
+      const linked = await client.callTool({
+        name: 'link',
+        arguments: {
+          artifactId: 'bundling',
+          from: partId,
+          to: wholeId,
+          relation: 'part-of',
+        },
+      });
+      expect(linked.isError ?? false, textOf(linked)).toBe(false);
+      const linkPayload = JSON.parse(textOf(linked)) as { linked: string; noteId?: string };
+      expect(linkPayload.linked).toBe('bundling');
+      expect(typeof linkPayload.noteId).toBe('string');
+      expect(
+        peer.state.artifacts.some(
+          (artifact) =>
+            artifact.artifactId === 'bundling' && JSON.parse(artifact.text).relation === 'part-of',
+        ),
+      ).toBe(true);
+
+      const reversed = await client.callTool({
+        name: 'link',
+        arguments: {
+          artifactId: 'bundling',
+          from: wholeId,
+          to: partId,
+          relation: 'part-of',
+        },
+      });
+      expect(reversed.isError).toBe(true);
+      expect(textOf(reversed)).toContain('invalid');
+
+      const refusedUnlink = await client.callTool({
+        name: 'unlink',
+        arguments: { artifactId: 'values', noteId: partId },
+      });
+      expect(refusedUnlink.isError).toBe(true);
+      expect(textOf(refusedUnlink)).toContain('not a links artifact');
+
+      const unlinked = await client.callTool({
+        name: 'unlink',
+        arguments: { artifactId: 'bundling', noteId: linkPayload.noteId },
+      });
+      expect(unlinked.isError ?? false, textOf(unlinked)).toBe(false);
+      expect(
+        peer.state.artifacts.some(
+          (artifact) =>
+            artifact.artifactId === 'bundling' && JSON.parse(artifact.text).relation === 'part-of',
+        ),
+      ).toBe(false);
+
+      const forOther = await client.callTool({
+        name: 'post_note',
+        arguments: {
+          artifactId: 'values',
+          text: 'their claim',
+          forOwner: 'human',
+          source: { cite: 'their words' },
+        },
+      });
+      expect(forOther.isError).toBe(true);
+      expect(textOf(forOther)).toContain('invalid');
+      expect(peer.state.artifacts.some((artifact) => artifact.text === 'their claim')).toBe(false);
+
+      const relayedPost = await client.callTool({
+        name: 'post_note',
+        arguments: {
+          artifactId: 'values',
+          text: 'relayed claim',
+          onBehalfOf: 'human',
+          source: { cite: 'their own words' },
+        },
+      });
+      expect(relayedPost.isError ?? false, textOf(relayedPost)).toBe(false);
+      const relayed = peer.state.artifacts.find((artifact) => artifact.text === 'relayed claim');
+      expect(relayed?.owner).toBe('human');
+      expect(relayed?.source).toEqual({ cite: 'their own words' });
+
+      const cleared = await client.callTool({
+        name: 'edit_note',
+        arguments: {
+          artifactId: 'values',
+          noteId: partId,
+          text: 'smaller',
+          source: null,
+        },
+      });
+      expect(cleared.isError ?? false, textOf(cleared)).toBe(false);
+      expect(stored()?.source).toBeUndefined();
     } finally {
       peer.close();
     }

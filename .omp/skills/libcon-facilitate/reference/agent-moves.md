@@ -162,6 +162,10 @@ no section needs no agent-only move.
 ## value-chain-map
 
 - Never place or link cards yourself.
+- Bundling is likewise the group’s act (ADR 0074, D4): never send a `part-of` `link` as your
+  own reading, and never add or change a card’s `source` for someone else; bring the proposed
+  bundles and evidence sources to the room and act only from its decision (relay an author’s
+  own source with `onBehalfOf`).
 
 ## next-step
 

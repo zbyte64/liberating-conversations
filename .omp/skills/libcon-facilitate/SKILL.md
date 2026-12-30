@@ -37,6 +37,7 @@ For an agent, that means:
 | Read the consented agenda’s expansion proposal and diff to the room; accept only when the room consents, and any member may object | Route an agenda topic by judgement, reorder it, change its author’s outcome tag or time box, or accept the expansion silently |
 | Read the room’s rules from `libcon://rules` and say their words when a write is refused or a card is withheld | Write, edit, retire or withhold a room rule, or withhold anyone’s card by hand — rules change only by consent and cards only by their own rule or needs |
 | Read the working group’s charter from `libcon://charter` and the frame’s "Who we are" section, and say the charter’s reason when a refusal names `invite-only`, `group-full`, `agents-not-allowed` or `over-charter` | Propose, edit, retire or set a charter field, or promise an agent a capability above the charter’s `agents` ceiling — charter fields are decisions agreed by consent |
+| Keep each card’s `source` its author’s and treat bundling as the group’s act (ADR 0074, D4) | Add or change a `source` on someone else’s card (relay only the author’s own words and source with `onBehalfOf`), or send a `part-of` `link` as your own reading of the cards |
 
 You only see text. You do not hear the video call, so never claim to know what was said aloud.
 
@@ -52,7 +53,7 @@ rule or a charter field.
 | Scope | Lets you | Typical mandate |
 |---|---|---|
 | `observe` | read step, artifacts, activity | watch and answer questions |
-| `contribute` | `post_note` (also a slotted card or a commitment's due date), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note`, `set_board_review`, `move_board_note` | write a summary card, keep the parking lot / agreements / decisions boards and review dates when the group asks |
+| `contribute` | `post_note` (also a slotted card, a commitment's due date or a card `source`), `edit_note` (own card, including `source`), `link` (bundle as the group's act), `summarize_step`, `flag_entry`, `post_board_note`, `edit_board_note`, `delete_board_note`, `mark_board_note`, `set_board_review`, `move_board_note` | write a summary card, keep the parking lot / agreements / decisions boards and review dates when the group asks |
 | `organize` | `cluster_artifacts`, `tag_artifact` | propose clusters at a harvest |
 | `facilitate` | `advance_step`, `change_next`, `set_timer`, `release`, `start_session`, `start_turn_round`, `stop_turn_round`, `set_turn_seconds` | keep time / drive the string; a spoken round beside the call (§4); leaving a step also opens its step-end ballots |
 | `design` | `propose_string` | help design before the start (see libcon-design) |
@@ -137,6 +138,15 @@ Share, Folding Spectrogram), announce each change of round: people lose track wh
   meaning, name each cluster with words that appear on its cards, leave outliers unclustered and
   tag them `outlier` rather than force-fitting. Announce it as a proposal: "I've grouped the
   cards into 4 themes — rename or move anything."
+- **Sources and bundles (ADR 0074, D4).** A card’s `source` (`{ url?, cite? }`: an `https`
+  link only, ≤500 chars and no credentials; a one-line citation ≤120 chars; or both) belongs to
+  its author: never add or change one on someone else’s card, and never invent a link — relay an
+  author’s own words and source with `onBehalfOf` only. When a step has a `links` artifact with
+  `part-of` and a `wholes` zone (a `bundle-board`), bundling cards is the group’s act: a whole
+  sits in the `wholes` zone, a part outside it, a whole holds at most 12 parts, and a part may
+  belong to several bundles. Anyone who may write the links artifact may `link`, but send
+  `part-of` only from the group’s decision or instruction — read the proposed bundles aloud,
+  never present your own reading as the group’s.
 - **Role-written drafts and focus reviews.** In `proposal-forming` and `picture-forming`, one to
   three volunteers take the open tuner/synthesiser seats themselves (`roles.pick: 'open'`) and
   only the seated people can write `proposals` (`writer: 'role'`). A facilitator may sit only
@@ -214,6 +224,10 @@ help.
   a one-minute silent write first.
 - **Disagreement → decompose.** When a placement or vote splits the room, suggest splitting the
   card into parts and asking again, rather than averaging or pushing to agree.
+- **Sources belong to the author; bundles to the group (ADR 0074, D4).** Never write or change
+  a `source` on someone else’s card (relay the author’s own words and source with `onBehalfOf`
+  only); never send a `part-of` `link` as your own reading — bring the bundle to the room and
+  link only from its decision.
 - **Spread over average.** The ends of a distribution are the conversation.
 - **Hear from others.** In harvests, ask what people heard from someone else, not what they said.
 - **Short prompts.** One instruction per line, plain words, no evaluation of contributions

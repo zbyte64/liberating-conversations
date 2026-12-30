@@ -1348,8 +1348,11 @@ the sentence composer (`prefix`/`slots`/`sentence`), self-attaching chains with 
 build/shuffle routing, commitment helpers (`due`/`joinable`), open seats, string-level side
 boards (`@board`) and `depends-on` links. New structures built from them: Lean Coffee, Impact &
 Effort Map, Consent Round, Nine Whys, Fishbowl, Brainwriting Round, Statement Builder and
-Value Chain Map. Still open from §5: turn token, self-selected grouping (Options Place),
-drawing/section-targeted carry-over and multi-session resume for SKW.
+Value Chain Map. **Shipped since (ADR 0074):** card `source` fields on notes (`sources:
+'optional' | 'required'`; an https link, a short citation, or both, shown never fetched),
+`part-of` links with a `wholes` zone for many-to-many bundles (at most 12 parts per whole) and
+the `bundle-board` surface. Still open from §5: turn token, self-selected grouping (Options
+Place), drawing/section-targeted carry-over and multi-session resume for SKW.
 
 ## 6. Suggested build order
 

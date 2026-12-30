@@ -6,6 +6,7 @@ import type {
   ActiveCharterField,
   ActiveRoomRule,
   CadenceStatus,
+  CardSource,
   Charter,
   CharterValues,
   DerivationMethod,
@@ -132,6 +133,8 @@ export interface SkippedStepView {
 export interface HarvestEntry {
   readonly name: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
 }
 
 /** One note card as a board renders it: identity, author, place and provenance. */
@@ -171,6 +174,8 @@ export interface NoteCardView {
   readonly reviewBy?: string;
   /** A proposal card's driver line (ADR 0049). */
   readonly driver?: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
   /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
@@ -260,6 +265,8 @@ export interface ArtifactView {
   readonly reviewBy?: string;
   /** A proposal card's driver line (ADR 0049). */
   readonly driver?: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
   /** A consented room rule this proposal or decision card carries (ADR 0063 §2). */
@@ -284,6 +291,8 @@ export interface ArtifactView {
   readonly versioned?: boolean;
   readonly reviewable?: boolean;
   readonly driverLine?: boolean;
+  /** A notes artifact that takes, or requires, a source on each card (ADR 0074 §1). */
+  readonly sources?: 'optional' | 'required';
   readonly rules?: readonly string[];
   /** True when proposal cards of this artifact may carry a consented room rule (ADR 0063). */
   readonly roomRules?: boolean;
@@ -318,6 +327,8 @@ export interface ArtifactView {
   readonly between?: string;
   /** A links artifact's relations, in declaration order. */
   readonly relations?: readonly string[];
+  /** A links artifact's zone of wholes (`part-of` links, ADR 0074 §2). */
+  readonly wholes?: string;
   /** A link card's two ends (noteIds of `between`); absent on other kinds. */
   readonly ends?: readonly [string, string];
   /** A link card's relation; absent on other kinds. */
@@ -428,6 +439,8 @@ export interface SummaryArtifactView {
   readonly items: readonly string[];
   /** The card's author (peer id); absent for a group- or room-owned card. */
   readonly owner?: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   /** The ink the author chose for the card (0–5); absent means their own roster ink. */
   readonly ink?: number;
   /** The note card's identity, when this summary card is a note card (or a card-based vote). */
@@ -734,7 +747,12 @@ export interface FlowView {
    * 25/10 Crowdsourcing. The card the routing hands me this round (never one I wrote), and the
    * score I gave it; `routing` names the round and how many rating rounds the structure runs.
    */
-  readonly myCard?: { readonly noteId: string; readonly text: string } | null;
+  readonly myCard?: {
+    readonly noteId: string;
+    readonly text: string;
+    /** The card's source as stored (ADR 0074 §1). */
+    readonly source?: CardSource;
+  } | null;
   readonly myScore?: number | null;
   readonly routing?: {
     readonly round: number;
@@ -846,7 +864,12 @@ export interface FlowView {
     readonly artifactId: string;
     readonly clusters: readonly {
       readonly label: string;
-      readonly members: readonly { readonly ownerName: string; readonly text: string }[];
+      readonly members: readonly {
+        readonly ownerName: string;
+        readonly text: string;
+        /** The card's source as stored (ADR 0074 §1). */
+        readonly source?: CardSource;
+      }[];
     }[];
   }[];
   /** The current step's tags, with owner names. */
@@ -918,6 +941,8 @@ export interface FlowView {
       readonly dots?: number;
       /** The card's status as of the rung (circled, shared), when it carries one. */
       readonly status?: string;
+      /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+      readonly source?: CardSource;
       /** The zone the card sat in as of the rung (ADR 0040 §7), when it carries one. */
       readonly zone?: string;
       /** The ink the author chose for the card (0–5); absent means their own roster ink. */

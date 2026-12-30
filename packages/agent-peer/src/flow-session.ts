@@ -25,6 +25,7 @@ import {
   snapshotOf,
   type CarryOver,
   build,
+  type CardSource,
   type Charter,
   type Command,
   type FlagNeed,
@@ -1410,6 +1411,7 @@ export class FlowSession {
       readonly due?: string;
       readonly review?: string;
       readonly driver?: string;
+      readonly source?: CardSource;
       readonly rule?: 'lazy-consent';
       readonly roomRule?: RoomRule;
       readonly charter?: Charter;
@@ -1433,6 +1435,7 @@ export class FlowSession {
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
       ...(options.review !== undefined && options.review !== '' ? { review: options.review } : {}),
       ...(options.driver !== undefined && options.driver !== '' ? { driver: options.driver } : {}),
+      ...(options.source !== undefined ? { source: options.source } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
       ...(options.charter !== undefined ? { charter: options.charter } : {}),

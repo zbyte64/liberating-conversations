@@ -1,7 +1,11 @@
+import type { CardSource } from '@libcon/engine';
+
 /** A card the countdown can show: its id and text, who wrote it, and whether the viewer did. */
 export interface RatedCard {
   readonly noteId: string;
   readonly text: string;
+  /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
+  readonly source?: CardSource;
   readonly ownerName: string;
   readonly mine: boolean;
 }

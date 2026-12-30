@@ -1303,6 +1303,10 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Agent moves:**
 - Never place or link cards yourself.
+- Bundling is likewise the group’s act (ADR 0074, D4): never send a `part-of` `link` as your
+  own reading, and never add or change a card’s `source` for someone else; bring the proposed
+  bundles and evidence sources to the room and act only from its decision (relay an author’s
+  own source with `onBehalfOf`).
 
 ## Peer Appreciation · `peer-appreciation` · ~7 min
 
