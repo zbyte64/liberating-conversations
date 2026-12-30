@@ -80,7 +80,7 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
       });
       expect(posted.isError).toBe(true);
       expect(textOf(posted)).toContain(
-        'postNote refused: invalid — a card on pieces must name its slot',
+        'postNote refused: invalid — a card on pieces must name its slot (slot: who, what, why)',
       );
     } finally {
       peer.close();

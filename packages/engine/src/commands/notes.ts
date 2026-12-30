@@ -241,11 +241,15 @@ export function postNote(
     }
   }
   if (declared.slots !== undefined) {
+    const slotIds = declared.slots.map((slot) => slot.id).join(', ');
     if (command.slot === undefined) {
-      return reject('invalid', `a card on ${declared.id} must name its slot`);
+      return reject('invalid', `a card on ${declared.id} must name its slot (slot: ${slotIds})`);
     }
     if (!declared.slots.some((slot) => slot.id === command.slot)) {
-      return reject('invalid', `${command.slot} is not a slot of ${declared.id}`);
+      return reject(
+        'invalid',
+        `${command.slot} is not a slot of ${declared.id} (slot: ${slotIds})`,
+      );
     }
   } else if (command.slot !== undefined) {
     return reject('invalid', `the artifact ${declared.id} declares no slots`);

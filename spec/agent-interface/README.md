@@ -494,7 +494,7 @@ own). `choose_many { artifactId, choices: [{ noteId, option | null }] }` (1–20
 once per entry in an agent assembly and returns `{ chosen, refused: [{ noteId, reason }] }`; it
 takes no `onBehalfOf`, so a people room refuses it. `score` without `onBehalfOf` is refused in a
 people room like the other ballots. A refused command's tool error carries the engine's own
-sentence after the reason (`postNote refused: invalid — a card on pieces must name its slot`);
+sentence after the reason (`postNote refused: invalid — a card on pieces must name its slot (slot: who, what, why)`);
 the view keeps it as `refusalDetail`. `frame_status` adds `decisionRuleText`, the decision rule in
 the room kind's own words.
 

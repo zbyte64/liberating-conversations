@@ -746,8 +746,8 @@ export function loopPassCountOf(
  * The loop rule of a step (ADR 0049): when leaving a step that declares `loop`, return to the
  * published step while any proposal still needs the loop, up to its `max` passes (3 by
  * default), never on a facilitator's judgement. The bound counts both the looping step and
- * the step it returns to, so two loops sharing a target (the Consent Round's consent and
- * re-consent both return to clarify) cannot run the round more than `max` times between them.
+ * the step it returns to, so two loops sharing a target (a consent step and a re-consent step
+ * that both return to the questions step) cannot run it more than `max` times between them.
  * Returns an earlier step index, or undefined to continue forward (at the bound unresolved
  * proposals stay unrecorded).
  */

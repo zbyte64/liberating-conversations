@@ -271,7 +271,11 @@ describe('flow wiring: host and peers over a transport', () => {
     if (!plain) throw new Error('p2 missing');
     plain.command({ type: 'advanceStep' });
     flush();
-    expect(plain.lastRefusal).toEqual({ command: 'advanceStep', reason: 'missing-capability' });
+    expect(plain.lastRefusal).toEqual({
+      command: 'advanceStep',
+      reason: 'missing-capability',
+      detail: 'p2 lacks facilitate',
+    });
     expect(peers.get('p1')?.lastRefusal ?? null).toBeNull();
     expect(host.state.current).toBeNull();
   });
