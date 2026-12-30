@@ -87,13 +87,13 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
   let observerContext: Awaited<ReturnType<typeof browser.newContext>> | null = null;
   try {
     // Two Consent Rounds: the first lists the group, the second later hides it.
+    await hostPage.getByTestId('builder-picker-toggle').click();
     for (let index = 0; index < 2; index += 1) {
-      await hostPage.getByTestId('builder-picker-toggle').click();
       await hostPage
         .locator('[data-testid="builder-pick"][data-structure="consent-round"]')
         .click();
+      await expect(hostPage.getByTestId('builder-entry')).toHaveCount(index + 1);
     }
-    await expect(hostPage.getByTestId('builder-entry')).toHaveCount(2);
 
     await hostPage.getByTestId('start-session').click();
     await agreeFrame([hostPage, ada.page]);
@@ -139,8 +139,11 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
     await expect(entry.getByTestId('group-aim')).toContainText('Grow food together');
     await expect(entry.getByTestId('group-languages')).toContainText('en, fr');
     await entry.getByTestId('group-ask-join').click();
+    await expect(stranger.page).toHaveURL(/#n=/, { timeout: 30_000 });
+    expect(new URL(stranger.page.url()).hash).toContain('#n=');
+    await stranger.page.getByTestId('display-name').fill('Stranger');
+    await stranger.page.getByTestId('start-button').click();
     await expect(stranger.page.getByTestId('lobby-wait')).toBeVisible({ timeout: 30_000 });
-    await expect(new URL(stranger.page.url()).hash).toContain('#n=');
     await admit(hostPage, 'Stranger');
     await expect(stranger.page.getByTestId('own-name')).toHaveText('Stranger', {
       timeout: 30_000,

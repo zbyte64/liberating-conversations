@@ -228,12 +228,13 @@ window.
   deploy still calls siteverify.
 - **`/groups`.** A non-prerendered SvelteKit route (`apps/web/src/routes/groups`) with a
   server loader: `loadGroupsData` forwards `language`/`page`/`limit` to `/catalogue` (through
-  the same signaling target, or a same-origin fetch where no service binding exists, as in the
-  Playwright test server), pages the list, labels assemblies, and turns `CATALOGUE=off`'s 404
-  into a plain disabled message. `knock` entries show "Ask to join" (Turnstile → POST
-  `/catalogue/:id/knock` → validate that the returned link is same-origin with a
-  `/r/<roomId>` path and a well-formed `#n=` knock key → navigate); `invite` entries say
-  "Invite only"; every entry has "Report this listing" with Turnstile. The page is linked from
+  the same signaling target, or a same-origin global fetch where no service binding exists, as
+  in the Playwright test server, so SSR reaches the instance's `/catalogue` route rather than
+  SvelteKit's internal route handling), pages the list, labels assemblies, and turns
+  `CATALOGUE=off`'s 404 into a plain disabled message. `knock` entries show "Ask to join"
+  (Turnstile → POST `/catalogue/:id/knock` → validate that the returned link is same-origin
+  with a `/r/<roomId>` path and a well-formed `#n=` knock key → navigate); `invite` entries
+  say "Invite only"; every entry has "Report this listing" with Turnstile. The page is linked from
   the home and Read-page navigation.
 - **Privacy statement.** The `/about` page's Privacy section gained the §5 catalogue section
   (the one plaintext surface, in-memory report counts, logs exclude bodies, Cloudflare's
@@ -244,7 +245,7 @@ window.
   token-less first publish asking for a token only on `turnstile_required`, a reloaded or
   handover publisher refreshing an existing id without a token, republish on rotation/charter
   change, withdraw on hidden and clean leave, catalogue-key stripping from Download JSON and
-  the history cache, listing-object identity, `/groups` data loading including `CATALOGUE=off`
-  and knock-link validation; Worker tests cover the new `assembly` field and test-secret path;
-  a Playwright spec (`e2e/catalogue.spec.ts`) walks listing → `/groups` knock → admission →
-  hidden withdrawal. Playwright was not run here as usual for this worktree.
+  the history cache, listing-object identity, `/groups` data loading including `CATALOGUE=off`,
+  the SSR same-origin fallback and knock-link validation; Worker tests cover the new `assembly`
+  field and test-secret path; a Playwright spec (`e2e/catalogue.spec.ts`) walks listing →
+  `/groups` knock → admission → hidden withdrawal (run in Chromium for the review fix).

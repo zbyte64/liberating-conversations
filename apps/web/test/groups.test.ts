@@ -9,7 +9,10 @@ import {
   parseCatalogueListing,
   parseGroupsQuery,
   validateKnockReturnUrl,
+  type GroupsPageData,
 } from '#lib/catalogue/groups';
+
+import { load as loadGroupsPage } from '../src/routes/groups/+page.server.js';
 
 const ENTRY = {
   id: 'entry-1',
@@ -138,5 +141,33 @@ describe('/groups data loading (ADR 0072 §3)', () => {
       ),
     ).toBeNull();
     expect(validateKnockReturnUrl('not a url', 'https://app.test')).toBeNull();
+  });
+
+  it('uses the global same-origin fetch for SSR when no signaling target is configured', async () => {
+    const calls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      calls.push(
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url,
+      );
+      return jsonResponse({ entries: [ENTRY], page: 1, limit: 20, total: 1, hasMore: false });
+    }) as typeof globalThis.fetch;
+    try {
+      const data = (await loadGroupsPage({
+        url: new URL('https://app.test/groups?language=en'),
+        locals: {
+          publicOrigin: 'https://app.test',
+          turnstileSiteKey: 'site-key',
+          signalingTarget: {},
+        },
+        fetch: async () => {
+          throw new Error('SvelteKit internal fetch must not be used for /catalogue');
+        },
+      } as never)) as GroupsPageData;
+      expect(calls).toEqual(['https://app.test/catalogue?language=en&page=1&limit=20']);
+      expect(data.entries).toEqual([ENTRY]);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

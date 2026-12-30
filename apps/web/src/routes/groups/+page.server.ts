@@ -5,7 +5,7 @@ import type { PageServerLoad } from './$types';
 /** The public catalogue page reads the same-origin `/catalogue` API (ADR 0072 §3). */
 export const prerender = false;
 
-export const load: PageServerLoad = async ({ url, locals, fetch }) => {
+export const load: PageServerLoad = async ({ url, locals }) => {
   const target = locals.signalingTarget;
   return loadGroupsData({
     url,
@@ -20,7 +20,10 @@ export const load: PageServerLoad = async ({ url, locals, fetch }) => {
         );
         if (forwarded) return forwarded;
       }
-      return fetch(full, { headers: { accept: 'application/json' } });
+      // SvelteKit's load `fetch` handles same-origin URLs internally, which would reach the
+      // app's own `/catalogue` hook rather than the instance's Worker route; use the global
+      // fetch so the fallback reaches the same-origin API like a browser request does.
+      return globalThis.fetch(full, { headers: { accept: 'application/json' } });
     },
   });
 };
