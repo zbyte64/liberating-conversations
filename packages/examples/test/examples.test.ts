@@ -46,6 +46,14 @@ function expectedSlices(structure: StructureDefinition, frames: readonly Frame[]
     if (step.grouping.kind === 'stations' && (step.grouping.round ?? 0) > stationCount) {
       continue;
     }
+    // A step with nothing left to settle is skipped by rule (a rework round after an all-green
+    // fit check); the engine tests pin that rule, and the example takes the settled path.
+    if (
+      step.skipWhenSettled !== undefined &&
+      !frames.some((frame) => frame.stepIndex === stepIndex)
+    ) {
+      continue;
+    }
     if (step.roles?.pick === 'rotate') {
       const min = step.grouping.kind === 'groupsOf' ? step.grouping.min : 2;
       const max = step.grouping.kind === 'groupsOf' ? step.grouping.max : people.length;

@@ -96,6 +96,7 @@ function runningRound(state: SessionState): number {
 function skippable(step: StepPlan): boolean {
   return (
     step.skipWhenWhole === true ||
+    step.skipWhenSettled !== undefined ||
     step.roles?.pick === 'rotate' ||
     step.grouping.kind === 'stations'
   );
@@ -1074,12 +1075,14 @@ export function transitionViolation(
         const leaving = previousStructure.steps[previous.current.stepIndex];
         const landing = nextStructure.steps[next.current.stepIndex];
         const loop = leaving?.loop;
+        const rework = leaving?.reworkLoop;
         const allowed =
-          loop?.while === 'consent-unresolved' &&
           runningRound(previous) === leaving?.rounds &&
           runningRound(next) === 1 &&
           landing !== undefined &&
-          (landing.id === loop.questions || landing.id === loop.resolve);
+          ((loop?.while === 'consent-unresolved' &&
+            (landing.id === loop.questions || landing.id === loop.resolve)) ||
+            landing.id === rework?.back);
         if (!allowed) return 'the room went back a step';
         return undefined;
       }

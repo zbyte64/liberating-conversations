@@ -1,8 +1,9 @@
 /**
- * Statement Builder: who, what and why pieces, voted per slot, then read as a sentence.
+ * Statement Builder: who, what and why pieces, voted per slot, then read as a sentence that
+ * everyone finds fits, so the rework round is skipped.
  */
 import { STATEMENT_BUILDER_ID } from '@libcon/structures';
-import { ALL_IDS, buildExample, note, slotCard, vote } from './build.js';
+import { ALL_IDS, answerQuestion, buildExample, note, slotCard, vote } from './build.js';
 
 const SLOTS = ['who', 'what', 'why'] as const;
 
@@ -68,6 +69,12 @@ export const statementBuilderExample = buildExample({
         ),
       ),
     },
-    { stepIndex: 2, commands: [] },
+    // Rework (step 2) runs only after an amber or red fit answer; here it is skipped.
+    {
+      stepIndex: 3,
+      commands: ALL_IDS.flatMap((by) =>
+        SLOTS.map((slot) => answerQuestion(by, 'fit', slot, 'green')),
+      ),
+    },
   ],
 });
