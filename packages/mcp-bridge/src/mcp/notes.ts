@@ -416,12 +416,29 @@ export function registerNotesTools(ctx: McpContext): void {
     },
   );
 
+  /**
+   * A ballot without onBehalfOf is the agent's own (ADR 0073 §2): allowed only where agents are
+   * the deciding members. In a people room an agent relays a member's own ballot or nothing.
+   */
+  const ownBallotRefusal = (tool: string, onBehalfOf: string | undefined) =>
+    onBehalfOf === undefined && peer.state.assembly !== 'agents'
+      ? {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: `${tool} refused: relay a member’s own answer with onBehalfOf`,
+            },
+          ],
+        }
+      : undefined;
+
   server.registerTool(
     'vote',
     {
-      title: 'Relay a dot',
+      title: 'Cast or relay a dot',
       description:
-        'Relay one member’s own dot in the current step’s vote artifact (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy. Agents never vote for themselves, so there is no form without onBehalfOf. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `forId` is the card’s notes artifact id (not the note id), `noteFor` its note id, and `forOwner` its owner (as `libcon://artifacts` lists them); `allocation` spends that many points at once on a budget vote. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -431,10 +448,12 @@ export function registerNotesTools(ctx: McpContext): void {
         side: commandFields.side.optional(),
         allocation: commandFields.allocation.int().positive().optional(),
         remove: commandFields.remove.optional(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
+      const refused = ownBallotRefusal('vote', onBehalfOf);
+      if (refused) return refused;
       const result = await run({
         type: 'vote',
         artifactId,
@@ -444,7 +463,7 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(noteFor !== undefined ? { noteFor } : {}),
         ...(allocation !== undefined ? { allocation } : {}),
         ...(remove !== undefined ? { remove } : {}),
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ voted: forId, forOwner }) : result.result;
     },
@@ -604,52 +623,95 @@ export function registerNotesTools(ctx: McpContext): void {
   server.registerTool(
     'place_card',
     {
-      title: 'Relay a placement',
+      title: 'Place or relay a placement',
       description:
-        'Relay one member’s own placement of a card on a placement artifact’s axes, or lift it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. Agents never place for themselves, so there is no form without onBehalfOf. ' +
+        'Place a card on a placement artifact’s axes, or lift it with null. In a people room, relay one member’s own placement (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy; agents never place for themselves there. In an agent assembly (ADR 0073), an agent member places for itself with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
         noteId: commandFields.noteId,
         values: commandFields.placementValues.nullable(),
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, noteId, values, onBehalfOf }) => {
+      const refused = ownBallotRefusal('place_card', onBehalfOf);
+      if (refused) return refused;
       const result = await run({
         type: 'placeCard',
         artifactId,
         noteId,
         values: values === null ? null : { ...values },
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ placed: noteId }) : result.result;
     },
   );
 
   server.registerTool(
+    'mark_note',
+    {
+      title: 'Mark a card with a status',
+      description:
+        'Set or clear (`status: null`) the status of one card on a notes artifact that declares `statuses` in the current step (for example `shared`, `kept`, `struck`, or a string’s own `shortlisted`); `libcon://contract` and `libcon://artifacts` list the statuses and note ids. A `marker: author` step lets you mark only your own cards; a `marker: group` step lets anyone in the card’s group mark it. `reason` (1–140 characters) says why, where a status carries one. In a people room an agent marks only its own cards, never on the group’s behalf (D4); in an agent assembly (ADR 0073) a member marks as the step allows.',
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        noteId: commandFields.noteId,
+        status: commandFields.option.nullable(),
+        reason: commandFields.text.optional(),
+      },
+    },
+    async ({ artifactId, noteId, status, reason }) => {
+      const card = peer.state.artifacts.find(
+        (value) => value.artifactId === artifactId && value.noteId === noteId,
+      );
+      if (card !== undefined && card.owner !== peer.peerId && peer.state.assembly !== 'agents') {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'mark_note refused: in a people room an agent marks only its own cards',
+            },
+          ],
+        };
+      }
+      const result = await run({
+        type: 'markNote',
+        artifactId,
+        noteId,
+        status,
+        ...(reason !== undefined ? { reason } : {}),
+      });
+      return result.ok ? ok({ marked: noteId, status }) : result.result;
+    },
+  );
+
+  server.registerTool(
     'set_cell',
     {
-      title: 'Relay a grid cell',
+      title: 'Fill or relay a grid cell',
       description:
-        'Relay one member’s own cell in a grid artifact (ADR 0043), or clear it with null (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text, a score, or a human peer id from the roster for a `person` column (never an agent or guest), matched to the column’s cell type. Agents never fill cells for themselves, so there is no form without onBehalfOf. ' +
+        'Fill a cell in a grid artifact (ADR 0043), or clear it with null. `row` is a peer id (people rows), a declared label id or a note card id; `column` is a declared column; `value` is a tick (boolean), a short text, a score, or a member’s peer id for a `person` column (a person in a people room, an agent in an assembly, never a guest), matched to the column’s cell type. In a people room, relay one member’s own cell (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy; agents never fill cells for themselves there. In an agent assembly (ADR 0073), an agent member fills its own cells with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
         row: commandFields.row,
         column: commandFields.column,
         value: commandFields.cellValue,
-        onBehalfOf: commandFields.relayFor,
+        onBehalfOf: commandFields.relayFor.optional(),
       },
     },
     async ({ artifactId, row, column, value, onBehalfOf }) => {
+      const refused = ownBallotRefusal('set_cell', onBehalfOf);
+      if (refused) return refused;
       const result = await run({
         type: 'setCell',
         artifactId,
         row,
         column,
         value,
-        relayFor: onBehalfOf,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ cell: `${row}:${column}`, value }) : result.result;
     },

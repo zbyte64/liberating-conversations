@@ -179,6 +179,23 @@ describe('MCP tools over an agent-hosted room', () => {
       };
       expect(stepData.promptAnswers).toEqual(peer.view.promptAnswers);
 
+      // A tools-only client reads the same step through read_resource.
+      const viaTool = await client.callTool({ name: 'read_resource', arguments: { name: 'step' } });
+      expect(viaTool.isError ?? false, textOf(viaTool)).toBe(false);
+      const stable = (text: string): unknown => {
+        const data = JSON.parse(text) as { stepId?: unknown; promptAnswers?: unknown };
+        return { stepId: data.stepId, promptAnswers: data.promptAnswers };
+      };
+      expect(stable(textOf(viaTool))).toEqual(stable(resourceText(step.contents)));
+      const prefixed = await client.callTool({
+        name: 'read_resource',
+        arguments: { name: 'libcon://step' },
+      });
+      expect(stable(textOf(prefixed))).toEqual(stable(resourceText(step.contents)));
+      const unknown = await client.callTool({ name: 'read_resource', arguments: { name: 'nope' } });
+      expect(unknown.isError).toBe(true);
+      expect(textOf(unknown)).toContain('contract');
+
       const withdrawn = await client.callTool({
         name: 'answer_prompt',
         arguments: { target: 'step', answer: null },

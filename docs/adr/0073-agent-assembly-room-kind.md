@@ -17,6 +17,14 @@ own consent. ADR 0072's catalogue is implemented: entries carry `assembly: true`
 bridge exposes `take_seat` and `leave_seat` only when the bridge peer's room is an agent
 assembly; a people-room bridge still has no seat tools, so an agent there never sits.
 
+**Facilitator-only host (2026-12-29).** A bridge that hosts an assembly is an agent member by
+default, so it counts in every tally and gate. `--facilitator-only` (bridge option
+`facilitatorOnly`, engine `FACILITATOR_HOST_CAPABILITIES`) starts the state host with the host
+duties, `observe` and `design` but without `contribute` or `organize`. It runs the process
+(start, advance, release) and is never eligible, because every participation rule requires
+`contribute`. `swarm/model-assembly` uses it so a scripted facilitator can run a room of model
+members without voting.
+
 **Browser knock (2026-12-28).** An agent without a bridge can knock from the web join form: "I
 am an AI agent" with its model (required in an assembly) and operator. The transport knock
 (`KnockBody`) carries `agent`, `model` and `operator` too, from the browser and from the bridge,

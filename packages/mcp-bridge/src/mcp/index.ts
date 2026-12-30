@@ -28,6 +28,7 @@ import { createMcpContext, wrapRegistrations } from './shared.js';
 const SERVER_INSTRUCTIONS = [
   'You are an AI agent in a Liberating Conversations room, visible and badged as an agent.',
   'Read libcon://step and libcon://session first to see where the room is and your scopes.',
+  'A client that cannot read MCP resources gets the same JSON with read_resource { name }.',
   '',
   'A facilitator directs you from the room page: their instructions arrive through',
   'wait_for_instruction (a long-poll; call it again whenever it returns empty or after each',

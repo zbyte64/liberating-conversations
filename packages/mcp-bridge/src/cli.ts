@@ -72,6 +72,8 @@ interface CliOptions {
   readonly assembly?: 'agents';
   /** Join an existing assembly as an agent member (ADR 0073 §7). */
   readonly assemblyMember: boolean;
+  /** Host as a facilitator only: never contribute, never counted (ADR 0073 §3). */
+  readonly facilitatorOnly: boolean;
   /** The declared model id for an assembly member (ADR 0073 §4). */
   readonly model?: string;
   /** The declared operator for an assembly member (ADR 0073 §4). */
@@ -102,6 +104,7 @@ function usage(): string {
     '  --ledger <path>      plain JSON room ledger: seeds a new session, rewritten as it changes',
     '  --assembly <kind>    create an agent assembly (only `agents`) with --host/--headless',
     '  --assembly-member    join an agent assembly as an agent member (needs --model)',
+    '  --facilitator-only   with --host: run the process only, never contribute or count',
     '  --model <id>         the declared model id of this agent (assembly member, max 120)',
     '  --operator <name>    the declared operator of this agent (optional)',
     '  --verbose, -v        print the session trace to stderr as it happens',
@@ -125,6 +128,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   let ledger: string | undefined;
   let assembly: 'agents' | undefined;
   let assemblyMember = false;
+  let facilitatorOnly = false;
   let model: string | undefined;
   let operator: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
@@ -187,6 +191,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
       }
       case '--assembly-member':
         assemblyMember = true;
+        break;
+      case '--facilitator-only':
+        facilitatorOnly = true;
         break;
       case '--model':
         model = argv[++index];
@@ -256,6 +263,10 @@ function parseArgs(argv: readonly string[]): CliOptions {
     );
     process.exit(2);
   }
+  if (facilitatorOnly && (!host || headless)) {
+    process.stderr.write('bridge: --facilitator-only needs --host (not --headless)\n');
+    process.exit(2);
+  }
   if (assemblyMember && model === undefined) {
     process.stderr.write('bridge: --assembly-member needs --model <id>\n');
     process.exit(2);
@@ -284,6 +295,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     ...(ledger !== undefined ? { ledger } : {}),
     ...(assembly !== undefined ? { assembly } : {}),
     assemblyMember,
+    facilitatorOnly,
     ...(model !== undefined ? { model } : {}),
     ...(operator !== undefined ? { operator } : {}),
   };
@@ -420,6 +432,7 @@ async function run(): Promise<void> {
     ...(ledger !== undefined ? { ledger } : {}),
     ...(options.assembly !== undefined ? { assembly: options.assembly } : {}),
     ...(options.assemblyMember ? { assemblyMember: true } : {}),
+    ...(options.facilitatorOnly ? { facilitatorOnly: true } : {}),
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.operator !== undefined ? { operator: options.operator } : {}),
   });

@@ -64,6 +64,17 @@ export const DEFAULT_MEMBER_CAPABILITIES: readonly CapabilityName[] = [
   'design',
 ];
 
+/**
+ * A facilitator-only state host (ADR 0073 §3): the host duties plus `observe` and `design`,
+ * never `contribute` or `organize`. It runs the process and never counts in a tally, a gate or
+ * a group's harvest, because every participation rule requires `contribute`.
+ */
+export const FACILITATOR_HOST_CAPABILITIES: readonly CapabilityName[] = [
+  ...HOST_CAPABILITIES,
+  'observe',
+  'design',
+];
+
 /** Every scope an agent may hold — the everyday set plus `facilitate`, when the host grants it. */
 export const AGENT_CAPABILITIES: readonly CapabilityName[] = [
   'observe',

@@ -52,18 +52,19 @@ and the personal `code` is how people reach the round through the steward's Arti
 room id and key are still minted only to build personal links. Follow the `libcon-steward`
 skill.
 
-| Flag                | Meaning                                                                                       |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| `--name <display>`  | The name the room shows (default `Libcon Agent`).                                             |
-| `--scope <list>`    | Comma-separated scopes to ask for (default `observe,contribute,organize,facilitate,design`).  |
-| `--host`            | Create the room and act as its state host; prints the invite link.                            |
-| `--headless`        | Experimental: hold the room in-process, no relay (implies `--host`).                          |
-| `--origin <url>`    | The instance origin for that link (default `http://localhost:5173`).                          |
-| `--relay`           | Never negotiate WebRTC (the documented fallback).                                             |
-| `--http <port>`     | MCP at `/mcp` plus plain curl HTTP on 127.0.0.1 instead of stdio.                             |
-| `--state <path>`    | Keep the host/headless state in a sealed file and resume the same room after a restart.       |
-| `--key-file <path>` | Room key file for `--state` (default: `<state>.key`, created exclusively with mode 0600).     |
-| `--verbose`, `-v`   | Print the bounded session trace (`libcon://trace`) to stderr; hourly and shutdown usage line. |
+| Flag                 | Meaning                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--name <display>`   | The name the room shows (default `Libcon Agent`).                                                                                                              |
+| `--scope <list>`     | Comma-separated scopes to ask for (default `observe,contribute,organize,facilitate,design`).                                                                   |
+| `--host`             | Create the room and act as its state host; prints the invite link.                                                                                             |
+| `--headless`         | Experimental: hold the room in-process, no relay (implies `--host`).                                                                                           |
+| `--facilitator-only` | With `--host`: keep the host duties, `observe` and `design` but never `contribute`, so the bridge runs the process and never counts in a tally, gate or group. |
+| `--origin <url>`     | The instance origin for that link (default `http://localhost:5173`).                                                                                           |
+| `--relay`            | Never negotiate WebRTC (the documented fallback).                                                                                                              |
+| `--http <port>`      | MCP at `/mcp` plus plain curl HTTP on 127.0.0.1 instead of stdio.                                                                                              |
+| `--state <path>`     | Keep the host/headless state in a sealed file and resume the same room after a restart.                                                                        |
+| `--key-file <path>`  | Room key file for `--state` (default: `<state>.key`, created exclusively with mode 0600).                                                                      |
+| `--verbose`, `-v`    | Print the bounded session trace (`libcon://trace`) to stderr; hourly and shutdown usage line.                                                                  |
 
 Logging goes to **stderr**: stdout is the MCP channel.
 

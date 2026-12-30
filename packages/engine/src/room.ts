@@ -53,6 +53,7 @@ import {
   keyBarredAt,
   seatBarredAt,
   unique,
+  type CapabilityName,
   type Clock,
   type Command,
   type LsStringPlan,
@@ -218,6 +219,11 @@ export class FlowHost {
     readonly roomHost?: string;
     /** True when the state host is an agent (an agent-run room): badges and exclusions apply. */
     readonly stateHostAgent?: boolean;
+    /**
+     * The state host's own scopes at bootstrap. Absent: the host duties plus the everyday
+     * member scopes. `FACILITATOR_HOST_CAPABILITIES` makes a host that runs the process only.
+     */
+    readonly stateHostCapabilities?: readonly CapabilityName[];
     /** The state host's declared model when it is an assembly member (ADR 0073 §4). */
     readonly stateHostModel?: string;
     /** The state host's declared operator when it is an assembly member (ADR 0073 §4). */
@@ -254,7 +260,9 @@ export class FlowHost {
       name: options.stateHostName ?? options.stateHost,
       // The host's duties plus the everyday scopes every member holds: running the engine
       // must not cost the host the ability to write a note or propose a string.
-      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      capabilities: options.stateHostCapabilities
+        ? [...options.stateHostCapabilities]
+        : [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
       agent: options.stateHostAgent ?? false,
       joinedAt: 0,
       ...(options.stateHostModel !== undefined ? { model: options.stateHostModel } : {}),

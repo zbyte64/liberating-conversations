@@ -19,11 +19,32 @@ import {
   roomRulesOf,
 } from '@libcon/engine';
 import { STRUCTURES, summarizeStructure, toJsonSchemas } from '@libcon/structures';
+import type {
+  ReadResourceCallback,
+  ResourceMetadata,
+} from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 
 import { processStatusOf, type McpContext } from './shared.js';
 
 export function registerResources(ctx: McpContext): void {
-  const { peer, server, json, servedState } = ctx;
+  const { peer, server: mcp, json, servedState } = ctx;
+  /**
+   * Every `libcon://` reader by name, so `read_resource` serves the same views to an MCP
+   * client that lists tools but cannot read resources (many agent harnesses).
+   */
+  const readers = new Map<string, ReadResourceCallback>();
+  const server = {
+    registerResource(
+      name: string,
+      uri: string,
+      metadata: ResourceMetadata,
+      read: ReadResourceCallback,
+    ): void {
+      readers.set(name, read);
+      mcp.registerResource(name, uri, metadata, read);
+    },
+  };
 
   server.registerResource(
     'session',
@@ -370,5 +391,35 @@ export function registerResources(ctx: McpContext): void {
       mimeType: 'application/json',
     },
     async (uri) => json(uri.href, toJsonSchemas()),
+  );
+
+  const names = [...readers.keys()];
+  mcp.registerTool(
+    'read_resource',
+    {
+      title: 'Read a libcon:// resource',
+      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}.`,
+      inputSchema: { name: z.string().min(1).max(32) },
+    },
+    async ({ name }, extra) => {
+      const key = name.replace(/^libcon:\/\//, '');
+      const read = readers.get(key);
+      if (read === undefined) {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: `no resource libcon://${name}; names: ${names.join(', ')}`,
+            },
+          ],
+        };
+      }
+      const result = await read(new URL(`libcon://${key}`), extra);
+      const text = result.contents
+        .map((entry) => ('text' in entry && typeof entry.text === 'string' ? entry.text : ''))
+        .join('\n');
+      return { content: [{ type: 'text' as const, text }] };
+    },
   );
 }

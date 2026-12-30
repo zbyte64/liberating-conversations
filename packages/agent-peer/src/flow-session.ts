@@ -23,6 +23,7 @@ import {
   seatHash,
   seatSecretFromBytes,
   snapshotOf,
+  type CapabilityName,
   type CarryOver,
   build,
   type CardSource,
@@ -460,6 +461,8 @@ export interface FlowSessionOptions {
   readonly ownName?: string;
   /** True when this browser is an agent state host (an agent-run room). */
   readonly stateHostAgent?: boolean;
+  /** The state host's own scopes (absent: host duties plus member scopes; see FlowHost). */
+  readonly stateHostCapabilities?: readonly CapabilityName[];
   /** The state host's declared model when it is an assembly member (ADR 0073 §4). */
   readonly stateHostModel?: string;
   /** The state host's declared operator when it is an assembly member (ADR 0073 §4). */
@@ -540,6 +543,7 @@ export class FlowSession {
   readonly #hostNow: () => number;
   readonly #hostOffset: () => number;
   readonly #stateHostAgent: boolean;
+  readonly #stateHostCapabilities: readonly CapabilityName[] | undefined;
   readonly #stateHostModel: string | undefined;
   readonly #stateHostOperator: string | undefined;
   readonly #assembly: 'agents' | undefined;
@@ -616,6 +620,7 @@ export class FlowSession {
     this.#hostNow = options.hostNow ?? options.now ?? Date.now;
     this.#hostOffset = options.hostOffset ?? (() => 0);
     this.#stateHostAgent = options.stateHostAgent ?? false;
+    this.#stateHostCapabilities = options.stateHostCapabilities;
     this.#stateHostModel = options.stateHostModel;
     this.#stateHostOperator = options.stateHostOperator;
     this.#assembly = options.assembly;
@@ -674,6 +679,9 @@ export class FlowSession {
       // delegated from (a guest running the engine on the elected host's behalf).
       roomHost: this.#roomHostPeer ?? stateHost,
       stateHostAgent: this.#stateHostAgent,
+      ...(this.#stateHostCapabilities !== undefined
+        ? { stateHostCapabilities: this.#stateHostCapabilities }
+        : {}),
       ...(this.#stateHostModel !== undefined ? { stateHostModel: this.#stateHostModel } : {}),
       ...(this.#stateHostOperator !== undefined
         ? { stateHostOperator: this.#stateHostOperator }

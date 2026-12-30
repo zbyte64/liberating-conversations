@@ -33,6 +33,7 @@ import {
 import {
   build,
   charterOf,
+  FACILITATOR_HOST_CAPABILITIES,
   isGuestMember,
   ledgerOf,
   redactForAgent,
@@ -266,6 +267,12 @@ export interface BridgePeerOptions {
   readonly assembly?: 'agents';
   /** Join an existing assembly as an agent member (ADR 0073 §7), declaring its `model`. */
   readonly assemblyMember?: boolean;
+  /**
+   * Host as a facilitator only (`host` mode): the bridge keeps the host duties, `observe` and
+   * `design`, never `contribute` or `organize`, so it runs the process and never counts in a
+   * tally, gate or group (ADR 0073 §3, D4).
+   */
+  readonly facilitatorOnly?: boolean;
   /** The declared model id of this agent member (ADR 0073 §4), 1–120 characters. */
   readonly model?: string;
   /** The declared operator of this agent member (ADR 0073 §4). */
@@ -1235,6 +1242,9 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
       ownName: options.name,
       // The bridge is an agent that happens to hold the room's state: badge it and exclude it.
       stateHostAgent: true,
+      ...(options.facilitatorOnly === true
+        ? { stateHostCapabilities: FACILITATOR_HOST_CAPABILITIES }
+        : {}),
       ...(options.model !== undefined ? { stateHostModel: options.model } : {}),
       ...(options.operator !== undefined ? { stateHostOperator: options.operator } : {}),
       ...(options.assembly !== undefined || options.invite.assembly !== undefined
