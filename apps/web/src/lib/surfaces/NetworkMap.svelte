@@ -28,6 +28,7 @@
     isArrowed,
     isNewLink,
     LINKS_ARTIFACT as LINKS,
+    liveLinks,
     type Link,
     type MapNodeData,
     miniMaps as buildMiniMaps,
@@ -161,7 +162,7 @@
   );
   const canLink = $derived(writable && declares(LINKS) && linkRelations.length > 0);
 
-  const links = $derived(
+  const rawLinks = $derived(
     view.artifacts.flatMap((artifact) => {
       if (
         artifact.artifactId !== LINKS ||
@@ -173,7 +174,6 @@
         return [];
       }
       const [a, b] = artifact.ends;
-      if (!personById.has(a) || !personById.has(b)) return [];
       const row: Link & { noteId: string; owner: string; mine: boolean; isNew: boolean } = {
         a,
         b,
@@ -185,6 +185,10 @@
       };
       return [row];
     }),
+  );
+  /** A link whose end was torn off or is not a live person on this map is skipped (ADR 0074 §2). */
+  const links = $derived(
+    liveLinks(rawLinks, (link) => [link.a, link.b], new Set(personById.keys())),
   );
   type LinkRow = (typeof links)[number];
 

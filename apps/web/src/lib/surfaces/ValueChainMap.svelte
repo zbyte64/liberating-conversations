@@ -3,11 +3,13 @@
   // of evolution against visibility, and the depends-on links between them. The `network-map`
   // surface names this view when its step shows a placement board (social network webbing keeps
   // the ring map).
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { inkOfCard, tiltOf } from './board';
   import { axisPairOf, dotPoint } from './placement';
   import SvgBoard from './SvgBoard.svelte';
   import { boardAspect, type SvgBoardApi } from './svg-board';
   import { briefly } from './template';
+  import { liveLinks } from './network';
   import type { SurfaceProps } from './props';
   import {
     layOutChips,
@@ -75,6 +77,7 @@
               owner: artifact.owner,
               ownerName: artifact.ownerName,
               text: artifact.text,
+              ...(artifact.source !== undefined ? { source: artifact.source } : {}),
               ...(artifact.ink !== undefined ? { ink: artifact.ink } : {}),
             },
           ];
@@ -117,7 +120,7 @@
     return layOutChips(points, { width: planeWidth, height: planeHeight });
   });
 
-  const links = $derived(
+  const rawLinks = $derived(
     linksId === undefined
       ? []
       : view.artifacts.flatMap((artifact) => {
@@ -139,6 +142,10 @@
             },
           ];
         }),
+  );
+  /** A link whose end was torn off or is not a live component on the map is skipped (ADR 0074 §2). */
+  const links = $derived(
+    liveLinks(rawLinks, (link) => [link.from, link.to], new Set(cards.map((card) => card.noteId))),
   );
 
   /** The pair waiting for a relation to be chosen, and the relations already linking it. */
@@ -284,6 +291,9 @@
                 style:--tilt="{tiltOf(card.noteId)}deg"
               >
                 <p class="vc-name note-text">{card.text}</p>
+                {#if card.source !== undefined}
+                  <CardSource source={card.source} />
+                {/if}
                 <footer class="note-foot">
                   <span class="note-author">{card.ownerName}</span>
                 </footer>

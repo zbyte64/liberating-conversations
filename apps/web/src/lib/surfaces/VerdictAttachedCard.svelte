@@ -7,6 +7,7 @@
   import { untrack } from 'svelte';
 
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
@@ -83,6 +84,9 @@
           {card.text}
         {/if}
       </p>
+      {#if card.source !== undefined}
+        <CardSource source={card.source} />
+      {/if}
       <footer class="note-foot">
         <span class="note-author">{card.ownerName}</span>
       </footer>
@@ -131,6 +135,9 @@
                   {entry.note.text}
                 {/if}
               </p>
+              {#if entry.note.source !== undefined}
+                <CardSource source={entry.note.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{entry.note.ownerName}</span>
                 {#if entry.note.held}
@@ -158,6 +165,9 @@
                       {reply.text}
                     {/if}
                   </p>
+                  {#if reply.source !== undefined}
+                    <CardSource source={reply.source} />
+                  {/if}
                   <footer class="note-foot">
                     <span class="note-author">{reply.ownerName}</span>
                   </footer>

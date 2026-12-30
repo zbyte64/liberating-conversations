@@ -16,6 +16,7 @@ import {
   type FlowView,
   type WithheldView,
 } from '@libcon/agent-peer';
+import type { CardSource } from '@libcon/engine';
 import {
   RANGE_OF_TOLERANCE_VIEW,
   rangeOfToleranceFor,
@@ -29,6 +30,8 @@ export interface VerdictCardModel {
   readonly owner: string;
   readonly ownerName: string;
   readonly withheld?: WithheldView;
+  /** Where the proposal's claim comes from (ADR 0074 §1). */
+  readonly source?: CardSource;
   readonly version: number;
   /** True when version/confirmed metadata should be shown (older votes exist or resolve step). */
   readonly showVersion: boolean;
@@ -76,7 +79,10 @@ function proposalMeta(
   artifactId: string | undefined,
   noteId: string,
   topicDefaults?: FlowView['topicDefaults'],
-): Pick<VerdictCardModel, 'driver' | 'review' | 'rule' | 'confirmed' | 'version' | 'topicMeta'> {
+): Pick<
+  VerdictCardModel,
+  'source' | 'driver' | 'review' | 'rule' | 'confirmed' | 'version' | 'topicMeta'
+> {
   if (artifactId === undefined) return { version: 1, confirmed: false };
   const card = artifacts.find(
     (artifact) => artifact.artifactId === artifactId && artifact.noteId === noteId,
@@ -92,6 +98,7 @@ function proposalMeta(
   return {
     version,
     confirmed: (card?.confirmedVersion ?? 0) >= version,
+    ...(card?.source !== undefined ? { source: card.source } : {}),
     ...(card?.driver !== undefined ? { driver: card.driver } : {}),
     ...(card?.review !== undefined ? { review: card.review } : {}),
     ...(card?.rule !== undefined ? { rule: card.rule } : {}),
@@ -137,6 +144,7 @@ export function verdictCardModel(options: {
     owner: card.owner,
     ownerName: card.ownerName,
     ...(card.withheld !== undefined ? { withheld: card.withheld } : {}),
+    ...((card.source ?? meta.source) ? { source: card.source ?? meta.source } : {}),
     version: meta.version,
     showVersion: (card.superseded?.length ?? 0) > 0 || options.stepId === 'resolve',
     ...(meta.driver !== undefined ? { driver: meta.driver } : {}),

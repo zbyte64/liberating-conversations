@@ -14,6 +14,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { getUndoContext } from '#lib/ui/undo.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
@@ -195,6 +196,9 @@
               {view.myCard.text}
             {/if}
           </p>
+          {#if view.myCard.source !== undefined}
+            <CardSource source={view.myCard.source} />
+          {/if}
           <!-- The routed paper is anonymous: no author, but the same foot row, so the card keeps
                the shape it has once the results name its author. -->
           <footer class="note-foot" aria-hidden="true"></footer>
@@ -272,6 +276,9 @@
                 {card.text}
               {/if}
             </p>
+            {#if card.source !== undefined}
+              <CardSource source={card.source} />
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
               {#if card.mine}<span class="note-tag" data-testid="mill-yours">yours</span>{/if}
@@ -335,6 +342,9 @@
               onSave={(text) => actions.dispatch(build.editNote(IDEAS, card.noteId, text))}
               onDelete={() => actions.dispatch(build.deleteNote(IDEAS, card.noteId))}
             />
+            {#if card.source !== undefined}
+              <CardSource source={card.source} />
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
             </footer>
@@ -368,6 +378,9 @@
               {card.text}
             {/if}
           </p>
+          {#if card.source !== undefined}
+            <CardSource source={card.source} />
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
           </footer>

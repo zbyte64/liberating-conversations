@@ -3,7 +3,15 @@
  * score/choice/note shapes the page renders from a GuestView, and the short status line.
  */
 import type { ScoreView } from '@libcon/agent-peer';
-import { choicesOf, parseScoreText, type GuestView, type ScoreValue } from '@libcon/engine';
+import {
+  choicesOf,
+  parseScoreText,
+  type CardSource,
+  type GuestView,
+  type ScoreValue,
+} from '@libcon/engine';
+
+import { sourceAddOptions, type SourceDraft } from '#lib/room/composer';
 
 /**
  * The plain sentence a guest agrees to before answering. An anonymous survey never shows a
@@ -72,6 +80,7 @@ export function guestScoreView(view: GuestView): ScoreView | null {
         : cards.map((card) => ({
             key: card.noteId,
             text: card.text,
+            ...(card.source !== undefined ? { source: card.source } : {}),
             mine: mineFor(card.noteId),
             spreads: [],
           })),
@@ -85,6 +94,7 @@ export function guestChoiceView(view: GuestView): {
     readonly noteId: string;
     readonly text: string;
     readonly mine: string | null;
+    readonly source?: CardSource;
   }[];
 } | null {
   if (view.ask.kind !== 'choice') return null;
@@ -96,14 +106,18 @@ export function guestChoiceView(view: GuestView): {
       noteId: card.noteId,
       text: card.text,
       mine: choices[card.noteId] ?? null,
+      ...(card.source !== undefined ? { source: card.source } : {}),
     })),
   };
 }
 
 /** The guest's own live note cards for a notes ask. */
-export function guestNoteCards(
-  view: GuestView,
-): { readonly noteId: string; readonly text: string; readonly zone?: string }[] {
+export function guestNoteCards(view: GuestView): {
+  readonly noteId: string;
+  readonly text: string;
+  readonly zone?: string;
+  readonly source?: CardSource;
+}[] {
   if (view.ask.kind !== 'notes') return [];
   return view.values
     .filter((value) => value.deleted !== true && value.noteId !== undefined)
@@ -111,7 +125,18 @@ export function guestNoteCards(
       noteId: value.noteId as string,
       text: value.text,
       ...(value.zone !== undefined ? { zone: value.zone } : {}),
+      ...(value.source !== undefined ? { source: value.source } : {}),
     }));
+}
+
+/** The source a guest's new note posts, checked with the composer's own source rules. */
+export function guestNotePostSource(
+  view: GuestView,
+  draft: SourceDraft | undefined,
+):
+  | { readonly ok: true; readonly source?: CardSource }
+  | { readonly ok: false; readonly detail: string } {
+  return sourceAddOptions({ sources: view.ask.sources }, draft);
 }
 
 /** One zoned notes column a guest may choose, with its label and prompt. */

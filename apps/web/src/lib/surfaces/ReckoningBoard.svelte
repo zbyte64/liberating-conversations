@@ -11,6 +11,7 @@
   import { inkOfCard, tiltOf, type BoardCard } from './board';
   import { submitOnEnter } from './interaction/keyboard';
   import { glideMoved, layoutRects } from './motion';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -375,6 +376,9 @@
                           {card.text}
                         {/if}
                       </p>
+                    {/if}
+                    {#if card.source !== undefined}
+                      <CardSource source={card.source} />
                     {/if}
 
                     <footer class="note-foot">

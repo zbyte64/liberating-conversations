@@ -4,11 +4,13 @@ import {
   composerCardsFor,
   EMPTY_PROPOSAL_EXTRAS,
   proposalExtrasOf,
+  sourceDraftOf,
   validCharterOf,
   validRoomRuleOf,
   type ComposerCards,
   type ComposerWriterState,
   type ProposalExtras,
+  type SourceDraft,
 } from '#lib/room/composer';
 
 /** The facts a running step gives the composer for deriving artifact behaviour. */
@@ -330,12 +332,14 @@ export interface ComposerPrefillInput {
   readonly dueDrafts: Readonly<Record<string, string>>;
   readonly chosenSlots: Readonly<Record<string, string>>;
   readonly extras: Readonly<Record<string, ProposalExtras | undefined>>;
+  readonly sourceDrafts?: Readonly<Record<string, SourceDraft | undefined>>;
 }
 
 export interface ComposerPrefillResult {
   readonly drafts: Record<string, string>;
   readonly dueDrafts: Record<string, string>;
   readonly extras: Record<string, ProposalExtras | undefined>;
+  readonly sourceDrafts: Record<string, SourceDraft>;
   readonly changed: boolean;
 }
 
@@ -346,6 +350,10 @@ export interface ComposerPrefillResult {
 export function prefillComposerDrafts(input: ComposerPrefillInput): ComposerPrefillResult {
   const drafts = { ...input.drafts };
   const dueDrafts = { ...input.dueDrafts };
+  const sourceDrafts: Record<string, SourceDraft> = {};
+  for (const [key, value] of Object.entries(input.sourceDrafts ?? {})) {
+    if (value !== undefined) sourceDrafts[key] = value;
+  }
   let extras = input.extras;
   let extrasCopied = false;
   let changed = false;
@@ -368,6 +376,10 @@ export function prefillComposerDrafts(input: ComposerPrefillInput): ComposerPref
         if (extras[artifact.artifactId] === undefined) {
           mutableExtras()[artifact.artifactId] = proposalExtrasOf(editable);
         }
+        if (artifact.sources !== undefined && editable.source !== undefined) {
+          sourceDrafts[key] = sourceDraftOf(editable.source);
+          changed = true;
+        }
       }
     } else if (artifact.kind === 'commitment') {
       const mine = myCommitmentOf(input.context.artifacts, artifact, input.context.ownPeerId);
@@ -382,7 +394,7 @@ export function prefillComposerDrafts(input: ComposerPrefillInput): ComposerPref
       }
     }
   }
-  return { drafts, dueDrafts, extras, changed };
+  return { drafts, dueDrafts, extras, sourceDrafts, changed };
 }
 
 /** True when the composer's current draft matches the card it edits, or just saved. */

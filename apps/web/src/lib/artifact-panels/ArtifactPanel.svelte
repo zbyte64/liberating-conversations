@@ -6,6 +6,7 @@
 
   import { iconClass } from '#lib/icon-roles';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget, valueNoteId } from '#lib/prompt-answers';
@@ -378,6 +379,9 @@
                 <span class="sr-only"> Edit</span>
               </button>
               {@render faceMore()}
+              {#if artifact.source !== undefined}
+                <CardSource source={artifact.source} />
+              {/if}
             {/snippet}
             {#snippet footer()}
               {@render faceFoot()}
@@ -404,6 +408,9 @@
             </p>
           {/if}
           {@render faceMore()}
+          {#if artifact.source !== undefined}
+            <CardSource source={artifact.source} />
+          {/if}
           {@render faceFoot()}
           {#if hasAnswerRow}
             <div class="note-strip">

@@ -7,6 +7,7 @@
   import type { Snippet } from 'svelte';
 
   import type { Zone } from '@libcon/protocol';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
@@ -197,6 +198,9 @@
           {card.text}
         {/if}
       </p>
+      {#if card.source !== undefined}
+        <CardSource source={card.source} />
+      {/if}
       <footer class="note-foot">
         <span class="note-author">{card.ownerName}</span>
         {#if reactions}
@@ -207,6 +211,9 @@
     </article>
   {:else}
     <div class="placement-strip">{@render stripBody()}</div>
+    {#if card.source !== undefined}
+      <CardSource source={card.source} />
+    {/if}
   {/if}
 </li>
 

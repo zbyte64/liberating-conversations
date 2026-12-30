@@ -4,6 +4,7 @@
   import type { FlowView } from '@libcon/agent-peer';
   import type { Snippet } from 'svelte';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
@@ -197,6 +198,9 @@
               onDelete={() =>
                 actions.dispatch(build.deleteNote(entry.card.artifactId, entry.card.noteId))}
             />
+            {#if entry.card.source !== undefined}
+              <CardSource source={entry.card.source} />
+            {/if}
             {#if ownTopic}
               <NoteTear
                 note={entry.card.noteId}

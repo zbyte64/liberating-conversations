@@ -3,6 +3,7 @@
   import { build } from '@libcon/engine';
   import { tick } from 'svelte';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { preferredInk } from '#lib/notes/ink-choice.svelte';
@@ -197,6 +198,9 @@
       >
         {expansion.expanded.has(EXPAND_KEY) ? 'Show less' : 'Read all of it'}
       </button>
+    {/if}
+    {#if !writing && card !== undefined && card.source !== undefined}
+      <CardSource source={card.source} />
     {/if}
   {/if}
   <footer class="note-foot">

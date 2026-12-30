@@ -3,14 +3,20 @@
   import { tick } from 'svelte';
   import type { ArtifactView } from '@libcon/agent-peer';
   import { slotFullText, slotPrefix, slotTail } from '@libcon/agent-peer';
+  import CardSourceFields from '#lib/notes/CardSourceFields.svelte';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import {
     EMPTY_PROPOSAL_EXTRAS,
+    EMPTY_SOURCE_DRAFT,
     proposalEditOptions,
     proposalExtrasOf,
     proposalHasExtras,
+    sourceDraftIssue,
+    sourceDraftOf,
+    sourceEditOptions,
     type ProposalExtras,
+    type SourceDraft,
   } from '#lib/room/composer';
   import { proposalMetadataChanged } from '#lib/room/step-composer-model.js';
   import CharterEditor from '#lib/room/CharterEditor.svelte';
@@ -49,6 +55,8 @@
   let editing = $state(false);
   let draft = $state('');
   let extra = $state<ProposalExtras>({ ...EMPTY_PROPOSAL_EXTRAS });
+  let sourceDraft = $state<SourceDraft>({ ...EMPTY_SOURCE_DRAFT });
+  let sourceAlert = $state<string | null>(null);
   let fieldEl = $state<HTMLTextAreaElement | null>(null);
   let shownKey = $state('');
 
@@ -59,6 +67,8 @@
     editing = false;
     draft = '';
     extra = { ...EMPTY_PROPOSAL_EXTRAS };
+    sourceDraft = { ...EMPTY_SOURCE_DRAFT };
+    sourceAlert = null;
   });
 
   /** Start editing this card from the board's face text button. */
@@ -67,6 +77,8 @@
     editing = true;
     draft = slotTail(card.text, slotPrefix(artifact, card.slot ?? ''));
     extra = proposalExtrasOf(card);
+    sourceDraft = sourceDraftOf(card.source);
+    sourceAlert = null;
     void tick().then(() => fieldEl?.focus());
   }
 
@@ -74,6 +86,8 @@
     editing = false;
     draft = '';
     extra = { ...EMPTY_PROPOSAL_EXTRAS };
+    sourceDraft = { ...EMPTY_SOURCE_DRAFT };
+    sourceAlert = null;
   }
 
   function saveCardEdit(event: SubmitEvent): void {
@@ -83,9 +97,22 @@
     const text = slotFullText(draft, prefix);
     if (text === '') return;
     const options = proposalEditOptions(artifact, extra);
-    const metadataChanged = proposalMetadataChanged(artifact, extra, card);
+    const sourceEdit = sourceEditOptions(artifact, sourceDraft, card.source);
+    if (!sourceEdit.ok) {
+      sourceAlert = sourceEdit.detail;
+      return;
+    }
+    sourceAlert = null;
+    const metadataChanged = proposalMetadataChanged(artifact, extra, card) || sourceEdit.changed;
     if (text !== card.text || metadataChanged) {
-      actions.dispatch(build.editNote(artifact.artifactId, card.noteId, text, undefined, options));
+      actions.dispatch(
+        build.editNote(artifact.artifactId, card.noteId, text, undefined, {
+          ...options,
+          ...(sourceEdit.changed && sourceEdit.source !== undefined
+            ? { source: sourceEdit.source }
+            : {}),
+        }),
+      );
     }
     cancelEditing();
   }
@@ -140,13 +167,32 @@
         </button>
         <button type="button" class="btn btn-xs" onclick={cancelEditing}>Cancel</button>
       </div>
-      {#if artifact.kind === 'notes' && proposalHasExtras(artifact)}
+      {#if artifact.kind === 'notes' && (proposalHasExtras(artifact) || artifact.sources !== undefined)}
         <div
           class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] items-end gap-2"
           data-testid="composer-card-extra-fields"
           data-artifact={artifact.artifactId}
           data-note={card.noteId}
         >
+          {#if artifact.sources !== undefined}
+            <CardSourceFields
+              draft={sourceDraft}
+              required={artifact.sources === 'required'}
+              error={sourceAlert ?? sourceDraftIssue(sourceDraft)}
+              noteId={card.noteId}
+              class="col-span-full"
+              testIds={{
+                fields: 'composer-card-source-fields',
+                url: 'composer-card-source-url',
+                cite: 'composer-card-source-cite',
+                error: 'composer-card-source-error',
+              }}
+              onChange={(next) => {
+                sourceDraft = next;
+                sourceAlert = null;
+              }}
+            />
+          {/if}
           {#if artifact.driverLine === true}
             <label class="flex min-w-0 flex-col gap-1">
               <span class="label-caps whitespace-nowrap text-base-content/70">

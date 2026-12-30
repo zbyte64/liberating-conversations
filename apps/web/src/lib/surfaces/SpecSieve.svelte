@@ -14,6 +14,7 @@
   import HandMark from './HandMark.svelte';
   import PurposeBanner from './PurposeBanner.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -400,6 +401,9 @@
                       {card.text}
                     {/if}
                   </p>
+                {/if}
+                {#if card.source !== undefined}
+                  <CardSource source={card.source} />
                 {/if}
                 <footer class="note-foot">
                   <span class="note-author">{card.ownerName}</span>

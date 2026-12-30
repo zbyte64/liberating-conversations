@@ -18,6 +18,7 @@
 
   import { sealedSentence } from '#lib/surfaces/sealed';
   import { longPressTip } from '#lib/ui/tip';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf, type InkMember } from './board';
@@ -223,6 +224,9 @@
                   {item.text}
                 {/if}
               </p>
+              {#if item.source !== undefined}
+                <CardSource source={item.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">
                   {item.ownerName ?? ''}
@@ -338,6 +342,9 @@
                   {item.text}
                 {/if}
               </p>
+              {#if item.source !== undefined}
+                <CardSource source={item.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">
                   {item.ownerName ?? ''}

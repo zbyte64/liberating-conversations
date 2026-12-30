@@ -3,6 +3,7 @@
  * statement adds once on its last step.
  */
 import {
+  bundlesOf,
   linesOf,
   ownerLabel,
   type Artifact,
@@ -13,6 +14,7 @@ import {
 } from '@libcon/engine';
 import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
 
+import { sourceMarkdownLine } from '../notes/card-source.js';
 import {
   chainBullets,
   lastDeclaration,
@@ -114,8 +116,42 @@ export function declaredBlock(
                 ? []
                 : [`- ${who}${relayed}:`, ...lines.map((item, i) => `  ${i + 1}. ${item}`)];
             }
-            return lines.map((line) => `${indent}- ${who}${relayed}: ${line}`);
+            const sourceLine =
+              declared.kind === 'notes' ? sourceMarkdownLine(value.source, `${indent}  `) : null;
+            return lines.flatMap((line, index) => [
+              `${indent}- ${who}${relayed}: ${line}`,
+              ...(index === lines.length - 1 && sourceLine !== null ? [sourceLine] : []),
+            ]);
           });
+  // A links artifact with a wholes zone exports as one heading per bundle (ADR 0074 §2):
+  // each heading is the whole's text, listing its live visible parts and their sources.
+  if (declared.kind === 'links' && declared.wholes !== undefined) {
+    const newest = new Map<string, Artifact>();
+    for (const value of [...instance, ...outputs]) {
+      if (value.artifactId !== declared.between || value.noteId === undefined) continue;
+      const previous = newest.get(value.noteId);
+      if (previous === undefined || value.updatedAt >= previous.updatedAt) {
+        newest.set(value.noteId, value);
+      }
+    }
+    const liveCards = [...newest.values()].filter((value) => value.deleted !== true);
+    const bundles = bundlesOf(values, liveCards);
+    const bundleBlocks = bundles.map((bundle) =>
+      [
+        `##### ${bundle.whole.text.replace(/\n/g, ' ')}`,
+        ...bundle.parts.flatMap((part) => {
+          const sourceLine = sourceMarkdownLine(part.source, '  ');
+          return [
+            `- ${ownerLabel(state, part.owner)}: ${part.text.replace(/\n/g, ' ')}`,
+            ...(sourceLine !== null ? [sourceLine] : []),
+          ];
+        }),
+      ].join('\n'),
+    );
+    if (bundleBlocks.length === 0) return statement;
+    const cards = `#### ${declared.label ?? declared.id}\n\n${bundleBlocks.join('\n\n')}`;
+    return statement === undefined ? cards : `${statement}\n\n${cards}`;
+  }
   if (bullets.length === 0) return statement;
   const cards = `#### ${declared.label ?? declared.id}\n\n${bullets.join('\n')}`;
   return statement === undefined ? cards : `${statement}\n\n${cards}`;

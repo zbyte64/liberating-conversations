@@ -15,6 +15,7 @@
   import type { BoardCard } from '#lib/surfaces/board';
   import { inkOfCard, tiltOf } from '#lib/surfaces/board';
   import { popIn, tearOut } from '#lib/surfaces/motion';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -253,6 +254,9 @@
                   {card.text}
                 {/if}
               </p>
+              {#if card.source !== undefined}
+                <CardSource source={card.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
                 <RelayedBy name={card.relayedBy} />
@@ -362,6 +366,9 @@
                   {card.text}
                 {/if}
               </p>
+            {/if}
+            {#if card.source !== undefined}
+              <CardSource source={card.source} />
             {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>

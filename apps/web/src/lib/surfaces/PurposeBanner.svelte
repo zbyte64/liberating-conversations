@@ -7,6 +7,7 @@
   import { build } from '@libcon/engine';
   import { untrack } from 'svelte';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
@@ -134,6 +135,9 @@
           onSave={edit}
           {...canEdit && clearable ? { onDelete: clear } : {}}
         />
+        {#if pinned.source !== undefined}
+          <CardSource source={pinned.source} />
+        {/if}
         <footer class="note-foot">
           <span class="note-author">{pinned.ownerName}</span>
           {#if pinned.noteId !== undefined}

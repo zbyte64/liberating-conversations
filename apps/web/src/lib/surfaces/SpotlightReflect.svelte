@@ -4,6 +4,7 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import { Check } from '@lucide/svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteText from '#lib/artifact-panels/NoteText.svelte';
   import { NoteExpansion } from '#lib/artifact-panels/note-expansion';
@@ -122,6 +123,9 @@
           style:--tilt="{tiltOf(card.noteId)}deg"
         >
           <NoteText text={card.text} expandKey={card.noteId} {expansion} />
+          {#if card.source !== undefined}
+            <CardSource source={card.source} />
+          {/if}
           <footer class="note-foot">
             <span class="note-author">{card.ownerName}</span>
             <NoteReactions

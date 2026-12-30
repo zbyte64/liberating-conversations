@@ -19,6 +19,7 @@
   import { asCard } from '#lib/surfaces/props';
   import type { BoardCard } from '#lib/surfaces/board';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { audienceCue } from '#lib/surfaces/audience';
@@ -352,6 +353,9 @@
                           </p>
                         {:else}
                           <p class="note-text">{entry.text}</p>
+                        {/if}
+                        {#if entry.source !== undefined}
+                          <CardSource source={entry.source} />
                         {/if}
                         <footer class="note-foot">
                           <span class="note-author" title={entry.ownerName}>{entry.ownerName}</span>

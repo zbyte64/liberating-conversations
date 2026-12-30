@@ -11,6 +11,7 @@
   import { effectiveTopicMeta } from './topics';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -227,6 +228,9 @@
                     {card.text}
                   {/if}
                 </p>
+              {/if}
+              {#if card.withheld?.placeholder !== true && card.source !== undefined}
+                <CardSource source={card.source} />
               {/if}
               {#if card.withheld?.placeholder !== true}
                 <footer class="note-foot">

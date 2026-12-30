@@ -2,11 +2,18 @@
   import { Plus } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { composerPlaceholder, type ArtifactView } from '@libcon/agent-peer';
+  import CardSourceFields from '#lib/notes/CardSourceFields.svelte';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
   import { chooseInk, preferredInk } from '#lib/notes/ink-choice.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
-  import { proposalHasExtras, type ComposerCards, type ProposalExtras } from '#lib/room/composer';
+  import {
+    EMPTY_SOURCE_DRAFT,
+    proposalHasExtras,
+    type ComposerCards,
+    type ProposalExtras,
+    type SourceDraft,
+  } from '#lib/room/composer';
   import CharterEditor from '#lib/room/CharterEditor.svelte';
   import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
 
@@ -19,10 +26,15 @@
     readonly coarsePointer: boolean;
     readonly extra: ProposalExtras;
     readonly writerDisabled: boolean;
+    /** The card's source fields (ADR 0074 §1), shown only when the artifact declares sources. */
+    readonly sourceDraft?: SourceDraft;
+    /** Client-side source feedback (an invalid link, or a required board left blank). */
+    readonly sourceError?: string | null;
     draft: string | undefined;
     dueDraft: string | undefined;
     readonly onSave: (event: SubmitEvent, artifact: ArtifactView) => void;
     readonly onPatchExtra: (artifactId: string, patch: Partial<ProposalExtras>) => void;
+    readonly onPatchSource?: (draft: SourceDraft) => void;
     /** Drawn first inside the writing bar (the "what to write" choice), so it docks with it. */
     readonly lead?: Snippet;
   }
@@ -36,10 +48,13 @@
     coarsePointer,
     extra,
     writerDisabled,
+    sourceDraft = EMPTY_SOURCE_DRAFT,
+    sourceError = null,
     draft = $bindable(),
     dueDraft = $bindable(),
     onSave,
     onPatchExtra,
+    onPatchSource,
     lead,
   }: Props = $props();
 
@@ -155,6 +170,15 @@
       </button>
     </fieldset>
   </div>
+  {#if isNote && artifact.sources !== undefined && !writerDisabled}
+    <CardSourceFields
+      draft={sourceDraft ?? EMPTY_SOURCE_DRAFT}
+      required={artifact.sources === 'required'}
+      error={sourceError}
+      artifactId={artifact.artifactId}
+      onChange={(next) => onPatchSource?.(next)}
+    />
+  {/if}
   {#if isNote && proposalHasExtras(artifact) && !writerDisabled}
     <div
       class="composer-extras grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] items-end gap-2"

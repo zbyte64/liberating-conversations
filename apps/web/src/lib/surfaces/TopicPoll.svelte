@@ -2,6 +2,7 @@
   // The keep-going / move-on poll under the round's current topic.
   import type { FlowView } from '@libcon/agent-peer';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { sealedSentence } from './sealed';
   import type { QueueTopic } from './topics';
   import { build } from '@libcon/engine';
@@ -32,6 +33,9 @@
 >
   <h2 id="topic-poll-title" class="label-caps opacity-80">Keep going or move on?</h2>
   <p class="topic-poll-question" data-testid="topic-poll-topic">{current.card.text}</p>
+  {#if current.card.source !== undefined}
+    <CardSource source={current.card.source} />
+  {/if}
   {#if !pollRevealed}
     <p class="topic-poll-sealed" role="status" data-testid="topic-poll-sealed">
       {sealedSentence(sealedPoll ?? { cast: 0, reveal: 'step-end' })}

@@ -79,6 +79,7 @@ export function inlineAnswerIds(
       (artifact.zones?.length ?? 0) === 0 &&
       artifact.attachTo === undefined &&
       artifact.prefix === undefined &&
+      artifact.sources === undefined &&
       artifact.readOnly !== true &&
       artifact.writer === undefined &&
       !proposalHasExtras(artifact) &&

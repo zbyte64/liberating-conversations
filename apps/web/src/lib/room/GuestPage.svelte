@@ -1,7 +1,9 @@
 <script lang="ts">
-  import type { ScoreValue, GuestView } from '@libcon/engine';
+  import type { CardSource as CardSourceValue, ScoreValue, GuestView } from '@libcon/engine';
   import { Check } from '@lucide/svelte';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
+  import CardSourceFields from '#lib/notes/CardSourceFields.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
@@ -10,11 +12,13 @@
     guestChoiceView,
     guestConsentSentence,
     guestNoteCards,
+    guestNotePostSource,
     guestScoreView,
     guestStatusLine,
     guestZoneOf,
     hasAnswered,
   } from '#lib/guest-view';
+  import { EMPTY_SOURCE_DRAFT, sourceDraftIssue, type SourceDraft } from '#lib/room/composer';
 
   interface Props {
     readonly view: GuestView | null;
@@ -32,7 +36,12 @@
       },
     ) => void;
     readonly onChoose: (artifactId: string, noteId: string, option: string | null) => void;
-    readonly onPostNote: (artifactId: string, text: string, zone?: string) => void;
+    readonly onPostNote: (
+      artifactId: string,
+      text: string,
+      zone?: string,
+      source?: CardSourceValue,
+    ) => void;
     readonly onEditNote: (artifactId: string, noteId: string, text: string) => void;
     readonly onDeleteNote: (artifactId: string, noteId: string) => void;
   }
@@ -52,6 +61,8 @@
 
   let draft = $state('');
   let zone = $state('');
+  let sourceDraft = $state<SourceDraft>({ ...EMPTY_SOURCE_DRAFT });
+  let sourceAlert = $state<string | null>(null);
 
   const scoreView = $derived(view === null ? null : guestScoreView(view));
   const choiceView = $derived(view === null ? null : guestChoiceView(view));
@@ -61,6 +72,10 @@
   const consented = $derived(view?.consented === true);
   const open = $derived(view?.open === true);
   const canWrite = $derived(consented && open);
+  const noteSources = $derived(view?.ask.kind === 'notes' ? view.ask.sources : undefined);
+  const sourceError = $derived(
+    noteSources === undefined ? null : (sourceAlert ?? sourceDraftIssue(sourceDraft)),
+  );
 
   function submitNote(event: SubmitEvent): void {
     event.preventDefault();
@@ -68,8 +83,15 @@
     const text = draft.trim();
     const zones = view.ask.zones ?? [];
     if (text === '' || (zones.length > 0 && zone === '')) return;
-    onPostNote(view.ask.artifactId, text, zones.length > 0 ? zone : undefined);
+    const source = guestNotePostSource(view, sourceDraft);
+    if (!source.ok) {
+      sourceAlert = source.detail;
+      return;
+    }
+    sourceAlert = null;
+    onPostNote(view.ask.artifactId, text, zones.length > 0 ? zone : undefined, source.source);
     draft = '';
+    sourceDraft = { ...EMPTY_SOURCE_DRAFT };
   }
 
   function saveEdit(noteId: string, text: string): void {
@@ -154,6 +176,9 @@
                   data-note={card.noteId}
                 >
                   <p class="note-text">{card.text}</p>
+                  {#if card.source !== undefined}
+                    <CardSource source={card.source} />
+                  {/if}
                   <div class="note-strip" role="group" aria-label={`Choose for ${card.text}`}>
                     {#each choiceView.options as option (option.id)}
                       <button
@@ -201,6 +226,9 @@
                     onSave={(text) => saveEdit(card.noteId, text)}
                     onDelete={() => deleteNote(card.noteId)}
                   />
+                  {#if card.source !== undefined}
+                    <CardSource source={card.source} />
+                  {/if}
                   {#if canWrite}
                     <footer class="note-foot"></footer>
                     <NoteTear
@@ -242,6 +270,23 @@
                   bind:value={draft}
                   data-testid="guest-note-input"></textarea>
               </label>
+              {#if noteSources !== undefined}
+                <CardSourceFields
+                  draft={sourceDraft}
+                  required={noteSources === 'required'}
+                  error={sourceError}
+                  testIds={{
+                    fields: 'guest-source-fields',
+                    url: 'guest-source-url',
+                    cite: 'guest-source-cite',
+                    error: 'guest-source-error',
+                  }}
+                  onChange={(next) => {
+                    sourceDraft = next;
+                    sourceAlert = null;
+                  }}
+                />
+              {/if}
               <button
                 type="submit"
                 class="btn btn-primary self-start"

@@ -5,6 +5,7 @@
   import type { FlowView } from '@libcon/agent-peer';
 
   import { X } from '@lucide/svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { longPressTip } from '#lib/ui/tip';
   import { getUndoContext } from '#lib/ui/undo.svelte';
@@ -123,6 +124,9 @@
             </span>
           {:else}
             <span class="note-text">{card.text}</span>
+          {/if}
+          {#if card.source !== undefined}
+            <CardSource source={card.source} />
           {/if}
           <span class="note-foot">
             <span class="note-author">{card.ownerName}</span>

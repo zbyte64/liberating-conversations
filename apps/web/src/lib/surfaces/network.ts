@@ -409,6 +409,22 @@ export interface Link {
   readonly relation: string;
 }
 
+/**
+ * The links whose both ends are live cards (ADR 0074 §2): a link whose end was torn off, or is
+ * hidden from this reader, is skipped in surfaces, as in readable lines and exports. Works for
+ * any relation; `endsOf` reads the link's two ends and `live` holds every live card's noteId.
+ */
+export function liveLinks<L>(
+  links: readonly L[],
+  endsOf: (link: L) => readonly [string, string],
+  live: ReadonlySet<string>,
+): L[] {
+  return links.filter((link) => {
+    const [a, b] = endsOf(link);
+    return live.has(a) && live.has(b);
+  });
+}
+
 /** The relations already drawn between two people, so a picker can leave them out. */
 export function relationsBetween(
   links: readonly Link[],

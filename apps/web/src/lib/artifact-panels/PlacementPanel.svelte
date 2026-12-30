@@ -5,6 +5,7 @@
   import { build } from '@libcon/engine';
 
   import { iconClass } from '#lib/icon-roles';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
   import { sealedOf, sealedSentence } from '#lib/surfaces/sealed';
@@ -67,6 +68,9 @@
               {expansion}
               testId="placement-card-text"
             />
+            {#if card.source !== undefined}
+              <CardSource source={card.source} />
+            {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>
             </footer>

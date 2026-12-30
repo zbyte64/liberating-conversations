@@ -7,6 +7,7 @@
   import type { Board, Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import SvgBoard from './SvgBoard.svelte';
   import { inkOfCard, tiltOf, type BoardCard } from './board';
@@ -84,6 +85,9 @@
                           {card.text}
                         {/if}
                       </p>
+                      {#if card.source !== undefined}
+                        <CardSource source={card.source} />
+                      {/if}
                     </li>
                   {/each}
                 </ul>
@@ -111,6 +115,9 @@
               {card.text}
             {/if}
           </p>
+          {#if card.source !== undefined}
+            <CardSource source={card.source} />
+          {/if}
         </article>
       {/each}
     </section>

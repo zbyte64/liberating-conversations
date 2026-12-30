@@ -4,6 +4,7 @@
   // placement queue, so the tray only starts a drag from its own placement/card pair.
   import type { FlowView, PlacementCardView, PlacementView } from '@libcon/agent-peer';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { axisPairOf } from './placement';
@@ -74,6 +75,9 @@
               {card.text}
             {/if}
           </span>
+          {#if card.source !== undefined}
+            <CardSource source={card.source} />
+          {/if}
           <span class="note-foot">
             <span class="note-author">{card.ownerName}</span>
           </span>

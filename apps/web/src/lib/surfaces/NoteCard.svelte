@@ -10,6 +10,7 @@
 
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { iconClass } from '#lib/icon-roles';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import EmojiPicker from '#lib/notes/EmojiPicker.svelte';
   import InkMenu from '#lib/notes/InkMenu.svelte';
   import NoteFlagControl from '#lib/notes/NoteFlagControl.svelte';
@@ -405,6 +406,9 @@
           {card.text}
         </p>
       {/if}
+    {/if}
+    {#if !editing && card.source !== undefined}
+      <CardSource source={card.source} />
     {/if}
     {#if !editing && symbols === null && (clipped.has(card.noteId) || expanded.has(card.noteId))}
       <button

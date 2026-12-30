@@ -20,6 +20,7 @@
     type ChainNode,
   } from './chain';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { asPlacedCard, type SurfaceProps } from './props';
   import { briefly } from './template';
   import { useRoomActions } from '#lib/room-actions';
@@ -130,6 +131,9 @@
           {card.text}
         {/if}
       </p>
+      {#if card.source !== undefined}
+        <CardSource source={card.source} />
+      {/if}
       <footer class="note-foot">
         <span class="note-author">{card.ownerName}</span>
         <RelayedBy name={card.relayedBy} />

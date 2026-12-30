@@ -5,6 +5,7 @@
 
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { NOTES_ID, SHARED_STATUS } from './fifteen';
@@ -48,6 +49,9 @@
               </p>
             {:else}
               <p class="note-text">{card.text}</p>
+            {/if}
+            {#if card.source !== undefined}
+              <CardSource source={card.source} />
             {/if}
             <footer class="note-foot">
               <span class="note-author">{card.ownerName}</span>

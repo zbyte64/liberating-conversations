@@ -11,6 +11,7 @@
 
   import type { SurfaceProps } from '#lib/surfaces/props';
   import RelayedBy from '#lib/RelayedBy.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { noteTarget } from '#lib/prompt-answers';
@@ -273,6 +274,9 @@
               {:else}
                 <p class="note-text" data-testid="chatterfall-text">{card.text}</p>
               {/if}
+              {#if card.source !== undefined}
+                <CardSource source={card.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
                 <RelayedBy name={card.relayedBy} />
@@ -323,6 +327,9 @@
                     </p>
                   {:else}
                     <p class="note-text">{member.text}</p>
+                  {/if}
+                  {#if member.source !== undefined}
+                    <CardSource source={member.source} />
                   {/if}
                   <footer class="note-foot">
                     <span class="note-author">{member.ownerName}</span>

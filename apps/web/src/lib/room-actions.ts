@@ -9,7 +9,14 @@
  */
 import { getContext, setContext } from 'svelte';
 
-import type { Charter, Command, NoteOrigin, ProcessChangeKind, RoomRule } from '@libcon/engine';
+import type {
+  CardSource,
+  Charter,
+  Command,
+  NoteOrigin,
+  ProcessChangeKind,
+  RoomRule,
+} from '@libcon/engine';
 import type { PromptAnswer, PromptAnswerTally } from '#lib/prompt-answers';
 import type { BoardCard } from '#lib/surfaces/board';
 
@@ -22,6 +29,8 @@ export interface RoomSaveNoteOptions {
   readonly rule?: 'lazy-consent';
   readonly roomRule?: RoomRule;
   readonly charter?: Charter;
+  /** The card's source, when its notes artifact declares `sources` (ADR 0074 §1). */
+  readonly source?: CardSource;
   readonly relayFor?: string;
   readonly ink?: number;
   readonly replyTo?: string;

@@ -8,6 +8,7 @@
   // many hang there; the card's author sees the list open once they add one.
   import type { Attachment } from 'svelte/attachments';
 
+  import CardSource from '#lib/notes/CardSource.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
@@ -137,6 +138,9 @@
             {step.text}
           {/if}
         </span>
+        {#if step.source !== undefined}
+          <CardSource source={step.source} />
+        {/if}
         <span class="note-foot first-step-by">
           <span class="note-author">{step.ownerName}</span>
           <RelayedBy name={step.relayedBy} />

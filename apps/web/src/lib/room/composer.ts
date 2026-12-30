@@ -1,6 +1,105 @@
 import type { ArtifactView } from '@libcon/agent-peer';
-import type { Charter, RoomRule } from '@libcon/engine';
+import {
+  readCardSource,
+  SOURCE_REQUIRED_DETAIL,
+  type CardSource,
+  type Charter,
+  type RoomRule,
+} from '@libcon/engine';
 import { charterSchema, roomRuleSchema } from '@libcon/structures';
+
+/** A card's source as its composer edits it (ADR 0074 §1): the link and citation fields. */
+export interface SourceDraft {
+  readonly url: string;
+  readonly cite: string;
+}
+
+/** No source typed yet. */
+export const EMPTY_SOURCE_DRAFT: SourceDraft = { url: '', cite: '' };
+
+/** The source fields prefilled from a stored card's source. */
+export function sourceDraftOf(source: CardSource | undefined): SourceDraft {
+  return { url: source?.url ?? '', cite: source?.cite ?? '' };
+}
+
+/** The raw source the fields name, or undefined when both are empty. */
+function draftSourceOf(draft: SourceDraft): CardSource | undefined {
+  const url = draft.url.trim();
+  const cite = draft.cite.trim();
+  if (url === '' && cite === '') return undefined;
+  return {
+    ...(url !== '' ? { url } : {}),
+    ...(cite !== '' ? { cite } : {}),
+  };
+}
+
+/**
+ * Validate the source fields with the engine's own rules (https only, no credentials, the
+ * length caps), so early feedback matches the host. Empty is fine unless the board requires a
+ * source; the host stays authoritative.
+ */
+export function readSourceDraft(
+  draft: SourceDraft | undefined,
+  options: { readonly required: boolean },
+):
+  | { readonly ok: true; readonly source: CardSource | undefined }
+  | { readonly ok: false; readonly detail: string } {
+  const raw = draftSourceOf(draft ?? EMPTY_SOURCE_DRAFT);
+  if (raw === undefined) {
+    return options.required
+      ? { ok: false, detail: SOURCE_REQUIRED_DETAIL }
+      : { ok: true, source: undefined };
+  }
+  const read = readCardSource(raw);
+  return read.ok ? { ok: true, source: read.value } : read;
+}
+
+/** The live validation detail of a non-empty source draft, or null while it is empty/valid. */
+export function sourceDraftIssue(draft: SourceDraft | undefined): string | null {
+  const raw = draftSourceOf(draft ?? EMPTY_SOURCE_DRAFT);
+  if (raw === undefined) return null;
+  const read = readCardSource(raw);
+  return read.ok ? null : read.detail;
+}
+
+/** True when the fields differ from the stored source (after trimming and validation). */
+export function sourceDraftChanged(draft: SourceDraft, source: CardSource | undefined): boolean {
+  const next = draftSourceOf(draft);
+  const stored = source === undefined ? undefined : readCardSource(source);
+  const value = stored !== undefined && stored.ok ? stored.value : undefined;
+  return (value?.url ?? '') !== (next?.url ?? '') || (value?.cite ?? '') !== (next?.cite ?? '');
+}
+
+/** The source a new card posts: absent when the artifact declares no sources or the fields are empty. */
+export function sourceAddOptions(
+  artifact: Pick<ArtifactView, 'sources'>,
+  draft: SourceDraft | undefined,
+):
+  | { readonly ok: true; readonly source?: CardSource }
+  | { readonly ok: false; readonly detail: string } {
+  if (artifact.sources === undefined) return { ok: true };
+  const read = readSourceDraft(draft, { required: artifact.sources === 'required' });
+  if (!read.ok) return read;
+  return read.source === undefined ? { ok: true } : { ok: true, source: read.source };
+}
+
+/** What an edit sends for the source: unchanged (omit), a new source, or null to clear it. */
+export function sourceEditOptions(
+  artifact: Pick<ArtifactView, 'sources'>,
+  draft: SourceDraft | undefined,
+  existing: CardSource | undefined,
+):
+  | { readonly ok: true; readonly changed: boolean; readonly source?: CardSource | null }
+  | { readonly ok: false; readonly detail: string } {
+  if (artifact.sources === undefined) return { ok: true, changed: false };
+  const current = draft ?? EMPTY_SOURCE_DRAFT;
+  const read = readSourceDraft(current, { required: artifact.sources === 'required' });
+  if (!read.ok) return read;
+  if (!sourceDraftChanged(current, existing)) return { ok: true, changed: false };
+  return read.source === undefined
+    ? { ok: true, changed: true, source: null }
+    : { ok: true, changed: true, source: read.source };
+}
 
 /** The draft state a step's composer holds, keyed by step identity so a new step starts clean. */
 export interface ComposerDraftState {
@@ -9,6 +108,8 @@ export interface ComposerDraftState {
   drafts: Record<string, string>;
   dueDrafts: Record<string, string>;
   chosenSlots: Record<string, string>;
+  /** Source fields per draft key (ADR 0074 §1), for notes artifacts that declare `sources`. */
+  sourceDrafts: Record<string, SourceDraft>;
 }
 
 /** The identity of one step sitting: structure, step and round. */
@@ -22,7 +123,7 @@ export function composerStepKey(view: {
 
 /** A fresh, empty draft state for `stepKey` (a stale build must never be reposted). */
 export function resetComposerDrafts(stepKey: string): ComposerDraftState {
-  return { stepKey, drafts: {}, dueDrafts: {}, chosenSlots: {} };
+  return { stepKey, drafts: {}, dueDrafts: {}, chosenSlots: {}, sourceDrafts: {} };
 }
 
 /** Keep the drafts while the sitting is the same; clear them when it changes. */

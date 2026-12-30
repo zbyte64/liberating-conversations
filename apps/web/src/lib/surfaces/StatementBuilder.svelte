@@ -11,6 +11,7 @@
   import PurposeBanner from './PurposeBanner.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import NoteTear from '#lib/notes/NoteTear.svelte';
@@ -36,7 +37,7 @@
     type SlotPick,
     type StatementCardInput,
   } from '@libcon/agent-peer';
-  import { build } from '@libcon/engine';
+  import { build, type CardSource as CardSourceValue } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
   const actions = useRoomActions();
@@ -81,10 +82,17 @@
   const allocation = $derived(slotAllocation(votesDecl ?? {}));
 
   const cards = $derived.by(
-    (): (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] => {
+    (): (StatementCardInput & {
+      readonly relayedBy?: string;
+      readonly ink?: number;
+      readonly source?: CardSourceValue;
+    })[] => {
       if (notesId === undefined) return [];
-      const found: (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] =
-        [];
+      const found: (StatementCardInput & {
+        readonly relayedBy?: string;
+        readonly ink?: number;
+        readonly source?: CardSourceValue;
+      })[] = [];
       for (const artifact of view.artifacts) {
         if (
           artifact.kind !== 'notes' ||
@@ -106,6 +114,7 @@
           dots: 0,
           ...(artifact.relayedBy ? { relayedBy: artifact.relayedBy } : {}),
           ...(artifact.ink !== undefined ? { ink: artifact.ink } : {}),
+          ...(artifact.source !== undefined ? { source: artifact.source } : {}),
         });
       }
       return found;
@@ -129,7 +138,11 @@
 
   /** The cards with the dot count this person may see now. */
   const statementCards = $derived.by(
-    (): (StatementCardInput & { readonly relayedBy?: string; readonly ink?: number })[] =>
+    (): (StatementCardInput & {
+      readonly relayedBy?: string;
+      readonly ink?: number;
+      readonly source?: CardSourceValue;
+    })[] =>
       cards.map((card) => ({
         ...card,
         dots: revealed
@@ -145,6 +158,13 @@
     new Map(
       statementCards.flatMap((card) =>
         card.relayedBy === undefined ? [] : [[card.noteId, card.relayedBy] as const],
+      ),
+    ),
+  );
+  const sourceByNote = $derived(
+    new Map(
+      statementCards.flatMap((card) =>
+        card.source === undefined ? [] : [[card.noteId, card.source] as const],
       ),
     ),
   );
@@ -528,6 +548,7 @@
                   {@const myOnCard = myCardDots(card, view.myDots)}
                   {@const myDot = myOnCard > 0}
                   {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
+                  {@const cardSource = sourceByNote.get(card.noteId)}
                   <li
                     class="statement-card note-unit"
                     data-testid="slot-card"
@@ -550,6 +571,9 @@
                         onSave={(text) => saveEdit(card, text)}
                         onDelete={() => deleteCard(card)}
                       />
+                      {#if cardSource !== undefined}
+                        <CardSource source={cardSource} />
+                      {/if}
                       <footer class="statement-foot note-foot">
                         <span class="note-author">{card.ownerName}</span>
                         <RelayedBy name={relayedByNote.get(card.noteId)} />

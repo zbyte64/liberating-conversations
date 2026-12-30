@@ -4,10 +4,14 @@
     commitmentSaveOf,
     commitmentUnchanged,
     composerSaveTarget,
+    EMPTY_SOURCE_DRAFT,
     proposalAddOptions,
     proposalEditOptions,
     refreshComposerDrafts,
     resetComposerDrafts,
+    sourceAddOptions,
+    sourceDraftIssue,
+    sourceEditOptions,
     type ComposerDraftState,
     type ProposalExtras,
   } from '#lib/room/composer';
@@ -140,6 +144,8 @@
   let composer = $state<ComposerDraftState>(resetComposerDrafts(''));
   /** The artifact whose last submit was empty: say why nothing was saved. */
   let emptyFor = $state<string | null>(null);
+  /** The artifact whose last submit had an invalid or missing source, with the host's words. */
+  let sourceAlert = $state<{ artifactId: string; detail: string } | null>(null);
   /** The artifact key whose last many-card save landed, for the "Saved." line. */
   let savedKey = $state<string | null>(null);
   /** Per-artifact proposal extras (driver, review date, lazy-consent rule tag, ADR 0049). */
@@ -164,6 +170,7 @@
     if (composer.stepKey === stepKey) return;
     composer = refreshComposerDrafts(composer, stepKey);
     emptyFor = null;
+    sourceAlert = null;
     savedKey = null;
     extras = {};
     attachChoice = {};
@@ -199,10 +206,12 @@
       dueDrafts: composer.dueDrafts,
       chosenSlots: composer.chosenSlots,
       extras,
+      sourceDrafts: composer.sourceDrafts,
     });
     if (!next.changed) return;
     composer.drafts = next.drafts;
     composer.dueDrafts = next.dueDrafts;
+    composer.sourceDrafts = next.sourceDrafts;
     extras = next.extras;
   });
 
@@ -229,14 +238,23 @@
     const editable = editableOf(context, artifact, slotId);
     const target = composerSaveTarget(rule, editable);
     const extra = extraFor(extras, artifact.artifactId);
+    const sourceDraft = composer.sourceDrafts[key] ?? EMPTY_SOURCE_DRAFT;
     if (target.kind === 'add') {
+      const sourceRead = sourceAddOptions(artifact, sourceDraft);
+      if (!sourceRead.ok) {
+        sourceAlert = { artifactId: artifact.artifactId, detail: sourceRead.detail };
+        return;
+      }
+      sourceAlert = null;
       actions.saveNote(artifact.artifactId, text, attachedTo, undefined, {
         ...(slotId !== undefined ? { slot: slotId } : {}),
         ...proposalAddOptions(artifact, extra),
+        ...(sourceRead.source !== undefined ? { source: sourceRead.source } : {}),
       });
       if (rule.multiple) {
         // Many-card composers empty the field for the next card; single answers stay visible.
         composer.drafts[key] = '';
+        composer.sourceDrafts[key] = EMPTY_SOURCE_DRAFT;
         savedKey = key;
         // One proposal's driver/review/rule belongs to that proposal, not the next card.
         extras = resetExtra(extras, artifact.artifactId);
@@ -247,14 +265,31 @@
     }
     composer.drafts[key] = typed;
     const editOptions = proposalEditOptions(artifact, extra);
-    if (editable?.text === text && !proposalMetadataChanged(artifact, extra, editable)) return;
+    const sourceEdit = sourceEditOptions(artifact, sourceDraft, editable?.source);
+    if (!sourceEdit.ok) {
+      sourceAlert = { artifactId: artifact.artifactId, detail: sourceEdit.detail };
+      return;
+    }
+    sourceAlert = null;
+    if (
+      editable?.text === text &&
+      !proposalMetadataChanged(artifact, extra, editable) &&
+      !sourceEdit.changed
+    ) {
+      return;
+    }
     actions.dispatch(
       build.editNote(
         artifact.artifactId,
         target.noteId,
         text,
         buildCard?.noteId ?? editable?.attachedTo,
-        editOptions,
+        {
+          ...editOptions,
+          ...(sourceEdit.changed && sourceEdit.source !== undefined
+            ? { source: sourceEdit.source }
+            : {}),
+        },
       ),
     );
   }
@@ -311,6 +346,13 @@
   {@const rule = artifact.kind === 'notes' ? ruleOf(context, artifact, slotId) : undefined}
   {@const mine = artifact.kind === 'notes' ? editableOf(context, artifact, slotId) : undefined}
   {@const buildCard = buildCardOf(context, artifact)}
+  {@const sourceDraft =
+    artifact.sources !== undefined ? (composer.sourceDrafts[key] ?? EMPTY_SOURCE_DRAFT) : undefined}
+  {@const sourceError =
+    artifact.sources !== undefined
+      ? (sourceDraftIssue(sourceDraft) ??
+        (sourceAlert?.artifactId === artifact.artifactId ? sourceAlert.detail : null))
+      : null}
   {@const attachTargets =
     artifact.kind === 'notes' ? attachTargetsOfArtifact(context, artifact) : []}
   {@const attachTarget =
@@ -412,8 +454,14 @@
       {coarsePointer}
       extra={extraFor(extras, artifact.artifactId)}
       writerDisabled={writer.disabled}
+      {sourceDraft}
+      {sourceError}
       onSave={save}
       onPatchExtra={setExtra}
+      onPatchSource={(next) => {
+        composer.sourceDrafts[key] = next;
+        if (sourceAlert?.artifactId === artifact.artifactId) sourceAlert = null;
+      }}
     />
     {#if emptyFor === artifact.artifactId}
       <p class="text-sm text-error" role="alert" data-testid="composer-empty">

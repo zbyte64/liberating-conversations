@@ -4,6 +4,7 @@
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
@@ -72,6 +73,9 @@
                   {card.text}
                 {/if}
               </p>
+              {#if card.source !== undefined}
+                <CardSource source={card.source} />
+              {/if}
               <footer class="note-foot">
                 <span class="note-author">{card.ownerName}</span>
               </footer>

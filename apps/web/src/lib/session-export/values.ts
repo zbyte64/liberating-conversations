@@ -15,6 +15,8 @@ import {
 } from '@libcon/engine';
 import { stepBoard } from '@libcon/structures';
 
+import { sourceMarkdownLine } from '../notes/card-source.js';
+
 /** Entries of a string, with the plan each one runs (an unresolvable entry is skipped). */
 export function entriesOf(
   string: LsStringPlan,
@@ -191,6 +193,8 @@ export function chainBullets(
       bullets.push(
         `${'  '.repeat(node.depth + 1)}- ${node.value.text}${tag}${relayed(node.value)}`,
       );
+      const sourceLine = sourceMarkdownLine(node.value.source, '  '.repeat(node.depth + 2));
+      if (sourceLine !== null) bullets.push(sourceLine);
     }
   }
   return bullets;

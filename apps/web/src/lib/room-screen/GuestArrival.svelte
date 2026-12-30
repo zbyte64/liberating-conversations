@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { GuestView, ScoreValue } from '@libcon/engine';
+  import type { CardSource, GuestView, ScoreValue } from '@libcon/engine';
   import { seatHash } from '@libcon/engine';
 
   import { GuestSession, type GuestRefusal } from '#lib/guest-session';
@@ -45,12 +45,18 @@
     guestSession?.command({ type: 'choose', artifactId, noteId, option });
   }
 
-  function guestPostNote(artifactId: string, text: string, zone?: string): void {
+  function guestPostNote(
+    artifactId: string,
+    text: string,
+    zone?: string,
+    source?: CardSource,
+  ): void {
     guestSession?.command({
       type: 'postNote',
       artifactId,
       text,
       ...(zone !== undefined ? { zone } : {}),
+      ...(source !== undefined ? { source } : {}),
     });
   }
 

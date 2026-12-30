@@ -5,6 +5,7 @@ import {
   closingTriangles,
   isArrowed,
   isNewLink,
+  liveLinks,
   miniMaps,
   ownerMaps,
   placeChips,
@@ -340,6 +341,20 @@ describe('network map layout', () => {
     );
     // a–b's middle is clear; b–a's word would sit on it; a–c's middle is on a ring label.
     expect([...shown]).toEqual(['ab']);
+  });
+
+  it('drops links whose end card is torn off or not live', () => {
+    const links = [
+      { noteId: 'ab', a: 'a', b: 'b', relation: 'knows' },
+      { noteId: 'ac', a: 'a', b: 'c', relation: 'advises' },
+      { noteId: 'cd', a: 'c', b: 'd', relation: 'influences' },
+    ];
+    const live = new Set(['a', 'b', 'c']);
+    expect(liveLinks(links, (link) => [link.a, link.b], live)).toEqual([
+      { noteId: 'ab', a: 'a', b: 'b', relation: 'knows' },
+      { noteId: 'ac', a: 'a', b: 'c', relation: 'advises' },
+    ]);
+    expect(liveLinks(links, (link) => [link.a, link.b], new Set(['a']))).toEqual([]);
   });
 
   it('places a full wall of people on a desktop square without losing any', () => {

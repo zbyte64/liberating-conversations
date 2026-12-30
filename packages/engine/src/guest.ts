@@ -10,6 +10,7 @@
 import type {
   Artifact,
   ArtifactPlan,
+  CardSource,
   GuestInvite,
   SessionMember,
   SessionState,
@@ -33,6 +34,8 @@ import {
 export interface GuestAskCard {
   readonly noteId: string;
   readonly text: string;
+  /** Where the card's claim comes from (ADR 0074 §1), when it names one. */
+  readonly source?: CardSource;
 }
 
 /** The ask a guest sees: what, where and on what scale, never the room around it. */
@@ -62,6 +65,8 @@ export interface GuestAsk {
     readonly prompt?: string;
   }[];
   readonly cards?: readonly GuestAskCard[];
+  /** For a notes artifact that takes sources (ADR 0074 §1): whether a guest card may or must name one. */
+  readonly sources?: 'optional' | 'required';
 }
 
 /** The public readback lines a guest may see when the invitation names an artifact. */
@@ -189,7 +194,11 @@ function publicCards(
     if (seen.has(value.noteId)) continue;
     if (!isVisibleTo(state, value, null)) continue;
     seen.add(value.noteId);
-    cards.push({ noteId: value.noteId, text: value.text });
+    cards.push({
+      noteId: value.noteId,
+      text: value.text,
+      ...(value.source !== undefined ? { source: value.source } : {}),
+    });
   }
   return cards;
 }
@@ -372,6 +381,9 @@ export function guestViewOf(state: SessionState, peer: string): GuestView | null
         }
       : {}),
     ...(cards !== undefined ? { cards } : {}),
+    ...(kind === 'notes' && declared.artifact.sources !== undefined
+      ? { sources: declared.artifact.sources }
+      : {}),
   };
   let readBack: GuestReadBack | undefined;
   if (guest.readBack !== undefined) {

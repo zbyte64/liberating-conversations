@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Artifact, GuestView } from '@libcon/engine';
+import { SOURCE_REQUIRED_DETAIL, type Artifact, type GuestView } from '@libcon/engine';
 
 import { GuestSession } from '../src/lib/guest-session';
 import {
   guestChoiceView,
   guestConsentSentence,
   guestNoteCards,
+  guestNotePostSource,
   guestScoreView,
   guestStatusLine,
   guestZoneOf,
@@ -128,6 +129,71 @@ describe('guest answer rendering', () => {
     expect(choice?.options.map((option) => option.label)).toEqual(['Yes', 'No']);
     expect(choice?.cards).toEqual([{ noteId: 'n1', text: 'Card', mine: 'yes' }]);
     expect(JSON.stringify(choice)).not.toContain('tally');
+  });
+
+  it('passes a card’s source to guest choice and score cards', () => {
+    const source = { url: 'https://example.org/report', cite: 'their 2026 annual report' };
+    const choice = guestChoiceView(
+      baseView({
+        ask: {
+          structureName: 'Structure',
+          stepTitle: 'Choose',
+          prompt: 'Pick one.',
+          artifactId: 'pick',
+          label: 'Pick',
+          kind: 'choice',
+          options: [{ id: 'yes', label: 'Yes' }],
+          cards: [{ noteId: 'n1', text: 'Card', source }],
+        },
+      }),
+    );
+    expect(choice?.cards[0]).toMatchObject({ noteId: 'n1', text: 'Card', source });
+
+    const score = guestScoreView(
+      baseView({
+        ask: {
+          structureName: 'Structure',
+          stepTitle: 'Score',
+          prompt: 'Score it.',
+          artifactId: 'score',
+          label: 'Score',
+          kind: 'score',
+          scale: '1-5',
+          criteria: [{ id: 'c1', label: 'Useful' }],
+          cards: [{ noteId: 'n1', text: 'Card', source }],
+        },
+      }),
+    );
+    expect(score?.items[0]).toMatchObject({ key: 'n1', text: 'Card', source });
+  });
+
+  it('checks a guest note source only when the ask declares sources', () => {
+    const ask = baseView().ask;
+    const required = baseView({ ask: { ...ask, sources: 'required' } });
+    expect(guestNotePostSource(required, { url: '', cite: '' })).toEqual({
+      ok: false,
+      detail: SOURCE_REQUIRED_DETAIL,
+    });
+    expect(
+      guestNotePostSource(required, {
+        url: 'https://example.org/report',
+        cite: 'their 2026 annual report',
+      }),
+    ).toEqual({
+      ok: true,
+      source: { url: 'https://example.org/report', cite: 'their 2026 annual report' },
+    });
+    expect(
+      guestNotePostSource(baseView({ ask: { ...ask, sources: 'optional' } }), {
+        url: '',
+        cite: '',
+      }),
+    ).toEqual({
+      ok: true,
+    });
+    expect(
+      guestNotePostSource(baseView(), { url: 'https://example.org/report', cite: '' }),
+    ).toEqual({ ok: true });
   });
 
   it('lists the guest’s own note cards with an optional zone and ignores deleted ones', () => {

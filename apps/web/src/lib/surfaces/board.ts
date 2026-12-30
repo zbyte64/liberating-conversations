@@ -1,5 +1,5 @@
 import type { WithheldView } from '@libcon/agent-peer';
-import type { FlagNeed } from '@libcon/engine';
+import type { CardSource, FlagNeed } from '@libcon/engine';
 
 /**
  * One note card as a board renders it: identity, author, place and provenance. The shape is
@@ -11,6 +11,8 @@ export interface BoardCard {
   readonly owner: string;
   readonly ownerName: string;
   readonly text: string;
+  /** Where the card's claim comes from (ADR 0074 §1), when its board declared `sources`. */
+  readonly source?: CardSource;
   readonly stepId: string;
   readonly bornStepId: string;
   /** The structure the card was born in when a carry brought it from an earlier entry. */

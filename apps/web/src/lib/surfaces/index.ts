@@ -12,6 +12,7 @@
 import type { Component } from 'svelte';
 
 import AxisBoard from './AxisBoard.svelte';
+import BundleBoard from './BundleBoard.svelte';
 import CardMill from './CardMill.svelte';
 import ChainLadder from './ChainLadder.svelte';
 import Chatterfall from './Chatterfall.svelte';
@@ -69,7 +70,7 @@ const SURFACES: Readonly<Record<SurfaceComponentName, SurfaceComponent | null>> 
   'grid-board': GridBoard,
   'score-board': ScoreBoard,
   'side-boards': SideBoardsSurface,
-  'bundle-board': null,
+  'bundle-board': BundleBoard,
 };
 
 /** The component a step's declared surface names, or `null` for the generic panels. */

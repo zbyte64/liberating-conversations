@@ -8,6 +8,7 @@
   import { Archive, ArchiveRestore, Bookmark, CalendarClock, Check, X } from '@lucide/svelte';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import CardSource from '#lib/notes/CardSource.svelte';
   import FaceText from '#lib/notes/FaceText.svelte';
   import NoteFlagControl from '#lib/notes/NoteFlagControl.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
@@ -155,6 +156,9 @@
           onSave={(text) => actions.dispatch(build.editBoardNote(board.id, note.noteId, text))}
           {...mayDelete(note) ? { onDelete: () => deleteNote(board.id, note.noteId) } : {}}
         />
+        {#if note.source !== undefined}
+          <CardSource source={note.source} />
+        {/if}
         {#if note.withheld !== undefined && !note.withheld.placeholder}
           <p class="board-note-withheld text-sm" data-testid="withheld-author-notice">
             Withheld for the group: {note.withheld.reason ?? 'revise it to return it.'}
