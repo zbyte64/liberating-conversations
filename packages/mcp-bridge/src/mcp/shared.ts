@@ -13,6 +13,7 @@ import {
   removalHearingEndsAt,
   removalTargetOf,
   type ProcessChange,
+  type SequencedEvent,
   type SessionState,
 } from '@libcon/engine';
 
@@ -29,7 +30,9 @@ export type JsonResource = {
   contents: Array<{ uri: string; mimeType: string; text: string }>;
 };
 
-export type RunResult = { ok: true; text: string } | { ok: false; result: ToolError };
+/** A command's tool outcome; an accepted one carries the events it produced. */
+export type RunResult =
+  { ok: true; text: string; events: readonly SequencedEvent[] } | { ok: false; result: ToolError };
 
 /** The per-server environment and helpers every resource and tool module receives. */
 export interface McpContext {
@@ -125,20 +128,10 @@ export function createMcpContext(peer: BridgePeer, server: McpServer): McpContex
   }
 
   /** Run a command and turn a refusal into a tool error. */
-  async function run(
-    command: Parameters<BridgePeer['command']>[0],
-  ): Promise<{ ok: true; text: string } | { ok: false; result: ToolError }> {
+  async function run(command: Parameters<BridgePeer['command']>[0]): Promise<RunResult> {
     const outcome = await peer.command(command);
     if (!outcome.accepted) return { ok: false, result: failure(outcome, command.type) };
-    // A refusal the host sent for an earlier command is cleared by `command`; an accepted
-    // command that produces no event leaves `lastRefusal` empty.
-    if (peer.lastRefusal !== '') {
-      return {
-        ok: false,
-        result: failure({ accepted: false, reason: peer.lastRefusal }, command.type),
-      };
-    }
-    return { ok: true, text: `${command.type} accepted` };
+    return { ok: true, text: `${command.type} accepted`, events: outcome.events };
   }
 
   return { peer, server, json, ok, failure, run, servedState };

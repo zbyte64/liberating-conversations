@@ -149,8 +149,28 @@ describe('a guest bridge peer', () => {
         artifactId: 'notes',
         text: 'agent says hi',
       });
-      expect(posted, JSON.stringify(posted)).toEqual({ accepted: true });
+      expect(posted, JSON.stringify(posted)).toMatchObject({ accepted: true });
       expect(host.flow.state.artifacts.some((value) => value.text === 'agent says hi')).toBe(true);
+
+      // Parallel commands, with the host writing meanwhile: each gets its own outcome, and an
+      // accepted post's events name only the card it wrote.
+      const outcomes = await Promise.all([
+        peer.command({ type: 'postNote', artifactId: 'notes', text: 'first' }),
+        peer.command({ type: 'postNote', artifactId: 'no-such-artifact', text: 'refused' }),
+        peer.command({ type: 'postNote', artifactId: 'notes', text: 'second' }),
+        Promise.resolve(
+          host.flow.command({ type: 'postNote', artifactId: 'notes', text: 'host card' }),
+        ).then(() => peer.command({ type: 'postNote', artifactId: 'notes', text: 'third' })),
+      ]);
+      expect(outcomes.map((outcome) => outcome.accepted)).toEqual([true, false, true, true]);
+      const written = outcomes.map((outcome) =>
+        outcome.accepted
+          ? outcome.events.flatMap(({ event }) =>
+              event.type === 'artifactPosted' ? [event.artifact.text] : [],
+            )
+          : [],
+      );
+      expect(written).toEqual([['first'], [], ['second'], ['third']]);
     } finally {
       peer.close();
       host.hub.close();
@@ -326,7 +346,7 @@ describe('a bridge state host in a key group (ADR 0069)', () => {
         peer: guest.peerId,
         capabilities: ['observe'],
       });
-      expect(admitted).toEqual({ accepted: true });
+      expect(admitted).toMatchObject({ accepted: true });
       await host.waitFor(() =>
         host.state.roster.some(
           (member) => member.peer === guest.peerId && member.key === guestIdentity.did,
@@ -658,7 +678,7 @@ describe('an agent-hosted room', () => {
         peer: guest.peerId,
         capabilities: ['observe', 'contribute'],
       });
-      expect(admitted).toEqual({ accepted: true });
+      expect(admitted).toMatchObject({ accepted: true });
       await host.waitFor(
         () => host.hub?.roster.some((entry) => entry.peerId === guest.peerId) ?? false,
       );
@@ -726,7 +746,7 @@ describe('an agent-hosted room', () => {
           stepId: 'solo',
           artifactId: 'notes',
         }),
-      ).toEqual({ accepted: true });
+      ).toMatchObject({ accepted: true });
       await guestParticipant.connect();
       guestParticipant.setResume(seat);
       await guestParticipant.knock();

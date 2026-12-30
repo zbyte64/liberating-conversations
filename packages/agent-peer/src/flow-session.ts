@@ -857,6 +857,14 @@ export class FlowSession {
     return this.#failover.degradation();
   }
 
+  /**
+   * The latest refusal without projecting a view: `id` moves on with every arrival, so a caller
+   * that noted it before sending a command can tell whether this command was refused.
+   */
+  get latestRefusal(): { readonly id: number; readonly reason: string; readonly detail: string } {
+    return { id: this.#refusalId, reason: this.#refusal, detail: this.#refusalDetail };
+  }
+
   /** The current view (the same object `onChange` delivers). */
   view(): FlowView {
     return projectView(this.#state(), {

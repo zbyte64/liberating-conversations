@@ -62,7 +62,7 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
-        ' The result carries the new card’s `noteId` (absent for a list or an edit in place). `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
+        ' The result carries the `noteId` of the card this call wrote (the new card, or the one an edit in place rewrote; absent for a list). `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
         ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -105,13 +105,6 @@ export function registerNotesTools(ctx: McpContext): void {
       zone,
       onBehalfOf,
     }) => {
-      // The card's owner: a forOwner write belongs to that owner, else to the relayed member or the sender.
-      const owner = forOwner ?? onBehalfOf ?? peer.peerId;
-      const known = new Set(
-        peer.state.artifacts
-          .filter((value) => value.artifactId === artifactId)
-          .map((value) => value.noteId),
-      );
       const result = await run({
         type: 'postNote',
         artifactId,
@@ -132,17 +125,14 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       if (!result.ok) return result.result;
-      const created = peer.state.artifacts.find(
-        (value) =>
-          value.artifactId === artifactId &&
-          value.noteId !== undefined &&
-          !known.has(value.noteId) &&
-          value.owner === owner,
-      );
-      return ok({
-        posted: artifactId,
-        ...(created?.noteId !== undefined ? { noteId: created.noteId } : {}),
-      });
+      // The card this very command wrote: its own event, never a card someone posted meanwhile.
+      let noteId: string | undefined;
+      for (const { event } of result.events) {
+        if (event.type === 'artifactPosted' && event.artifact.artifactId === artifactId) {
+          noteId = event.artifact.noteId ?? noteId;
+        }
+      }
+      return ok({ posted: artifactId, ...(noteId !== undefined ? { noteId } : {}) });
     },
   );
 

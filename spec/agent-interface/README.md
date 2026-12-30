@@ -486,8 +486,9 @@ returns `{ total, offset, returned, artifacts, … }`, drops empty fields and th
 fits 60,000 characters. Any other resource past that size drops its largest top-level fields,
 named in `omitted`, so a reader never gets half a JSON document.
 
-`post_note` returns `{ posted, noteId? }` (the new card's id; absent for a list or an edit in
-place) and takes `zone` (a zone the artifact declares). `delete_note { artifactId, noteId }`
+`post_note` returns `{ posted, noteId? }` (the id of the card this call wrote, read from its
+own event; absent for a list) and takes `zone` (a zone the artifact declares). A bridge runs its
+commands one at a time, so parallel tool calls each get their own outcome. `delete_note { artifactId, noteId }`
 tears off one of your own cards in the current step (`deleteNote`; in a people room only your
 own). `choose_many { artifactId, choices: [{ noteId, option | null }] }` (1–200) runs `choose`
 once per entry in an agent assembly and returns `{ chosen, refused: [{ noteId, reason }] }`; it

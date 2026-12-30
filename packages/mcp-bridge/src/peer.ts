@@ -66,7 +66,11 @@ const KNOCK_INTERVAL_MS = 300;
 
 /** The outcome of one command, as an MCP tool reports it. */
 export type CommandOutcome =
-  | { readonly accepted: true }
+  | {
+      readonly accepted: true;
+      /** The events this command produced, as applied here (empty for a no-op). */
+      readonly events: readonly SequencedEvent[];
+    }
   | {
       readonly accepted: false;
       readonly reason: string;
@@ -653,8 +657,20 @@ export class BridgePeer {
     this.session.command(build.startString(plan, seed));
   }
 
-  /** Run one engine command and report whether the host accepted it. */
-  async command(command: Command): Promise<CommandOutcome> {
+  /** The commands still waiting their turn: one runs at a time, so each outcome is its own. */
+  #commands: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Run one engine command and report whether the host accepted it. Commands run one at a
+   * time: an agent's parallel tool calls would otherwise read each other's refusals and events.
+   */
+  command(command: Command): Promise<CommandOutcome> {
+    const outcome = this.#commands.then(() => this.#commandNow(command));
+    this.#commands = outcome.catch(() => undefined);
+    return outcome;
+  }
+
+  async #commandNow(command: Command): Promise<CommandOutcome> {
     if (this.removed) return { accepted: false, reason: 'removed' };
     if (
       command.type === 'start' &&
@@ -665,26 +681,41 @@ export class BridgePeer {
       if (seed !== undefined) command = { ...command, ledger: seed };
     }
     const before = this.state.seq;
+    const refusalBefore = this.session.latestRefusal.id;
     trace('bridge-command', command.type);
     this.session.command(command);
     if (this.isHost) {
-      const reason = this.lastRefusal;
-      trace('bridge-command-out', { command: command.type, reason });
-      return reason === '' ? { accepted: true } : this.#refused(reason);
+      const refusal = this.session.latestRefusal;
+      const refused = refusal.id !== refusalBefore && refusal.reason !== '';
+      trace('bridge-command-out', { command: command.type, reason: refused ? refusal.reason : '' });
+      return refused ? this.#refused() : { accepted: true, events: this.#ownEventsAfter(before) };
     }
-    // A participant learns the outcome from the events it applies (accepted) or from the
-    // refusal the host sends back. Give the round trip a bounded wait, then assume accepted:
-    // a command that changes nothing still has no event to show.
-    await this.waitFor(() => this.lastRefusal !== '' || this.state.seq > before, 5_000).catch(
-      () => undefined,
-    );
-    const reason = this.lastRefusal;
-    return reason === '' ? { accepted: true } : this.#refused(reason);
+    // A participant learns the outcome from its own events (accepted) or from a refusal that
+    // arrives after it sent the command; other members' events say nothing about it. Give the
+    // round trip a bounded wait, then assume accepted: a command that changes nothing has no
+    // event to show.
+    await this.waitFor(
+      () =>
+        this.session.latestRefusal.id !== refusalBefore || this.#ownEventsAfter(before).length > 0,
+      5_000,
+    ).catch(() => undefined);
+    const refusal = this.session.latestRefusal;
+    return refusal.id !== refusalBefore && refusal.reason !== ''
+      ? this.#refused()
+      : { accepted: true, events: this.#ownEventsAfter(before) };
+  }
+
+  /** The events this peer caused after `seq`, newest last. */
+  #ownEventsAfter(seq: number): SequencedEvent[] {
+    const log = this.session.log;
+    let start = log.length;
+    while (start > 0 && (log[start - 1]?.seq ?? 0) > seq) start -= 1;
+    return log.slice(start).filter((entry) => entry.by === this.peerId);
   }
 
   /** A refusal outcome with the engine's sentence, so an agent learns what to fix. */
-  #refused(reason: string): CommandOutcome {
-    const detail = this.session.view().refusalDetail;
+  #refused(): CommandOutcome {
+    const { reason, detail } = this.session.latestRefusal;
     return { accepted: false, reason, ...(detail !== '' ? { detail } : {}) };
   }
 

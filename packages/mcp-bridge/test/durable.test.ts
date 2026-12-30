@@ -162,7 +162,7 @@ describe('the sealed state file (contract §1)', () => {
         artifactId: 'notes',
         text: 'durable guest note',
       });
-      expect(posted).toEqual({ accepted: true });
+      expect(posted).toMatchObject({ accepted: true });
       await host.waitFor(() =>
         host!.state.artifacts.some((artifact) => artifact.text === 'durable guest note'),
       );
@@ -231,7 +231,7 @@ describe('the sealed state file (contract §1)', () => {
         artifactId: 'notes',
         text: 'after restart',
       });
-      expect(again).toEqual({ accepted: true });
+      expect(again).toMatchObject({ accepted: true });
       await restarted.waitFor(() =>
         restarted!.state.artifacts.some((artifact) => artifact.text === 'after restart'),
       );
@@ -259,10 +259,10 @@ describe('the sealed state file (contract §1)', () => {
       });
       host.startString(planForStructure('1-2-4-all'));
       agreeFrame(host);
-      expect(await host.command({ type: 'advanceStep' })).toEqual({ accepted: true });
+      expect(await host.command({ type: 'advanceStep' })).toMatchObject({ accepted: true });
       expect(
         await host.command({ type: 'postNote', artifactId: 'notes', text: 'headless note' }),
-      ).toEqual({ accepted: true });
+      ).toMatchObject({ accepted: true });
       const before = host.state;
       await host.close();
       host = null;
@@ -295,7 +295,7 @@ describe('the sealed state file (contract §1)', () => {
           artifactId: 'notes',
           text: 'after headless restart',
         }),
-      ).toEqual({ accepted: true });
+      ).toMatchObject({ accepted: true });
       expect(
         restarted.state.artifacts.some((artifact) => artifact.text === 'after headless restart'),
       ).toBe(true);
@@ -418,7 +418,7 @@ describe('the host bridge after a relay drop (contract §2)', () => {
         artifactId: 'notes',
         text: 'after two drops',
       });
-      expect(posted).toEqual({ accepted: true });
+      expect(posted).toMatchObject({ accepted: true });
       await host.waitFor(() =>
         host!.state.artifacts.some((artifact) => artifact.text === 'after two drops'),
       );
