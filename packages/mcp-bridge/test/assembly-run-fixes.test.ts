@@ -66,6 +66,9 @@ describe('assembly run fixes over the bridge', () => {
         expect.objectContaining({ index: 0, structureId: 'consent-round', title: 'Consent Round' }),
       ]);
       expect(Object.keys(frame).indexOf('plan')).toBeLessThan(Object.keys(frame).indexOf('frame'));
+      // A proposal's review date is refused before today, so the step read says which day it is.
+      const step = await readJson(client, 'libcon://step');
+      expect(step.today).toBe(new Date().toISOString().slice(0, 10));
     } finally {
       peer.close();
     }

@@ -25,6 +25,8 @@
   import { useRoomActions } from '#lib/room-actions';
 
   const actions = useRoomActions();
+  /** A review date is today or later (UTC); the engine refuses an earlier one, kept or new. */
+  const todayUtc = new Date().toISOString().slice(0, 10);
 
   /**
    * The edit form, metadata and delete control for one of this person's own cards of a
@@ -221,6 +223,7 @@
                 class="input input-sm w-full"
                 data-testid="proposal-edit-review-input"
                 data-note={card.noteId}
+                min={todayUtc}
                 value={extra.review}
                 oninput={(event) =>
                   (extra = { ...extra, review: (event.currentTarget as HTMLInputElement).value })}

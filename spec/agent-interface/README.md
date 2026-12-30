@@ -145,7 +145,8 @@ are carried in the MCP `libcon://step` resource (below).
 questions for the current step or summary, with label, cost, tally, names and the viewer's
 answer); `libcon://process` serves `{ active, changes }` — the same open questions plus the
 trail with statuses, answers by name, `appliedBy: 'room-agreement'` and `agreedBy` when applied.
-`libcon://step` and `libcon://session` remain the starting reads.
+`libcon://step` and `libcon://session` remain the starting reads. `libcon://step` carries
+`today` (the reader's UTC date, `YYYY-MM-DD`): a review date before it is refused.
 
 **Prompt answers (ADR 0056).** `answerPrompt { target, answer }` (`contribute`) gives, changes
 or withdraws this member's own one-tap answer: `target` is `'step'` for the running step's

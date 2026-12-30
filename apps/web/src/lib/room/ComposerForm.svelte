@@ -59,6 +59,8 @@
   }: Props = $props();
 
   const isNote = $derived(artifact.kind === 'notes');
+  /** A review date is today or later (UTC); the engine refuses an earlier one. */
+  const todayUtc = new Date().toISOString().slice(0, 10);
   let fieldEl = $state<HTMLTextAreaElement | HTMLInputElement | null>(null);
 
   /** Enter posts, Shift+Enter makes a new line: the same composer gesture as every board. */
@@ -211,6 +213,7 @@
             class="input input-sm w-full"
             data-testid="proposal-review-input"
             data-artifact={artifact.artifactId}
+            min={todayUtc}
             value={extra.review}
             oninput={(event) =>
               onPatchExtra(artifact.artifactId, {

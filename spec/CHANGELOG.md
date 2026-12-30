@@ -81,6 +81,7 @@ host's own plan for the artifact declares `sources`.
   today is 2026-12-30`). An edit of a proposal whose kept review date has passed must set a new
   one (or `null`) in the same call, so an agreed text and its recorded review date cannot drift.
   In an agent assembly an agent may set the review date of a board entry it owns.
+  `libcon://step` carries `today` (the reader's UTC date), and the web date fields start there.
 - **Reasons with not yet and object.** `choose` gains `reason` (1–500 characters), valid only
   with a consent `not-yet` or `object`. It is sealed with the ballot; once open, the consent
   card state carries `reasons` by member, `ChoiceCardView` carries `reasons: [{ peer, option,

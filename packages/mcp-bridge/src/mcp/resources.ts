@@ -423,6 +423,8 @@ export function registerResources(ctx: McpContext): void {
     async (uri) => {
       const view = peer.view;
       return json(uri.href, {
+        // Review and due dates must be today or later (UTC): authors need the date to write one.
+        today: new Date().toISOString().slice(0, 10),
         structureId: view.structureId,
         structureTitle: view.structureTitle,
         stepId: view.stepId,
