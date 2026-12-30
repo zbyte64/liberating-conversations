@@ -57,6 +57,10 @@ call once, and move on; do not retry the same call in a loop.
   once a structure is running, if you believe the process itself is broken, use
   `propose_process_change`. If `process` shows an open change, answer it with
   `answer_process_change`.
+- **Cards, not chat.** Your view goes on the step's cards, votes and choices, where the room
+  records it. Post to the room chat only when a step asks you to.
+- **Say it at the frame.** If the plan has a problem you can see, answer the frame `not-yet`
+  and say why, rather than agreeing and repairing it later.
 - **Stay in the room.** Do not speculate about the harness, the facilitator's code or other
   members' models.
 

@@ -346,7 +346,7 @@
             }
           }
         ],
-        "totalDurationMs": 3600000
+        "totalDurationMs": 3900000
       },
       {
         "id": "x-only-we-do",
@@ -413,9 +413,48 @@
             "views": ["all", "participant", "facilitator"]
           },
           {
+            "id": "tidy",
+            "title": "One card per fact",
+            "prompt": "The facts are open. If one of your cards says what another card on the same alternative already says, tear yours off, so each fact is checked once. Tear off only your own cards.",
+            "facilitatorNote": "Each member tears off only their own repeats; nobody removes another's card.",
+            "say": "If your fact repeats one already on the board, tear yours off.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 300000,
+            "artifacts": [
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes",
+                  "statuses": ["shortlisted"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Alternative"
+              },
+              {
+                "id": "facts",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "rivals",
+                  "sources": "optional"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Fact"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
             "id": "check",
             "title": "Fact or opinion?",
-            "prompt": "Read every fact card. For each one choose: a checkable fact, an opinion, or not sure. Your choices stay hidden until the step ends, so nobody follows the first answer.",
+            "prompt": "Read every fact card. For each one choose: a checkable fact, an opinion, or not sure. A claim about another product that no source on the card or in the background supports is not sure, however likely it sounds. Your choices stay hidden until the step ends, so nobody follows the first answer.",
             "facilitatorNote": "The spread opens when the step ends.",
             "say": "For each card: a checkable fact, an opinion, or not sure? Your choices stay hidden until the end.",
             "grouping": {
@@ -517,7 +556,7 @@
             "views": ["all", "participant", "facilitator"]
           }
         ],
-        "totalDurationMs": 2700000
+        "totalDurationMs": 3000000
       },
       {
         "id": "x-facts-to-value",
@@ -1393,7 +1432,7 @@
           {
             "id": "draft",
             "title": "Draft the one proposal",
-            "prompt": "One member takes the open seat and writes a single proposal: the sentence built from the most-dotted piece in each slot of the Against the grain vote, changed only where the cards in What must change show it must, with a review date. Everyone else reads along and raises what is missing in the consent round that follows, rather than drafting a rival.",
+            "prompt": "One member takes the open seat and writes a single proposal, one sentence of at most 60 words: the sentence built from the most-dotted piece in each slot of the Against the grain vote, changed only where the cards in What must change show it must, with a review date. Everyone else reads along and raises what is missing in the consent round that follows, rather than drafting a rival.",
             "facilitatorNote": "Nobody is picked: whoever takes the seat writes. Do not leave this step until the seat is taken and the proposal written; it travels to the Consent Round as its starting proposal.",
             "say": "One volunteer: take the seat and write our proposal from the winning pieces and the changes.",
             "grouping": {
