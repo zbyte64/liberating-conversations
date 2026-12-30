@@ -65,6 +65,17 @@ host's own plan for the artifact declares `sources`.
   a rating of a card not routed to you. A new card on a routed artifact (`routing.of`) during
   a routed step, or tearing one off (`deleteNote`), is refused `invalid`, so the deal stays
   fixed for the round; edits to a dealt card's text are still allowed.
+- **Why a proposal stayed open.** On a step with `recordDecisions`, an `ArtifactView` proposal
+  card that was not recorded carries `openBecause: { status, agree, notYet, objects, noAnswer,
+  reason }`: counts only, and a one-line `reason` in the verdict board's words ("2 agents have
+  not answered yet; silence is not consent."). A recorded proposal carries none.
+- **Assembly grouping.** In an agent assembly, a member without `contribute` (the
+  facilitator-only host, ADR 0073 §3) is no longer seated in pairs, small groups or a rotation's
+  circle; it consults alone, as a non-deciding member does, except on an `all` step.
+- **Vote refusals name the mismatch.** A `vote` whose `noteFor` card is on the step but under
+  another artifact or owner is refused `unknown-artifact` naming that field
+  (`n287 belongs to p1, not p2`; `n230 is a card of builds, not ideas`), and a missing card
+  reads `no card n999 on ideas in this step`.
 - **Batch placement.** The MCP tool `place_cards { artifactId, placements: [{ noteId, values }],
   onBehalfOf? }` (1–60) runs `place_card` once per entry and returns
   `{ placed, refused: [{ noteId, reason }] }`. A contract `place` input carries

@@ -490,6 +490,26 @@ describe('held ballots reveal at step end (ADR 0035 §3)', () => {
     expect(recorded?.held).toBe(false);
   });
 
+  it('names the mismatched owner or artifact when a vote misses its card', () => {
+    const host = started(revealPlan);
+    const idea = post(host, 'bob', 'ideas', 'idea');
+    const miss = (command: Partial<Extract<Command, { type: 'vote' }>>): string => {
+      const result = host.run('bob', {
+        type: 'vote',
+        artifactId: 'dots',
+        forOwner: 'bob',
+        forId: 'ideas',
+        noteFor: idea,
+        side: 'yes',
+        ...command,
+      });
+      return result.accepted ? '' : result.detail;
+    };
+    expect(miss({ forOwner: 'carol' })).toBe(`${idea} belongs to bob, not carol`);
+    expect(miss({ forId: 'builds' })).toBe(`${idea} is a card of ideas, not builds`);
+    expect(miss({ noteFor: 'n999' })).toBe('no card n999 on ideas in this step');
+  });
+
   it('does not auto-reveal a held ballot whose reveal is release', () => {
     const host = started(releasePlan);
     const idea = post(host, 'bob', 'ideas', 'idea');

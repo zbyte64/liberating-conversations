@@ -26,6 +26,7 @@ import type {
   StructurePlan,
 } from '../model.js';
 import { isAssemblyMember } from '../assembly.js';
+import { holds } from '../capabilities.js';
 import type { AssemblyKind } from '../assembly.js';
 import { isGuestMember } from '../state/index.js';
 
@@ -40,8 +41,19 @@ function admissionOrder(roster: readonly SessionMember[]): SessionMember[] {
 }
 
 /**
- * Deciding members present (ADR 0073 §2: agents in an assembly, people otherwise), in stable
- * admission order. Used for grouping and the rotation's circle.
+ * Whether grouping seats this member with others (ADR 0073 §2: agents in an assembly, people
+ * otherwise). In an agent assembly a facilitator-only member (no `contribute`, §3) never writes,
+ * so seating it in a pair or small group would leave its partners talking to nobody.
+ */
+export function isGroupedMember(member: SessionMember, assembly?: AssemblyKind): boolean {
+  return (
+    isAssemblyMember({ assembly }, member) && (assembly !== 'agents' || holds(member, 'contribute'))
+  );
+}
+
+/**
+ * Deciding members present who are grouped ({@link isGroupedMember}), in stable admission
+ * order. Used for grouping and the rotation's circle.
  */
 export function humansInAdmissionOrder(
   roster: readonly SessionMember[],
@@ -50,7 +62,7 @@ export function humansInAdmissionOrder(
   return (
     admissionOrder(roster)
       // Participation (ADR 0073 §2): grouping follows the predicate.
-      .filter((member) => isAssemblyMember({ assembly }, member) && !isGuestMember(member))
+      .filter((member) => isGroupedMember(member, assembly) && !isGuestMember(member))
       .map((member) => member.peer)
   );
 }
@@ -219,10 +231,10 @@ export function groupsForStep(
   // members grouped by the rule (agents in an assembly, people otherwise); `agents` (kept as
   // the historical variable name) are the others, who consult alone except on an `all` step.
   const agents = ordered
-    .filter((member) => !isAssemblyMember({ assembly }, member))
+    .filter((member) => !isGroupedMember(member, assembly))
     .map((member) => member.peer);
   const people = ordered
-    .filter((member) => isAssemblyMember({ assembly }, member))
+    .filter((member) => isGroupedMember(member, assembly))
     .map((member) => member.peer);
   const rule = step.grouping;
   if (rule.kind === 'stations') {

@@ -220,10 +220,30 @@ export const FACILITATOR_FIXTURE = 'facilitator-fixture';
 
 export const ROUTED_FIXTURE = 'routed-fixture';
 
-/** One routed rating step: each participant's idea is scored by a peer, never its author. */
+/**
+ * Ideas, then one routed rating step: each participant's idea is scored by a peer, never its
+ * author. The ideas are written first because a routed step deals them and takes no new ones.
+ */
 export const routedFixture: StructurePlan = oneStep({
   id: ROUTED_FIXTURE,
   steps: [
+    {
+      id: 'write',
+      title: 'Write',
+      prompt: 'Write one idea.',
+      grouping: { kind: 'all' },
+      durationMs: 60_000,
+      artifacts: [
+        {
+          id: 'ideas',
+          kind: { kind: 'notes' },
+          label: 'Idea',
+          scope: 'participant',
+          carry: 'own',
+        },
+      ],
+      visibility: 'all',
+    },
     {
       id: 'rate',
       title: 'Rate',
@@ -236,7 +256,7 @@ export const routedFixture: StructurePlan = oneStep({
           kind: { kind: 'notes' },
           label: 'Idea',
           scope: 'participant',
-          carry: 'none',
+          carry: 'own',
         },
         {
           id: 'scores',

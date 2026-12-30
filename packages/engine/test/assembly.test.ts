@@ -400,6 +400,28 @@ describe('§2 one predicate decides who takes part', () => {
     const peopleAll = groupsForStep(allStep, roster, [], 0);
     expect(wholeRoom(peopleAll, roster)).toBe(true);
     expect(wholeRoom([{ id: 'g', members: ['a1'] }], roster, 'agents')).toBe(false);
+
+    // A facilitator-only agent (no `contribute`) is never anyone's partner: the two members
+    // who write pair with each other, and the facilitator consults alone.
+    const withFacilitator: SessionMember[] = [
+      { peer: 'f1', name: 'F1', capabilities: ['observe', 'facilitate'], agent: true, joinedAt: 0 },
+      ...roster,
+    ];
+    const seated = groupsForStep(
+      pairs,
+      withFacilitator,
+      [],
+      0,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'agents',
+    );
+    expect(seated.find((group) => group.members.includes('a1'))?.members).toEqual(['a1', 'a2']);
+    expect(seated.find((group) => group.members.includes('f1'))?.members).toEqual(['f1']);
   });
 
   it('admits an agent as a member and a person as a watcher, and refuses out-of-place roles', () => {

@@ -475,6 +475,29 @@ export function setCell(
 }
 
 /**
+ * Why a vote's target was not found, naming the field that does not match when the card itself
+ * is on the step (another artifact or another owner), so the caller can correct the one field.
+ */
+function voteTargetMiss(
+  state: SessionState,
+  stepId: string,
+  command: Extract<Command, { type: 'vote' }>,
+): string {
+  if (command.noteFor === undefined) return `${command.forId} is not written yet`;
+  const card = state.artifacts.find(
+    (artifact) =>
+      artifact.stepId === stepId &&
+      artifact.noteId === command.noteFor &&
+      artifact.deleted !== true,
+  );
+  if (card === undefined) return `no card ${command.noteFor} on ${command.forId} in this step`;
+  if (card.artifactId !== command.forId) {
+    return `${command.noteFor} is a card of ${card.artifactId}, not ${command.forId}`;
+  }
+  return `${command.noteFor} belongs to ${card.owner}, not ${command.forOwner}`;
+}
+
+/**
  * Dot voting. A voter's dots live in one `votes` artifact they own (step-scoped, so it is
  * never carried): the artifact's text is a JSON array with one entry per dot.
  *
@@ -516,7 +539,7 @@ export function vote(
       artifact.stepId === step.id &&
       (command.noteFor === undefined || artifact.noteId === command.noteFor),
   );
-  if (!target) return reject('unknown-artifact', `${command.forId} is not written yet`);
+  if (!target) return reject('unknown-artifact', voteTargetMiss(state, step.id, command));
   if (command.forId === command.artifactId) {
     return reject('invalid', 'a vote cannot be cast for a vote');
   }

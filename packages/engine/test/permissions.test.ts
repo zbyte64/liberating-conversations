@@ -639,13 +639,15 @@ function routedHost(): SessionHost {
   agreeFrame(host);
   host.run('mate', { type: 'postNote', artifactId: 'ideas', text: 'mate idea' });
   host.run('waiting', { type: 'postNote', artifactId: 'ideas', text: 'waiting idea' });
+  host.run('alice', { type: 'advanceStep' });
   return host;
 }
 
 function cardOf(host: SessionHost, owner: string): string {
   return (
-    host.state.artifacts.find((value) => value.owner === owner && value.artifactId === 'ideas')
-      ?.noteId ?? ''
+    host.state.artifacts.find(
+      (value) => value.owner === owner && value.artifactId === 'ideas' && value.stepId === 'rate',
+    )?.noteId ?? ''
   );
 }
 

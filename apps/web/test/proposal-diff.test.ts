@@ -71,13 +71,13 @@ describe('diffStrings', () => {
       string('K', [['1-2-4-all']]),
       string('K', [['1-2-4-all'], ['next-step']]),
     );
-    expect(longer.lines.at(-1)).toEqual({ kind: 'add', text: '+ Next Step (3 min)' });
+    expect(longer.lines.at(-1)).toEqual({ kind: 'add', text: '+ Next Step (5 min)' });
 
     const shorter = diffStrings(
       string('K', [['1-2-4-all'], ['next-step']]),
       string('K', [['1-2-4-all']]),
     );
-    expect(shorter.lines.at(-1)).toEqual({ kind: 'remove', text: '- Next Step (3 min)' });
+    expect(shorter.lines.at(-1)).toEqual({ kind: 'remove', text: '- Next Step (5 min)' });
   });
 
   it('shows an entry inserted in the middle as one added line, using its own structure plan', () => {
