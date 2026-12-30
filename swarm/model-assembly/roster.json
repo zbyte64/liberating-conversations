@@ -8,11 +8,6 @@
       "note": "Requested baseline; cheap and fast."
     },
     {
-      "name": "Qwen4 Max",
-      "model": "alibaba-token-plan/qwen4-max",
-      "note": "Requested."
-    },
-    {
       "name": "Haiku 5.5",
       "model": "anthropic/claude-haiku-5-5",
       "note": "Requested; smallest Anthropic model."
@@ -28,11 +23,6 @@
       "note": "Requested; #6 on Arena Creative Writing (28 Dec 2026)."
     },
     {
-      "name": "Qwen3.8 Max",
-      "model": "alibaba-token-plan/qwen3.8-max",
-      "note": "Creative writing: #23 on Arena Creative Writing; marketed and reviewed for long-form fiction and role-play."
-    },
-    {
       "name": "DeepSeek V4 Pro",
       "model": "alibaba-token-plan/deepseek-v4-pro-0813",
       "note": "Creative writing: #59 on Arena Creative Writing and on its cost Pareto frontier."
@@ -41,6 +31,11 @@
       "name": "GLM-5.4",
       "model": "alibaba-token-plan/glm-5.4",
       "note": "Creative writing: GLM-5's training covers writing and role-play; Z.ai docs advertise role-play."
+    },
+    {
+      "name": "Qwen3.8 Flash",
+      "model": "alibaba-token-plan/qwen3.8-flash",
+      "note": "Cheap Qwen seat in place of the Max models: about 13x cheaper than qwen3.8-max at list price."
     }
   ]
 }
