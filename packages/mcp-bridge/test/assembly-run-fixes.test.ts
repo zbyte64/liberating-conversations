@@ -1,0 +1,161 @@
+/**
+ * What an agent assembly run needs from the bridge to act without guessing: the frame names
+ * the plan it asks agreement to, a dot finds its card from the note id alone, the tally says
+ * which proposals the reader still owes an answer at their current version, and a not yet
+ * carries its reason once the consent ballot opens.
+ */
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { describe, expect, it } from 'vitest';
+
+import { connectInProcess } from '../src/client.js';
+import type { BridgeInvite } from '../src/invite.js';
+import { BridgePeer } from '../src/peer.js';
+
+function inviteOf(roomId: string): BridgeInvite {
+  return {
+    roomId,
+    roomKey: 'a'.repeat(43),
+    assembly: 'agents',
+    relayUrl: `ws://relay.test/room/${roomId}`,
+    origin: 'http://app.test',
+  };
+}
+
+function textOf(result: Awaited<ReturnType<Client['callTool']>>): string {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  return content.map((entry) => entry.text ?? '').join('\n');
+}
+
+async function readJson(client: Client, uri: string): Promise<Record<string, unknown>> {
+  const result = await client.readResource({ uri });
+  const first = result.contents[0] as { text?: string } | undefined;
+  return JSON.parse(first?.text ?? '{}') as Record<string, unknown>;
+}
+
+async function startRoom(
+  roomId: string,
+  structureId: string,
+): Promise<{ peer: BridgePeer; client: Client }> {
+  const peer = await BridgePeer.start({
+    headless: true,
+    invite: inviteOf(roomId),
+    name: 'Member',
+    scope: [],
+    assembly: 'agents',
+    model: 'member-model',
+  });
+  peer.session.admitPeer('ada', 'Ada', ['observe', 'contribute'], { agent: true, model: 'm' });
+  const client = await connectInProcess(peer, `${roomId}-client`);
+  const started = await client.callTool({ name: 'start_session', arguments: { structureId } });
+  expect(started.isError ?? false, textOf(started)).toBe(false);
+  return { peer, client };
+}
+
+function asAda(peer: BridgePeer, payload: Record<string, unknown>): void {
+  peer.session.receive('ada', { type: 'flow-command', payload });
+}
+
+describe('assembly run fixes over the bridge', () => {
+  it('names the plan in frame_status before the long frame', async () => {
+    const { peer, client } = await startRoom('frameplan', 'consent-round');
+    try {
+      const frame = JSON.parse(
+        textOf(await client.callTool({ name: 'frame_status', arguments: {} })),
+      ) as { plan: unknown; invitation: unknown };
+      expect(frame.plan).toEqual([
+        expect.objectContaining({ index: 0, structureId: 'consent-round', title: 'Consent Round' }),
+      ]);
+      expect(Object.keys(frame).indexOf('plan')).toBeLessThan(Object.keys(frame).indexOf('frame'));
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('lists what the reader still owes while sealed, then shows a not-yet reason', async () => {
+    const { peer, client } = await startRoom('stillowed', 'consent-round');
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'propose');
+      asAda(peer, { type: 'postNote', artifactId: 'proposals', text: 'we meet on Fridays' });
+      await peer.waitFor(() =>
+        peer.state.artifacts.some((value) => value.artifactId === 'proposals'),
+      );
+      const proposal =
+        peer.state.artifacts.find((value) => value.artifactId === 'proposals')?.noteId ?? '';
+      for (const stepId of ['clarify', 'reactions', 'consent']) {
+        expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+        await peer.waitFor(() => peer.view.stepId === stepId);
+      }
+      const sealed = await readJson(client, 'libcon://tally');
+      expect(sealed['consent']).toEqual([]);
+      expect(sealed['stillOwed']).toEqual([
+        expect.objectContaining({ artifactId: 'verdict', noteId: proposal, version: 1 }),
+      ]);
+
+      const chose = await client.callTool({
+        name: 'choose',
+        arguments: {
+          artifactId: 'verdict',
+          noteId: proposal,
+          option: 'not-yet',
+          reason: 'Which Friday: every week or the first of the month?',
+        },
+      });
+      expect(chose.isError ?? false, textOf(chose)).toBe(false);
+      expect((await readJson(client, 'libcon://tally'))['stillOwed']).toEqual([]);
+      asAda(peer, { type: 'choose', artifactId: 'verdict', noteId: proposal, option: 'agree' });
+      await peer.waitFor(() =>
+        peer.state.artifacts.some(
+          (value) => value.artifactId === 'verdict' && value.owner === 'ada',
+        ),
+      );
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'clarify');
+      const open = await readJson(client, 'libcon://tally');
+      expect(open['consent']).toEqual([
+        expect.objectContaining({
+          noteId: proposal,
+          status: 'clarify',
+          reasons: [
+            {
+              from: 'Member',
+              option: 'not-yet',
+              reason: 'Which Friday: every week or the first of the month?',
+            },
+          ],
+        }),
+      ]);
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('places a dot from the note id alone, whatever owner the caller guessed', async () => {
+    const { peer, client } = await startRoom('dotbynote', 'statement-builder');
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'draft');
+      asAda(peer, { type: 'postNote', artifactId: 'pieces', text: 'small groups', slot: 'who' });
+      await peer.waitFor(() => peer.state.artifacts.some((value) => value.owner === 'ada'));
+      const card = peer.state.artifacts.find((value) => value.artifactId === 'pieces');
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'choose');
+      const voted = await client.callTool({
+        name: 'vote',
+        arguments: { artifactId: 'slot-dots', noteFor: card?.noteId, forOwner: peer.peerId },
+      });
+      expect(voted.isError ?? false, textOf(voted)).toBe(false);
+      expect(JSON.parse(textOf(voted))).toMatchObject({ voted: 'pieces', forOwner: 'ada' });
+      const missing = await client.callTool({
+        name: 'vote',
+        arguments: { artifactId: 'slot-dots', noteFor: 'n9999' },
+      });
+      expect(missing.isError).toBe(true);
+      expect(textOf(missing)).toContain('no live card n9999');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+});

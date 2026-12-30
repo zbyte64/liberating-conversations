@@ -46,6 +46,8 @@ export interface ChoiceRecord {
   readonly option: string | null;
   readonly version: number;
   readonly at: number;
+  /** Why the member said not yet or objected, when they gave a reason. */
+  readonly reason?: string;
 }
 
 /** One owner's current choice entry in a `choice` artifact. */
@@ -53,6 +55,7 @@ export interface CurrentChoice {
   readonly option: string;
   readonly version: number;
   readonly at: number;
+  readonly reason?: string;
 }
 
 /** A parsed `choice` artifact: current choices per card and the full trail of casts. */
@@ -94,6 +97,7 @@ export function parseChoiceValue(text: string): ParsedChoice {
           option: entry['option'],
           version: typeof entry['version'] === 'number' ? entry['version'] : 1,
           at: typeof entry['at'] === 'number' ? entry['at'] : 0,
+          ...(typeof entry['reason'] === 'string' ? { reason: entry['reason'] } : {}),
         };
       }
     }
@@ -110,6 +114,7 @@ export function parseChoiceValue(text: string): ParsedChoice {
           option,
           version: typeof row['version'] === 'number' ? row['version'] : 1,
           at: typeof row['at'] === 'number' ? row['at'] : 0,
+          ...(typeof row['reason'] === 'string' ? { reason: row['reason'] } : {}),
         });
       }
     }
@@ -153,6 +158,7 @@ export function recordChoice(
   option: string | null,
   version: number,
   at: number,
+  reason?: string,
 ): ParsedChoice {
   const parsed =
     existing === undefined ? { current: {}, history: [] } : parseChoiceValue(existing.text);
@@ -161,9 +167,10 @@ export function recordChoice(
       Object.entries(parsed.current).map(([id, choice]) => [id, { ...choice }]),
     ),
   };
+  const why = reason !== undefined ? { reason } : {};
   if (option === null) delete current[noteId];
-  else current[noteId] = { option, version, at };
-  const history: ChoiceRecord[] = [...parsed.history, { noteId, option, version, at }];
+  else current[noteId] = { option, version, at, ...why };
+  const history: ChoiceRecord[] = [...parsed.history, { noteId, option, version, at, ...why }];
   return { current, history };
 }
 
@@ -382,6 +389,8 @@ export interface ConsentCardState {
   readonly lazyConsent: readonly string[];
   /** Eligible people who have not answered this version (never shown as a verdict). */
   readonly noAnswer: readonly string[];
+  /** The reasons given with this version's not yet and object answers, by member. */
+  readonly reasons: Readonly<Record<string, string>>;
   /** People who objected at some version and must now agree to clear it. */
   readonly priorObjectors: readonly string[];
   /** True when the proposer confirmed this version (`confirmedVersion >= version`). */
@@ -652,6 +661,11 @@ export function consentStateOf(
       return { version: atVersion, agree, notYet, objects, lazyConsent, noAnswer };
     };
     const tally = tallyAt(version);
+    const reasons: Record<string, string> = {};
+    for (const owner of [...tally.notYet, ...tally.objects]) {
+      const reason = latest.get(latestKey(owner, noteId, version))?.reason;
+      if (reason !== undefined) reasons[owner] = reason;
+    }
     const priorObjectors = [...(objectorsByNote.get(noteId) ?? new Set<string>())];
     const confirmed = typeof card.confirmedVersion === 'number' && card.confirmedVersion >= version;
     const cleared =
@@ -705,6 +719,7 @@ export function consentStateOf(
       objects: tally.objects,
       lazyConsent: tally.lazyConsent,
       noAnswer: tally.noAnswer,
+      reasons,
       priorObjectors,
       confirmed,
       deferred,

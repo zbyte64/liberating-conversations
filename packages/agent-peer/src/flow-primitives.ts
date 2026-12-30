@@ -212,6 +212,12 @@ export interface ChoiceCardView {
   readonly noAnswer?: readonly string[];
   /** Consent only, once open: eligible people counted as consent by the room's lazy rule. */
   readonly lazyConsent?: readonly string[];
+  /** Consent only, once open: the reasons given with this version's not yet and object. */
+  readonly reasons?: readonly {
+    readonly peer: string;
+    readonly option: 'not-yet' | 'object';
+    readonly reason: string;
+  }[];
   /** Consent only, once open: earlier versions' tallies kept in the trail (D5). */
   readonly superseded?: readonly {
     readonly version: number;
@@ -623,6 +629,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
         let outcome: ConsentOutcome | undefined;
         let noAnswer: readonly string[] | undefined;
         let lazyConsent: readonly string[] | undefined;
+        let reasons: ChoiceCardView['reasons'];
         let superseded: ChoiceCardView['superseded'];
         let confirmed: boolean | undefined;
         let agreedLabel: string | undefined;
@@ -638,6 +645,14 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
             if (cardState !== undefined) {
               noAnswer = [...cardState.noAnswer];
               lazyConsent = [...cardState.lazyConsent];
+              const given = Object.entries(cardState.reasons).map(([peer, reason]) => ({
+                peer,
+                option: cardState.objects.includes(peer)
+                  ? ('object' as const)
+                  : ('not-yet' as const),
+                reason,
+              }));
+              if (given.length > 0) reasons = given;
               superseded = cardState.superseded.map((old) => ({
                 version: old.version,
                 tallies: options.map((option) => {
@@ -685,6 +700,7 @@ export function choiceViews(ctx: PrimitiveContext): ChoiceView[] {
           ...(version !== undefined ? { version } : {}),
           ...(noAnswer !== undefined ? { noAnswer } : {}),
           ...(lazyConsent !== undefined ? { lazyConsent } : {}),
+          ...(reasons !== undefined ? { reasons } : {}),
           ...(superseded !== undefined ? { superseded } : {}),
           ...(confirmed !== undefined ? { confirmed } : {}),
           ...(agreedLabel !== undefined ? { agreedLabel } : {}),

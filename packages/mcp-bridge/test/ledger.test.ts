@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
-import { ledgerOf, type Ledger, type LsStringPlan } from '@libcon/engine';
+import { ledgerOf, utcDateAt, type Ledger, type LsStringPlan } from '@libcon/engine';
 
 import { fakeRoom } from '../../transport/test/fake-relay.js';
 import { connectInProcess } from '../src/client.js';
@@ -203,6 +203,8 @@ describe('the bridge ledger file', () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'libcon-governance-'));
     const ledgerPath = path.join(dir, 'room-ledger.json');
     const invite = inviteOf('rgovernance');
+    // A review date is today or later; one due today is already due for review.
+    const today = utcDateAt(Date.now());
     let host: BridgePeer | null = null;
     try {
       host = await BridgePeer.start({
@@ -228,7 +230,7 @@ describe('the bridge ledger file', () => {
         arguments: {
           boardId: 'decisions',
           text: 'Review Mondays',
-          review: '2020-01-01',
+          review: today,
         },
       });
       expect(posted.isError ?? false, textOf(posted)).toBe(false);
@@ -246,7 +248,7 @@ describe('the bridge ledger file', () => {
       expect(moved.isError ?? false, textOf(moved)).toBe(false);
       const directReview = await client.callTool({
         name: 'set_board_review',
-        arguments: { boardId: 'decisions', noteId, review: '2020-01-02' },
+        arguments: { boardId: 'decisions', noteId, review: today },
       });
       expect(directReview.isError ?? false).toBe(true);
       expect(textOf(directReview)).toContain('not-owner');
@@ -255,7 +257,7 @@ describe('the bridge ledger file', () => {
         arguments: {
           boardId: 'decisions',
           noteId,
-          review: '2020-01-02',
+          review: today,
           onBehalfOf: adaPeer,
         },
       });
@@ -271,7 +273,7 @@ describe('the bridge ledger file', () => {
       expect(progress.dueForReview).toContainEqual({
         boardId: 'decisions',
         noteId,
-        review: '2020-01-02',
+        review: today,
       });
       const ledgerResource = await client.readResource({ uri: 'libcon://ledger' });
       const ledger = JSON.parse(resourceText(ledgerResource.contents)) as {
@@ -284,7 +286,7 @@ describe('the bridge ledger file', () => {
       expect(ledger.boards[0]?.zones?.map((zone) => zone.id)).toEqual(['driver', 'review']);
       expect(ledger.boards[0]?.entries[0]).toMatchObject({
         text: 'Review Mondays',
-        review: '2020-01-02',
+        review: today,
         reviewBy: { name: 'Ada' },
         zone: 'review',
       });

@@ -74,6 +74,9 @@ export function setPosition(
   return { ok: true, events: [{ type: 'artifactPosted', artifact }] };
 }
 
+/** The longest reason a not yet or an object answer carries. */
+const CHOICE_REASON_MAX = 500;
+
 /**
  * Choose one option for one card of a `choice` artifact (ADR 0035 §12), or clear it with
  * `null`. The card must be a live card of the artifact's `of` in this step, the option one the
@@ -107,6 +110,18 @@ export function choose(
     !(declared.options ?? []).some((option) => option.id === command.option)
   ) {
     return reject('invalid', `${command.option} is not an option of ${declared.id}`);
+  }
+  const reason = command.reason?.trim();
+  if (command.reason !== undefined) {
+    if (
+      declared.consent !== true ||
+      (command.option !== 'not-yet' && command.option !== 'object')
+    ) {
+      return reject('invalid', 'a reason goes only with a not yet or an object answer');
+    }
+    if (reason === undefined || reason.length < 1 || reason.length > CHOICE_REASON_MAX) {
+      return reject('invalid', `a reason is 1 to ${CHOICE_REASON_MAX} characters`);
+    }
   }
   const owner = ownerOf(state, from, declared.scope === 'group');
   if (owner === undefined) {
@@ -145,7 +160,7 @@ export function choose(
         )
       : undefined;
   const version = targetCard === undefined ? 1 : proposalVersionOf(targetCard);
-  const next = recordChoice(current, command.noteId, command.option, version, context.now);
+  const next = recordChoice(current, command.noteId, command.option, version, context.now, reason);
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,
@@ -586,7 +601,11 @@ export function vote(
   // The dots this call places: `allocation` points at `step` each (one dot by default).
   const spend = command.allocation ?? pointsPerDot;
   if (!Number.isInteger(spend / pointsPerDot) || spend < pointsPerDot) {
-    return reject('invalid', `allocation is a whole number of ${pointsPerDot}-point dots`);
+    const left = (maxDots - dots.length) * pointsPerDot;
+    return reject(
+      'invalid',
+      `allocation is a whole number of ${pointsPerDot}-point chips (${pointsPerDot}, ${pointsPerDot * 2}, …); you have ${left} of ${maxDots * pointsPerDot} points left`,
+    );
   }
   const placing = spend / pointsPerDot;
   if (placing > 1 && !budget && declared.maxPerEntry === undefined) {

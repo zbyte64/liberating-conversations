@@ -330,10 +330,25 @@ export function registerFacilitationTools(ctx: McpContext): void {
       }
       // `decisionRule` is a stable id; the words say who it means in this room kind.
       const members = state.assembly === 'agents' ? 'agent member' : 'person';
+      // The plan the frame asks the room to agree, compact and first, so a reader that cuts a
+      // long reply short still sees what it is agreeing to.
+      const plan = state.string.steps.map((entry, index) => {
+        const structure = state.string.structures.find(
+          (candidate) => candidate.id === entry.structureId,
+        );
+        return {
+          index,
+          structureId: entry.structureId,
+          title: structure?.title ?? entry.structureId,
+          ...(structure?.promise !== undefined ? { purpose: structure.promise } : {}),
+        };
+      });
       return ok({
         open: frame.status === 'open',
         agreed: frame.status === 'agreed',
         decisionRuleText: `Every consent step needs each eligible ${members}’s own answer (agree, not yet or object). Silence never agrees.`,
+        invitation: state.string.invitation,
+        plan,
         frame,
         activeLazyConsentRule: lazyConsentRuleOf(state) ?? null,
         ...(frame.mine !== null ? { mine: frame.mine } : {}),

@@ -515,6 +515,7 @@ const chooseCommandSchema = z.object({
   artifactId: f.artifactId,
   noteId: f.noteId,
   option: f.option.nullable(),
+  reason: f.text.optional(),
   relayFor: f.relayFor.optional(),
 });
 

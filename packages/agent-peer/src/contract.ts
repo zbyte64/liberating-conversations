@@ -92,6 +92,8 @@ export interface ContractVoteInput extends ContractInputBase {
   readonly kind: 'vote';
   /** The points budget a voter may spend (in each slot when `perSlot`). */
   readonly budget: number;
+  /** Points per chip when above 1: every `allocation` is a multiple of it. */
+  readonly chip?: number;
   /** The budget applies to each slot of a slotted target separately. */
   readonly perSlot?: true;
   /** The most points one card may take. */
@@ -119,6 +121,19 @@ export interface ContractPlaceInput extends ContractInputBase {
   /** Every axis value is a fraction of the axis, 0 (low) to 1 (high). */
   readonly range: { readonly min: 0; readonly max: 1 };
   readonly over: readonly ContractCard[];
+  /**
+   * Once the placements are open: each card's spread per axis (how many placed it, the lowest
+   * and highest value), so a step that asks to read the spread can be done from the contract.
+   */
+  readonly spread?: readonly {
+    readonly noteId: string;
+    readonly axes: Readonly<
+      Record<
+        string,
+        { readonly count: number; readonly min: number | null; readonly max: number | null }
+      >
+    >;
+  }[];
 }
 
 /** Scoring cards on criteria, or answering a fixed-question survey (ADR 0042). */
@@ -240,7 +255,7 @@ function askOf(input: ContractInput): string {
     case 'choose':
       return `one ${label} choice per card`;
     case 'vote':
-      return `${input.perSlot === true ? `${input.budget} points in each slot` : `a budget of ${input.budget} points`} for ${label}${input.maxPerEntry !== undefined ? `, at most ${input.maxPerEntry} on one card` : ''}${input.othersOnly === true ? ', on other members’ cards only' : ''}`;
+      return `${input.perSlot === true ? `${input.budget} points in each slot` : `a budget of ${input.budget} points`} for ${label}${input.chip !== undefined ? ` in chips of ${input.chip} (each allocation a multiple of ${input.chip})` : ''}${input.maxPerEntry !== undefined ? `, at most ${input.maxPerEntry} on one card` : ''}${input.othersOnly === true ? ', on other members’ cards only' : ''}`;
     case 'place':
       return `one placement per card for ${label}, each axis a fraction from 0 to 1`;
     case 'grid':
@@ -289,8 +304,11 @@ function cardsOf(
   return cards;
 }
 
-/** The step contract derived from the viewer's step (a cohort node's step inside a span). */
-export function stepContractOf(state: SessionState, view: FlowView): StepContract {
+/**
+ * The step contract derived from the viewer's step (a cohort node's step inside a span).
+ * `self`, the reader's peer id, keeps the reader's own cards off an others-only vote list.
+ */
+export function stepContractOf(state: SessionState, view: FlowView, self?: string): StepContract {
   const structure = state.current
     ? state.string.structures.find((candidate) => candidate.id === state.current?.structureId)
     : undefined;
@@ -398,6 +416,7 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           artifactId: declared.id,
           label,
           budget: declared.jar ?? 3,
+          ...((declared.step ?? 1) > 1 ? { chip: declared.step as number } : {}),
           ...(declared.perSlot === true ? { perSlot: true as const } : {}),
           ...(declared.maxPerEntry !== undefined ? { maxPerEntry: declared.maxPerEntry } : {}),
           // The cards a dot may go on: never link records; only `of`'s cards in `ofZone` when set.
@@ -409,7 +428,9 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
                 declared.id,
                 (artifact) =>
                   !links.has(artifact.artifactId) &&
-                  (declared.ofZone === undefined || artifact.zone === declared.ofZone),
+                  (declared.ofZone === undefined || artifact.zone === declared.ofZone) &&
+                  // An others-only vote never lists the reader's own cards: they take no dots.
+                  !(declared.othersOnly === true && self !== undefined && artifact.owner === self),
               ),
           ...(declared.ofZone !== undefined ? { ofZone: declared.ofZone } : {}),
           ...(declared.othersOnly === true ? { othersOnly: true as const } : {}),
@@ -435,7 +456,10 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
         });
         break;
       }
-      case 'placement':
+      case 'placement': {
+        const open = view.placements.find(
+          (placement) => placement.artifactId === declared.id && placement.revealed,
+        );
         inputs.push({
           kind: 'place',
           artifactId: declared.id,
@@ -443,10 +467,24 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           axes: [...(declared.axes ?? [])],
           range: { min: 0, max: 1 },
           over: pointersOnly ? [] : cardsOf(view, declared.of),
+          ...(open !== undefined && !pointersOnly
+            ? {
+                spread: open.cards.map((card) => ({
+                  noteId: card.noteId,
+                  axes: Object.fromEntries(
+                    Object.entries(card.spread).map(([axis, spread]) => [
+                      axis,
+                      { count: spread.count, min: spread.min, max: spread.max },
+                    ]),
+                  ),
+                })),
+              }
+            : {}),
           held,
           reveal,
         });
         break;
+      }
       case 'score': {
         if (declared.scale === undefined) {
           unsupported.push(`${label} is score without a declared scale`);

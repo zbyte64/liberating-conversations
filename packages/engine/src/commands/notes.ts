@@ -11,7 +11,7 @@ import { holds } from '../capabilities.js';
 import { readCardSource, SOURCE_REQUIRED_DETAIL } from '../card-source.js';
 import { openNodeOf } from '../cohort.js';
 import { proposalVersionOf } from '../consent.js';
-import { isCalendarDate } from '../ledger.js';
+import { isCalendarDate, reviewDateIssue } from '../ledger.js';
 import type {
   Artifact,
   ArtifactPlan,
@@ -156,9 +156,8 @@ export function postNote(
     if (declared.review !== true) {
       return reject('invalid', `${declared.id} does not take a review date`);
     }
-    if (!isCalendarDate(command.review)) {
-      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
-    }
+    const issue = reviewDateIssue(command.review, context.now);
+    if (issue !== undefined) return reject('invalid', issue);
   }
   const driver = command.driver?.trim();
   if (command.driver !== undefined) {
@@ -286,7 +285,15 @@ export function postNote(
     }
   }
   if (declared.attachTo === undefined && command.attachedTo !== undefined) {
-    return reject('invalid', `the artifact ${declared.id} does not hang on another artifact`);
+    const hanging = step.artifacts.find(
+      (artifact) => artifact.kind === 'notes' && artifact.attachTo === declared.id,
+    );
+    return reject(
+      'invalid',
+      hanging === undefined
+        ? `the artifact ${declared.id} does not hang on another artifact`
+        : `the artifact ${declared.id} does not hang on another artifact; a card hung on ${declared.id} goes on ${hanging.id}`,
+    );
   }
   if (command.broughtFrom !== undefined && declared.kind !== 'notes') {
     return reject('invalid', `only a note card can be brought up into ${declared.id}`);
@@ -296,7 +303,10 @@ export function postNote(
     if (command.attachedTo === undefined) {
       // A self-attaching board takes roots too (ADR 0035 §4); another artifact's cards all hang.
       if (!selfAttach) {
-        return reject('invalid', `a note on ${declared.id} must name the card it hangs on`);
+        return reject(
+          'invalid',
+          `a note on ${declared.id} must name the card it hangs on: attachedTo is a card of ${declared.attachTo} (a reply also sets replyTo to the card it answers)`,
+        );
       }
     } else {
       // Only a live card of this step can be hung on: a torn-off card is not a place to attach.
@@ -307,8 +317,21 @@ export function postNote(
           value.noteId === command.attachedTo &&
           value.deleted !== true,
       );
-      if (!target)
-        return reject('unknown-note', `no live card ${command.attachedTo} on ${declared.attachTo}`);
+      if (!target) {
+        const sibling = state.artifacts.find(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === declared.id &&
+            value.noteId === command.attachedTo &&
+            value.deleted !== true,
+        );
+        return reject(
+          'unknown-note',
+          sibling?.attachedTo !== undefined
+            ? `${command.attachedTo} is a card of ${declared.id}, not ${declared.attachTo}: to answer it, set attachedTo ${sibling.attachedTo} and replyTo ${command.attachedTo}`
+            : `no live card ${command.attachedTo} on ${declared.attachTo}`,
+        );
+      }
       // A participant-scoped chain is private to the person whose root it grows from: nobody
       // may attach into somebody else's chain (ADR 0035 D4/D6). Structure-agnostic: driven by
       // the declaration (`attachTo` itself, participant scope), never by a structure's id.
@@ -499,7 +522,21 @@ export function editNote(
   context: CommandContext,
 ): CommandResult {
   const found = ownCard(state, from, command.artifactId, command.noteId, ['notes']);
-  if (!found.ok) return found;
+  if (!found.ok) {
+    const step = writeStep(state, from, command.artifactId);
+    if (
+      found.reason === 'unknown-artifact' &&
+      step?.artifacts.some(
+        (artifact) => artifact.id === command.artifactId && artifact.kind === 'commitment',
+      ) === true
+    ) {
+      return reject(
+        'invalid',
+        `${command.artifactId} is a commitment: write it again with postNote on ${command.artifactId}, and the new text replaces yours`,
+      );
+    }
+    return found;
+  }
   const text = command.text.trim();
   if (text === '') return reject('empty-note', 'a note needs some text');
   if (text.length > 2000) return reject('invalid', 'a note is at most 2000 characters');
@@ -509,9 +546,21 @@ export function editNote(
     if (declared?.review !== true) {
       return reject('invalid', `${command.artifactId} does not take a review date`);
     }
-    if (command.review !== null && !isCalendarDate(command.review)) {
-      return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+    if (command.review !== null) {
+      const issue = reviewDateIssue(command.review, context.now);
+      if (issue !== undefined) return reject('invalid', issue);
     }
+  } else if (
+    declared?.review === true &&
+    found.artifact.review !== undefined &&
+    reviewDateIssue(found.artifact.review, context.now) !== undefined
+  ) {
+    // An edit keeps the review date; one already past would be recorded as due, so the edit
+    // names a new date (or clears it) in the same call.
+    return reject(
+      'invalid',
+      `${reviewDateIssue(found.artifact.review, context.now)}; set a new review date (or null) with this edit`,
+    );
   }
   if (command.driver !== undefined && command.driver !== null) {
     if (declared?.driver !== true) {

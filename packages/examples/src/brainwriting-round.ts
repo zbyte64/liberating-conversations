@@ -65,13 +65,18 @@ export const brainwritingRoundExample = buildExample({
     },
     {
       stepIndex: 4,
-      commands: ALL_IDS.flatMap((by) => [
-        vote(by, 'budget', 'ideas', 'devon', cardOf('ideas', 'devon')),
-        vote(by, 'budget', 'ideas', 'devon', cardOf('ideas', 'devon')),
-        vote(by, 'budget', 'ideas', 'devon', cardOf('ideas', 'devon')),
-        vote(by, 'budget', 'builds', 'priya', cardOf('builds', 'priya')),
-        vote(by, 'budget', 'builds', 'priya', cardOf('builds', 'priya')),
-      ]),
+      // The budget goes on other members' cards only: Devon and Priya back the next favourite.
+      commands: ALL_IDS.flatMap((by) => {
+        const idea = by === 'devon' ? 'maya' : 'devon';
+        const build = by === 'priya' ? 'tomas' : 'priya';
+        return [
+          vote(by, 'budget', 'ideas', idea, cardOf('ideas', idea)),
+          vote(by, 'budget', 'ideas', idea, cardOf('ideas', idea)),
+          vote(by, 'budget', 'ideas', idea, cardOf('ideas', idea)),
+          vote(by, 'budget', 'builds', build, cardOf('builds', build)),
+          vote(by, 'budget', 'builds', build, cardOf('builds', build)),
+        ];
+      }),
     },
   ],
 });

@@ -51,6 +51,7 @@
 
   let editDraft = $state<string | null>(null);
   let reworkDraft = $state('');
+  let reasonDraft = $state('');
   const editValue = $derived(editDraft ?? card.text);
   let previousStep = untrack(() => view.stepId);
   $effect(() => {
@@ -212,6 +213,35 @@
         {/each}
       </div>
 
+      {#if choice.readOnly !== true && (card.mine === 'not-yet' || card.mine === 'object')}
+        <form
+          class="flex flex-wrap items-center gap-2"
+          data-testid="verdict-reason-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            const reason = reasonDraft.trim();
+            if (reason === '' || card.mine === null) return;
+            actions.dispatch(
+              build.choose(choice.artifactId, card.noteId, card.mine, undefined, reason),
+            );
+            reasonDraft = '';
+          }}
+        >
+          <label class="flex grow flex-col gap-1 text-sm">
+            What would let you agree?
+            <input
+              class="input input-sm w-full"
+              maxlength="500"
+              data-testid="verdict-reason-input"
+              bind:value={reasonDraft}
+            />
+          </label>
+          <button type="submit" class="btn btn-sm btn-outline" data-testid="verdict-reason-save">
+            Add reason
+          </button>
+        </form>
+      {/if}
+
       <p class="verdict-outcome" data-testid="verdict-outcome" data-outcome={card.outcome}>
         <strong>{card.label}</strong>
         <span class="opacity-75"> · {card.detail}</span>
@@ -230,6 +260,19 @@
           <p class="text-sm" data-testid="verdict-lazy-consented">
             Counted as consent by the lazy-consent rule: {card.lazyConsentNames.join(', ')}.
           </p>
+        {/if}
+        {#if card.reasons.length > 0}
+          <ul class="flex flex-col gap-0.5 text-sm" data-testid="verdict-reasons">
+            {#each card.reasons as given (given.name)}
+              <li data-testid="verdict-reason" data-option={given.option}>
+                <strong>{given.name}</strong>
+                ({consentOptionLabel(
+                  given.option,
+                  given.option === 'object' ? 'Object' : 'Not yet',
+                )}): {given.reason}
+              </li>
+            {/each}
+          </ul>
         {/if}
         {#if card.noAnswerNames.length > 0}
           <p class="text-sm opacity-80" data-testid="verdict-no-answer">

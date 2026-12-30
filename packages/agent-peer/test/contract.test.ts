@@ -486,6 +486,36 @@ describe('stepContractOf on declared artifact options', () => {
     );
   });
 
+  it('states the chip size and keeps the reader’s own cards off an others-only vote', () => {
+    const host = hostSession();
+    host.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+    host.command(
+      build.startString(
+        oneStepPlan('x-chip-fixture', 'all', [
+          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
+          {
+            id: 'budget',
+            kind: { kind: 'votes', allocation: 100, step: 10, maxPerEntry: 50, othersOnly: true },
+            label: 'Budget',
+          },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    host.command({ type: 'postNote', artifactId: 'ideas', text: 'host idea' });
+    host.command({ type: 'postNote', artifactId: 'ideas', text: 'ada idea', relayFor: 'ada' });
+    const budget = stepContractOf(host.state, host.view(), 'host').inputs.find(
+      (input) => input.artifactId === 'budget',
+    );
+    expect(budget).toMatchObject({ kind: 'vote', budget: 100, chip: 10 });
+    expect(budget?.kind === 'vote' ? budget.over.map((card) => card.text) : []).toEqual([
+      'ada idea',
+    ]);
+    expect(stepContractOf(host.state, host.view(), 'host').cost).toContain(
+      'a budget of 100 points for budget in chips of 10 (each allocation a multiple of 10)',
+    );
+  });
+
   it('lists only the zone’s cards as a zoned vote’s targets, never link records', () => {
     const host = hostSession();
     host.command(

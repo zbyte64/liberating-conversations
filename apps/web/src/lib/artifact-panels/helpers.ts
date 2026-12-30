@@ -259,9 +259,13 @@ export function pointsOnEntry(
   return pointsOn(sealed ? myDots : dots, target);
 }
 
-/** Whether a vote's declaration lets a dot go on this card (`of` and `ofZone`, ADR 0073 run). */
-export function takesDot(votes: ArtifactView, card: ArtifactView): boolean {
+/**
+ * Whether a vote's declaration lets a dot go on this card (`of` and `ofZone`, ADR 0073 run),
+ * and an others-only vote on a card that is not the viewer's own.
+ */
+export function takesDot(votes: ArtifactView, card: ArtifactView, ownPeerId: string): boolean {
   if (votes.of !== undefined && card.artifactId !== votes.of) return false;
+  if (votes.othersOnly === true && card.owner === ownPeerId) return false;
   return votes.ofZone === undefined || card.zone === votes.ofZone;
 }
 

@@ -608,11 +608,11 @@ const ZONED_BOARDS: LsStringPlan['boards'] = [
   { id: 'agreements', label: 'Agreements' },
 ];
 
-function hostAt(at: number, sessionId = 'governance-room'): SessionHost {
+function hostAt(at: number, sessionId = 'governance-room', clock = fixedClock(at)): SessionHost {
   const host = new SessionHost({
     sessionId,
     stateHost: 'host',
-    clock: fixedClock(at),
+    clock,
     rateLimit: { burst: 1000, perSecond: 1000 },
   });
   host.addMember({
@@ -725,8 +725,42 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     expect(boardCard(second, 'Adopt Mondays').status).toBeUndefined();
   });
 
-  it('computes due-for-review entries from kept, active notes at or past their review date', () => {
+  it('refuses a review date that has already passed, naming it and today', () => {
     const host = hostAt(day);
+    accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
+    agreeFrame(host);
+    const result = host.run('ada', {
+      type: 'postBoardNote',
+      boardId: 'decisions',
+      text: 'Adopt Mondays',
+      review: '2026-05-31',
+    });
+    expect(result).toMatchObject({
+      accepted: false,
+      reason: 'invalid',
+      detail: 'the review date 2026-05-31 has passed; today is 2026-12-22',
+    });
+    accepted(host, 'ada', {
+      type: 'postBoardNote',
+      boardId: 'decisions',
+      text: 'Adopt Mondays',
+      review: '2026-12-22',
+    });
+    const card = boardCard(host, 'Adopt Mondays');
+    expect(
+      refused(host, 'bo', {
+        type: 'setBoardReview',
+        boardId: 'decisions',
+        noteId: card.noteId as string,
+        review: '2026-12-21',
+      }),
+    ).toBe('invalid');
+  });
+
+  it('computes due-for-review entries from kept, active notes at or past their review date', () => {
+    // Entries are written earlier, when their dates were still ahead, then read on `day`.
+    const clock = fixedClock(Date.UTC(2026, 10, 30, 12, 0, 0));
+    const host = hostAt(day, 'governance-room', clock);
     accepted(host, 'host', { type: 'start', string: stringOf(ZONED_BOARDS) });
     agreeFrame(host);
     const post = (text: string, review?: string): string => {
@@ -749,6 +783,7 @@ describe('review dates, retired entries and board zones (ADR 0051)', () => {
     const past = post('Past', '2026-12-01');
     const future = post('Future', '2026-12-23');
     post('No date');
+    clock.advance(day - clock.now());
     const unkept = boardCard(host, 'No date').noteId as string;
 
     expect(dueForReviewOf(host.state, day)).toEqual([

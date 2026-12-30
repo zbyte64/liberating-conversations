@@ -18,6 +18,7 @@ import { entryStepDurationMs, runningTimer } from './timers.js';
 import { carryArtifacts } from '../carry.js';
 import {
   consentLoopTarget,
+  consentStateOf,
   nothingLeftToSettle,
   reworkLoopTarget,
   unresolvedProposalIdsOf,
@@ -309,6 +310,42 @@ function runnableFrom(
     index: at,
     skipped: passed.map((skip) => ({ ...skip, people, landedOn: at })),
   };
+}
+
+/**
+ * The proposals artifact of the consent loop pass the room is entering `nextIndex` on, or
+ * undefined outside a pass. A pass runs from a loop's return step (questions or resolve) up to
+ * the step that loops; it has begun once the loop returned there in this entry (`loopSeen`
+ * now, or on an earlier visit of the return step).
+ */
+function loopPassProposals(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  nextIndex: number,
+  loopSeen: string | undefined,
+  leaving: StepPlan,
+): string | undefined {
+  for (const [loopIndex, looping] of structure.steps.entries()) {
+    const loop = looping.loop;
+    if (loop?.while !== 'consent-unresolved' || nextIndex > loopIndex) continue;
+    for (const returnId of [loop.questions, loop.resolve]) {
+      if (returnId === undefined) continue;
+      const returnIndex = structure.steps.findIndex((candidate) => candidate.id === returnId);
+      if (returnIndex < 0 || returnIndex >= loopIndex || nextIndex < returnIndex) continue;
+      const jumpingNow =
+        loopSeen !== undefined && leaving.loop === loop && nextIndex === returnIndex;
+      const returnedBefore = (state.stepVisits ?? []).some(
+        (visit) =>
+          visit.stringIndex === entryIndex &&
+          visit.structureId === structure.id &&
+          visit.stepId === returnId &&
+          visit.loopSeen !== undefined,
+      );
+      if (jumpingNow || returnedBefore) return loop.proposals;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -736,22 +773,34 @@ export function transitionFromStep(
     structure.steps,
     state.assembly,
   );
-  const loopProposals = next.loop;
+  // Entering an `onlyUnresolved` step carries only the proposals that still need the loop.
+  // A loop pass (from the jump back to questions or resolve up to the looping step) carries
+  // every proposal not yet agreed or deferred: an agreed proposal stays agreed and is not
+  // asked again on the pass, while one still waiting on an answer stays answerable.
+  const passProposals = loopPassProposals(state, structure, index, nextIndex, loopSeen, step);
+  const keepOnly: { readonly artifactId: string; readonly ids: ReadonlySet<string> } | undefined =
+    next.loop?.onlyUnresolved === true
+      ? {
+          artifactId: next.loop.proposals,
+          ids: unresolvedProposalIdsOf(state, structure, index, next.loop.proposals),
+        }
+      : passProposals !== undefined
+        ? {
+            artifactId: passProposals,
+            ids: new Set(
+              consentStateOf(state, structure, index, passProposals)
+                .cards.filter((card) => card.status !== 'agreed' && card.status !== 'deferred')
+                .map((card) => card.noteId),
+            ),
+          }
+        : undefined;
   const filtered =
-    loopProposals?.onlyUnresolved === true
-      ? (() => {
-          const unresolved = unresolvedProposalIdsOf(
-            state,
-            structure,
-            index,
-            loopProposals.proposals,
-          );
-          return carried.filter(
-            (value) =>
-              value.artifactId !== loopProposals.proposals ||
-              (value.noteId !== undefined && unresolved.has(value.noteId)),
-          );
-        })()
+    keepOnly !== undefined
+      ? carried.filter(
+          (value) =>
+            value.artifactId !== keepOnly.artifactId ||
+            (value.noteId !== undefined && keepOnly.ids.has(value.noteId)),
+        )
       : carried;
   const recorded =
     next.recordDecisions !== undefined && entry.run !== 'next-step'

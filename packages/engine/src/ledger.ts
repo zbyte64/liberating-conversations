@@ -54,6 +54,17 @@ export function isCalendarDate(value: string): boolean {
   return day <= days;
 }
 
+/**
+ * Why a review date cannot be set at `now`, or undefined when it can: a review date is a real
+ * calendar date, today or later (a date already past would be due the moment it is recorded).
+ */
+export function reviewDateIssue(review: string, now: number): string | undefined {
+  if (!isCalendarDate(review)) return 'a review date is a calendar date in YYYY-MM-DD';
+  const today = utcDateOf(now);
+  if (review < today) return `the review date ${review} has passed; today is ${today}`;
+  return undefined;
+}
+
 const ZONE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** The side-board limit a ledger seed may not push a string past. */

@@ -4,12 +4,13 @@
 import { type CommandContext, reject } from './shared.js';
 import { watcherFlag } from './organize.js';
 import { holds } from '../capabilities.js';
+import { isAgentAssembly } from '../assembly.js';
 import { contentRuleVerdict } from '../room-rules.js';
 import {
-  isCalendarDate,
   keptEntryCount,
   LEDGER_MAX_ENTRIES_PER_BOARD,
   LEDGER_TEXT_MAX,
+  reviewDateIssue,
 } from '../ledger.js';
 import type {
   Artifact,
@@ -60,8 +61,9 @@ export function postBoardNote(
   if (text.length > LEDGER_TEXT_MAX) {
     return reject('invalid', `a note is at most ${LEDGER_TEXT_MAX} characters`);
   }
-  if (command.review !== undefined && !isCalendarDate(command.review)) {
-    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  if (command.review !== undefined) {
+    const issue = reviewDateIssue(command.review, context.now);
+    if (issue !== undefined) return reject('invalid', issue);
   }
   if (command.rule !== undefined) {
     return reject('invalid', 'a rule is recorded only by a consent decision');
@@ -258,15 +260,23 @@ export function setBoardReview(
 ): CommandResult {
   const board = boardOf(state, command.boardId);
   if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
-  if (command.review !== null && !isCalendarDate(command.review)) {
-    return reject('invalid', 'a review date is a calendar date in YYYY-MM-DD');
+  if (command.review !== null) {
+    const issue = reviewDateIssue(command.review, context.now);
+    if (issue !== undefined) return reject('invalid', issue);
   }
   const card = boardNoteOf(state, board.id, command.noteId);
   if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
   const sender = memberOf(state, from);
-  // Safety boundary (ADR 0073 §2): an agent may set a board review date only for a named person.
-  if (sender?.agent === true) {
-    return reject('not-owner', 'an agent may set a board review date only for a named person');
+  // Safety boundary (ADR 0073 §2): in a people room an agent sets a board review date only for
+  // a named person. In an agent assembly the agents are the members and relay is refused, so
+  // an agent may correct the review date of an entry it owns (its own agreed decision).
+  if (sender?.agent === true && !(isAgentAssembly(state) && card.owner === from)) {
+    return reject(
+      'not-owner',
+      isAgentAssembly(state)
+        ? `an agent may set the review date only on its own entry; ${card.noteId} is not yours`
+        : 'an agent may set a board review date only for a named person',
+    );
   }
   const { review: _review, reviewBy: _reviewBy, ...plain } = card;
   const artifact: Artifact =

@@ -258,7 +258,7 @@
       {/if}
     {/if}
   {/if}
-  {#if votesArtifact && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact)}
+  {#if votesArtifact && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact, ownPeerId)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}
@@ -460,7 +460,7 @@
     {/if}
   {/if}
 
-  {#if votesArtifact && artifact.kind === 'list' && takesDot(votesArtifact, artifact)}
+  {#if votesArtifact && artifact.kind === 'list' && takesDot(votesArtifact, artifact, ownPeerId)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}

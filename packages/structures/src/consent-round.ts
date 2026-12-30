@@ -193,7 +193,7 @@ export const consentRound: StructureInput = {
       id: 'clarify',
       title: 'Clarifying questions',
       prompt:
-        'Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question. Hold opinions for the reactions round.',
+        'Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. Hold opinions for the reactions round.',
       facilitatorNote:
         'Questions clarify the what, never the why. Opinion questions wait for the reactions round; the proposal’s author answers with a reply (ADR 0041).',
       say: 'Ask only what you need to understand a proposal. Hang each question on the proposal; the author answers under it. Hold opinions for reactions.',
@@ -225,7 +225,7 @@ export const consentRound: StructureInput = {
       id: 'consent',
       title: 'Consent round',
       prompt:
-        'For each proposal, choose agree, not yet or object. Agree means you can live with it, even if it is not your favourite. Not yet asks to be heard and sends the proposal back to questions. Object means the proposal would take the group where it cannot go; the room will resolve it together. Tallies open when the step ends.',
+        'For each proposal, choose agree, not yet or object. Agree means you can live with it. Not yet asks to be heard and sends it back to questions. Object means it would take the group where it cannot go; the room resolves it together. With not yet or object, add what would let you agree. Tallies and reasons open when the step ends; on a later pass only proposals not yet agreed are asked.',
       facilitatorNote:
         'Consent to what you can live with, not only what you prefer. A not yet asks for the proposal to go back to questions; an objection goes to resolve. The tally stays hidden until the step ends.',
       say: 'Agreement means no objection, not everyone’s favourite. Agree if you can live with it. Not yet asks to be heard; object means it blocks until we amend it.',
@@ -248,7 +248,7 @@ export const consentRound: StructureInput = {
       id: 'resolve',
       title: 'Resolve objections',
       prompt:
-        'For each proposal with an objection or a not yet, hear the concern and add amendment notes hung on the proposal. Choose a strategy for each amendment: modify the proposal, shorten the term, measure the concern or defer it. The proposer edits the proposal (a new version) and confirms the amended text; the objector clears their objection. A proposal resolves only when both happen.',
+        'For each proposal with an objection or a not yet, read the reasons, hear the concern and hang amendment notes on it (or withdraw a duplicate). Choose a strategy for each amendment: modify, shorten the term, measure the concern or defer. The proposer edits the proposal (a new version) and confirms it; the objector clears their objection. A proposal resolves only when both happen.',
       facilitatorNote:
         'Objections are information about the proposal, not the person. Never outvote an objection. An amendment creates a new version: verdicts on the old version stay in the trail but stop counting, so the room consents again.',
       say: 'Hear the objection, then amend: modify it, shorten the term, measure the concern or defer it. The proposer confirms the amended text and the objector clears the objection.',

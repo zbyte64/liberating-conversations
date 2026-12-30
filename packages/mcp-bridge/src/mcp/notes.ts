@@ -481,12 +481,12 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Cast or relay a dot',
       description:
-        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `forId` is the card’s notes artifact id (not the note id), `noteFor` its note id, and `forOwner` its owner (as `libcon://artifacts` lists them); `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget, and a vote without chips takes one dot per card. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget, and a vote without chips takes one dot per card. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
-        forOwner: commandFields.forOwner,
-        forId: commandFields.forId,
+        forOwner: commandFields.forOwner.optional(),
+        forId: commandFields.forId.optional(),
         noteFor: commandFields.noteFor.optional(),
         side: commandFields.side.optional(),
         allocation: commandFields.allocation.int().positive().optional(),
@@ -497,18 +497,49 @@ export function registerNotesTools(ctx: McpContext): void {
     async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
       const refused = ownBallotRefusal('vote', onBehalfOf);
       if (refused) return refused;
+      // A note id names exactly one card: its artifact and owner come from the card itself, so
+      // a misread owner or artifact cannot misdirect the dot.
+      // Carried copies of a card keep its note id, artifact and owner, so any live copy will do.
+      const card =
+        noteFor === undefined
+          ? undefined
+          : peer.state.artifacts.find(
+              (value) => value.noteId === noteFor && value.deleted !== true,
+            );
+      const target =
+        card !== undefined
+          ? { forId: card.artifactId, forOwner: card.owner }
+          : forId !== undefined && forOwner !== undefined
+            ? { forId, forOwner }
+            : undefined;
+      if (target === undefined) {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text:
+                noteFor === undefined
+                  ? 'vote refused: name the card with noteFor, or give forId and forOwner'
+                  : `vote refused: unknown-note — no live card ${noteFor}; the vote input’s \`over\` in libcon://step lists the cards this vote takes`,
+            },
+          ],
+        };
+      }
       const result = await run({
         type: 'vote',
         artifactId,
-        forOwner,
-        forId,
+        forOwner: target.forOwner,
+        forId: target.forId,
         side: side ?? 'yes',
         ...(noteFor !== undefined ? { noteFor } : {}),
         ...(allocation !== undefined ? { allocation } : {}),
         ...(remove !== undefined ? { remove } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ voted: forId, forOwner }) : result.result;
+      return result.ok
+        ? ok({ voted: target.forId, forOwner: target.forOwner, ...(noteFor ? { noteFor } : {}) })
+        : result.result;
     },
   );
 
@@ -542,15 +573,16 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Choose an option for one card of a choice artifact (consent included), or clear it with null. In a people room, relay one member’s own option (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy, and agents never choose or consent for themselves. In an agent assembly (ADR 0073), an agent member chooses its own option with no onBehalfOf; relay is refused. ' +
         RELAY_RULE +
-        ' Never consent, object or choose for someone who gave no answer.',
+        ' Never consent, object or choose for someone who gave no answer. With a consent `not-yet` or `object`, give `reason`: one or two sentences on what would let you agree. It opens with the tally so the proposer can act on it.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         noteId: commandFields.noteId,
         option: commandFields.option.nullable(),
+        reason: commandFields.text.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, noteId, option, onBehalfOf }) => {
+    async ({ artifactId, noteId, option, reason, onBehalfOf }) => {
       if (onBehalfOf === undefined && peer.state.assembly !== 'agents') {
         return {
           isError: true,
@@ -564,6 +596,7 @@ export function registerNotesTools(ctx: McpContext): void {
         artifactId,
         noteId,
         option,
+        ...(reason !== undefined ? { reason } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok
@@ -577,12 +610,16 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Choose several cards at once',
       description:
-        'Choose an option for several cards of one choice artifact in one call (consent included): the same as `choose` once per entry, run in order. `option: null` clears that card. As with `choose`, an agent chooses for itself only in an agent assembly (ADR 0073); this tool takes no onBehalfOf, so it is refused in a people room (use `choose` to relay one member’s answer). Each refused entry reports its reason; the call is an error only when every entry was refused.',
+        'Choose an option for several cards of one choice artifact in one call (consent included): the same as `choose` once per entry, run in order. `option: null` clears that card; a consent `not-yet` or `object` entry takes a `reason`. As with `choose`, an agent chooses for itself only in an agent assembly (ADR 0073); this tool takes no onBehalfOf, so it is refused in a people room (use `choose` to relay one member’s answer). Each refused entry reports its reason; the call is an error only when every entry was refused.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         choices: z
           .array(
-            z.object({ noteId: commandFields.noteId, option: commandFields.option.nullable() }),
+            z.object({
+              noteId: commandFields.noteId,
+              option: commandFields.option.nullable(),
+              reason: commandFields.text.optional(),
+            }),
           )
           .min(1)
           .max(200),
@@ -602,8 +639,14 @@ export function registerNotesTools(ctx: McpContext): void {
       }
       let chosen = 0;
       const refused: Array<{ noteId: string; reason: string }> = [];
-      for (const { noteId, option } of choices) {
-        const result = await run({ type: 'choose', artifactId, noteId, option });
+      for (const { noteId, option, reason } of choices) {
+        const result = await run({
+          type: 'choose',
+          artifactId,
+          noteId,
+          option,
+          ...(reason !== undefined ? { reason } : {}),
+        });
         if (result.ok) chosen += 1;
         else {
           const reason = result.result.content.map((part) => part.text).join('\n');

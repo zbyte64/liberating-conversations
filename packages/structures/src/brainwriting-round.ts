@@ -36,7 +36,9 @@ const BUILDS: ArtifactInput = {
 
 const BUDGET: ArtifactInput = {
   id: 'budget',
-  kind: { kind: 'votes', allocation: 100, step: 10, maxPerEntry: 50 },
+  // The budget backs other members' ideas and builds: spending it on your own cards would let
+  // each writer buy their own idea to the top.
+  kind: { kind: 'votes', allocation: 100, step: 10, maxPerEntry: 50, othersOnly: true },
   scope: 'participant',
   carry: 'none',
   label: 'Budget votes',

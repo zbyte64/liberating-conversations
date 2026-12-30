@@ -76,6 +76,26 @@ host's own plan for the artifact declares `sources`.
   another artifact or owner is refused `unknown-artifact` naming that field
   (`n287 belongs to p1, not p2`; `n230 is a card of builds, not ideas`), and a missing card
   reads `no card n999 on ideas in this step`.
+- **Review dates are today or later.** `postNote`, `editNote`, `postBoardNote` and
+  `setBoardReview` refuse a review date before today (`the review date 2026-05-31 has passed;
+  today is 2026-12-30`). An edit of a proposal whose kept review date has passed must set a new
+  one (or `null`) in the same call, so an agreed text and its recorded review date cannot drift.
+  In an agent assembly an agent may set the review date of a board entry it owns.
+- **Reasons with not yet and object.** `choose` gains `reason` (1–500 characters), valid only
+  with a consent `not-yet` or `object`. It is sealed with the ballot; once open, the consent
+  card state carries `reasons` by member, `ChoiceCardView` carries `reasons: [{ peer, option,
+  reason }]`, `libcon://tally` consent rows carry `reasons`, and the verdict card shows them.
+- **Focused consent passes.** When a consent loop returns to questions or resolve, the pass up
+  to the looping step carries only proposals not yet agreed or deferred; agreed proposals stay
+  agreed and are recorded as before. `libcon://tally` gains `stillOwed`: the reader's own
+  unanswered proposals at their current version, shown even while the ballot is sealed.
+- **Agent reads.** `frame_status` lists the string's `plan` and `invitation` before the frame.
+  A contract `vote` input carries `chip` (points per chip) and an others-only vote leaves the
+  reader's own cards out of `over`; a refused allocation names the chip size and the points
+  left. A contract `place` input carries the open placements' `spread`. The MCP `vote` tool
+  reads `forId` and `forOwner` from the `noteFor` card. `editNote` on a commitment says to
+  write it again (a commitment's new text replaces the old). Brainwriting Round's budget is
+  others-only.
 - **Batch placement.** The MCP tool `place_cards { artifactId, placements: [{ noteId, values }],
   onBehalfOf? }` (1–60) runs `place_card` once per entry and returns
   `{ placed, refused: [{ noteId, reason }] }`. A contract `place` input carries

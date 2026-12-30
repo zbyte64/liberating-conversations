@@ -925,7 +925,8 @@ describe('a vote’s allocation spends points in one call, never the budget', ()
     expect(chipsOf()).toBe(2);
     expect(spend('chips', second, 15)).toMatchObject({
       accepted: false,
-      detail: 'allocation is a whole number of 10-point dots',
+      detail:
+        'allocation is a whole number of 10-point chips (10, 20, …); you have 10 of 30 points left',
     });
     // A large allocation never raises the budget.
     expect(spend('chips', second, 10)).toMatchObject({ accepted: true });

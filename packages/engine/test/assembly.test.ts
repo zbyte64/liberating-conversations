@@ -912,3 +912,98 @@ describe('§6 labels and the end-to-end assembly run', () => {
     expect(frameLines(host.state).join('\n')).toContain('Agreed by 3 agents');
   });
 });
+
+describe('agents correcting their own records in an assembly', () => {
+  it('lets an agent set the review date on its own board entry, not on another agent’s', () => {
+    const { host } = newRoom({
+      agents: [
+        ['a1', 'm1'],
+        ['a2', 'm2'],
+      ],
+      start: false,
+    });
+    must(host, 'host', {
+      type: 'start',
+      string: {
+        ...stringOf(notesPlan()),
+        boards: [{ id: 'decisions', label: 'Decisions', prompt: 'What we decided' }],
+      },
+    });
+    agreeFrame(host);
+    must(host, 'a1', { type: 'postBoardNote', boardId: 'decisions', text: 'Meet monthly' });
+    const entry = host.state.artifacts.find((value) => value.text === 'Meet monthly');
+    const noteId = entry?.noteId ?? '';
+    must(host, 'a1', {
+      type: 'setBoardReview',
+      boardId: 'decisions',
+      noteId,
+      review: '2027-03-30',
+    });
+    expect(host.state.artifacts.find((value) => value.noteId === noteId)?.review).toBe(
+      '2027-03-30',
+    );
+    const other = host.run('a2', {
+      type: 'setBoardReview',
+      boardId: 'decisions',
+      noteId,
+      review: '2027-04-30',
+    });
+    expect(other).toMatchObject({
+      accepted: false,
+      reason: 'not-owner',
+      detail: `an agent may set the review date only on its own entry; ${noteId} is not yours`,
+    });
+  });
+
+  it('points an edit of a commitment to writing it again', () => {
+    const { host } = newRoom({
+      agents: [['a1', 'm1']],
+      plan: oneStep({
+        id: 'assembly-commitments',
+        steps: [
+          {
+            id: 'commit',
+            title: 'Commit',
+            prompt: 'One next step.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'my-next-step',
+                kind: { kind: 'commitment' },
+                label: 'My next step',
+                scope: 'participant',
+              },
+            ],
+            visibility: 'all',
+          },
+        ],
+      }),
+    });
+    must(host, 'a1', { type: 'postNote', artifactId: 'my-next-step', text: 'Draft the format' });
+    const noteId =
+      host.state.artifacts.find((value) => value.artifactId === 'my-next-step')?.noteId ?? 'n0';
+    const edit = host.run('a1', {
+      type: 'editNote',
+      artifactId: 'my-next-step',
+      noteId,
+      text: 'Draft and test the format',
+    });
+    expect(edit).toMatchObject({
+      accepted: false,
+      reason: 'invalid',
+      detail:
+        'my-next-step is a commitment: write it again with postNote on my-next-step, and the new text replaces yours',
+    });
+    must(host, 'a1', {
+      type: 'postNote',
+      artifactId: 'my-next-step',
+      text: 'Draft and test the format',
+    });
+    expect(
+      host.state.artifacts
+        .filter((value) => value.artifactId === 'my-next-step' && value.owner === 'a1')
+        .map((value) => value.text),
+    ).toEqual(['Draft and test the format']);
+  });
+});

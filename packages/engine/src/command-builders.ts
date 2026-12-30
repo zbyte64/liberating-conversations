@@ -354,13 +354,23 @@ export const build = {
     };
   },
 
-  /** Choose an option for one card of a `choice` artifact, or clear it with `null`. */
-  choose(artifactId: string, noteId: string, option: string | null, relayFor?: string): Command {
+  /**
+   * Choose an option for one card of a `choice` artifact, or clear it with `null`. A consent
+   * not yet or object may carry a short `reason`.
+   */
+  choose(
+    artifactId: string,
+    noteId: string,
+    option: string | null,
+    relayFor?: string,
+    reason?: string,
+  ): Command {
     return {
       type: 'choose',
       artifactId,
       noteId,
       option,
+      ...(reason !== undefined ? { reason } : {}),
       ...(relayFor !== undefined ? { relayFor } : {}),
     };
   },

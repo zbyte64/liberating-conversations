@@ -552,9 +552,10 @@ test.describe('democratic primitives in the browser', () => {
         'opens when this step ends',
       );
 
-      // Six cards (three ideas and three builds), each can carry up to $50 in $10 chips.
+      // Six cards (three ideas and three builds); the budget backs other members' cards, so the
+      // host's own idea and build take none. Each can carry up to $50 in $10 chips.
       const votes = room.page.getByTestId('artifact-vote');
-      await expect(votes).toHaveCount(6);
+      await expect(votes).toHaveCount(4);
       const first = votes.nth(0);
       const second = votes.nth(1);
       for (let chip = 1; chip <= 5; chip += 1) {
@@ -574,7 +575,7 @@ test.describe('democratic primitives in the browser', () => {
         );
       }
       await expect(room.page.getByTestId('budget-remaining')).toHaveText('$0 remaining');
-      for (let index = 0; index < 6; index += 1) {
+      for (let index = 0; index < 4; index += 1) {
         await expect(votes.nth(index)).toBeDisabled();
       }
 

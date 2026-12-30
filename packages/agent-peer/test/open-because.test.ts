@@ -124,6 +124,7 @@ describe('openBecauseOf', () => {
       objects: [],
       lazyConsent: [],
       noAnswer: [],
+      reasons: {},
       priorObjectors: [],
       confirmed: true,
       deferred: false,

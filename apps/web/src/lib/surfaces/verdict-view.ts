@@ -52,6 +52,12 @@ export interface VerdictCardModel {
   readonly noAnswerNames: readonly string[];
   /** Names of eligible people counted as consent by the room's lazy-consent rule. */
   readonly lazyConsentNames: readonly string[];
+  /** Once open: the reasons given with this version's not yet and object answers. */
+  readonly reasons: readonly {
+    readonly name: string;
+    readonly option: 'not-yet' | 'object';
+    readonly reason: string;
+  }[];
   /** Earlier versions' tallies, kept in the trail (D5). */
   readonly superseded: readonly { readonly version: number; readonly summary: string }[];
 }
@@ -161,6 +167,13 @@ export function verdictCardModel(options: {
     tallies: card.tallies,
     noAnswerNames: revealed ? (card.noAnswer ?? []).map((peer) => nameOf(roster, peer)) : [],
     lazyConsentNames: revealed ? (card.lazyConsent ?? []).map((peer) => nameOf(roster, peer)) : [],
+    reasons: revealed
+      ? (card.reasons ?? []).map((entry) => ({
+          name: nameOf(roster, entry.peer),
+          option: entry.option,
+          reason: entry.reason,
+        }))
+      : [],
     superseded,
   };
 }

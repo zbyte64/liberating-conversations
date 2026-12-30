@@ -116,7 +116,7 @@ const TALLY_TEXT_MAX = 160;
  * each slot. Held (sealed) values are skipped, so a tally appears only once its step has
  * revealed. Only yes-side dots count as points.
  */
-export function tallyOf(state: SessionState): Record<string, unknown> {
+export function tallyOf(state: SessionState, self?: string): Record<string, unknown> {
   const structure = currentStructure(state);
   const entry = state.stringIndex;
   if (structure === undefined || entry === null) {
@@ -126,6 +126,7 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
       votes: [],
       choices: [],
       consent: [],
+      stillOwed: [],
       earlier: [],
     };
   }
@@ -138,7 +139,62 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
     const tally = entryTallyOf(state, index, plan);
     if (tally.votes.length > 0 || tally.choices.length > 0) earlier.push(tally);
   }
-  return { ...current, consent: consentRowsOf(state, structure, entry), earlier };
+  return {
+    ...current,
+    consent: consentRowsOf(state, structure, entry),
+    stillOwed: self === undefined ? [] : stillOwedBy(state, structure, entry, self),
+    earlier,
+  };
+}
+
+/**
+ * The proposals open on the running step that the reader has not answered at their current
+ * version: the reader's own debt, shown even while the ballot is sealed (it reveals nothing of
+ * anyone else's answer). An answer to an earlier version is named, as it no longer counts.
+ */
+function stillOwedBy(
+  state: SessionState,
+  structure: StructurePlan,
+  entry: number,
+  self: string,
+): readonly Record<string, unknown>[] {
+  const running = structure.steps[state.current?.stepIndex ?? -1];
+  const ballots = (running?.artifacts ?? []).filter(
+    (artifact) =>
+      artifact.kind === 'choice' && artifact.consent === true && artifact.of !== undefined,
+  );
+  return ballots.flatMap((ballot) => {
+    const onStep = new Set(
+      state.artifacts
+        .filter(
+          (value) =>
+            value.stepId === running?.id &&
+            value.artifactId === ballot.of &&
+            value.noteId !== undefined &&
+            value.deleted !== true,
+        )
+        .map((value) => value.noteId as string),
+    );
+    return consentStateOf(state, structure, entry, ballot.of as string)
+      .cards.filter((card) => onStep.has(card.noteId) && card.noAnswer.includes(self))
+      .map((card) => {
+        const answeredEarlier = card.superseded.find(
+          (tally) =>
+            tally.agree.includes(self) ||
+            tally.notYet.includes(self) ||
+            tally.objects.includes(self),
+        );
+        return {
+          artifactId: ballot.id,
+          noteId: card.noteId,
+          version: card.version,
+          text: card.text.slice(0, TALLY_TEXT_MAX),
+          ...(answeredEarlier !== undefined
+            ? { answeredVersion: answeredEarlier.version, superseded: true }
+            : {}),
+        };
+      });
+  });
 }
 
 /**
@@ -187,6 +243,11 @@ function consentRowsOf(
               : card.status === 'waiting' || card.status === 'unanswered'
                 ? `no answer yet from ${names(card.noAnswer)}`
                 : undefined;
+      const reasons = Object.entries(card.reasons).map(([peer, reason]) => ({
+        from: nameOf(peer),
+        option: card.objects.includes(peer) ? 'object' : 'not-yet',
+        reason,
+      }));
       return {
         artifactId,
         noteId: card.noteId,
@@ -197,6 +258,7 @@ function consentRowsOf(
         agree: card.agree.length,
         notYet: names(card.notYet),
         objects: names(card.objects),
+        ...(reasons.length > 0 ? { reasons } : {}),
       };
     }),
   );
@@ -522,7 +584,7 @@ export function registerResources(ctx: McpContext): void {
         'Pure data for the current step: ask, re-entry, cost, visibility, tempo, gate and inputs (no presentation).',
       mimeType: 'application/json',
     },
-    async (uri) => json(uri.href, stepContractOf(servedState(), peer.view)),
+    async (uri) => json(uri.href, stepContractOf(servedState(), peer.view, peer.peerId)),
   );
 
   server.registerResource(
@@ -603,7 +665,7 @@ export function registerResources(ctx: McpContext): void {
       description: 'The votes and choices on this structure’s cards, once their step has revealed.',
       mimeType: 'application/json',
     },
-    async (uri) => json(uri.href, tallyOf(servedState())),
+    async (uri) => json(uri.href, tallyOf(servedState(), peer.peerId)),
   );
 
   server.registerResource(
