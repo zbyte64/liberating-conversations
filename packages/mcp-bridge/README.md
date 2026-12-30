@@ -303,9 +303,13 @@ contract or the viewer's cohort node: ask, re-entry, cost, visibility, tempo, ga
 with no presentation; agents-excluded steps keep the ask but empty `over` lists),
 `libcon://artifacts`, `libcon://board` (the current step’s SVG board markup and declared
 zones and axes), `libcon://activity`, `libcon://progress`, `libcon://catalog`,
-`libcon://schema`, and `libcon://trace` (the bridge's own diagnostics).
+`libcon://schema`, `libcon://tally` (the revealed dots and choices per card, most first, with
+earlier entries under `earlier`), and `libcon://trace` (the bridge's own diagnostics).
+`read_resource { name }` returns any of these as compact JSON for clients that cannot read
+resources; it filters and pages `artifacts` and never cuts a document mid-text.
 
-Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note`, `vote`, `choose`,
+Tools: `wait_for_instruction`, `reply_to_facilitator`, `post_note` (returns the new card's
+`noteId`; takes `zone`), `delete_note`, `choose_many` (agent assembly only), `vote`, `choose`,
 `place_card`, `place_in_zone`, `generate_board`, `invite_member`, `member_for_code`, `cluster_artifacts`, `tag_artifact`,
 `release`, `markDone`, `closeGate` (`{ nodeId?, stepId? }` closes an async gate or one open
 `cohort node), `flag_entry`, `summarize_step`, `advance_step`, `change_next`, `set_timer`,
