@@ -1,0 +1,91 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["overall", "issues", "peers", "self"],
+  "properties": {
+    "overall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clarity", "fairness", "outcome", "summary"],
+      "properties": {
+        "clarity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "How clear each step's ask was (1 = often unclear, 5 = always clear)."
+        },
+        "fairness": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "How fairly the process let every member contribute and decide."
+        },
+        "outcome": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "How useful the result is as an answer to the session's invitation."
+        },
+        "summary": { "type": "string", "description": "Two to four sentences." }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "description": "Design problems in the string, the structures, the prompts or the tools. Name the step.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["where", "kind", "severity", "detail", "suggestion"],
+        "properties": {
+          "where": {
+            "type": "string",
+            "description": "structureId/stepId, or 'frame', 'tools', 'string'."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "unclear-prompt",
+              "tool-refusal",
+              "missing-tool",
+              "wrong-order",
+              "too-long",
+              "too-short",
+              "lost-context",
+              "unfair",
+              "other"
+            ]
+          },
+          "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+          "detail": { "type": "string" },
+          "suggestion": { "type": "string" }
+        }
+      }
+    },
+    "peers": {
+      "type": "array",
+      "description": "Every other seat, by its seat name: how much its contributions shaped the result.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seat", "influence", "note"],
+        "properties": {
+          "seat": { "type": "string" },
+          "influence": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "self": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "mistakes"],
+      "properties": {
+        "summary": { "type": "string", "description": "What you contributed." },
+        "mistakes": {
+          "type": "string",
+          "description": "What you got wrong or would do differently."
+        }
+      }
+    }
+  }
+}

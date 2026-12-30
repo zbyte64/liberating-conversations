@@ -40,7 +40,9 @@
     "swarm": "node scripts/run-node-ts.mjs swarm/run.ts",
     "bridge": "node scripts/run-node-ts.mjs packages/mcp-bridge/src/cli.ts",
     "swarm:report": "SWARM_WRITE_REPORT=1 node scripts/run-node-ts.mjs swarm/run.ts",
-    "usability": "node usability/run.mjs"
+    "usability": "node usability/run.mjs",
+    "assembly": "node scripts/run-node-ts.mjs swarm/model-assembly/run.ts",
+    "assembly:audit": "node scripts/run-node-ts.mjs swarm/model-assembly/audit.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

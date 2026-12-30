@@ -1,0 +1,1397 @@
+{
+  "string": {
+    "id": "only-we-offer",
+    "title": "Find the offer only we can make",
+    "summary": "Five working sittings, each written alone first and decided together: who we really compete with, what only we do, the value those facts create, an offer that goes against the grain, and a head-to-head check. Then consent to the offer and name next steps.",
+    "invitation": "Who could Liberating Conversations serve, community organisers or anyone else, and what could we offer them that nobody else does?",
+    "boards": [
+      {
+        "id": "parking-lot",
+        "label": "Parking lot",
+        "prompt": "Worth keeping, not for now."
+      },
+      {
+        "id": "decisions",
+        "label": "Decisions",
+        "prompt": "What we decided by consent.",
+        "keep": true
+      }
+    ],
+    "structures": [
+      {
+        "id": "x-real-alternatives",
+        "title": "Who we really compete with",
+        "summary": "Write why someone would choose us, in three zones, then hang what they would choose instead and shortlist the four or five alternatives we are really up against.",
+        "promise": "See the real alternatives people weigh us against, often from outside our category.",
+        "attribution": {
+          "authors": "Liberating Conversations",
+          "note": "Our own structure and words. The method maps jobs, feelings and moments to the alternatives people pick instead. It follows the order of a strategy recipe in Brand Tactics (Alex Smith, Pip Decks, 2023); no card wording, titles or layout are reused."
+        },
+        "invitation": "Why would someone choose Liberating Conversations, and what would they choose instead?",
+        "serves": ["understand"],
+        "produces": ["alternatives", "reasons"],
+        "boards": [
+          {
+            "id": "reasons",
+            "title": "Jobs, feelings and moments",
+            "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 960 600\" class=\"libcon-grid\">\n  <style>\n    .libcon-grid { --ink: var(--libcon-ink, #12141c); --paper: var(--libcon-paper, #eef0f5); --accent: var(--libcon-accent, #ffc21a); font-family: var(--libcon-font, 'Archivo', ui-sans-serif, system-ui, sans-serif); }\n    .paper { fill: var(--paper); fill-opacity: 0.42; stroke: var(--ink); stroke-opacity: 0.14; stroke-width: 1.5; }\n    .zone { fill: var(--ink); fill-opacity: 0.025; stroke: var(--ink); stroke-opacity: 0.18; stroke-width: 2; pointer-events: all; transition: fill-opacity 180ms ease, stroke-opacity 180ms ease; }\n    [data-zone][data-occupied] .zone { fill-opacity: 0.08; stroke-opacity: 0.36; }\n    [data-zone][data-lit] .zone { fill: var(--accent); fill-opacity: 0.16; stroke: var(--accent); stroke-opacity: 0.78; }\n    [data-zone][data-active] .zone { fill: var(--accent); fill-opacity: 0.24; stroke: var(--accent); stroke-opacity: 0.92; }\n    .zone-label { fill: var(--ink); fill-opacity: 0.78; font-size: 25px; font-weight: 700; letter-spacing: 0.02em; }\n  </style>\n  <rect class=\"paper\" x=\"4\" y=\"4\" width=\"952\" height=\"592\" rx=\"28\" />\n  <g data-zone=\"jobs\">\n    <rect class=\"zone\" x=\"24\" y=\"24\" width=\"304\" height=\"552\" rx=\"18\" />\n    <text class=\"zone-label\" data-text=\"zone.jobs\" x=\"176\" y=\"64\" text-anchor=\"middle\">jobs</text>\n  </g>\n  <g data-zone=\"feelings\">\n    <rect class=\"zone\" x=\"328\" y=\"24\" width=\"304\" height=\"552\" rx=\"18\" />\n    <text class=\"zone-label\" data-text=\"zone.feelings\" x=\"480\" y=\"64\" text-anchor=\"middle\">feelings</text>\n  </g>\n  <g data-zone=\"moments\">\n    <rect class=\"zone\" x=\"632\" y=\"24\" width=\"304\" height=\"552\" rx=\"18\" />\n    <text class=\"zone-label\" data-text=\"zone.moments\" x=\"784\" y=\"64\" text-anchor=\"middle\">moments</text>\n  </g>\n</svg>"
+          }
+        ],
+        "steps": [
+          {
+            "id": "reasons",
+            "title": "Why someone would choose us",
+            "prompt": "Alone, write one reason per card why a person or a group might choose Liberating Conversations, and put it in the zone it fits: a job it does for them, a feeling it meets, or the moment they are in when they go looking. Picture every kind of group that might use it. Your cards stay hidden until everyone is done.",
+            "facilitatorNote": "Complete when everyone has marked done or the gate closes; finishing with no card is fine. Do not suggest audiences: the room names them.",
+            "say": "Alone first: why might someone choose Liberating Conversations? One reason per card, in the zone it fits.",
+            "grouping": {
+              "kind": "solo",
+              "source": "own"
+            },
+            "durationMs": 1200000,
+            "tempo": {
+              "kind": "async",
+              "gate": {
+                "whenAllDone": true,
+                "afterMs": 259200000,
+                "hand": true
+              },
+              "personalTimerMs": 1200000
+            },
+            "artifacts": [
+              {
+                "id": "reasons",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "jobs",
+                      "label": "Jobs it does",
+                      "prompt": "A practical job someone needs done when they reach for it."
+                    },
+                    {
+                      "id": "feelings",
+                      "label": "Feelings it meets",
+                      "prompt": "A feeling or emotional need it meets for them."
+                    },
+                    {
+                      "id": "moments",
+                      "label": "The moment",
+                      "prompt": "The situation they are in when they go looking."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Reason",
+                "held": true,
+                "reveal": "gate"
+              }
+            ],
+            "visibility": "group",
+            "views": ["participant", "facilitator"],
+            "surface": {
+              "component": "template-board",
+              "board": "reasons",
+              "artifacts": ["reasons"]
+            }
+          },
+          {
+            "id": "alternatives",
+            "title": "What they would choose instead",
+            "prompt": "Everyone's reasons are open. Under each reason, hang what people already reach for instead: any product, habit, service or way of meeting, in software or outside it. One alternative per card. Read first, then write in silence for ten minutes before anyone talks.",
+            "facilitatorNote": "Keep the silent writing before the talk. An alternative from outside our category is a finding, not a mistake.",
+            "say": "Read the reasons, then hang on each one what people would choose instead. Ten minutes in silence first.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1500000,
+            "artifacts": [
+              {
+                "id": "reasons",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "jobs",
+                      "label": "Jobs it does",
+                      "prompt": "A practical job someone needs done when they reach for it."
+                    },
+                    {
+                      "id": "feelings",
+                      "label": "Feelings it meets",
+                      "prompt": "A feeling or emotional need it meets for them."
+                    },
+                    {
+                      "id": "moments",
+                      "label": "The moment",
+                      "prompt": "The situation they are in when they go looking."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Reason"
+              },
+              {
+                "id": "alternatives",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "reasons"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Alternative"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "template-board",
+              "board": "reasons",
+              "artifacts": ["reasons", "alternatives"]
+            }
+          },
+          {
+            "id": "shortlist",
+            "title": "Shortlist the alternatives",
+            "prompt": "Spend five dots, at most two on one card, on the alternatives people would most likely choose over us. Dots go on alternative cards, not on reasons. Dots stay hidden until the step ends.",
+            "facilitatorNote": "The tally opens when the step ends.",
+            "say": "Five dots each, at most two on a card: which alternatives would people most likely choose over us?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 480000,
+            "artifacts": [
+              {
+                "id": "reasons",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "jobs",
+                      "label": "Jobs it does",
+                      "prompt": "A practical job someone needs done when they reach for it."
+                    },
+                    {
+                      "id": "feelings",
+                      "label": "Feelings it meets",
+                      "prompt": "A feeling or emotional need it meets for them."
+                    },
+                    {
+                      "id": "moments",
+                      "label": "The moment",
+                      "prompt": "The situation they are in when they go looking."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Reason"
+              },
+              {
+                "id": "alternatives",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "reasons"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Alternative"
+              },
+              {
+                "id": "alt-dots",
+                "kind": {
+                  "kind": "votes",
+                  "allocation": 5,
+                  "maxPerEntry": 2
+                },
+                "scope": "participant",
+                "carry": "none",
+                "label": "Shortlist dots"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "template-board",
+              "board": "reasons",
+              "artifacts": ["reasons", "alternatives"]
+            }
+          },
+          {
+            "id": "mark",
+            "title": "Mark the shortlist",
+            "prompt": "The dots are open. Mark Shortlisted the four or five most-dotted alternatives. Where dots tie or someone reads them differently, say so before anyone marks.",
+            "facilitatorNote": "The dots decide; anyone in the room may set the mark. Never mark a card yourself.",
+            "say": "The dots are open. Mark the four or five most-dotted alternatives Shortlisted.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 420000,
+            "artifacts": [
+              {
+                "id": "reasons",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "jobs",
+                      "label": "Jobs it does",
+                      "prompt": "A practical job someone needs done when they reach for it."
+                    },
+                    {
+                      "id": "feelings",
+                      "label": "Feelings it meets",
+                      "prompt": "A feeling or emotional need it meets for them."
+                    },
+                    {
+                      "id": "moments",
+                      "label": "The moment",
+                      "prompt": "The situation they are in when they go looking."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Reason"
+              },
+              {
+                "id": "alternatives",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "reasons",
+                  "statuses": ["shortlisted"],
+                  "marker": "group"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Alternative"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "template-board",
+              "board": "reasons",
+              "artifacts": ["reasons", "alternatives"]
+            }
+          }
+        ],
+        "totalDurationMs": 3600000
+      },
+      {
+        "id": "x-only-we-do",
+        "title": "What only we do",
+        "summary": "Hang the hard, checkable facts where we differ from each shortlisted alternative, judge each card fact or opinion independently, and keep the facts.",
+        "promise": "A list of checkable differences, not claims, to build value on.",
+        "attribution": {
+          "authors": "Liberating Conversations",
+          "note": "Our own structure and words. The method lists factual differences from each competitor and filters out opinion. It follows the order of a strategy recipe in Brand Tactics (Alex Smith, Pip Decks, 2023); no card wording, titles or layout are reused."
+        },
+        "invitation": "What do we do, as a matter of fact, that each alternative does not?",
+        "serves": ["understand"],
+        "accepts": ["alternatives"],
+        "produces": ["facts"],
+        "steps": [
+          {
+            "id": "facts",
+            "title": "Hunt the facts",
+            "prompt": "Alone, for each alternative marked Shortlisted, hang the hard facts where Liberating Conversations differs from it: how it is built, who it is for, what it costs, where it runs, how it works under the hood. Facts only, the kind anyone could check: \"comes in a glass bottle\" is a fact, \"tastes better\" is not. Add a link or a citation if you have one. Your cards stay hidden until everyone is done.",
+            "facilitatorNote": "Complete when everyone has marked done or the gate closes. Unmarked alternatives can be ignored.",
+            "say": "Alone: for each shortlisted alternative, what is a checkable fact where we differ?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1200000,
+            "tempo": {
+              "kind": "async",
+              "gate": {
+                "whenAllDone": true,
+                "afterMs": 259200000,
+                "hand": true
+              },
+              "personalTimerMs": 1200000
+            },
+            "artifacts": [
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes",
+                  "statuses": ["shortlisted"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Alternative"
+              },
+              {
+                "id": "facts",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "rivals",
+                  "sources": "optional"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Fact",
+                "held": true,
+                "reveal": "gate"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "check",
+            "title": "Fact or opinion?",
+            "prompt": "Read every fact card. For each one choose: a checkable fact, an opinion, or not sure. Your choices stay hidden until the step ends, so nobody follows the first answer.",
+            "facilitatorNote": "The spread opens when the step ends.",
+            "say": "For each card: a checkable fact, an opinion, or not sure? Your choices stay hidden until the end.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 900000,
+            "artifacts": [
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes",
+                  "statuses": ["shortlisted"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Alternative"
+              },
+              {
+                "id": "facts",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "rivals",
+                  "sources": "optional"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Fact"
+              },
+              {
+                "id": "fact-check",
+                "kind": {
+                  "kind": "choice",
+                  "of": "facts",
+                  "options": [
+                    {
+                      "id": "fact",
+                      "label": "A checkable fact"
+                    },
+                    {
+                      "id": "opinion",
+                      "label": "An opinion"
+                    },
+                    {
+                      "id": "unsure",
+                      "label": "Not sure"
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "none",
+                "label": "Fact or opinion?"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "keep",
+            "title": "Keep the facts",
+            "prompt": "The choices are open. Mark Fact every card most of the room judged a checkable fact. Talk through any card where the room split; its author may rewrite it as a fact.",
+            "facilitatorNote": "The spread decides; anyone may set the mark. Never mark or rewrite a card yourself.",
+            "say": "Mark Fact the cards most of us judged checkable. Where we split, talk it through.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 600000,
+            "artifacts": [
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes",
+                  "statuses": ["shortlisted"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Alternative"
+              },
+              {
+                "id": "facts",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "rivals",
+                  "sources": "optional",
+                  "statuses": ["fact"],
+                  "marker": "group"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Fact"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          }
+        ],
+        "totalDurationMs": 2700000
+      },
+      {
+        "id": "x-facts-to-value",
+        "title": "From facts to value",
+        "summary": "Under each fact, write the value it could create for someone; bundle values that belong together into offerings; dot and mark the two or three candidate offerings.",
+        "promise": "Turn plain differences into offerings people would care about.",
+        "attribution": {
+          "authors": "Liberating Conversations",
+          "note": "Our own structure and words. The method derives consumer value from factual differences and bundles it into offerings. It follows the order of a strategy recipe in Brand Tactics (Alex Smith, Pip Decks, 2023); no card wording, titles or layout are reused."
+        },
+        "invitation": "What value could each of our differences create for someone?",
+        "serves": ["ideas", "choose"],
+        "accepts": ["facts"],
+        "produces": ["values", "bundles"],
+        "steps": [
+          {
+            "id": "values",
+            "title": "What each fact makes possible",
+            "prompt": "Alone, under each card marked Fact, hang the value that difference could create for someone: what can they do, feel, avoid or stop paying for because of it? A difference that looks like a weakness can create value too. One value per card; your cards stay hidden until everyone is done.",
+            "facilitatorNote": "Complete when everyone has marked done or the gate closes.",
+            "say": "Alone: under each fact, what value could it create for someone?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1500000,
+            "tempo": {
+              "kind": "async",
+              "gate": {
+                "whenAllDone": true,
+                "afterMs": 259200000,
+                "hand": true
+              },
+              "personalTimerMs": 1200000
+            },
+            "artifacts": [
+              {
+                "id": "facts",
+                "kind": {
+                  "kind": "notes",
+                  "statuses": ["fact"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Fact"
+              },
+              {
+                "id": "values",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "facts"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "held": true,
+                "reveal": "gate",
+                "label": "Value"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "bundle",
+            "title": "Bundle into offerings",
+            "prompt": "All values are open. Where several cards say the same thing or belong together, write an offering card in Offerings that names the bundle in plain words, then drag the fragments onto it. A fragment may join more than one offering. Which values keep coming back?",
+            "facilitatorNote": "Bundling is the room's act: anyone may make or join a bundle; never bundle cards yourself. Complete when nobody has another bundle to make.",
+            "say": "Which values belong together? Name the bundle on an offering card and drag its fragments onto it.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 2400000,
+            "artifacts": [
+              {
+                "id": "values",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "fragments",
+                      "label": "Value fragments",
+                      "prompt": "Values as they were written."
+                    },
+                    {
+                      "id": "offerings",
+                      "label": "Offerings",
+                      "prompt": "A plain name for values that belong together."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Value"
+              },
+              {
+                "id": "bundles",
+                "kind": {
+                  "kind": "links",
+                  "between": "values",
+                  "relations": ["part-of"],
+                  "wholes": "offerings"
+                },
+                "scope": "group",
+                "carry": "group",
+                "label": "Bundles"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "bundle-board",
+              "artifacts": ["values", "bundles"]
+            }
+          },
+          {
+            "id": "pick",
+            "title": "Dot the offerings",
+            "prompt": "Spend three dots on the offerings, not the fragments, most worth testing against the alternatives. Dots stay hidden until the step ends.",
+            "facilitatorNote": "The tally opens when the step ends.",
+            "say": "Three dots each on the offerings most worth testing.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 480000,
+            "artifacts": [
+              {
+                "id": "values",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "fragments",
+                      "label": "Value fragments",
+                      "prompt": "Values as they were written."
+                    },
+                    {
+                      "id": "offerings",
+                      "label": "Offerings",
+                      "prompt": "A plain name for values that belong together."
+                    }
+                  ]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Value"
+              },
+              {
+                "id": "bundles",
+                "kind": {
+                  "kind": "links",
+                  "between": "values",
+                  "relations": ["part-of"],
+                  "wholes": "offerings"
+                },
+                "scope": "group",
+                "carry": "group",
+                "readOnly": true,
+                "label": "Bundles"
+              },
+              {
+                "id": "offer-dots",
+                "kind": {
+                  "kind": "votes",
+                  "allocation": 3
+                },
+                "scope": "participant",
+                "carry": "none",
+                "label": "Offering dots"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "mark",
+            "title": "Mark the candidates",
+            "prompt": "The dots are open. Mark Candidate the two or three most-dotted offerings. Where dots tie, talk it through before anyone marks.",
+            "facilitatorNote": "The dots decide; anyone may set the mark. Never mark a card yourself.",
+            "say": "Mark Candidate the two or three most-dotted offerings.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 360000,
+            "artifacts": [
+              {
+                "id": "values",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "fragments",
+                      "label": "Value fragments",
+                      "prompt": "Values as they were written."
+                    },
+                    {
+                      "id": "offerings",
+                      "label": "Offerings",
+                      "prompt": "A plain name for values that belong together."
+                    }
+                  ],
+                  "statuses": ["candidate"],
+                  "marker": "group"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Value"
+              },
+              {
+                "id": "bundles",
+                "kind": {
+                  "kind": "links",
+                  "between": "values",
+                  "relations": ["part-of"],
+                  "wholes": "offerings"
+                },
+                "scope": "group",
+                "carry": "group",
+                "readOnly": true,
+                "label": "Bundles"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "bundle-board",
+              "artifacts": ["values", "bundles"]
+            }
+          }
+        ],
+        "totalDurationMs": 4740000
+      },
+      {
+        "id": "x-against-the-grain",
+        "title": "Against the grain",
+        "summary": "Write what the alternatives believe, hang what we could offer by going against each belief, then assemble one offer sentence: who, need, what we offer, price position.",
+        "promise": "An offer the alternatives cannot copy without betraying what they believe.",
+        "attribution": {
+          "authors": "Liberating Conversations",
+          "note": "Our own structure and words. The method picks a value that goes against what competitors believe, then states the offer. It follows the order of a strategy recipe in Brand Tactics (Alex Smith, Pip Decks, 2023); no card wording, titles or layout are reused."
+        },
+        "invitation": "What do the alternatives believe that we could go against, and what offer would that give us?",
+        "serves": ["ideas", "choose"],
+        "accepts": ["values"],
+        "produces": ["pieces", "unlocks"],
+        "steps": [
+          {
+            "id": "beliefs",
+            "title": "What they believe",
+            "prompt": "Alone, write what the alternatives we compete with believe and care about: what they talk about with passion, what they promise, what their priorities show. One belief per card; link or cite where they say it. The candidate offerings are here to read. Your cards stay hidden until everyone is done.",
+            "facilitatorNote": "Complete when everyone has marked done or the gate closes.",
+            "say": "Alone: what do the alternatives believe and care about? One belief per card.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1200000,
+            "tempo": {
+              "kind": "async",
+              "gate": {
+                "whenAllDone": true,
+                "afterMs": 259200000,
+                "hand": true
+              },
+              "personalTimerMs": 1200000
+            },
+            "artifacts": [
+              {
+                "id": "offers",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "fragments",
+                      "label": "Value fragments",
+                      "prompt": "Values as they were written."
+                    },
+                    {
+                      "id": "offerings",
+                      "label": "Offerings",
+                      "prompt": "A plain name for values that belong together."
+                    }
+                  ],
+                  "statuses": ["candidate"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Offering"
+              },
+              {
+                "id": "beliefs",
+                "kind": {
+                  "kind": "notes",
+                  "sources": "optional"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Their belief",
+                "held": true,
+                "reveal": "gate"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "flip",
+            "title": "Go against it",
+            "prompt": "The beliefs are open. Under each one, hang what we could offer if we stopped doing it, or went against it. Because they hold that belief, could they follow us without betraying it? Write in silence for ten minutes, then talk.",
+            "facilitatorNote": "Keep the silence first. A flip that sounds absurd is worth a minute before anyone dismisses it.",
+            "say": "Under each belief: what could we offer by going against it? Ten minutes in silence first.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1500000,
+            "artifacts": [
+              {
+                "id": "offers",
+                "kind": {
+                  "kind": "notes",
+                  "zones": [
+                    {
+                      "id": "fragments",
+                      "label": "Value fragments",
+                      "prompt": "Values as they were written."
+                    },
+                    {
+                      "id": "offerings",
+                      "label": "Offerings",
+                      "prompt": "A plain name for values that belong together."
+                    }
+                  ],
+                  "statuses": ["candidate"]
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "Offering"
+              },
+              {
+                "id": "beliefs",
+                "kind": {
+                  "kind": "notes",
+                  "sources": "optional"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Their belief"
+              },
+              {
+                "id": "unlocks",
+                "kind": {
+                  "kind": "notes",
+                  "attachTo": "beliefs"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "What it unlocks"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "draft",
+            "title": "Write the offer pieces",
+            "prompt": "Alone, write pieces for one sentence that states the offer we would build around: who it is for, the need it meets, what we offer that nobody else does, and its price position (free, low cost, mid-market or premium). Draw on the candidate offerings and on what the beliefs unlocked. Choose the slot for each card before you write.",
+            "facilitatorNote": "Each column collects one slot. Keep cards short so the assembled sentence reads.",
+            "say": "Alone: write pieces for our offer sentence: who, need, what we offer, price position.",
+            "grouping": {
+              "kind": "solo",
+              "source": "own"
+            },
+            "durationMs": 600000,
+            "artifacts": [
+              {
+                "id": "pieces",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "label": "Sentence piece"
+              }
+            ],
+            "visibility": "group",
+            "views": ["participant", "facilitator"],
+            "surface": {
+              "component": "statement-builder",
+              "artifacts": ["pieces"]
+            }
+          },
+          {
+            "id": "choose",
+            "title": "Vote in each slot",
+            "prompt": "Read the columns together, then vote in each slot separately: which piece should compose our offer? Votes stay hidden until the step ends.",
+            "facilitatorNote": "Each slot has its own three votes; the tally opens at step end.",
+            "say": "Vote in each slot separately: which piece should compose our offer?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 480000,
+            "artifacts": [
+              {
+                "id": "pieces",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "label": "Sentence piece"
+              },
+              {
+                "id": "slot-dots",
+                "kind": {
+                  "kind": "votes",
+                  "allocation": 3,
+                  "perSlot": true
+                },
+                "scope": "participant",
+                "carry": "none",
+                "label": "Slot votes"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "statement-builder",
+              "artifacts": ["pieces", "slot-dots"]
+            }
+          },
+          {
+            "id": "read",
+            "title": "Read the offer",
+            "prompt": "The sentence takes each slot's most-voted piece. Read it aloud: does it say what the room means? Where a slot ties, read both and talk; nobody picks for the room.",
+            "facilitatorNote": "Never break a tie yourself. Park a slot the room wants to rework.",
+            "say": "Here is our offer sentence. Read it aloud: does it say what we mean?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 300000,
+            "artifacts": [
+              {
+                "id": "pieces",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "label": "Sentence piece"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "statement-builder",
+              "artifacts": ["pieces", "slot-dots"]
+            }
+          }
+        ],
+        "totalDurationMs": 4080000
+      },
+      {
+        "id": "x-head-to-head",
+        "title": "Head-to-head check",
+        "summary": "Name the direct competitors, tick independently which of our four offer elements each one matches, then read the grid: does any competitor match all four?",
+        "promise": "Know whether the offer is ours alone before building on it.",
+        "attribution": {
+          "authors": "Liberating Conversations",
+          "note": "Our own structure and words. The method checks an offer against direct competitors on offer, need, audience and price. It follows the order of a strategy recipe in Brand Tactics (Alex Smith, Pip Decks, 2023); no card wording, titles or layout are reused."
+        },
+        "invitation": "Does any direct competitor already make the offer we assembled?",
+        "serves": ["test"],
+        "accepts": ["pieces"],
+        "produces": ["changes", "ticks"],
+        "steps": [
+          {
+            "id": "rivals",
+            "title": "Name the direct competitors",
+            "prompt": "Alone, name the direct competitors: the products people would put side by side with Liberating Conversations when choosing one. One per card. Your cards stay hidden until everyone is done.",
+            "facilitatorNote": "Complete when everyone has marked done or the gate closes. These are direct competitors, not the wider alternatives from the first structure.",
+            "say": "Alone: which products would people put side by side with ours?",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 600000,
+            "tempo": {
+              "kind": "async",
+              "gate": {
+                "whenAllDone": true,
+                "afterMs": 259200000,
+                "hand": true
+              },
+              "personalTimerMs": 1200000
+            },
+            "artifacts": [
+              {
+                "id": "offer",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "readOnly": true,
+                "label": "Our offer pieces"
+              },
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Direct competitor",
+                "held": true,
+                "reveal": "gate"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "merge",
+            "title": "One card per competitor",
+            "prompt": "Read the competitors together. If your card repeats one already on the board, tear yours off, so each competitor appears once.",
+            "facilitatorNote": "Each person tears off only their own card.",
+            "say": "If your competitor card repeats another, tear yours off.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 480000,
+            "artifacts": [
+              {
+                "id": "offer",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "readOnly": true,
+                "label": "Our offer pieces"
+              },
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Direct competitor"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "ticks",
+            "title": "Tick the matches",
+            "prompt": "Alone, for each competitor, tick every column it would honestly claim to match against our sentence: the same offer, the same need, the same people, the same price position. Be strict: would they say they match it? Your ticks stay hidden until the step ends.",
+            "facilitatorNote": "Everyone fills the whole grid; the ticks open at step end.",
+            "say": "Alone: tick every box each competitor would claim to match. Ticks open at the end.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 900000,
+            "artifacts": [
+              {
+                "id": "offer",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "readOnly": true,
+                "label": "Our offer pieces"
+              },
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Direct competitor",
+                "readOnly": true
+              },
+              {
+                "id": "ticks",
+                "kind": {
+                  "kind": "grid",
+                  "rows": {
+                    "kind": "notes",
+                    "of": "rivals"
+                  },
+                  "columns": [
+                    {
+                      "id": "same-offer",
+                      "label": "Same offer",
+                      "prompt": "Would they claim to offer what our sentence offers?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-need",
+                      "label": "Same need",
+                      "prompt": "Do they meet the same need?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-people",
+                      "label": "Same people",
+                      "prompt": "Do they serve the same people?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-price",
+                      "label": "Same price",
+                      "prompt": "Do they sit at the same price position?",
+                      "cell": "tick"
+                    }
+                  ],
+                  "write": "any"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "label": "My ticks",
+                "held": true,
+                "reveal": "step-end"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"],
+            "surface": {
+              "component": "grid-board",
+              "artifacts": ["ticks"]
+            }
+          },
+          {
+            "id": "read",
+            "title": "Read the grid",
+            "prompt": "The ticks are open. Where does the room disagree about a tick? Most competitors share a box or two; does any one tick all four? If so, is it a leader to steer clear of, or a challenger we could beat? Write on a card anything our sentence must change.",
+            "facilitatorNote": "Read the spread, not a total. A contested tick is talked through, never settled by the facilitator.",
+            "say": "Does any competitor tick all four? Where do we disagree? Write what our sentence must change.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 1200000,
+            "artifacts": [
+              {
+                "id": "offer",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "readOnly": true,
+                "label": "Our offer pieces"
+              },
+              {
+                "id": "rivals",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "Direct competitor",
+                "readOnly": true
+              },
+              {
+                "id": "ticks",
+                "kind": {
+                  "kind": "grid",
+                  "rows": {
+                    "kind": "notes",
+                    "of": "rivals"
+                  },
+                  "columns": [
+                    {
+                      "id": "same-offer",
+                      "label": "Same offer",
+                      "prompt": "Would they claim to offer what our sentence offers?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-need",
+                      "label": "Same need",
+                      "prompt": "Do they meet the same need?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-people",
+                      "label": "Same people",
+                      "prompt": "Do they serve the same people?",
+                      "cell": "tick"
+                    },
+                    {
+                      "id": "same-price",
+                      "label": "Same price",
+                      "prompt": "Do they sit at the same price position?",
+                      "cell": "tick"
+                    }
+                  ],
+                  "write": "any"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "label": "My ticks",
+                "readOnly": true
+              },
+              {
+                "id": "changes",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "label": "What must change"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
+          }
+        ],
+        "totalDurationMs": 3180000
+      }
+    ],
+    "steps": [
+      {
+        "structureId": "x-real-alternatives",
+        "run": "full",
+        "carryOver": []
+      },
+      {
+        "structureId": "x-only-we-do",
+        "run": "full",
+        "carryOver": [
+          {
+            "fromArtifact": "alternatives",
+            "toArtifact": "rivals",
+            "scope": "own"
+          }
+        ]
+      },
+      {
+        "structureId": "x-facts-to-value",
+        "run": "full",
+        "carryOver": [
+          {
+            "fromArtifact": "facts",
+            "toArtifact": "facts",
+            "scope": "own"
+          }
+        ]
+      },
+      {
+        "structureId": "x-against-the-grain",
+        "run": "full",
+        "carryOver": [
+          {
+            "fromArtifact": "values",
+            "toArtifact": "offers",
+            "scope": "own"
+          }
+        ]
+      },
+      {
+        "structureId": "x-head-to-head",
+        "run": "full",
+        "carryOver": [
+          {
+            "fromArtifact": "pieces",
+            "toArtifact": "offer",
+            "scope": "own"
+          }
+        ]
+      },
+      {
+        "structureId": "consent-round",
+        "invitation": "Can each of us live with our offer sentence, with any change the head-to-head check showed it needs, as the offer we build Liberating Conversations around until we review it?",
+        "prompt": "In Compose proposals anyone may write the assembled sentence, or an amended one, as a proposal with a review date. An agent never writes, picks or answers a proposal. Silence is never consent.",
+        "run": "full",
+        "carryOver": []
+      },
+      {
+        "structureId": "next-step",
+        "invitation": "Given the offer we agreed, or the work still open, what is one next step you will take, and by when?",
+        "run": "full",
+        "carryOver": []
+      }
+    ]
+  }
+}

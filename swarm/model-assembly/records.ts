@@ -1,0 +1,128 @@
+/**
+ * The files a model-assembly run leaves in its run directory, shared by `run.ts` (writer) and
+ * `audit.ts` (reader). Everything is plain JSON or JSON Lines so a run can be re-audited, diffed
+ * or read by hand long after the room is gone.
+ *
+ *   run.json            RunInfo
+ *   string.json         the LS string that ran (parsed form)
+ *   turns.jsonl         one TurnRecord per seat per turn
+ *   steps.jsonl         one StepRecord per step visit
+ *   state.json          the state host's final SessionState (every value, with its owner)
+ *   events.json         the state host's numbered event log
+ *   resources/*.json    final libcon:// resources read by the facilitator (session, activity…)
+ *   transcripts/<seat>/<NNN>-<label>.jsonl   the seat's omp --mode json stream for that turn
+ *   reviews/<seat>.json the seat's end-of-run design review (review-schema.json)
+ *   report.md, metrics.json                 written by audit.ts
+ */
+
+/** One seat of the assembly: who it is in the room and which model answered for it. */
+export interface SeatInfo {
+  /** Stable file-safe id, e.g. `seat-a`. */
+  readonly slug: string;
+  /** The name the room shows (a neutral `Seat A` when the roster is blind). */
+  readonly display: string;
+  /** The roster's own name for the seat, e.g. `Opus`. */
+  readonly name: string;
+  /** The omp model selector that answered, e.g. `anthropic/claude-opus-5-5`. */
+  readonly model: string;
+  /** The model id the seat declared to the room (a blind label when the roster is blind). */
+  readonly declaredModel: string;
+  readonly thinking?: string;
+  /** The seat's peer id in the room. */
+  readonly peerId: string;
+}
+
+export interface RunInfo {
+  readonly runId: string;
+  readonly startedAt: string;
+  endedAt?: string;
+  /** How the run ended: the string finished, the frame was not agreed, a guard tripped… */
+  outcome?: 'completed' | 'frame-not-agreed' | 'turn-limit' | 'aborted' | 'error';
+  error?: string;
+  readonly base: string;
+  readonly roomId: string;
+  /** The invite link (it carries the room key; the room is ephemeral and local). */
+  readonly invite: string;
+  readonly stringFile: string;
+  readonly stringId: string;
+  readonly rosterFile: string;
+  readonly blind: boolean;
+  readonly operator: string;
+  readonly facilitatorPeer: string;
+  /** Roster models that did not answer the preflight, with the provider's error. */
+  readonly skipped: readonly {
+    readonly name: string;
+    readonly model: string;
+    readonly error: string;
+  }[];
+  readonly seats: readonly SeatInfo[];
+  readonly options: Readonly<Record<string, unknown>>;
+}
+
+/** One MCP tool call a seat made in a turn, as the omp transcript recorded it. */
+export interface ToolCallRecord {
+  /** The bridge tool name without omp's `mcp__libcon_` prefix. */
+  readonly name: string;
+  readonly args: unknown;
+  readonly isError: boolean;
+  /** The first 400 characters of the result (a refusal names its reason). */
+  readonly result: string;
+}
+
+export interface TokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+}
+
+export type TurnPhase = 'frame' | 'step' | 'review';
+
+export interface TurnRecord {
+  /** Global turn number across the run (all seats of one step share it). */
+  readonly turn: number;
+  readonly phase: TurnPhase;
+  readonly seat: string;
+  /** String entry index (−1 for the frame and the review). */
+  readonly entry: number;
+  readonly structureId: string;
+  readonly stepId: string;
+  readonly round: number;
+  /** 1 on the first visit of this step, 2+ when a loop brought the room back. */
+  readonly visit: number;
+  readonly startedAt: string;
+  readonly ms: number;
+  readonly exitCode: number | null;
+  readonly timedOut: boolean;
+  readonly requests: number;
+  readonly tokens: TokenUsage;
+  /** Provider-reported cost in USD; 0 for plans whose pricing omp does not know. */
+  readonly costUsd: number;
+  readonly toolCalls: readonly ToolCallRecord[];
+  /** The provider's error when a request failed (quota, missing model…). */
+  readonly providerError?: string;
+  /** The last assistant text (the `DONE:` / `PASS:` line). */
+  readonly finalText: string;
+  /** The JSON object a review turn answered with, parsed from its reply. */
+  readonly yielded?: unknown;
+  readonly transcript: string;
+}
+
+export interface StepRecord {
+  readonly turn: number;
+  readonly entry: number;
+  readonly structureId: string;
+  readonly structureTitle: string;
+  readonly stepId: string;
+  readonly stepTitle: string;
+  readonly round: number;
+  readonly visit: number;
+  readonly tempo: 'sync' | 'async';
+  readonly startedAt: string;
+  readonly ms: number;
+  /** Held artifacts the facilitator released before moving on. */
+  readonly released: readonly string[];
+  /** The gate as the facilitator saw it before advancing (async steps). */
+  readonly gate: unknown;
+}

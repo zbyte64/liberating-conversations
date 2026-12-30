@@ -48,17 +48,18 @@ machine running the server is a secure context over plain HTTP.
 
 Other scripts:
 
-| Command                | What it does                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| `pnpm build`           | SvelteKit app (Cloudflare adapter) + signaling Worker dry-run bundle           |
-| `pnpm typecheck`       | `tsc` for every package and Worker, `svelte-check` for the app                 |
-| `pnpm lint`            | ESLint (flat config, typescript-eslint, eslint-plugin-svelte) + Prettier check |
-| `pnpm test`            | Vitest unit tests across the workspace, single run                             |
-| `pnpm test:e2e`        | Playwright; includes a test with two independent browser contexts              |
-| `pnpm check:origin`    | fails on a hard-coded production origin; proves one build serves two origins   |
-| `pnpm smoke:signaling` | starts the Worker in workerd and joins a room over WebSocket                   |
-| `pnpm usability`       | LLM tester agents use the app and log friction; see `usability/review.md`      |
-| `pnpm format`          | Prettier write                                                                 |
+| Command                | What it does                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm build`           | SvelteKit app (Cloudflare adapter) + signaling Worker dry-run bundle                                            |
+| `pnpm typecheck`       | `tsc` for every package and Worker, `svelte-check` for the app                                                  |
+| `pnpm lint`            | ESLint (flat config, typescript-eslint, eslint-plugin-svelte) + Prettier check                                  |
+| `pnpm test`            | Vitest unit tests across the workspace, single run                                                              |
+| `pnpm test:e2e`        | Playwright; includes a test with two independent browser contexts                                               |
+| `pnpm check:origin`    | fails on a hard-coded production origin; proves one build serves two origins                                    |
+| `pnpm smoke:signaling` | starts the Worker in workerd and joins a room over WebSocket                                                    |
+| `pnpm usability`       | LLM tester agents use the app and log friction; see `usability/review.md`                                       |
+| `pnpm assembly`        | LLM seats on different models run an LS string as an agent assembly; per-model audit in `swarm/model-assembly/` |
+| `pnpm format`          | Prettier write                                                                                                  |
 
 `pnpm dev` runs `vite dev` (the app, including SSR through the Cloudflare adapter) and
 `wrangler dev` (the Worker) in parallel. The Worker's origin variable for local work lives

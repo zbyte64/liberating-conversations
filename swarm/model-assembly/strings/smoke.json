@@ -1,0 +1,22 @@
+{
+  "string": {
+    "id": "assembly-smoke",
+    "title": "Assembly smoke test",
+    "summary": "A short string to check the harness end to end: assemble one sentence, then each member names a next step.",
+    "invitation": "Who could Liberating Conversations serve best, and why?",
+    "steps": [
+      {
+        "structureId": "statement-builder",
+        "invitation": "Who could Liberating Conversations serve best, what would it do for them, and why does it matter?",
+        "run": "full",
+        "carryOver": []
+      },
+      {
+        "structureId": "next-step",
+        "invitation": "Given the sentence we assembled, what is one next step you would take?",
+        "run": "full",
+        "carryOver": []
+      }
+    ]
+  }
+}

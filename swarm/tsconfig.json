@@ -2,7 +2,7 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "lib": ["ES2023", "DOM"],
+    "lib": ["ES2024", "DOM"],
     "types": ["node"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -12,7 +12,8 @@
       "@libcon/transport": ["../packages/transport/src/index.ts"],
       "@libcon/engine": ["../packages/engine/src/index.ts"],
       "@libcon/structures": ["../packages/structures/src/index.ts"],
-      "@libcon/agent-peer": ["../packages/agent-peer/src/index.ts"]
+      "@libcon/agent-peer": ["../packages/agent-peer/src/index.ts"],
+      "@libcon/mcp-bridge": ["../packages/mcp-bridge/src/index.ts"]
     }
   },
   "include": ["**/*.ts"]
