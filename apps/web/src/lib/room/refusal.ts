@@ -27,6 +27,7 @@ const SENTENCES: Record<RejectionReason, string> = {
   'unknown-proposal': 'That proposal is no longer open.',
   'stations-unseated': 'The stations cannot be seated yet. Check the station cards and try again.',
   'gate-closed': 'The gate for this step has closed, so it no longer takes changes.',
+  'own-card': 'Spend your dots on other people’s cards.',
   'zone-full': 'That zone is full. Move a card out before adding another.',
   'not-yet-open':
     'The next step has not opened for you yet. Wait for the group before it to finish.',

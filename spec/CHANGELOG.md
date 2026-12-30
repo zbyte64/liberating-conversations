@@ -27,6 +27,9 @@ host's own plan for the artifact declares `sources`.
   link whose end was torn off is left out of readable lines, for every relation.
 - **Surface.** `StepSurface.component` gains `bundle-board`, valid only in a step whose surface
   reads a links artifact with `wholes`.
+- **Votes on other people’s cards.** A `votes` artifact gains `othersOnly: true`. A dot on a
+  card its voter owns (their own card, or a group card whose group includes them) is refused
+  `own-card`. Without the field, dots on own cards still work.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

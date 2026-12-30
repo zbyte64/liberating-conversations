@@ -86,6 +86,7 @@ interface PlanArtifactLike {
   readonly step?: number;
   readonly maxPerEntry?: number;
   readonly perSlot?: boolean;
+  readonly othersOnly?: true;
   readonly of?: string;
   readonly scale?: string;
   readonly criteria?: readonly {
@@ -234,6 +235,7 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
         ...(artifact.step !== undefined ? { step: artifact.step } : {}),
         ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),
         ...(artifact.perSlot === true ? { perSlot: true } : {}),
+        ...(artifact.othersOnly === true ? { othersOnly: true } : {}),
       };
     case 'choice':
       return {

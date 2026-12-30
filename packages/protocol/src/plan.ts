@@ -115,6 +115,7 @@ export const artifactPlanSchema = z.object({
   step: z.number().int().min(1).max(100).optional(),
   maxPerEntry: z.number().int().min(1).max(100).optional(),
   perSlot: z.boolean().optional(),
+  othersOnly: z.literal(true).optional(),
   of: artifactIdSchema.optional(),
   scale: z.enum(['1-3', '1-5', '0-10', 'rag']).optional(),
   criteria: z

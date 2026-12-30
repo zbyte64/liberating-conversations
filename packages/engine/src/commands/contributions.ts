@@ -484,6 +484,8 @@ export function setCell(
  *   `step`, so the dots a voter may have out at once are `allocation / step` (ADR 0035 §12).
  * - `maxPerEntry` caps the points on one target in the same units. When the artifact declares
  *   `perSlot`, the allocation applies to each slot of a slotted notes target separately.
+ * - When the artifact declares `othersOnly`, a dot may not go to a card the voter owns: their own
+ *   card, or a group card whose group includes them (`own-card`).
  * - A vote names what it is for by artifact id and owner, and the target must exist in the
  *   current step: nobody votes for a note that is not there.
  */
@@ -517,6 +519,12 @@ export function vote(
   // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (voter.agent && step.visibility === 'agents-excluded') {
     return reject('agents-excluded', 'this step keeps its content away from agents');
+  }
+  if (
+    declared.othersOnly === true &&
+    (target.owner === voter.peer || target.owner === ownerOf(state, voter.peer, true))
+  ) {
+    return reject('own-card', 'this vote is for other people’s cards');
   }
   const owner = ownerOf(state, voter.peer, declared.scope === 'group') ?? voter.peer;
   const current = state.artifacts.find(

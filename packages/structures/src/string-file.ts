@@ -168,6 +168,7 @@ export interface ResolvableStructure {
         readonly step?: number;
         readonly maxPerEntry?: number;
         readonly perSlot?: boolean;
+        readonly othersOnly?: true;
         readonly of?: string;
         readonly options?: readonly { readonly id: string; readonly label: string }[];
         readonly consent?: true;
@@ -520,6 +521,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
                 ? { maxPerEntry: artifact.kind.maxPerEntry }
                 : {}),
               ...(artifact.kind.perSlot === true ? { perSlot: true } : {}),
+              ...(artifact.kind.othersOnly === true ? { othersOnly: true } : {}),
             }
           : {}),
         ...((artifact.kind.kind === 'choice' ||
@@ -1083,6 +1085,7 @@ function readPlans(
               ? { maxPerEntry: item['maxPerEntry'] }
               : {}),
             ...(item['perSlot'] === true ? { perSlot: true as const } : {}),
+            ...(item['othersOnly'] === true ? { othersOnly: true as const } : {}),
             ...(typeof item['of'] === 'string' ? { of: item['of'] } : {}),
             ...(isScoreScale(item['scale']) ? { scale: item['scale'] } : {}),
             ...(Array.isArray(item['criteria'])

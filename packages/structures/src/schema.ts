@@ -356,6 +356,8 @@ export const artifactKindSchema = z
         step: z.number().int().min(1).max(100).default(1),
         /** Apply `allocation` to each slot of the step's slotted notes artifact separately (ADR 0035 §8). */
         perSlot: z.boolean().optional(),
+        /** Dots go only to other people’s cards: a voter cannot spend on their own card or a group card they belong to. */
+        othersOnly: z.literal(true).optional(),
       })
       .meta({ title: 'VotesArtifact' }),
     z

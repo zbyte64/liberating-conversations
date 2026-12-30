@@ -2005,6 +2005,10 @@
             },
             "perSlot": {
               "type": "boolean"
+            },
+            "othersOnly": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": [

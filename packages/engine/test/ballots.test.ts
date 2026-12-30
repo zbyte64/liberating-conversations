@@ -687,6 +687,78 @@ describe('budget votes (ADR 0035 §12)', () => {
   });
 });
 
+describe('votes on other people’s cards (othersOnly)', () => {
+  const othersPlan = plan(
+    [
+      {
+        id: 'ask',
+        title: 'Ask',
+        prompt: 'Vote for the others.',
+        grouping: { kind: 'all' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'others',
+            kind: { kind: 'votes', allocation: 3, othersOnly: true },
+            label: 'Others',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'anyone',
+            kind: { kind: 'votes', allocation: 3 },
+            label: 'Anyone',
+            scope: 'participant',
+            carry: 'none',
+          },
+        ],
+        visibility: 'all',
+      },
+    ],
+    'others-only-fixture',
+  );
+
+  it('refuses a dot on your own card and accepts one on another’s', () => {
+    const host = started(othersPlan);
+    const mine = post(host, 'bob', 'ideas', 'mine');
+    const theirs = post(host, 'carol', 'ideas', 'theirs');
+    const cast = (peer: string, noteFor: string) =>
+      host.run(peer, {
+        type: 'vote',
+        artifactId: 'others',
+        forOwner: noteFor === mine ? 'bob' : 'carol',
+        forId: 'ideas',
+        noteFor,
+        side: 'yes',
+      });
+    expect(cast('bob', mine)).toMatchObject({ accepted: false, reason: 'own-card' });
+    expect(cast('bob', theirs)).toMatchObject({ accepted: true });
+    expect(cast('carol', mine)).toMatchObject({ accepted: true });
+  });
+
+  it('keeps own-card dots allowed without the flag', () => {
+    const host = started(othersPlan);
+    const mine = post(host, 'bob', 'ideas', 'mine');
+    expect(
+      host.run('bob', {
+        type: 'vote',
+        artifactId: 'anyone',
+        forOwner: 'bob',
+        forId: 'ideas',
+        noteFor: mine,
+        side: 'yes',
+      }),
+    ).toMatchObject({ accepted: true });
+  });
+});
+
 describe('sentence slots and per-slot votes (ADR 0035 §8)', () => {
   const slotPlan = plan(
     [

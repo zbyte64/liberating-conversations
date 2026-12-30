@@ -3930,6 +3930,10 @@
                     "perSlot": {
                       "type": "boolean"
                     },
+                    "othersOnly": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "of": {
                       "$ref": "#/$defs/ArtifactId"
                     },

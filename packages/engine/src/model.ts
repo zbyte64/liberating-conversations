@@ -1973,6 +1973,7 @@ export type RejectionReason =
   | 'unknown-proposal'
   | 'stations-unseated'
   | 'gate-closed'
+  | 'own-card'
   | 'not-yet-open'
   | 'already-nudged'
   | 'digest-too-soon'

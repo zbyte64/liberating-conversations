@@ -357,6 +357,8 @@ export interface ArtifactView {
   readonly maxPerEntry?: number;
   /** `votes`: the allocation applies to each slot separately (ADR 0035 §8). */
   readonly perSlot?: boolean;
+  /** `votes`: dots go only to other people’s cards (no own or own-group cards). */
+  readonly othersOnly?: true;
   /** When a held artifact's values open (ADR 0035 §3), resolved for the declaration. */
   readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
   /** A commitment that asks for a by-when date (ADR 0035 §11). */
