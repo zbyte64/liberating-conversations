@@ -10,7 +10,8 @@
  * The step declares `my-next-step` as a commitment with `carry: own` and lists the artifact
  * under a second id (`commitment-echo`) that also carries `own`; the engine's summary hands
  * the previous entry's commitments into the step's starting artifacts, so a person sees the
- * promise they made and can keep or revise it.
+ * promise they made and can keep or revise it. A second pass, once everyone has written,
+ * asks each person to join a next step that overlaps theirs instead of keeping two.
  */
 import { structureDefinitionSchema } from './schema.js';
 import type { StructureInput } from './schema.js';
@@ -20,6 +21,15 @@ export const NEXT_STEP_ID = 'next-step';
 
 /** Our own summary of what the follow-up asks of a room. */
 export const NEXT_STEP_INVITATION = 'Who will do what next, and what do they need from us?';
+
+/** Each person's one-line next step: joinable, and carried from the writing pass to the join. */
+const MY_NEXT_STEP = {
+  id: 'my-next-step',
+  kind: { kind: 'commitment', due: true, joinable: true, maxLength: 240 },
+  scope: 'participant',
+  carry: 'own',
+  label: 'My next step',
+} as const;
 
 /** Next Step: the shared look ahead at the end of a structure, before the next one starts. */
 export const nextStep: StructureInput = {
@@ -31,7 +41,7 @@ export const nextStep: StructureInput = {
   tips: [
     'Keep the commitment to one sentence a person can start this week.',
     'Let people hear each other’s next steps without approval or debate.',
-    'If a structure comes next, look for one way it can build on these commitments.',
+    'When two next steps overlap, join the other rather than keeping two; a structure that comes next can build on them.',
   ],
   attribution: {
     authors: 'Liberating Conversations',
@@ -42,7 +52,7 @@ export const nextStep: StructureInput = {
   tends: ['roles'],
   produces: ['my-next-step'],
   accepts: ['my-next-step'],
-  totalDurationMs: 180_000,
+  totalDurationMs: 300_000,
   summaryScreen: {
     title: 'Where we ended up',
     prompt:
@@ -60,15 +70,22 @@ export const nextStep: StructureInput = {
       grouping: { kind: 'all' },
       durationMs: 180_000,
       rounds: 1,
-      artifacts: [
-        {
-          id: 'my-next-step',
-          kind: { kind: 'commitment', due: true, joinable: true, maxLength: 240 },
-          scope: 'participant',
-          carry: 'own',
-          label: 'My next step',
-        },
-      ],
+      artifacts: [MY_NEXT_STEP],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+    },
+    {
+      id: 'join',
+      title: 'Join up',
+      prompt:
+        'Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything. Join only what you will help with yourself. Nobody approves, ranks or merges these for anyone else.',
+      facilitatorNote:
+        'Joining is each person’s own call: never join someone up, merge two next steps or drop one for them. A next step with nobody beside it still stands.',
+      say: 'Read the next steps. If someone else’s overlaps yours, join theirs instead of keeping two. Join only what you will help with.',
+      grouping: { kind: 'all' },
+      durationMs: 120_000,
+      rounds: 1,
+      artifacts: [MY_NEXT_STEP],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
     },

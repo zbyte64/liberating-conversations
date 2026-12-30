@@ -1277,9 +1277,10 @@ file plus shared surfaces (`layout`, `placement-board`, `verdict-board`, `chain-
   evolution × visibility to the user (10) → `depends-on` links (10) → compare (5). A group-scoped
   `placement` on a `plane` with four evolution stops, then `network-map`; adapted with
   attribution from Simon Wardley's CC BY-SA 4.0 mapping material.
-- **Next Step (changed)** (`next-step`, 3 min) — still writes one `my-next-step` commitment per
+- **Next Step (changed)** (`next-step`, 5 min) — still writes one `my-next-step` commitment per
   person; the artifact is now `due` and `joinable`, and the step reviews the string's side
-  boards open items first.
+  boards open items first. A second pass (`join`, 2) asks each person to join a next step that
+  overlaps theirs instead of keeping two; joins made while writing carry into it.
 - **Lean Coffee** is described under Conversation Café above; **Nine Whys** and **Fishbowl**
   under their catalog entries.
 

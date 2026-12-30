@@ -53,6 +53,33 @@ export function registerNotesTools(ctx: McpContext): void {
           : result.result;
       },
     );
+
+    // Joining a commitment is promising to help with it: an agent never commits in a people
+    // room, so only an assembly bridge exposes it.
+    server.registerTool(
+      'join_commitment',
+      {
+        title: 'Join someone’s commitment',
+        description:
+          'Join (join: true) or leave (join: false) another member’s joinable commitment (contribute), as the member who will help with it: `owner` is its owner’s peer id, `artifactId` the commitment artifact (as `libcon://artifacts` lists them). Join only what you will help with yourself; you cannot join your own.',
+        inputSchema: {
+          artifactId: commandFields.artifactId,
+          owner: commandFields.owner,
+          join: commandFields.join,
+          stepId: commandFields.stepId.optional(),
+        },
+      },
+      async ({ artifactId, owner, join, stepId }) => {
+        const result = await run({
+          type: 'joinCommitment',
+          artifactId,
+          owner,
+          join,
+          ...(stepId !== undefined ? { stepId } : {}),
+        });
+        return result.ok ? ok({ joined: join, artifactId, owner }) : result.result;
+      },
+    );
   }
 
   server.registerTool(

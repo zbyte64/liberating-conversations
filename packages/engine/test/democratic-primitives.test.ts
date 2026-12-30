@@ -21,7 +21,7 @@ import {
   type RoutedCard,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame, oneStep } from './fixtures.js';
+import { agreeFrame, lookup, oneStep } from './fixtures.js';
 
 const PEOPLE: readonly (readonly [string, string])[] = [
   ['ada', 'Ada'],
@@ -516,6 +516,36 @@ describe('commitment v2', () => {
         join: true,
       }),
     ).toBe('unknown-artifact');
+  });
+
+  it('keeps who joined when Next Step carries the commitments into its join pass', () => {
+    const host = newHost();
+    startPlan(host, lookup('next-step') as StructurePlan);
+    accepted(host, 'ada', { type: 'postNote', artifactId: 'my-next-step', text: 'I will' });
+    accepted(host, 'cy', { type: 'postNote', artifactId: 'my-next-step', text: 'I will too' });
+    accepted(host, 'bo', {
+      type: 'joinCommitment',
+      artifactId: 'my-next-step',
+      owner: 'ada',
+      join: true,
+    });
+    accepted(host, 'host', { type: 'advanceStep' });
+    expect(host.state.joins).toContainEqual({
+      stepId: 'join',
+      artifactId: 'my-next-step',
+      owner: 'ada',
+      helpers: ['bo'],
+    });
+    // The join pass is where the overlap is joined: Cy joins Ada's beside Bo.
+    accepted(host, 'cy', {
+      type: 'joinCommitment',
+      artifactId: 'my-next-step',
+      owner: 'ada',
+      join: true,
+    });
+    expect(
+      host.state.joins.find((entry) => entry.stepId === 'join' && entry.owner === 'ada')?.helpers,
+    ).toEqual(['bo', 'cy']);
   });
 });
 

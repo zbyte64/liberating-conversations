@@ -99,6 +99,24 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('joins commitments through join_commitment, refusing one’s own', async () => {
+    const { peer, client } = await assemblyAt('next-step', 'notetools-join', 'next-step');
+    try {
+      await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'my-next-step', text: 'I will draft the offer page' },
+      });
+      const own = await client.callTool({
+        name: 'join_commitment',
+        arguments: { artifactId: 'my-next-step', owner: peer.peerId, join: true },
+      });
+      expect(own.isError).toBe(true);
+      expect(textOf(own)).toContain('you cannot join your own commitment');
+    } finally {
+      peer.close();
+    }
+  });
+
   it('lands a post in the zone it names', async () => {
     const { peer, client } = await assemblyAt('meeting-evaluation', 'notetools-zone', 'evaluation');
     try {

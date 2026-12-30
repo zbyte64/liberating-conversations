@@ -413,12 +413,14 @@ describe('artifact kinds (Phase 3)', () => {
 describe('the follow-up a string uses between two structures', () => {
   const structure = findStructure(NEXT_STEP_ID);
 
-  it('is one all-hands step that collects one commitment per person', () => {
-    expect(structure?.steps).toHaveLength(1);
-    expect(structure?.steps[0]?.grouping.kind).toBe('all');
-    expect(structure?.steps[0]?.artifacts.map((artifact) => artifact.kind.kind)).toEqual([
-      'commitment',
-    ]);
+  it('collects one joinable commitment per person, then gives the room a pass to join up', () => {
+    expect(structure?.steps.map((step) => step.id)).toEqual(['next-step', 'join']);
+    for (const step of structure?.steps ?? []) {
+      expect(step.grouping.kind).toBe('all');
+      expect(step.artifacts).toMatchObject([
+        { id: 'my-next-step', kind: { kind: 'commitment', joinable: true }, carry: 'own' },
+      ]);
+    }
     expect(structure?.attribution.authors).toBe('Liberating Conversations');
   });
 });

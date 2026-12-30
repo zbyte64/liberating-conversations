@@ -35,6 +35,10 @@ host's own plan for the artifact declares `sources`.
   card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
   The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
   carry them.
+- **Next Step join pass.** Next Step gains a second step, `join`: once everyone has written,
+  each person may join a next step that overlaps theirs instead of keeping two. A commitment's
+  join records carry with the card into the next step of the structure. An agent-assembly
+  bridge gains `join_commitment { artifactId, owner, join, stepId? }` (`joinCommitment`).
 - **Rework rule.** A step gains `reworkLoop: { survey, back, max }` (`max` 2–5, default 2): on
   leaving it while its own unheld red / amber / green `survey` holds a red or amber answer, the
   engine returns to the earlier step `back`, at most `max` passes of the step. `FlowView` gains

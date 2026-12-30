@@ -492,23 +492,27 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   release `wildcards` once written.
 - **Never** rate a card yourself.
 
-## Next Step · `next-step` · ~3 min
+## Next Step · `next-step` · ~5 min
 
 **Promise:** Everyone leaves with one clear next step and what they need from the group.
 **Summary:** A closing step for a string: everyone says in one line what they will do next and what would help, so the group leaves with commitments rather than intentions.
 **Origin:** Liberating Conversations
-**Visibility:** `all`: `next-step`.
+**Visibility:** `all`: `next-step`, `join`.
 
 **Tips:**
 - Keep the commitment to one sentence a person can start this week.
 - Let people hear each other’s next steps without approval or debate.
-- If a structure comes next, look for one way it can build on these commitments.
+- When two next steps overlap, join the other rather than keeping two; a structure that comes next can build on them.
 
 **Steps:**
 - `next-step` · **My next step** · all · 3 min · `all`
   - **Prompt:** In one line: what will you do next, and what would help? If you made a commitment earlier it is here: keep it if it still fits, or say what changed. If you cannot act after the session yourself, name the step and who could carry it.
   - **Say:** In one line: what will you do next, and what would help? If you made a commitment earlier, keep or revise it.
   - **Note:** Read the commitments back; nobody approves them, the group sees them so it can help.
+- `join` · **Join up** · all · 2 min · `all`
+  - **Prompt:** Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything. Join only what you will help with yourself. Nobody approves, ranks or merges these for anyone else.
+  - **Say:** Read the next steps. If someone else’s overlaps yours, join theirs instead of keeping two. Join only what you will help with.
+  - **Note:** Joining is each person’s own call: never join someone up, merge two next steps or drop one for them. A next step with nobody beside it still stands.
 
 **Agent moves:**
 - The commitment is `due: true` and `joinable: true`: people add themselves as helpers; an

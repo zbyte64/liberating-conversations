@@ -1,5 +1,6 @@
 /**
- * Next Step: one commitment each, with a date and people who can help.
+ * Next Step: one commitment each, with a date, then a join pass where people join the next
+ * steps that overlap theirs (joins made while writing carry into it).
  */
 import { NEXT_STEP_ID } from '@libcon/structures';
 import { buildExample, join, noteEach } from './build.js';
@@ -26,6 +27,11 @@ export const nextStepExample = buildExample({
         join('devon', 'my-next-step', 'maya'),
         join('priya', 'my-next-step', 'devon'),
         join('tomas', 'my-next-step', 'priya'),
+      ],
+    },
+    {
+      stepIndex: 1,
+      commands: [
         join('ines', 'my-next-step', 'tomas'),
         join('kwame', 'my-next-step', 'ines'),
         join('maya', 'my-next-step', 'kwame'),

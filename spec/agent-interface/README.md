@@ -509,7 +509,10 @@ Ledger tools (ADR 0046): `keep_board_note { boardId, noteId, keep }` keeps or un
 agent’s own entry on a keep board (`contribute`; never mark Keep for someone else — refused
 `not-owner`); `mark_commitment { stepId, artifactId, status: 'done' | 'dropped' | null }` marks
 this agent’s own commitment closed or open (`contribute`, or a facilitator on a carried ledger
-commitment). Governance tools (ADR 0051): `set_board_review { boardId, noteId, review: string | null,
+commitment); in an agent assembly only, `join_commitment { artifactId, owner, join, stepId? }`
+joins or leaves another member’s joinable commitment as one who will help (`contribute`; never
+one’s own).
+Governance tools (ADR 0051): `set_board_review { boardId, noteId, review: string | null,
 onBehalfOf? }` sets or clears a review date (UTC), `move_board_note { boardId, noteId, zone:
 string | null }` places a board note in a declared zone (refused `zone-full` / `invalid`), and
 `mark_board_note { boardId, noteId, status: 'addressed' | 'retired' | null, onBehalfOf? }`

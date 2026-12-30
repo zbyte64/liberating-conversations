@@ -14,7 +14,13 @@ import { type Draft, type EventReducers, unique } from './shared.js';
 import { closeTurn } from './turns.js';
 import { carryIntoNode } from '../cohort.js';
 import { promptCardKey, promptCardsKept } from '../prompt-answers.js';
-import { BOARD_STEP_ID, type CohortNode, type Event, type StepPosition } from '../model.js';
+import {
+  BOARD_STEP_ID,
+  type Artifact,
+  type CohortNode,
+  type Event,
+  type StepPosition,
+} from '../model.js';
 
 /**
  * Mark open process changes expired; the trail keeps how each one ended. Room-scoped removal
@@ -217,6 +223,36 @@ function reduceFrameRuleSet(
   next.frame = event.rule === null ? rest : { ...rest, lazyConsent: { ...event.rule } };
 }
 
+/**
+ * The people who joined a commitment stay with it when the card carries into the next step
+ * of the structure: each join record of the step left is copied to the step entered for
+ * every card the step carried, so a later join pass shows who already joined.
+ */
+function carryJoins(
+  next: Draft,
+  leftStepId: string,
+  enteredStepId: string,
+  carried: readonly Artifact[],
+): void {
+  if (leftStepId === enteredStepId) return;
+  const keyOf = (artifactId: string, owner: string): string => `${artifactId}\u0000${owner}`;
+  const kept = new Set(carried.map((value) => keyOf(value.artifactId, value.owner)));
+  const present = new Set(
+    next.joins
+      .filter((entry) => entry.stepId === enteredStepId)
+      .map((entry) => keyOf(entry.artifactId, entry.owner)),
+  );
+  const copies = next.joins
+    .filter(
+      (entry) =>
+        entry.stepId === leftStepId &&
+        kept.has(keyOf(entry.artifactId, entry.owner)) &&
+        !present.has(keyOf(entry.artifactId, entry.owner)),
+    )
+    .map((entry) => ({ ...entry, stepId: enteredStepId, helpers: [...entry.helpers] }));
+  if (copies.length > 0) next.joins = [...next.joins, ...copies];
+}
+
 /** Reduce `stepStarted`. */
 function reduceStepStarted(
   next: Draft,
@@ -227,6 +263,15 @@ function reduceStepStarted(
     structureId: event.structureId,
     stepIndex: event.stepIndex,
   };
+  const left = next.current;
+  if (event.from === 'step' && left !== null) {
+    carryJoins(
+      next,
+      stepIdAt(next.string, left.structureId, left.stepIndex),
+      stepIdAt(next.string, event.structureId, event.stepIndex),
+      event.artifacts,
+    );
+  }
   if (event.from === 'next' || event.from === 'start') next.entryStartedAt = at;
   next.stringIndex = event.stringIndex;
   next.current = position;
