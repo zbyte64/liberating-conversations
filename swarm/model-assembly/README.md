@@ -33,6 +33,12 @@ sequenceDiagram
     A->>S: MCP tools: read libcon://step, post_note, vote, choose, markDone…
     S->>R: commands, signed by that seat
     A-->>H: DONE / PASS (turn ends)
+    opt a seat's own card got a reply or attached card this step
+      H->>A: one reply turn for those seats (phase "reply")
+    end
+    opt a consent proposal is open and an eligible seat has not answered it
+      H->>A: one answer turn for those seats (phase "answer", choose)
+    end
     opt a process change is open and someone has not answered
       H->>A: one process turn per seat (answer_process_change)
     end
@@ -46,9 +52,14 @@ sequenceDiagram
   `observe` and `design`, no `contribute`, so it is never eligible for the frame, a consent, a
   gate or a group harvest (ADR 0073 §3). It only starts the string, releases held artifacts the
   step allows and advances. Loops (a Consent Round sending the room back) are just more step
-  visits. Because an open process change lapses when the step moves on, the facilitator first
-  gives every seat one extra turn (`phase: "process"`) whenever a change still has members who
-  have not answered.
+  visits. Before it moves on, the facilitator gives extra turns, one batch each, in this order:
+  a `reply` turn to each seat whose own card got a reply or attached card from another seat during
+  the visit (not for held cards such as Consent Round reactions, nor for a routed round's
+  builds); an `answer` turn to each seat that has not answered an open consent proposal (the
+  turn names the proposals and their ids, and silence never counts as consent); and a `process`
+  turn to each seat when a process change is still open and has members who have not answered,
+  because an open process change lapses when the step moves on. A batch gives each owed seat one
+  turn, and its transcript label ends in `-reply`, `-answer` or `-process`.
 - **Every seat is on the same footing.** Each seat is a separate omp session with the same system
   prompt (`member-brief.md` plus the background in `context/`), no built-in tools (`--tools ""`),
   no memory, one MCP server (its own bridge over HTTP), and MCP tools listed one by one

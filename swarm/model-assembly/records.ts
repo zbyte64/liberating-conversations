@@ -77,8 +77,12 @@ export interface TokenUsage {
   reasoning: number;
 }
 
-/** `process`: an extra turn to answer an open process change before the step moves on. */
-export type TurnPhase = 'frame' | 'step' | 'process' | 'review';
+/**
+ * `process`: an extra turn to answer an open process change before the step moves on.
+ * `answer`: an extra turn for the seats that have not answered an open consent proposal.
+ * `reply`: an extra turn for a seat whose own card got a reply or attached card in the step.
+ */
+export type TurnPhase = 'frame' | 'step' | 'process' | 'answer' | 'reply' | 'review';
 
 export interface TurnRecord {
   /** Global turn number across the run (all seats of one step share it). */

@@ -47,6 +47,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { planForString } from '@libcon/agent-peer';
+import { consentStateOf } from '@libcon/engine';
 import {
   BridgePeer,
   connectInProcess,
@@ -58,6 +59,13 @@ import {
 import { parseLsString, type LsString } from '@libcon/structures';
 
 import { auditRun } from './audit.ts';
+import {
+  newRepliesBySeat,
+  openBallotsBySeat,
+  replyKeys,
+  type CardAnswers,
+  type OpenBallot,
+} from './followups.ts';
 import type {
   RunInfo,
   SeatInfo,
@@ -691,6 +699,28 @@ const PROCESS_PROMPT = [
   'End your turn with one line: DONE: <your answers> or PASS: <why you did not answer>.',
 ].join('\n');
 
+/** The answer turn: name each open proposal this seat has not answered, and the ids to answer by. */
+function answerPrompt(open: readonly OpenBallot[]): string {
+  return [
+    'Before the room moves on: consent is still open on proposals you have not answered. Silence never counts as consent, so the room cannot record them yet.',
+    ...open.map(
+      (ballot) =>
+        `- "${ballot.text}" (choose with artifactId "${ballot.artifactId}", noteId "${ballot.noteId}")`,
+    ),
+    "Read read_resource { name: 'step' } and read_resource { name: 'tally' }, then answer each proposal above as yourself with choose: option agree, not-yet or object. Do not add anything to the step.",
+    'End your turn with one line: DONE: <your answers> or PASS: <why you did not answer>.',
+  ].join('\n');
+}
+
+/** The reply turn: the note ids of this seat's own cards that other members wrote to. */
+function replyPrompt(noteIds: readonly string[]): string {
+  return [
+    `Members wrote to your cards in this step: ${noteIds.join(', ')}. Read them and reply where the step lets you, as yourself, or PASS.`,
+    "Read them with read_resource { name: 'artifacts' } or { name: 'board' }, then reply with post_note (replyTo or attachedTo) where the step lets you.",
+    'End your turn with one line: DONE: <what you wrote> or PASS: <why you added nothing>.',
+  ].join('\n');
+}
+
 const FRAME_PROMPT = [
   'The session has started. Its frame is open: before the first structure runs, the room agrees the plan (the LS string) and how it decides.',
   "Read frame_status and read_resource { name: 'session' } (the plan and its invitation). Then answer with answer_frame: agree if you can work with this plan, not-yet if you need a question answered first, object if it would cause harm.",
@@ -783,12 +813,32 @@ async function main(): Promise<void> {
     writeFileSync(path.join(out, 'run.json'), JSON.stringify(info, null, 2));
   saveInfo();
 
+  const seatPeers = new Set(seats.map((seat) => seat.peerId));
   let turn = 0;
-  const everyone = (context: Omit<TurnContext, 'turn'>): Promise<TurnRecord[]> => {
+  // One turn number for a batch; each target seat gets its own prompt.
+  const turnsFor = (
+    targets: readonly { readonly seat: Seat; readonly prompt: string }[],
+    context: Omit<TurnContext, 'turn' | 'prompt'>,
+  ): Promise<TurnRecord[]> => {
     turn += 1;
-    const numbered = { ...context, turn };
-    return Promise.all(seats.map((seat) => runTurn(seat, numbered)));
+    return Promise.all(
+      targets.map(({ seat, prompt }) => runTurn(seat, { ...context, turn, prompt })),
+    );
   };
+  const everyone = (context: Omit<TurnContext, 'turn'>): Promise<TurnRecord[]> =>
+    turnsFor(
+      seats.map((seat) => ({ seat, prompt: context.prompt })),
+      context,
+    );
+  // The seats an extra turn is owed to (those keyed by their peer id), each with its own prompt.
+  const owed = <T>(
+    due: ReadonlyMap<string, T>,
+    promptOf: (value: T) => string,
+  ): { seat: Seat; prompt: string }[] =>
+    seats.flatMap((seat) => {
+      const value = due.get(seat.peerId);
+      return value === undefined ? [] : [{ seat, prompt: promptOf(value) }];
+    });
   const summarize = (records: readonly TurnRecord[]): string =>
     records
       .map((record) => {
@@ -856,6 +906,7 @@ async function main(): Promise<void> {
       const visit = (visits.get(key) ?? 0) + 1;
       visits.set(key, visit);
       const startedAt = new Date();
+      const seenReplies = replyKeys(host.state.artifacts);
       const records = await everyone({
         phase: 'step',
         entry: view.structureIndex,
@@ -869,6 +920,55 @@ async function main(): Promise<void> {
       log(`${view.structureId}/${view.stepId} r${view.round} v${visit}: ${summarize(records)}`);
       if (aborted) break;
       const stepTurn = turn;
+      // Extra turns, before the room moves on. A reply goes to the seat whose card it answers; an
+      // open consent proposal is owed an answer by every eligible seat that has not given one.
+      const where = {
+        entry: view.structureIndex,
+        structureId: view.structureId,
+        stepId: view.stepId,
+        round: view.round,
+        visit,
+      };
+      // Who owes an answer comes from the engine's consent state, read in full (held ballots
+      // included): the view shows `noAnswer` only once a ballot is revealed.
+      const structure = host.state.string.structures.find(
+        (candidate) => candidate.id === view.structureId,
+      );
+      const stepPlan = structure?.steps.find((candidate) => candidate.id === view.stepId);
+      // A held card is not readable by its target's author yet, and a routed round's builds
+      // are passed on by the deal itself: neither earns a reply turn.
+      const noReplyTurn = new Set(
+        (stepPlan?.artifacts ?? [])
+          .filter((artifact) => artifact.held === true || stepPlan?.routing !== undefined)
+          .map((artifact) => artifact.id),
+      );
+      const replied = newRepliesBySeat(seenReplies, host.state.artifacts, seatPeers, noReplyTurn);
+      if (replied.size > 0) {
+        const replies = await turnsFor(owed(replied, replyPrompt), {
+          ...where,
+          phase: 'reply',
+          label: `${view.structureIndex}-${view.structureId}-${view.stepId}-r${view.round}-reply`,
+        });
+        log(`replies to cards (${replied.size} seats): ${summarize(replies)}`);
+        if (aborted) break;
+      }
+      const consentOf = host.view.choices.filter((choice) => choice.consent);
+      const cardAnswers: CardAnswers[] =
+        structure === undefined
+          ? []
+          : [...new Set(consentOf.map((choice) => choice.of))].flatMap(
+              (of) => consentStateOf(host.state, structure, host.state.stringIndex ?? 0, of).cards,
+            );
+      const unansweredBallots = openBallotsBySeat(host.view.choices, cardAnswers, seatPeers);
+      if (unansweredBallots.size > 0) {
+        const answers = await turnsFor(owed(unansweredBallots, answerPrompt), {
+          ...where,
+          phase: 'answer',
+          label: `${view.structureIndex}-${view.structureId}-${view.stepId}-r${view.round}-answer`,
+        });
+        log(`consent open (${unansweredBallots.size} seats to answer): ${summarize(answers)}`);
+        if (aborted) break;
+      }
       // An open process change lapses when the step moves on: one turn for every seat to answer.
       const unanswered = host.view.processChanges.filter(
         (change) => change.answers.noAnswer.length > 0,
