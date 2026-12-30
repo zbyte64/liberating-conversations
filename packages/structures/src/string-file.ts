@@ -159,6 +159,12 @@ export interface ResolvableStructure {
       readonly onlyUnresolved?: boolean;
       readonly max?: number;
     };
+    /** The published rework rule: back to `back` while the survey has a red or amber answer. */
+    readonly reworkLoop?: {
+      readonly survey: string;
+      readonly back: string;
+      readonly max?: number;
+    };
     /** Record agreed proposals as decisions when this step starts (ADR 0049). */
     readonly recordDecisions?: string;
     /** The purpose-built surface this step renders; absent means generic panels. */
@@ -423,6 +429,15 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
               ...(step.loop.resolve !== undefined ? { resolve: step.loop.resolve } : {}),
               ...(step.loop.onlyUnresolved === true ? { onlyUnresolved: true } : {}),
               max: step.loop.max ?? 3,
+            },
+          }
+        : {}),
+      ...(step.reworkLoop
+        ? {
+            reworkLoop: {
+              survey: step.reworkLoop.survey,
+              back: step.reworkLoop.back,
+              max: step.reworkLoop.max ?? 2,
             },
           }
         : {}),
@@ -1016,6 +1031,23 @@ function readPlans(
               };
             })()
           : undefined;
+      const rawRework = value['reworkLoop'];
+      const reworkLoop =
+        typeof rawRework === 'object' &&
+        rawRework !== null &&
+        typeof (rawRework as Record<string, unknown>)['survey'] === 'string' &&
+        typeof (rawRework as Record<string, unknown>)['back'] === 'string'
+          ? (() => {
+              const record = rawRework as Record<string, unknown>;
+              const max = record['max'];
+              return {
+                survey: record['survey'] as string,
+                back: record['back'] as string,
+                max:
+                  typeof max === 'number' && Number.isFinite(max) && max >= 2 ? Math.floor(max) : 2,
+              };
+            })()
+          : undefined;
       const recordDecisions =
         typeof value['recordDecisions'] === 'string' && value['recordDecisions'] !== ''
           ? value['recordDecisions']
@@ -1057,6 +1089,7 @@ function readPlans(
           : {}),
         ...(speakingOrder !== undefined ? { speakingOrder } : {}),
         ...(loop !== undefined ? { loop } : {}),
+        ...(reworkLoop !== undefined ? { reworkLoop } : {}),
         ...(recordDecisions !== undefined ? { recordDecisions } : {}),
         ...(surface !== undefined ? { surface } : {}),
         artifacts: artifacts.map((artifact) => {

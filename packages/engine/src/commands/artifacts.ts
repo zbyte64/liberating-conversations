@@ -63,7 +63,8 @@ export function listOf(artifact: Artifact): string[] {
  * Whether a slotted notes artifact is settled and read-only in the running step: true after an
  * earlier step of the same structure voted per slot on it (ADR 0035 §8). Once the room voted,
  * rewriting a card would change the sentence it chose while its dots stayed on the card, so no
- * one, facilitator included, may add, edit, move or tear one off (D4/D5).
+ * one, facilitator included, may add, edit, move or tear one off (D4/D5). A later step that
+ * votes per slot again (a rework round) opens them: its own vote decides the sentence anew.
  */
 export function statementReadOnly(
   state: SessionState,
@@ -76,8 +77,13 @@ export function statementReadOnly(
   const structure = currentStructure(state);
   const current = state.current;
   if (structure === undefined || !current) return false;
+  const at = stepIndex ?? current.stepIndex;
+  const votesAgain = structure.steps[at]?.artifacts.some(
+    (artifact) => artifact.kind === 'votes' && artifact.perSlot === true,
+  );
+  if (votesAgain === true) return false;
   return structure.steps
-    .slice(0, stepIndex ?? current.stepIndex)
+    .slice(0, at)
     .some(
       (step) =>
         step.artifacts.some(

@@ -18,7 +18,7 @@ import {
 } from '@libcon/engine';
 
 import { rankCards, type RatedCard, type ReleasedScore } from '../ratings.js';
-import { assembleStatement, type StatementCardInput } from '../statement.js';
+import { assembleStatement, slotDotCounts, type StatementCardInput } from '../statement.js';
 import { verdictOf } from '../verdict.js';
 import type { SummaryArtifactView, SummaryView } from './types.js';
 
@@ -634,13 +634,7 @@ export function projectSummaryOutputs(
         info.last.sentence !== undefined
       ) {
         const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
-        const dotsByNote = new Map<string, number>();
-        for (const value of lookup) {
-          for (const dot of votesOf(value)) {
-            if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== info.id) continue;
-            dotsByNote.set(dot.note, (dotsByNote.get(dot.note) ?? 0) + 1);
-          }
-        }
+        const dotsByNote = slotDotCounts(block.steps, info.id, lookup);
         const cards: StatementCardInput[] = artifactValues.flatMap((value) =>
           value.noteId === undefined || value.slot === undefined || value.text.trim() === ''
             ? []

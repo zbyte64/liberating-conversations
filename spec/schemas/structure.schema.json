@@ -589,6 +589,9 @@
         "loop": {
           "$ref": "#/$defs/StepLoop"
         },
+        "reworkLoop": {
+          "$ref": "#/$defs/StepReworkLoop"
+        },
         "recordDecisions": {
           "$ref": "#/$defs/ArtifactId"
         }
@@ -1853,6 +1856,29 @@
         "proposals"
       ],
       "description": "A published loop rule on a step."
+    },
+    "StepReworkLoop": {
+      "type": "object",
+      "properties": {
+        "survey": {
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "back": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "max": {
+          "default": 2,
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 5
+        }
+      },
+      "required": [
+        "survey",
+        "back"
+      ],
+      "description": "A published rework rule on a step."
     }
   }
 }

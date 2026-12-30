@@ -436,7 +436,11 @@ onlyUnresolved?, max? }` (the published re-consent rule; `max` defaults to 3; st
 `stepVisits`, and a looping step stops at its bound with unresolved proposals left unrecorded,
 or earlier when a pass changed no proposal version, status or answer). A step may declare
 `skipWhenSettled: <artifact id>`, skipped when that earlier artifact has nothing left to settle;
-the skip shows in `skippedSteps` with `settled: true`, never in `nextSkips`. A step may also
+the skip shows in `skippedSteps` with `settled: true`, never in `nextSkips`. A step may declare
+`reworkLoop: { survey, back, max? }`: leaving it while its red / amber / green survey holds a
+red or amber answer returns to `back` (at most `max` passes, default 2); the view names that
+return as `nextLoop { stepId, title }`, and `advance_step` then advances even on a last step.
+A step may also
 declare `recordDecisions: <proposals id>` (record agreed proposals when the step opens). `FlowView`
 carries the current loop's `consentLoop { max, passes }`. A consent `choice` step running
 `async` or `cohort` tempo must use gate `silence: 'not-yet'` (validation error otherwise). When a

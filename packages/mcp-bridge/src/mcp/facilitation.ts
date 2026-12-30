@@ -155,7 +155,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
     {
       title: 'Advance the session',
       description:
-        'Move on (facilitate). Automatic: leaves the summary screen, finishes the last step’s structure, or advances a step.',
+        'Move on (facilitate). Automatic: leaves the summary screen, finishes the last step’s structure, or advances a step (a step whose rework rule sends the room back advances even when it is the last).',
       inputSchema: { action: z.enum(['advance', 'finish', 'next']).optional() },
     },
     async ({ action }) => {
@@ -164,7 +164,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
         action ??
         (view.summary !== null
           ? 'next'
-          : view.stepIndex + 1 >= view.stepCount
+          : view.stepIndex + 1 >= view.stepCount && view.nextLoop === undefined
             ? 'finish'
             : 'advance');
       const command =

@@ -41,7 +41,12 @@
 
   const noTimer = $derived(!view.timerRunning && !view.timerPaused && view.tempo !== 'async');
   const heatLine = $derived(hasHeat(view.heat) ? heatSummary(view.heat) : '');
-  const lastStep = $derived(view.stepIndex >= view.stepCount - 1 && view.round >= view.rounds);
+  /** A rework rule that sends the room back makes even the last step's press a "Next". */
+  const lastStep = $derived(
+    view.stepIndex >= view.stepCount - 1 &&
+      view.round >= view.rounds &&
+      view.nextLoop === undefined,
+  );
   /** Inside a cohort span the console shows the span overview and "Move everyone on". */
   const inSpan = $derived(view.cohort !== null);
   /** Finishing the last structure ends the whole session. */
@@ -157,6 +162,12 @@
 
   {#if warning !== undefined}
     <p class="basis-full text-sm" data-testid="next-warning">{warning}</p>
+  {/if}
+
+  {#if view.nextLoop !== undefined}
+    <p class="basis-full text-sm" data-testid="loop-notice">
+      A red or amber answer sends the room back to “{view.nextLoop.title}”.
+    </p>
   {/if}
 
   {#if view.nextSkips.length > 0 && !lastStep}

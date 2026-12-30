@@ -11,6 +11,7 @@ import {
   rankSlotCards,
   sentenceParts,
   slotAllocation,
+  slotDotCounts,
   slotFullText,
   slotPicks,
   slotPrefix,
@@ -20,6 +21,8 @@ import {
   type SlotLike,
   type StatementCardInput,
 } from '../src/statement.js';
+import { planForStructure } from '../src/flow-session.js';
+import type { Artifact } from '@libcon/engine';
 
 const SLOTS: SlotLike[] = [
   { id: 'who', label: 'Who', prefix: 'will ' },
@@ -110,6 +113,41 @@ describe('per-slot dots', () => {
     expect(canAddDot({ usedInSlot: 1, allowedInSlot: 2, myOnCard: 1, perCard: 1 })).toBe(false);
     expect(canAddDot({ usedInSlot: 1, allowedInSlot: 2, myOnCard: 1, perCard: 2 })).toBe(true);
     expect(canAddDot({ usedInSlot: 0, allowedInSlot: 0, myOnCard: 0, perCard: null })).toBe(false);
+  });
+});
+
+describe('the per-slot vote that decides the statement', () => {
+  const steps = planForStructure('statement-builder').structures[0]?.steps ?? [];
+  const ballot = (
+    stepId: string,
+    artifactId: string,
+    owner: string,
+    notes: string[],
+  ): Artifact => ({
+    stepId,
+    artifactId,
+    owner,
+    scope: 'participant',
+    text: JSON.stringify(notes.map((note) => ({ for: 'bo', entry: 'pieces', note, side: 'yes' }))),
+    updatedAt: 1,
+  });
+
+  it('lets a rework round’s vote replace the first one instead of adding to it', () => {
+    const first = [
+      ballot('choose', 'slot-dots', 'ada', ['n1']),
+      ballot('choose', 'slot-dots', 'bo', ['n1']),
+    ];
+    expect(slotDotCounts(steps, 'pieces', first)).toEqual(new Map([['n1', 2]]));
+    const reworked = [...first, ballot('rework', 'rework-dots', 'ada', ['n2'])];
+    expect(slotDotCounts(steps, 'pieces', reworked)).toEqual(new Map([['n2', 1]]));
+  });
+
+  it('keeps the first vote when nobody voted in the rework round', () => {
+    const values = [
+      ballot('choose', 'slot-dots', 'ada', ['n1']),
+      ballot('rework', 'rework-dots', 'bo', []),
+    ];
+    expect(slotDotCounts(steps, 'pieces', values)).toEqual(new Map([['n1', 1]]));
   });
 });
 

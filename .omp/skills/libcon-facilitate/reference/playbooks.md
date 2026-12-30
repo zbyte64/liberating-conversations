@@ -1245,12 +1245,12 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 **Promise:** Build one shared sentence by writing pieces for who, what and why, then voting in each slot.
 **Summary:** Write cards for the who, what and why of a shared sentence, then vote in each slot separately. The assembled statement takes the most-voted card in every slot.
 **Origin:** Liberating Conversations
-**Visibility:** `all`: `choose`, `assemble`; `group`: `draft`.
+**Visibility:** `all`: `choose`, `rework`, `assemble`; `group`: `draft`.
 
 **Tips:**
 - Keep each card short; the sentence works best when each piece can be read on its own.
 - Write and vote in the same slots so the final sentence stays grammatical.
-- If a slot comes back amber or red, offer the room a chance to rework that slot.
+- An amber or red answer sends the room to one rework round: better cards and a second vote in each slot, then the fit check again.
 
 **Steps:**
 - `draft` · **Write the pieces** · solo · 5 min · `group`
@@ -1262,10 +1262,15 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Read the columns together, then vote in each slot separately: which who, what and why should compose our statement? Votes stay hidden until the end.
   - **Note:** Each slot gets its own allocation of votes; the tally opens at step end.
   - **Held:** `slot-dots` (step-end)
+- `rework` · **Rework the slots that did not fit** · all · 5 min · `all`
+  - **Prompt:** Some slots came back amber or red. In a slot that did not fit, write a better card; you may also fix your own cards. Then vote in each slot again: keep the card that is there or choose a new one. This vote replaces the first, and votes stay hidden until the step ends.
+  - **Say:** Some slots do not fit yet. Write a better card where one is needed, then vote in each slot again. This vote replaces the first.
+  - **Note:** This step runs only after an amber or red fit answer, and the fit check comes again after it. Never pick the wording yourself: the new vote decides each slot.
+  - **Held:** `rework-dots` (step-end)
 - `assemble` · **Read the statement** · all · 3 min · `all`
-  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. A slot you leave unanswered is no answer, never a yes.
+  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. An amber or red answer sends the room to rework once, then back here. A slot you leave unanswered is no answer, never a yes.
   - **Say:** Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework.
-  - **Note:** The fit answers show where the room is not yet behind the sentence; the room can choose to rework an amber or red slot. If a slot ties, read both and let the room talk it through; never pick one yourself.
+  - **Note:** The fit answers show where the room is not yet behind the sentence. Any amber or red answer sends the room to one rework round by rule; after the second reading the statement stands as voted. If a slot ties, read both and let the room talk it through; never pick one yourself.
   - **Held:** `fit` (step-end)
 
 **Agent moves:**

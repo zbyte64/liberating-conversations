@@ -12,14 +12,13 @@ import {
   type StepPlan,
   type StructurePlan,
 } from '@libcon/engine';
-import { assembleStatement, type StatementCardInput } from '@libcon/agent-peer';
+import { assembleStatement, slotDotCounts, type StatementCardInput } from '@libcon/agent-peer';
 
 import { sourceMarkdownLine } from '../notes/card-source.js';
 import {
   chainBullets,
   lastDeclaration,
   reachedStep,
-  slotDots,
   slottedCards,
   zoneLabelsFor,
 } from './values.js';
@@ -44,7 +43,7 @@ function assembledStatement(
     return undefined;
   }
   const cards = slottedCards(structure, declared, instance);
-  const dots = slotDots(structure, declared.id, instance);
+  const dots = slotDotCounts(structure.steps, declared.id, instance);
   const inputs: StatementCardInput[] = cards.flatMap((card) => {
     if (card.noteId === undefined || card.slot === undefined) return [];
     return [

@@ -42,6 +42,7 @@ import {
   rolesOf,
   runningRound,
   SELECTION_RULE,
+  reworkOnAdvance,
   skippedOnAdvance,
   spotlightOfStep,
   statementReadOnly,
@@ -1248,6 +1249,11 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     rounds: state.timer?.rounds ?? step?.rounds ?? 1,
     skippedSteps: skipViews(state.skipped),
     nextSkips: skipViews(skippedOnAdvance(state)),
+    ...(() => {
+      const back = reworkOnAdvance(state);
+      const target = back === undefined ? undefined : runStructure?.steps[back];
+      return target === undefined ? {} : { nextLoop: { stepId: target.id, title: target.title } };
+    })(),
     ...(hold === undefined ? {} : { nextHold: hold }),
     ...(warning === undefined ? {} : { nextWarning: warning }),
     ...(step ? { groupingKind: step.grouping.kind } : {}),

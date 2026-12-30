@@ -448,6 +448,7 @@ export {
   firstEntryEvents,
   nextStructure,
   runningRound,
+  reworkOnAdvance,
   sameAsSeatLeaveRefusal,
   skippedOnAdvance,
   stringFor,

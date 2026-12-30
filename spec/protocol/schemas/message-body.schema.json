@@ -3796,6 +3796,28 @@
                   "proposals"
                 ]
               },
+              "reworkLoop": {
+                "type": "object",
+                "properties": {
+                  "survey": {
+                    "$ref": "#/$defs/ArtifactId"
+                  },
+                  "back": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "max": {
+                    "default": 2,
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 5
+                  }
+                },
+                "required": [
+                  "survey",
+                  "back"
+                ]
+              },
               "recordDecisions": {
                 "$ref": "#/$defs/ArtifactId"
               },

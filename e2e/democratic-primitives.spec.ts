@@ -660,6 +660,34 @@ test.describe('democratic primitives in the browser', () => {
       await expect(
         fitWho.locator('[data-testid="score-level"][data-level="green"]'),
       ).toHaveAttribute('aria-pressed', 'true');
+
+      // An amber answer sends the room to one rework round: the last step's press is "Next".
+      await ada
+        .locator('[data-testid="score-question"][data-question="what"]')
+        .locator('[data-testid="score-level"][data-level="amber"]')
+        .click();
+      await expect(room.page.getByTestId('loop-notice')).toContainText(
+        'Rework the slots that did not fit',
+      );
+      await expect(room.page.getByTestId('finish-structure')).toHaveCount(0);
+      await advanceTo(room, 'Rework the slots that did not fit');
+      // The pieces open again for a better card, and the second vote replaces the first.
+      await slot(ada, 'what').getByTestId('slot-input').fill('share one lesson every Friday');
+      await slot(ada, 'what').getByTestId('slot-input').press('Enter');
+      await expect(slot(ada, 'what').getByTestId('slot-saved')).toContainText('Saved.');
+      for (const page of [room.page, ada, bo]) {
+        await statementCard(page, 'who', 'every team').getByTestId('slot-dot').click();
+        await statementCard(page, 'what', 'share one lesson every Friday')
+          .getByTestId('slot-dot')
+          .click();
+      }
+      await advanceTo(room, 'Read the statement');
+      await expect(room.page.getByTestId('statement-assembled')).toContainText(
+        'every team will share one lesson every Friday so that [Why]',
+      );
+      // The second reading is the last: the press finishes the structure.
+      await expect(room.page.getByTestId('loop-notice')).toHaveCount(0);
+      await expect(room.page.getByTestId('finish-structure')).toBeVisible();
     } finally {
       await room.close();
     }

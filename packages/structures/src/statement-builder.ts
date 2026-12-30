@@ -39,6 +39,9 @@ const SLOT_DOTS: ArtifactInput = {
   label: 'Slot votes',
 };
 
+/** The second per-slot vote of a rework round: it replaces the first in the sentence. */
+const REWORK_DOTS: ArtifactInput = { ...SLOT_DOTS, id: 'rework-dots', label: 'Rework votes' };
+
 /**
  * Each member's own answer on whether every slot of the assembled statement fits, so a check
  * is recorded rather than read from silence: green fits, amber needs a small change, red
@@ -64,7 +67,9 @@ const FIT: ArtifactInput = {
  * Statement Builder.
  *
  * Steps: write a card for each slot → vote in each slot separately, held until step end →
- * read the assembled statement and answer, slot by slot, whether it fits.
+ * (rework, only after an amber or red answer: new cards and a second per-slot vote) → read
+ * the assembled statement and answer, slot by slot, whether it fits. An amber or red answer
+ * sends the room back to rework once (`reworkLoop`); a rework round is skipped otherwise.
  */
 export const statementBuilder: StructureInput = {
   id: STATEMENT_BUILDER_ID,
@@ -76,7 +81,7 @@ export const statementBuilder: StructureInput = {
   tips: [
     'Keep each card short; the sentence works best when each piece can be read on its own.',
     'Write and vote in the same slots so the final sentence stays grammatical.',
-    'If a slot comes back amber or red, offer the room a chance to rework that slot.',
+    'An amber or red answer sends the room to one rework round: better cards and a second vote in each slot, then the fit check again.',
   ],
   attribution: {
     authors: 'Liberating Conversations',
@@ -120,12 +125,29 @@ export const statementBuilder: StructureInput = {
       surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots'] },
     },
     {
+      id: 'rework',
+      title: 'Rework the slots that did not fit',
+      prompt:
+        'Some slots came back amber or red. In a slot that did not fit, write a better card; you may also fix your own cards. Then vote in each slot again: keep the card that is there or choose a new one. This vote replaces the first, and votes stay hidden until the step ends.',
+      facilitatorNote:
+        'This step runs only after an amber or red fit answer, and the fit check comes again after it. Never pick the wording yourself: the new vote decides each slot.',
+      say: 'Some slots do not fit yet. Write a better card where one is needed, then vote in each slot again. This vote replaces the first.',
+      skipWhenSettled: 'fit',
+      grouping: { kind: 'all' },
+      durationMs: 5 * MINUTE,
+      rounds: 1,
+      artifacts: [PIECES, REWORK_DOTS],
+      visibility: 'all',
+      views: ['all', 'participant', 'facilitator'],
+      surface: { component: 'statement-builder', artifacts: ['pieces', 'rework-dots'] },
+    },
+    {
       id: 'assemble',
       title: 'Read the statement',
       prompt:
-        'The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. A slot you leave unanswered is no answer, never a yes.',
+        'The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. An amber or red answer sends the room to rework once, then back here. A slot you leave unanswered is no answer, never a yes.',
       facilitatorNote:
-        'The fit answers show where the room is not yet behind the sentence; the room can choose to rework an amber or red slot. If a slot ties, read both and let the room talk it through; never pick one yourself.',
+        'The fit answers show where the room is not yet behind the sentence. Any amber or red answer sends the room to one rework round by rule; after the second reading the statement stands as voted. If a slot ties, read both and let the room talk it through; never pick one yourself.',
       say: 'Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework.',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
@@ -133,7 +155,11 @@ export const statementBuilder: StructureInput = {
       artifacts: [PIECES, FIT],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
-      surface: { component: 'statement-builder', artifacts: ['pieces', 'slot-dots', 'fit'] },
+      surface: {
+        component: 'statement-builder',
+        artifacts: ['pieces', 'slot-dots', 'rework-dots', 'fit'],
+      },
+      reworkLoop: { survey: 'fit', back: 'rework', max: 2 },
     },
   ],
 };

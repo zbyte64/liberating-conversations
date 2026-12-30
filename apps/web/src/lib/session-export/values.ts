@@ -267,26 +267,3 @@ export function slottedCards(
     return [value];
   });
 }
-
-/** The dots the instance's per-slot vote put on each card of `notesId`. */
-export function slotDots(
-  structure: StructurePlan,
-  notesId: string,
-  instance: readonly Artifact[],
-): Map<string, number> {
-  const perSlot = new Set<string>();
-  for (const step of structure.steps) {
-    for (const artifact of step.artifacts) {
-      if (artifact.kind === 'votes' && artifact.perSlot === true) perSlot.add(artifact.id);
-    }
-  }
-  const counts = new Map<string, number>();
-  for (const value of instance) {
-    if (!perSlot.has(value.artifactId) || value.deleted === true) continue;
-    for (const dot of votesOf(value)) {
-      if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== notesId) continue;
-      counts.set(dot.note, (counts.get(dot.note) ?? 0) + 1);
-    }
-  }
-  return counts;
-}

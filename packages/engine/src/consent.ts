@@ -773,10 +773,30 @@ export function consentFingerprintOf(
   return hashSeed(text).toString(16);
 }
 
-/** Where a consent loop returns, and the consent state it returns with. */
+/** Where a loop returns, and (for a consent loop) the consent state it returns with. */
 export interface ConsentLoopReturn {
   readonly index: number;
-  readonly seen: string;
+  readonly seen?: string;
+}
+
+/**
+ * The rework rule of a step: when leaving a step that declares `reworkLoop` while its red /
+ * amber / green survey holds a red or amber answer, return to the earlier `back` step, at most
+ * `max` passes of this step (2 by default). Returns the step index, or undefined to go on.
+ */
+export function reworkLoopTarget(
+  state: SessionState,
+  structure: StructurePlan,
+  step: StepPlan,
+  entryIndex: number,
+): ConsentLoopReturn | undefined {
+  const rework = step.reworkLoop;
+  if (rework === undefined) return undefined;
+  const max = rework.max !== undefined ? Math.max(2, Math.floor(rework.max)) : 2;
+  if (loopPassCountOf(state, entryIndex, structure.id, step.id) >= max) return undefined;
+  if (nothingLeftToSettle(state, structure, entryIndex, rework.survey)) return undefined;
+  const index = structure.steps.findIndex((candidate) => candidate.id === rework.back);
+  return index >= 0 ? { index } : undefined;
 }
 
 /**

@@ -124,17 +124,16 @@
 
   /**
    * The dots a card won in an earlier step of the structure, when the step that holds the
-   * votes is behind us (the assembled statement reads the reveal from the prior rungs).
+   * votes is behind us (the assembled statement reads the reveal from the prior rungs). The
+   * newest rung with any dots decides, so a rework round's vote replaces the first one
+   * (`slotDotCounts` applies the same rule to the summary and the export).
    */
   function priorDotsOf(artifactId: string, noteId: string): number {
-    let dots = 0;
-    for (const rung of view.priorRungs) {
-      if (rung.artifactId !== artifactId) continue;
-      for (const entry of rung.entries) {
-        if (entry.noteId === noteId && entry.dots !== undefined) dots = entry.dots;
-      }
-    }
-    return dots;
+    const deciding = view.priorRungs.findLast(
+      (rung) =>
+        rung.artifactId === artifactId && rung.entries.some((entry) => entry.dots !== undefined),
+    );
+    return deciding?.entries.find((entry) => entry.noteId === noteId)?.dots ?? 0;
   }
 
   /** The cards with the dot count this person may see now. */

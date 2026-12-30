@@ -16,7 +16,12 @@ import {
 } from './shared.js';
 import { entryStepDurationMs, runningTimer } from './timers.js';
 import { carryArtifacts } from '../carry.js';
-import { consentLoopTarget, nothingLeftToSettle, unresolvedProposalIdsOf } from '../consent.js';
+import {
+  consentLoopTarget,
+  nothingLeftToSettle,
+  reworkLoopTarget,
+  unresolvedProposalIdsOf,
+} from '../consent.js';
 import { deriveExpansionProposal } from '../expansion.js';
 import type {
   Artifact,
@@ -363,6 +368,21 @@ export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
 }
 
 /**
+ * The earlier step an advance would return to under the running step's rework rule, or
+ * undefined. Only the rework rule is previewed: its survey is never held, while a consent
+ * loop turns on ballots held until the step ends.
+ */
+export function reworkOnAdvance(state: SessionState): number | undefined {
+  if (state.cohorts || state.summary) return undefined;
+  const entry = state.string.steps[state.stringIndex ?? 0];
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  if (!entry || !structure || !step || entry.run === 'next-step') return undefined;
+  if (runningRound(state) < step.rounds) return undefined;
+  return reworkLoopTarget(state, structure, step, state.stringIndex ?? 0)?.index;
+}
+
+/**
  * Why the advance the room would make next must wait: the stations step it lands on cannot seat
  * its stations yet (see {@link stationsHold}). Undefined when the advance goes ahead, or when it
  * is a round repeat or cannot advance at all.
@@ -657,7 +677,8 @@ export function transitionFromStep(
   const loopTarget =
     skipWholeStep || entry.run === 'next-step'
       ? undefined
-      : consentLoopTarget(state, structure, step, index);
+      : (consentLoopTarget(state, structure, step, index) ??
+        reworkLoopTarget(state, structure, step, index));
   if (
     loopTarget === undefined &&
     (entry.run === 'next-step' || following >= structure.steps.length)
@@ -670,6 +691,7 @@ export function transitionFromStep(
   if (loopTarget !== undefined && loopTarget.index !== state.current.stepIndex) {
     // The published re-consent loop rule (ADR 0049): back to questions or resolve while any
     // proposal still needs the loop, never on a facilitator's judgement.
+    // A rework rule returns the same way while its survey has a red or amber answer.
     nextIndex = loopTarget.index;
     skipped = [];
     loopSeen = loopTarget.seen;

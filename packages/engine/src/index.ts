@@ -257,6 +257,7 @@ export {
   rotationRound,
   placementsOf,
   runningRound,
+  reworkOnAdvance,
   skippedOnAdvance,
   seatRotation,
   statementReadOnly,

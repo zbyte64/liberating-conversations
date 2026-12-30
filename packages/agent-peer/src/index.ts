@@ -113,6 +113,7 @@ export {
   myCardDots,
   rankSlotCards,
   slotAllocation,
+  slotDotCounts,
   slotFullText,
   slotPicks,
   slotPrefix,

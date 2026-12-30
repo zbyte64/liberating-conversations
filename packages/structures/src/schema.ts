@@ -1169,6 +1169,20 @@ export const structureStepSchema = z
       .meta({ id: 'StepLoop', description: 'A published loop rule on a step.' })
       .optional(),
     /**
+     * A published rework rule: when leaving this step while any answer on its red / amber /
+     * green `survey` is red or amber, return to the earlier step `back`, at most `max` passes of
+     * this step in all (2 by default). A member's newest answer counts; silence is no answer
+     * and never sends the room back. Never a facilitator's call.
+     */
+    reworkLoop: z
+      .object({
+        survey: artifactIdSchema,
+        back: stepIdRefSchema,
+        max: z.number().int().min(2).max(5).default(2),
+      })
+      .meta({ id: 'StepReworkLoop', description: 'A published rework rule on a step.' })
+      .optional(),
+    /**
      * Record the agreed proposals as decisions when this step starts (ADR 0049, ADR 0051):
      * the proposals artifact id. With a Decisions side board the decisions go there; otherwise
      * into the step's `decisions` notes artifact, mechanically derived from the consent rule.
@@ -1795,6 +1809,28 @@ export const structureDefinitionSchema = z
           });
         }
       }
+      if (step.reworkLoop !== undefined) {
+        const { survey, back } = step.reworkLoop;
+        const backIndex = structure.steps.findIndex((candidate) => candidate.id === back);
+        if (backIndex < 0 || backIndex >= index) {
+          issue(`step ${step.id} reworkLoop must return to an earlier step, not ${back}`);
+        }
+        if (
+          !step.artifacts.some(
+            (artifact) =>
+              artifact.id === survey &&
+              artifact.kind.kind === 'score' &&
+              artifact.kind.scale === 'rag' &&
+              artifact.kind.questions !== undefined &&
+              // The console names the return before the step ends, so the survey is never held.
+              artifact.held !== true,
+          )
+        ) {
+          issue(
+            `step ${step.id} reworkLoop survey ${survey} is not its own red / amber / green survey, unheld`,
+          );
+        }
+      }
       if (step.skipWhenSettled !== undefined) {
         const settled = step.skipWhenSettled;
         const earlier = structure.steps.slice(0, index);
@@ -1806,7 +1842,9 @@ export const structureDefinitionSchema = z
               artifact.kind.of === settled,
           ),
         );
-        const survey = earlier.some((candidate) =>
+        // A rework step sits before the survey that sends the room back to it, so the survey
+        // may be declared by any step of the structure.
+        const survey = structure.steps.some((candidate) =>
           candidate.artifacts.some(
             (artifact) =>
               artifact.id === settled &&
@@ -1818,9 +1856,9 @@ export const structureDefinitionSchema = z
         const declaredEarlier = earlier.some((candidate) =>
           candidate.artifacts.some((artifact) => artifact.id === settled),
         );
-        if (!declaredEarlier || (!proposals && !survey)) {
+        if (!(proposals && declaredEarlier) && !survey) {
           issue(
-            `step ${step.id} skipWhenSettled names ${settled}, which is neither consent proposals nor a red / amber / green survey of an earlier step`,
+            `step ${step.id} skipWhenSettled names ${settled}, which is neither the consent proposals of an earlier step nor a red / amber / green survey`,
           );
         }
         if (index === structure.steps.length - 1) {

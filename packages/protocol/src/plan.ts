@@ -272,6 +272,13 @@ export const stepPlanSchema = z.object({
       max: z.number().int().min(1).max(20).default(3),
     })
     .optional(),
+  reworkLoop: z
+    .object({
+      survey: artifactIdSchema,
+      back: stepIdSchema,
+      max: z.number().int().min(2).max(5).default(2),
+    })
+    .optional(),
   recordDecisions: artifactIdSchema.optional(),
   surface: surfacePlanSchema.optional(),
   artifacts: z.array(artifactPlanSchema).max(8).readonly().default([]),
@@ -428,6 +435,35 @@ export const structurePlanSchema = z
               path: ['steps', index, 'loop', key],
             });
           }
+        }
+      }
+      if (step.reworkLoop !== undefined) {
+        const back = step.reworkLoop.back;
+        const survey = step.reworkLoop.survey;
+        if (plan.steps.findIndex((candidate) => candidate.id === back) >= index) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `reworkLoop back must name an earlier step than ${step.id}`,
+            path: ['steps', index, 'reworkLoop', 'back'],
+          });
+        } else if (!plan.steps.some((candidate) => candidate.id === back)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `reworkLoop back names unknown step ${back}`,
+            path: ['steps', index, 'reworkLoop', 'back'],
+          });
+        }
+        if (
+          !step.artifacts.some(
+            (artifact) =>
+              artifact.id === survey && artifact.kind === 'score' && artifact.scale === 'rag',
+          )
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `reworkLoop survey ${survey} is not a red / amber / green score of step ${step.id}`,
+            path: ['steps', index, 'reworkLoop', 'survey'],
+          });
         }
       }
       if (

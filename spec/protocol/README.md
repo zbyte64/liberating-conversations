@@ -380,7 +380,11 @@ onlyUnresolved?, max? }` (`max` default 3): the engine routes a `not-yet` back t
   pass that changed nothing goes on. A step may declare `skipWhenSettled: <artifact id>`: the
   engine goes past it when that earlier artifact has nothing left to settle (consent proposals
   none still open, or a red / amber / green survey with no red or amber answer), and the skip
-  is recorded with `settled` set; the advance preview never names it. `FlowView` exposes
+  is recorded with `settled` set; the advance preview never names it. A step may declare
+  `reworkLoop: { survey, back, max? }` (`max` 2–5, default 2): leaving it while its own unheld
+  red / amber / green survey holds a red or amber answer returns to the earlier step `back`,
+  at most `max` passes of the step, and `FlowView.nextLoop { stepId, title }` names that return
+  before the press. `FlowView` exposes
   `consentLoop { max, passes }`. `recordDecisions { proposals, boardId? }` (`facilitate`,
   idempotent; only on a step declaring `recordDecisions: proposals` and while no consent choice
   over those proposals is held or gate-open) records agreed proposals as decisions with their

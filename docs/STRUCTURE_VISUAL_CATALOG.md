@@ -1269,7 +1269,10 @@ file plus shared surfaces (`layout`, `placement-board`, `verdict-board`, `chain-
   `slots` and a `sentence` template; a per-slot `votes` artifact picks the wording for each
   column and the surface assembles the group's sentence. After the vote the pieces are
   read-only for everyone, and the Markdown export prints the assembled sentence under the
-  assemble step.
+  assemble step. The assemble step asks each member, slot by slot, whether the sentence fits
+  (red / amber / green); any red or amber answer sends the room to one rework round by rule
+  (`reworkLoop`), where the pieces open again and a second per-slot vote replaces the first.
+  The rework step is skipped (`skipWhenSettled: fit`) when nobody answered red or amber.
 - **Value Chain Map** (`value-chain-map`, 30 min) — list components (5) → group placement on
   evolution × visibility to the user (10) → `depends-on` links (10) → compare (5). A group-scoped
   `placement` on a `plane` with four evolution stops, then `network-map`; adapted with

@@ -21,7 +21,7 @@ import {
   type SessionMember,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame, oneStep, startOf, type StepInputLike } from './fixtures.js';
+import { agreeFrame, lookup, oneStep, startOf, type StepInputLike } from './fixtures.js';
 
 const HOST_CAPS = [
   'observe',
@@ -756,6 +756,84 @@ describe('votes on other people’s cards (othersOnly)', () => {
         side: 'yes',
       }),
     ).toMatchObject({ accepted: true });
+  });
+});
+
+describe('Statement Builder’s rework round (skipWhenSettled, reworkLoop)', () => {
+  const builder = lookup('statement-builder') as StructurePlan;
+  const stepId = (host: SessionHost): string | undefined =>
+    builder.steps[host.state.current?.stepIndex ?? -1]?.id;
+  const dot = (
+    host: SessionHost,
+    peer: string,
+    artifactId: string,
+    noteFor: string,
+    owner: string,
+  ) =>
+    accept(host, peer, {
+      type: 'vote',
+      artifactId,
+      forOwner: owner,
+      forId: 'pieces',
+      noteFor,
+      side: 'yes',
+    });
+  const fit = (host: SessionHost, peer: string, value: 'green' | 'amber' | 'red') => {
+    for (const question of ['who', 'what', 'why']) {
+      accept(host, peer, {
+        type: 'score',
+        artifactId: 'fit',
+        question,
+        value: question === 'what' ? value : 'green',
+      });
+    }
+  };
+
+  it('skips rework when everything fits, and runs it once after an amber answer', () => {
+    const host = started(builder);
+    const who = post(host, 'bob', 'pieces', 'Neighbours', 'who');
+    const what = post(host, 'bob', 'pieces', 'meet weekly', 'what');
+    const why = post(host, 'bob', 'pieces', 'we stay close', 'why');
+    accept(host, 'alice', { type: 'advanceStep' });
+    expect(stepId(host)).toBe('choose');
+    for (const [note, peer] of [
+      [who, 'carol'],
+      [what, 'carol'],
+      [why, 'carol'],
+    ] as const) {
+      dot(host, peer, 'slot-dots', note, 'bob');
+    }
+    // Nobody has answered the fit check yet, so there is nothing to rework.
+    accept(host, 'alice', { type: 'advanceStep' });
+    expect(stepId(host)).toBe('assemble');
+    expect(host.state.skipped.map((skip) => skip.settled)).toEqual(['fit']);
+    fit(host, 'carol', 'amber');
+    fit(host, 'bob', 'green');
+    // An amber answer sends the room back to rework, where pieces open again.
+    accept(host, 'alice', { type: 'advanceStep' });
+    expect(stepId(host)).toBe('rework');
+    const better = post(host, 'carol', 'pieces', 'meet every Friday', 'what');
+    dot(host, 'carol', 'rework-dots', better, 'carol');
+    dot(host, 'bob', 'rework-dots', better, 'carol');
+    accept(host, 'alice', { type: 'advanceStep' });
+    expect(stepId(host)).toBe('assemble');
+    // The second reading is the last: even an amber answer no longer loops.
+    fit(host, 'carol', 'amber');
+    const last = host.run('alice', { type: 'advanceStep' });
+    expect(last).toMatchObject({ accepted: false, reason: 'not-last-step' });
+  });
+
+  it('goes on without rework when every fit answer is green', () => {
+    const host = started(builder);
+    post(host, 'bob', 'pieces', 'Neighbours', 'who');
+    accept(host, 'alice', { type: 'advanceStep' });
+    accept(host, 'alice', { type: 'advanceStep' });
+    fit(host, 'bob', 'green');
+    fit(host, 'carol', 'green');
+    expect(host.run('alice', { type: 'advanceStep' })).toMatchObject({
+      accepted: false,
+      reason: 'not-last-step',
+    });
   });
 });
 

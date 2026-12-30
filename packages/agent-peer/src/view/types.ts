@@ -661,6 +661,11 @@ export interface FlowView {
   readonly skippedSteps: readonly SkippedStepView[];
   /** Widening steps the next advance would skip: the facilitator is told before it happens. */
   readonly nextSkips: readonly SkippedStepView[];
+  /**
+   * The earlier step the next advance returns to under the step's rework rule (a red or amber
+   * answer on its survey); absent when the advance goes forward or, on the last step, finishes.
+   */
+  readonly nextLoop?: { readonly stepId: string; readonly title: string };
   /** Why the next advance must wait (a stations step with nobody to seat); absent when it may go. */
   readonly nextHold?: string;
   /**

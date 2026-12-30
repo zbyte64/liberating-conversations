@@ -5,6 +5,8 @@
  * assembles the same sentence; the result names the tie so the room can see it.
  */
 
+import { votesOf, type Artifact, type StepPlan } from '@libcon/engine';
+
 /** One column of a slotted notes artifact. */
 export interface SlotLike {
   readonly id: string;
@@ -265,6 +267,40 @@ export function assembleSentence(template: string | undefined, picks: readonly S
     .map((part) => part.text)
     .join('')
     .trim();
+}
+
+/**
+ * The yes-dots each card of a slotted notes artifact drew in the per-slot vote that decides
+ * the statement: the newest step's per-slot votes with any dot on those cards, so a rework
+ * round's vote replaces the first one rather than adding to it. A rework round nobody voted
+ * in leaves the earlier vote standing.
+ */
+export function slotDotCounts(
+  steps: readonly StepPlan[],
+  notesId: string,
+  values: readonly Artifact[],
+): Map<string, number> {
+  const counted = (stepId: string, artifactId: string): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const value of values) {
+      if (value.stepId !== stepId || value.artifactId !== artifactId || value.deleted === true) {
+        continue;
+      }
+      for (const dot of votesOf(value)) {
+        if (dot.side !== 'yes' || dot.note === undefined || dot.entry !== notesId) continue;
+        counts.set(dot.note, (counts.get(dot.note) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+  for (const step of [...steps].reverse()) {
+    for (const artifact of step.artifacts) {
+      if (artifact.kind !== 'votes' || artifact.perSlot !== true) continue;
+      const counts = counted(step.id, artifact.id);
+      if (counts.size > 0) return counts;
+    }
+  }
+  return new Map();
 }
 
 /** Assemble the whole statement from each slot's most-voted card. */

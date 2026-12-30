@@ -35,6 +35,15 @@ host's own plan for the artifact declares `sources`.
   card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
   The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
   carry them.
+- **Rework rule.** A step gains `reworkLoop: { survey, back, max }` (`max` 2–5, default 2): on
+  leaving it while its own unheld red / amber / green `survey` holds a red or amber answer, the
+  engine returns to the earlier step `back`, at most `max` passes of the step. `FlowView` gains
+  `nextLoop { stepId, title }` when the next advance would return, so the console offers "Next"
+  (not "Finish") on a last step and the bridge's `advance_step` advances. Statement Builder
+  uses it: a `rework` step (skipped when settled) reopens the pieces and adds a second per-slot
+  vote, `rework-dots`. A slotted notes artifact is no longer read-only in a step that itself
+  votes per slot. The newest per-slot vote with any dot decides the assembled sentence in the
+  surface, the summary and the export (`slotDotCounts`).
 - **Settled steps and the stalled loop.** A step gains `skipWhenSettled: <artifact id>`: the
   engine goes past it when that earlier artifact has nothing left to settle (consent proposals
   with none open, or a red / amber / green survey with no red or amber answer). A `SkippedStep`
