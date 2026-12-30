@@ -1881,6 +1881,9 @@
             "join": {
               "type": "boolean"
             },
+            "part": {
+              "type": "string"
+            },
             "stepId": {
               "type": "string"
             },

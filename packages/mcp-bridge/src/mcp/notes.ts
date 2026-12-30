@@ -61,20 +61,22 @@ export function registerNotesTools(ctx: McpContext): void {
       {
         title: 'Join someone’s commitment',
         description:
-          'Join (join: true) or leave (join: false) another member’s joinable commitment (contribute), as the member who will help with it: `owner` is its owner’s peer id, `artifactId` the commitment artifact (as `libcon://artifacts` lists them). Join only what you will help with yourself; you cannot join your own.',
+          'Join (join: true) or leave (join: false) another member’s joinable commitment (contribute), as the member who will help with it: `owner` is its owner’s peer id, `artifactId` the commitment artifact (as `libcon://artifacts` lists them). Join only what you will help with yourself; you cannot join your own. When joining, `part` (1–200 characters) says in a line which part you will carry; joining again with a new `part` replaces it, and the room sees it beside your name (`helperParts`).',
         inputSchema: {
           artifactId: commandFields.artifactId,
           owner: commandFields.owner,
           join: commandFields.join,
+          part: commandFields.text.optional(),
           stepId: commandFields.stepId.optional(),
         },
       },
-      async ({ artifactId, owner, join, stepId }) => {
+      async ({ artifactId, owner, join, part, stepId }) => {
         const result = await run({
           type: 'joinCommitment',
           artifactId,
           owner,
           join,
+          ...(part !== undefined ? { part } : {}),
           ...(stepId !== undefined ? { stepId } : {}),
         });
         return result.ok ? ok({ joined: join, artifactId, owner }) : result.result;

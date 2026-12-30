@@ -321,6 +321,48 @@ describe('guest consent and scope', () => {
     );
   });
 
+  it('marks a dealt artifact on the guest ask and refuses a new card on it', () => {
+    const cards = {
+      id: 'cards',
+      kind: { kind: 'notes' },
+      label: 'Cards',
+      scope: 'participant',
+      carry: 'own',
+    } as const;
+    const plan = oneStep({
+      id: 'guest-dealt-plan',
+      steps: [
+        {
+          id: 's1',
+          title: 'Rate the dealt card',
+          prompt: 'Rate the card routed to you.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            cards,
+            {
+              id: 'scores',
+              kind: { kind: 'rating', of: 'cards', scale: 5 },
+              label: 'Score',
+              scope: 'participant',
+              carry: 'none',
+              held: true,
+            },
+          ],
+          visibility: 'all',
+          routing: { of: 'cards', round: 1 },
+        },
+      ],
+    });
+    const { host } = session({ plan });
+    expect(invite(host, { artifactId: 'cards' }).accepted).toBe(true);
+    expect(run(host, GUEST_PEER, { type: 'giveConsent' }).accepted).toBe(true);
+    expect(guestViewOf(host.state, GUEST_PEER)?.ask.dealt).toBe(true);
+    expect(
+      run(host, GUEST_PEER, { type: 'postNote', artifactId: 'cards', text: 'A new card' }),
+    ).toMatchObject({ accepted: false, reason: 'invalid' });
+  });
+
   it('shows zones in the guest ask and stores a zone on postNote for zoned notes', () => {
     const plan = oneStep({
       id: 'guest-zone-plan',

@@ -8,6 +8,7 @@ import {
   advanceHold,
   charterOf,
   advanceWarning,
+  artifactHeldIn,
   consentStateOf,
   memberNoun,
   activeProcessChangesOf,
@@ -23,6 +24,7 @@ import {
   gateDeadlineAt,
   gateEligible,
   helpersOf,
+  helperPartsOf,
   holds,
   isAssemblyMember,
   isProtectedRecordCard,
@@ -636,6 +638,36 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       if (open !== undefined) openByNote.set(card.noteId, open);
     }
   }
+  // The reasons given with the open consent answers, keyed by proposal card: shown on every
+  // step of the round once the ballot is open, never while this step's consent ballot is held.
+  const reasonsByNote = new Map<string, NonNullable<ArtifactView['consentReasons']>>();
+  const ballotHeldHere = declared.some(
+    (artifact) =>
+      artifact.kind === 'choice' && artifact.consent === true && artifactHeldIn(state, artifact),
+  );
+  if (structure !== undefined && !ballotHeldHere) {
+    const proposalIds = new Set(
+      structure.steps.flatMap((plan) =>
+        plan.artifacts.flatMap((artifact) =>
+          artifact.kind === 'choice' && artifact.consent === true && artifact.of !== undefined
+            ? [artifact.of]
+            : [],
+        ),
+      ),
+    );
+    for (const proposals of declared) {
+      if (!proposalIds.has(proposals.id)) continue;
+      const round = consentStateOf(state, structure, state.stringIndex ?? 0, proposals.id);
+      for (const card of round.cards) {
+        const given = Object.entries(card.reasons).map(([peer, reason]) => ({
+          name: nameOfOwner(peer),
+          option: card.objects.includes(peer) ? ('object' as const) : ('not-yet' as const),
+          reason,
+        }));
+        if (given.length > 0) reasonsByNote.set(card.noteId, given);
+      }
+    }
+  }
   for (const artifact of declared) {
     if (artifact.kind === 'none' || artifact.kind === 'score') continue;
     const between = artifact.between ?? '';
@@ -690,6 +722,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         artifact.kind === 'commitment' && step !== undefined
           ? helpersOf(state, step.id, artifact.id, owner)
           : undefined;
+      const helperParts =
+        helpers !== undefined && step !== undefined
+          ? helperPartsOf(state, step.id, artifact.id, owner)
+          : undefined;
       const bornStructure = value !== undefined ? bornStructureOf(value) : undefined;
       const placeholder = value !== undefined && isWithheldPlaceholder(value, ownPeer);
       const withheld = value !== undefined ? withheldViewFor(state, value, ownPeer) : undefined;
@@ -697,6 +733,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         value?.noteId !== undefined && step?.recordDecisions === artifact.id
           ? openByNote.get(value.noteId)
           : undefined;
+      const consentReasons =
+        value?.noteId !== undefined && !placeholder ? reasonsByNote.get(value.noteId) : undefined;
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
@@ -755,6 +793,9 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.slot !== undefined ? { slot: value.slot } : {}),
         ...(artifact.multiple === true ? { multiple: true } : {}),
         ...(value?.due !== undefined ? { dueDate: value.due } : {}),
+        ...(helperParts !== undefined && Object.keys(helperParts).length > 0
+          ? { helperParts: { ...helperParts } }
+          : {}),
         ...(helpers !== undefined
           ? { helpers: [...helpers], joined: helpers.includes(ownPeer) }
           : {}),
@@ -778,6 +819,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(value?.version !== undefined ? { version: value.version } : {}),
         ...(open !== undefined ? { openBecause: open } : {}),
+        ...(consentReasons !== undefined ? { consentReasons } : {}),
         ...(value?.confirmedVersion !== undefined
           ? { confirmedVersion: value.confirmedVersion }
           : {}),

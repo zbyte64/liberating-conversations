@@ -78,7 +78,7 @@ export const nextStep: StructureInput = {
       id: 'join',
       title: 'Join up',
       prompt:
-        'Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything (write it again: the new line replaces yours). Join only what you will help with yourself. Nobody approves, ranks or merges these for anyone else.',
+        'Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything (write it again: the new line replaces yours). Join only what you will help with yourself, and say which part you will carry. Nobody approves, ranks or merges these for anyone else.',
       facilitatorNote:
         'Joining is each person’s own call: never join someone up, merge two next steps or drop one for them. A next step with nobody beside it still stands.',
       say: 'Read the next steps. If someone else’s overlaps yours, join theirs instead of keeping two. Join only what you will help with.',

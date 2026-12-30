@@ -76,6 +76,9 @@
   /** The votes artifact of this step, when it declares one. */
   const votesArtifact = $derived(votes.artifact);
 
+  /** The helper's draft of the part of a joined commitment they will carry. */
+  let partDraft = $state('');
+
   /** The edit form of this person's own card, so a face tap starts editing. */
   let ownEditor = $state<{ startEditing: () => void } | undefined>(undefined);
 
@@ -190,8 +193,48 @@
           <Users size={14} class={iconClass('people')} aria-hidden="true" />
           {artifact.helpers?.length}
           {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}:
-          {(artifact.helpers ?? []).map((peer) => nameOf(peer)).join(', ')}
+          {(artifact.helpers ?? [])
+            .map((peer) => {
+              const part = artifact.helperParts?.[peer];
+              return part === undefined ? nameOf(peer) : `${nameOf(peer)} (${part})`;
+            })
+            .join(', ')}
         </span>
+      {/if}
+      {#if artifact.joined === true && artifact.owner !== ownPeerId}
+        <form
+          class="flex flex-wrap items-center gap-2"
+          data-testid="commitment-part-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            const part = partDraft.trim();
+            if (part === '') return;
+            actions.dispatch(
+              build.joinCommitment({
+                artifactId: artifact.artifactId,
+                owner: artifact.owner,
+                join: true,
+                part,
+              }),
+            );
+            partDraft = '';
+          }}
+        >
+          <label class="flex grow flex-col gap-1 text-sm">
+            {artifact.helperParts?.[ownPeerId] === undefined
+              ? 'Which part will you carry?'
+              : 'Change the part you carry'}
+            <input
+              class="input input-sm w-full"
+              maxlength="200"
+              data-testid="commitment-part-input"
+              bind:value={partDraft}
+            />
+          </label>
+          <button type="submit" class="btn btn-sm btn-outline" data-testid="commitment-part-save">
+            Save
+          </button>
+        </form>
       {/if}
       {#if artifact.joinable === true && artifact.owner !== ownPeerId}
         <button

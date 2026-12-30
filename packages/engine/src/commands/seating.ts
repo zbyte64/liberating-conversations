@@ -35,7 +35,13 @@ export function routedFor(state: SessionState, step: StepPlan, peer: string): Ro
   return routedTo(routingOrder(cards), routing.round, peer, routing.deal ?? 'rotate');
 }
 
-/** Join or leave a joinable commitment as a helper (ADR 0035 §11). */
+/** The longest line a helper may give for the part of a commitment they will carry. */
+const COMMITMENT_PART_MAX = 200;
+
+/**
+ * Join or leave a joinable commitment as a helper (ADR 0035 §11). A join may say, in one line,
+ * which part the helper will carry; joining again with a new line replaces it.
+ */
 export function joinCommitment(
   state: SessionState,
   from: string,
@@ -70,6 +76,13 @@ export function joinCommitment(
   if (command.owner === from) {
     return reject('invalid', 'you cannot join your own commitment');
   }
+  const part = command.part?.trim();
+  if (command.part !== undefined) {
+    if (!command.join) return reject('invalid', 'a part goes with joining, not leaving');
+    if (part === undefined || part.length < 1 || part.length > COMMITMENT_PART_MAX) {
+      return reject('invalid', `a part is 1 to ${COMMITMENT_PART_MAX} characters`);
+    }
+  }
   const sender = memberOf(state, from) as SessionMember;
   // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
   if (sender.agent && step.visibility === 'agents-excluded') {
@@ -98,6 +111,7 @@ export function joinCommitment(
         owner: command.owner,
         helper: from,
         joined: command.join,
+        ...(part !== undefined ? { part } : {}),
       },
     ],
   };

@@ -686,6 +686,7 @@ const joinCommitmentCommandSchema = z.object({
   artifactId: f.artifactId,
   owner: f.owner,
   join: f.join,
+  part: f.text.optional(),
   stepId: f.stepId.optional(),
   relayFor: f.relayFor.optional(),
 });

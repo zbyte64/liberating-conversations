@@ -547,6 +547,40 @@ describe('commitment v2', () => {
     ).toBe('unknown-artifact');
   });
 
+  it('keeps the part a helper will carry, replaces it on a new join and drops it on leaving', () => {
+    const host = newHost();
+    startPlan(host, commitmentPlan);
+    accepted(host, 'ada', {
+      type: 'postNote',
+      artifactId: 'promise',
+      text: 'I will book the room',
+    });
+    const join = (extra: Record<string, unknown>) => ({
+      type: 'joinCommitment' as const,
+      artifactId: 'promise',
+      owner: 'ada',
+      join: true,
+      ...extra,
+    });
+    accepted(host, 'bo', join({ part: 'Send the invite' }));
+    accepted(host, 'cy', join({}));
+    expect(host.state.joins[0]?.parts).toEqual({ bo: 'Send the invite' });
+    // Joining again without a part keeps it; with one, replaces it.
+    accepted(host, 'bo', join({}));
+    expect(host.state.joins[0]?.parts).toEqual({ bo: 'Send the invite' });
+    accepted(host, 'bo', join({ part: 'Book the projector' }));
+    expect(host.state.joins[0]?.parts).toEqual({ bo: 'Book the projector' });
+    expect(refused(host, 'cy', { ...join({ part: 'x' }), join: false })).toBe('invalid');
+    expect(refused(host, 'cy', join({ part: '   ' }))).toBe('invalid');
+    accepted(host, 'bo', { ...join({}), join: false });
+    expect(host.state.joins[0]).toEqual({
+      stepId: 'commit',
+      artifactId: 'promise',
+      owner: 'ada',
+      helpers: ['cy'],
+    });
+  });
+
   it('keeps who joined when Next Step carries the commitments into its join pass', () => {
     const host = newHost();
     startPlan(host, lookup('next-step') as StructurePlan);

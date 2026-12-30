@@ -11,6 +11,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { inkOfCard, tiltOf } from './board';
+  import ConsentReasons from './ConsentReasons.svelte';
   import { effectiveTopicMeta } from './topics';
   import { attachedNotesOf } from './verdict-view';
   import { useRoomActions } from '#lib/room-actions';
@@ -106,6 +107,9 @@
               <span class="note-meta" data-testid="proposal-rule-line">lazy-consent rule</span>
             {/if}
           </p>
+        {/if}
+        {#if card.consentReasons !== undefined}
+          <ConsentReasons reasons={card.consentReasons} />
         {/if}
 
         {#if canPost && column}

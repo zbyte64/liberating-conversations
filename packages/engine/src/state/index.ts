@@ -43,6 +43,7 @@ export {
   seatsOf,
   closedSeatsOf,
   helpersOf,
+  helperPartsOf,
   boardNotesOf,
   groupOf,
   memberOf,

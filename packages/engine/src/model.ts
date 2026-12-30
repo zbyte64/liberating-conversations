@@ -1332,6 +1332,8 @@ export interface CommitmentJoin {
   readonly artifactId: string;
   readonly owner: string;
   readonly helpers: readonly string[];
+  /** The part each helper said they will carry, by helper peer id (absent: none said). */
+  readonly parts?: Readonly<Record<string, string>>;
 }
 
 /** The seated people of one open-seat step (ADR 0035 §13). */
@@ -1829,6 +1831,8 @@ export type Event =
       readonly owner: string;
       readonly helper: string;
       readonly joined: boolean;
+      /** When joining: the part of the commitment the helper will carry. */
+      readonly part?: string;
       readonly relayedBy?: string;
     }
   /** A person took a seat in an open-seat step (ADR 0035 §13). */

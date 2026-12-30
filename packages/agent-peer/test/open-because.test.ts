@@ -153,3 +153,38 @@ describe('openBecauseOf', () => {
     );
   });
 });
+
+describe('consentReasons on proposal cards', () => {
+  it('shows a not-yet reason on the questions step after the ballot opens, never while held', () => {
+    const sessions = room();
+    const host = sessions.get('host') as FlowSession;
+    const ada = sessions.get('ada') as FlowSession;
+    const bo = sessions.get('bo') as FlowSession;
+    host.command({
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we publish on Friday',
+      relayFor: 'ada',
+    });
+    for (let step = 0; step < 3; step += 1) host.command(build.advance());
+    const publish =
+      host.state.artifacts.find((value) => value.artifactId === 'proposals')?.noteId ?? '';
+    bo.command(
+      build.choose('verdict', publish, 'not-yet', undefined, 'Which Friday of the month?'),
+    );
+    for (const session of [host, ada]) session.command(build.choose('verdict', publish, 'agree'));
+    // While the consent ballot is held, nobody's card shows Bo's reason.
+    for (const session of [host, ada]) {
+      expect(cardOf(session.view(), 'We propose that we publish on Friday')?.consentReasons).toBe(
+        undefined,
+      );
+    }
+    host.command(build.advance()); // not yet: back to questions
+    expect(host.view().stepId).toBe('clarify');
+    for (const session of [host, ada, bo]) {
+      expect(
+        cardOf(session.view(), 'We propose that we publish on Friday')?.consentReasons,
+      ).toEqual([{ name: 'Bo', option: 'not-yet', reason: 'Which Friday of the month?' }]);
+    }
+  });
+});

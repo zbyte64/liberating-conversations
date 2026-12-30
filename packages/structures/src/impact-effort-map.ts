@@ -48,9 +48,19 @@ const PLACEMENTS: ArtifactInput = {
   label: 'My placement',
 };
 
+/** What the room reads off the map: notes about the spread, never options to place or dot. */
+const MAP_NOTES: ArtifactInput = {
+  id: 'map-notes',
+  kind: { kind: 'notes' },
+  scope: 'participant',
+  carry: 'own',
+  multiple: true,
+  label: 'What the map shows',
+};
+
 const PICKS: ArtifactInput = {
   id: 'picks',
-  kind: { kind: 'votes', allocation: 3 },
+  kind: { kind: 'votes', allocation: 3, of: 'options' },
   scope: 'participant',
   carry: 'none',
   label: 'Priority dots',
@@ -138,13 +148,15 @@ export const impactEffortMap: StructureInput = {
       title: 'See the spread',
       prompt:
         'The placements are open. Look at each card’s spread: every person’s dot and the range on each axis. Where do we agree, and which cards are the outliers?',
+      assemblyPrompt:
+        'The placements are open: read each card’s spread (the range on each axis). Write what it shows on “What the map shows”: where we agree and which cards are outliers. Add no new options here.',
       facilitatorNote:
         'Read the spread, not the average. Ask which cards look like quick wins, which split the room, and which are high effort for low impact, and ask about the cards people placed furthest apart.',
       say: 'The placements are open. Look at each card’s spread: where do we agree, and which cards are outliers?',
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,
-      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }],
+      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }, MAP_NOTES],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {
@@ -159,14 +171,14 @@ export const impactEffortMap: StructureInput = {
       prompt:
         'Talk through what the map says, then dot the options the group should act on first. Spend your dots on the ones the room can really start.',
       assemblyPrompt:
-        'Read what the map says, then write a card on what it shows us. Dot the options the group should act on first, spending your dots on the ones the room can really start.',
+        'Read what the map says and write it on “What the map shows”, not as a new option. Dot the options the group should act on first, spending your dots on the ones the room can really start.',
       facilitatorNote:
         'Close by naming the first option the room will take forward. Keep the dot pick short.',
       say: 'Talk through what the map says, then dot the options we should act on first. Choose what the room can really start.',
       grouping: { kind: 'all' },
       durationMs: 3 * MINUTE,
       rounds: 1,
-      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }, PICKS],
+      artifacts: [OPTIONS, { ...PLACEMENTS, held: false }, MAP_NOTES, PICKS],
       visibility: 'all',
       views: ['all', 'participant', 'facilitator'],
       surface: {

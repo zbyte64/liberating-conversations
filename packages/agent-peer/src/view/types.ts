@@ -400,6 +400,17 @@ export interface ArtifactView {
   readonly helpers?: readonly string[];
   /** True when this person is one of the commitment's helpers. */
   readonly joined?: boolean;
+  /** The part each helper said they will carry, by helper peer id. */
+  readonly helperParts?: Readonly<Record<string, string>>;
+  /**
+   * A proposal card's open not yet and object reasons at its current version, once the consent
+   * ballot is open (never while the running step holds it), by name.
+   */
+  readonly consentReasons?: readonly {
+    readonly name: string;
+    readonly option: 'not-yet' | 'object';
+    readonly reason: string;
+  }[];
 }
 
 /** A dot count on one entry in a voting step; `forNote` names one card of a notes target. */

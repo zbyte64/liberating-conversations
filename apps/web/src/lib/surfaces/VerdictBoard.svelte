@@ -21,6 +21,7 @@
   import { revealOpenPhrase } from './sealed';
   import StepComposer from '../room/StepComposer.svelte';
   import OwnCardEditor from '../room/OwnCardEditor.svelte';
+  import ConsentReasons from './ConsentReasons.svelte';
   import VerdictAttached from './VerdictAttached.svelte';
   import VerdictDecisions from './VerdictDecisions.svelte';
   import VerdictProposalCard from './VerdictProposalCard.svelte';
@@ -257,6 +258,9 @@
                       </span>
                     {/if}
                   </p>
+                {/if}
+                {#if card.consentReasons !== undefined && consentChoices.length === 0}
+                  <ConsentReasons reasons={card.consentReasons} />
                 {/if}
                 {#if canEditOwnCard(card, ownPeerId)}
                   <OwnCardEditor

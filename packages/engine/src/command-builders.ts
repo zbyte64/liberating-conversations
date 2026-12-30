@@ -66,6 +66,8 @@ export interface JoinCommitmentOptions {
   readonly artifactId: string;
   readonly owner: string;
   readonly join: boolean;
+  /** When joining: the part of the commitment this helper will carry, in a line. */
+  readonly part?: string;
   readonly stepId?: string;
   readonly relayFor?: string;
 }

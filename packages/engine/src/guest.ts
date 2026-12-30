@@ -67,6 +67,11 @@ export interface GuestAsk {
   readonly cards?: readonly GuestAskCard[];
   /** For a notes artifact that takes sources (ADR 0074 §1): whether a guest card may or must name one. */
   readonly sources?: 'optional' | 'required';
+  /**
+   * For a notes artifact the step deals round by round (`routing.of`): its cards are fixed for
+   * the round, so no new card is written and none is torn off; edits are still allowed.
+   */
+  readonly dealt?: true;
 }
 
 /** The public readback lines a guest may see when the invitation names an artifact. */
@@ -383,6 +388,9 @@ export function guestViewOf(state: SessionState, peer: string): GuestView | null
     ...(cards !== undefined ? { cards } : {}),
     ...(kind === 'notes' && declared.artifact.sources !== undefined
       ? { sources: declared.artifact.sources }
+      : {}),
+    ...(kind === 'notes' && declared.step.routing?.of === declared.artifact.id
+      ? { dealt: true as const }
       : {}),
   };
   let readBack: GuestReadBack | undefined;

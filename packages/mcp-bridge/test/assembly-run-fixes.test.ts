@@ -154,6 +154,22 @@ describe('assembly run fixes over the bridge', () => {
       });
       expect(missing.isError).toBe(true);
       expect(textOf(missing)).toContain('no live card n9999');
+
+      const byStructure = await client.callTool({
+        name: 'read_resource',
+        arguments: { name: 'tally', structureId: 'statement-builder' },
+      });
+      expect(byStructure.isError ?? false, textOf(byStructure)).toBe(false);
+      expect(JSON.parse(textOf(byStructure))).toMatchObject({
+        structureId: 'statement-builder',
+        entries: [{ stringIndex: 0, structureId: 'statement-builder' }],
+      });
+      const elsewhere = await client.callTool({
+        name: 'read_resource',
+        arguments: { name: 'step', structureId: 'statement-builder' },
+      });
+      expect(elsewhere.isError).toBe(true);
+      expect(textOf(elsewhere)).toContain('libcon://tally only');
     } finally {
       peer.close();
     }

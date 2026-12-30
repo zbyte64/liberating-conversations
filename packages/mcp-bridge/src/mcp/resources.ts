@@ -148,6 +148,24 @@ export function tallyOf(state: SessionState, self?: string): Record<string, unkn
 }
 
 /**
+ * Every string entry of one structure (running or earlier, newest first) with its revealed
+ * dots and choices, so a later step can read one structure's ranking without paging through
+ * every entry. An entry not yet reached is left out.
+ */
+function tallyOfStructure(state: SessionState, structureId: string): Record<string, unknown> {
+  const plan = state.string.structures.find((candidate) => candidate.id === structureId);
+  const last = state.stringIndex ?? -1;
+  const entries: EntryTally[] = [];
+  if (plan !== undefined) {
+    for (let index = last; index >= 0; index -= 1) {
+      if (state.string.steps[index]?.structureId !== structureId) continue;
+      entries.push(entryTallyOf(state, index, plan));
+    }
+  }
+  return { structureId, entries };
+}
+
+/**
  * The proposals open on the running step that the reader has not answered at their current
  * version: the reader's own debt, shown even while the ballot is sealed (it reveals nothing of
  * anyone else's answer). An answer to an earlier version is named, as it no longer counts.
@@ -774,10 +792,11 @@ export function registerResources(ctx: McpContext): void {
     'read_resource',
     {
       title: 'Read a libcon:// resource',
-      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}. Compact JSON unless compact is false. Only artifacts takes artifactId, owner, status and zone filters and offset/limit paging (200 per page by default, 500 at most).`,
+      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}. Compact JSON unless compact is false. Only artifacts takes artifactId, owner, status and zone filters and offset/limit paging (200 per page by default, 500 at most). Only tally takes structureId: every entry of that structure reached so far, newest first, as \`{ structureId, entries }\`.`,
       inputSchema: {
         name: z.string().min(1).max(32),
         compact: z.boolean().optional(),
+        structureId: z.string().min(1).max(64).optional(),
         artifactId: z.string().min(1).max(64).optional(),
         owner: z.string().min(1).max(200).optional(),
         status: z.string().min(1).max(64).optional(),
@@ -786,9 +805,22 @@ export function registerResources(ctx: McpContext): void {
         limit: z.number().int().min(1).max(500).optional(),
       },
     },
-    async ({ name, compact = true, artifactId, owner, status, zone, offset, limit }, extra) => {
+    async (
+      { name, compact = true, structureId, artifactId, owner, status, zone, offset, limit },
+      extra,
+    ) => {
       const key = name.replace(/^libcon:\/\//, '');
       const query: ArtifactsQuery = { artifactId, owner, status, zone, offset, limit };
+      if (structureId !== undefined && key !== 'tally') {
+        return {
+          isError: true as const,
+          content: [{ type: 'text' as const, text: 'structureId applies to libcon://tally only' }],
+        };
+      }
+      if (key === 'tally' && structureId !== undefined) {
+        const tally = tallyOfStructure(servedState(), structureId);
+        return { content: [{ type: 'text' as const, text: render(tally, compact) }] };
+      }
       if (key === 'artifacts') {
         return { content: [{ type: 'text' as const, text: artifactsText(query, compact) }] };
       }

@@ -275,6 +275,10 @@ function reduceCommitmentJoined(
   const nextHelpers = event.joined
     ? unique([...helpers, event.helper])
     : helpers.filter((helper) => helper !== event.helper);
+  // A join keeps the helper's earlier part unless it names a new one; leaving drops it.
+  const { [event.helper]: _dropped, ...otherParts } = existing?.parts ?? {};
+  const kept = event.joined ? (event.part ?? existing?.parts?.[event.helper]) : undefined;
+  const parts = kept !== undefined ? { ...otherParts, [event.helper]: kept } : otherParts;
   const others = next.joins.filter(
     (entry) =>
       !(
@@ -293,6 +297,7 @@ function reduceCommitmentJoined(
             artifactId: event.artifactId,
             owner: event.owner,
             helpers: nextHelpers,
+            ...(Object.keys(parts).length > 0 ? { parts } : {}),
           },
         ];
   return;

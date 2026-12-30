@@ -471,6 +471,7 @@ export {
   gateEligible,
   groupOf,
   helpersOf,
+  helperPartsOf,
   isGuestMember,
   isReachableMember,
   lobbyEntryOf,

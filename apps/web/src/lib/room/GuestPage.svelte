@@ -72,6 +72,8 @@
   const consented = $derived(view?.consented === true);
   const open = $derived(view?.open === true);
   const canWrite = $derived(consented && open);
+  /** A dealt artifact (the step's `routing.of`) takes no new card and no tear this round. */
+  const dealt = $derived(view?.ask.dealt === true);
   const noteSources = $derived(view?.ask.kind === 'notes' ? view.ask.sources : undefined);
   const sourceError = $derived(
     noteSources === undefined ? null : (sourceAlert ?? sourceDraftIssue(sourceDraft)),
@@ -224,12 +226,12 @@
                     editTestId="guest-note-edit"
                     inputTestId="guest-note-edit-input"
                     onSave={(text) => saveEdit(card.noteId, text)}
-                    onDelete={() => deleteNote(card.noteId)}
+                    onDelete={dealt ? undefined : () => deleteNote(card.noteId)}
                   />
                   {#if card.source !== undefined}
                     <CardSource source={card.source} />
                   {/if}
-                  {#if canWrite}
+                  {#if canWrite && !dealt}
                     <footer class="note-foot"></footer>
                     <NoteTear
                       note={card.noteId}
@@ -242,7 +244,11 @@
             </ul>
           {/if}
 
-          {#if canWrite}
+          {#if canWrite && dealt}
+            <p class="text-sm opacity-80" data-testid="guest-note-dealt">
+              These cards are dealt for this round: you can edit yours, not add or tear one off.
+            </p>
+          {:else if canWrite}
             <form class="flex flex-col gap-2" onsubmit={submitNote} data-testid="guest-note-form">
               {#if zones.length > 0}
                 <label class="flex flex-col gap-1">

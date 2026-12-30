@@ -185,6 +185,21 @@ export function helpersOf(
   );
 }
 
+/** The part each helper of one commitment said they will carry, by helper peer id. */
+export function helperPartsOf(
+  state: SessionState,
+  stepId: string,
+  artifactId: string,
+  owner: string,
+): Readonly<Record<string, string>> {
+  return (
+    state.joins.find(
+      (entry) =>
+        entry.stepId === stepId && entry.artifactId === artifactId && entry.owner === owner,
+    )?.parts ?? {}
+  );
+}
+
 /** The live notes on one string-level board (ADR 0035 §5), in the order they were written. */
 export function boardNotesOf(state: SessionState, boardId: string): Artifact[] {
   return state.artifacts.filter(

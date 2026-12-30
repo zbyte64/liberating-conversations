@@ -96,6 +96,19 @@ host's own plan for the artifact declares `sources`.
   reads `forId` and `forOwner` from the `noteFor` card. `editNote` on a commitment says to
   write it again (a commitment's new text replaces the old). Brainwriting Round's budget is
   others-only.
+- **Reasons through the round.** A proposal's `ArtifactView` carries `consentReasons` on every
+  step of its consent round once the ballot is open (never while the running step holds it), so
+  the questions and resolve steps show what would let each member agree.
+- **Helpers say their part.** `joinCommitment` gains `part` (1–200 characters, only when
+  joining); `CommitmentJoin` gains `parts` by helper, the `commitmentJoined` event carries
+  `part`, a new join with a part replaces it and leaving drops it. `ArtifactView` gains
+  `helperParts`; the web shows each helper's part and lets a helper set it.
+- **Guests and dealt cards.** `GuestAsk` gains `dealt: true` for a notes artifact the step
+  deals (`routing.of`); the guest page then shows no composer and no tear.
+- **Tally by structure.** `read_resource` takes `structureId` for `tally` only and returns
+  `{ structureId, entries }` for that structure's entries so far.
+- **Impact & Effort notes.** The reveal and choose steps gain a `map-notes` artifact ("What the
+  map shows") for remarks on the spread, and the priority dots take only `options` cards.
 - **Batch placement.** The MCP tool `place_cards { artifactId, placements: [{ noteId, values }],
   onBehalfOf? }` (1–60) runs `place_card` once per entry and returns
   `{ placed, refused: [{ noteId, reason }] }`. A contract `place` input carries
