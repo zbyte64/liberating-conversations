@@ -63,7 +63,8 @@ host's own plan for the artifact declares `sources`.
   `null`), and a build round's `text` contract input carries `routedToYou`. A build on another
   card is refused `invalid` with the routed id in the detail (`… routed to you (n219)`), as is
   a rating of a card not routed to you. A new card on a routed artifact (`routing.of`) during
-  a routed step is refused `invalid`, so the deal stays fixed for the round.
+  a routed step, or tearing one off (`deleteNote`), is refused `invalid`, so the deal stays
+  fixed for the round; edits to a dealt card's text are still allowed.
 - **Batch placement.** The MCP tool `place_cards { artifactId, placements: [{ noteId, values }],
   onBehalfOf? }` (1–60) runs `place_card` once per entry and returns
   `{ placed, refused: [{ noteId, reason }] }`. A contract `place` input carries

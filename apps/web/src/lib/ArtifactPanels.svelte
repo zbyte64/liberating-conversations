@@ -177,6 +177,7 @@
               <ArtifactPanel
                 artifact={group.own}
                 groupId={`${group.artifactId}:own`}
+                dealt={routing?.of === group.artifactId}
                 inline
                 {visibility}
                 {groupingKind}
@@ -192,6 +193,7 @@
             <ArtifactPanel
               artifact={value.artifact}
               groupId={value.key}
+              dealt={routing?.of === group.artifactId}
               {visibility}
               {groupingKind}
               {votes}

@@ -418,6 +418,23 @@ describe('build routing', () => {
       'invalid',
     );
   });
+
+  it('refuses tearing off a dealt card mid-round, so the deal cannot shift', () => {
+    const host = newHost();
+    startPlan(host, buildPlan('rotate'));
+    for (const peer of ['ada', 'bo', 'cy']) {
+      accepted(host, peer, { type: 'postNote', artifactId: 'ideas', text: `${peer} idea` });
+    }
+    accepted(host, 'host', { type: 'advanceStep' });
+    const own = cardWith(host, 'ideas', 'bo idea');
+    expect(
+      refused(host, 'bo', {
+        type: 'deleteNote',
+        artifactId: 'ideas',
+        noteId: own.noteId as string,
+      }),
+    ).toBe('invalid');
+  });
 });
 
 // ------------------------------------------------------------------ §11 commitments

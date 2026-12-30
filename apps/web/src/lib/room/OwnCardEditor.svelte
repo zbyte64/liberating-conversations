@@ -48,9 +48,11 @@
     readonly footer?: Snippet | undefined;
     /** Extra content for the card's answer row (slot, commitment controls, votes). */
     readonly answer?: Snippet | undefined;
+    /** False while the card is dealt in a routed round: the engine refuses setting it aside. */
+    readonly tearable?: boolean;
   }
 
-  let { artifact, card, showMeta = true, body, footer, answer }: Props = $props();
+  let { artifact, card, showMeta = true, body, footer, answer, tearable = true }: Props = $props();
 
   let editing = $state(false);
   let draft = $state('');
@@ -266,13 +268,15 @@
   <span class="sr-only" data-testid="composer-card-text" aria-hidden="true">{card.text}</span>
   {@render footer?.()}
 </div>
-<NoteTear
-  onTear={deleteCard}
-  testId="composer-card-delete"
-  note={card.noteId}
-  label="Set this note aside"
-  tip="Set aside"
-/>
+{#if tearable}
+  <NoteTear
+    onTear={deleteCard}
+    testId="composer-card-delete"
+    note={card.noteId}
+    label="Set this note aside"
+    tip="Set aside"
+  />
+{/if}
 {#if (!editing && showMeta && (card.driver !== undefined || card.review !== undefined)) || answer !== undefined}
   <div class="note-strip">
     {#if !editing && showMeta && card.driver !== undefined}

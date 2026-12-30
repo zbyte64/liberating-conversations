@@ -142,6 +142,14 @@ export function deleteNote(
   const found = ownCard(state, from, command.artifactId, command.noteId, ['notes', 'links']);
   if (!found.ok) return found;
   const step = found.step;
+  // The deal is fixed for the round: tearing off a dealt card would reshuffle who holds which
+  // card while members are already working on theirs (the same rule as a new card, notes.ts).
+  if (step.routing !== undefined && command.artifactId === step.routing.of) {
+    return reject(
+      'invalid',
+      `the ${command.artifactId} cards are dealt for this round; set a card aside once the round ends`,
+    );
+  }
   const live = step
     ? state.artifacts.find(
         (value) =>

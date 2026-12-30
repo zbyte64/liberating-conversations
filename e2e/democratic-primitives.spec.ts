@@ -516,6 +516,11 @@ test.describe('democratic primitives in the browser', () => {
       }
 
       await advanceTo(room, 'Round 1 — build on a card');
+      // A dealt idea stays on the table for the round: its author cannot set it aside.
+      await expect(
+        ada.getByTestId('composer-card-text').filter({ hasText: 'Two-minute weekly' }),
+      ).toHaveCount(1);
+      await expect(ada.getByTestId('composer-card-delete')).toHaveCount(0);
       for (const [page, ownIdea] of ideas) {
         await expect(page.getByTestId('build-card')).toBeVisible();
         const handed = (await page.getByTestId('build-card-text').textContent())?.trim() ?? '';

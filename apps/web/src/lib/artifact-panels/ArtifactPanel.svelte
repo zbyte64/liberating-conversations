@@ -53,6 +53,8 @@
     /** Resolves a peer id (a commitment helper) to a display name. */
     readonly nameOf: (owner: string) => string;
     readonly expansion: NoteExpansion;
+    /** True when the step routes this artifact's cards: a dealt card stays until the round ends. */
+    readonly dealt?: boolean;
   }
 
   let {
@@ -66,6 +68,7 @@
     roster,
     nameOf,
     expansion,
+    dealt = false,
   }: Props = $props();
 
   const actions = useRoomActions();
@@ -370,6 +373,7 @@
             {artifact}
             card={artifact}
             answer={hasAnswerRow ? answerRow : undefined}
+            tearable={!dealt}
           >
             {#snippet body()}
               <button
