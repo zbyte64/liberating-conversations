@@ -33,6 +33,9 @@ sequenceDiagram
     A->>S: MCP tools: read libcon://step, post_note, vote, choose, markDone…
     S->>R: commands, signed by that seat
     A-->>H: DONE / PASS (turn ends)
+    opt a process change is open and someone has not answered
+      H->>A: one process turn per seat (answer_process_change)
+    end
     H->>R: release held values the step allows, advance_step
   end
   H->>A: review turn (one JSON object matching review-schema.json)
@@ -43,7 +46,9 @@ sequenceDiagram
   `observe` and `design`, no `contribute`, so it is never eligible for the frame, a consent, a
   gate or a group harvest (ADR 0073 §3). It only starts the string, releases held artifacts the
   step allows and advances. Loops (a Consent Round sending the room back) are just more step
-  visits.
+  visits. Because an open process change lapses when the step moves on, the facilitator first
+  gives every seat one extra turn (`phase: "process"`) whenever a change still has members who
+  have not answered.
 - **Every seat is on the same footing.** Each seat is a separate omp session with the same system
   prompt (`member-brief.md` plus the background in `context/`), no built-in tools (`--tools ""`),
   no memory, one MCP server (its own bridge over HTTP), and MCP tools listed one by one
@@ -62,7 +67,7 @@ numbers, never mixed into them.
 
 | Signal                                                       | Source                                      | Meaning                                                                                                                                                                                                                 |
 | ------------------------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active steps                                                 | `events.json` (each event names its sender) | Steps where the seat could write and did; silent steps are listed by name.                                                                                                                                              |
+| Active steps                                                 | `events.json` (each event names its sender) | Steps that asked for something new (an artifact no earlier step of the structure held) where the seat wrote; silent steps are listed by name. Assemble, mark and merge steps are not counted.                           |
 | Cards, chars/card, sourced, attached, in a zone, slot pieces | first `artifactPosted` of each card         | Volume and whether the seat used the step's form (attach to the right card, pick a zone or slot, cite a source).                                                                                                        |
 | Dots, marks, choices, slot wins, bundled                     | final `state.json`                          | What **other** seats did to the seat's cards: dots spent on them, statuses set on them, choice options picked for them (e.g. "fact" in a fact check), slots they won, bundles they joined. Self-dots are counted apart. |
 | Consent given, frame answers                                 | final choice values, `frameAnswered` events | How the seat decided.                                                                                                                                                                                                   |

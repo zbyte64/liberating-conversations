@@ -683,6 +683,12 @@ function stepPrompt(host: BridgePeer, visit: number): string {
   ].join('\n');
 }
 
+const PROCESS_PROMPT = [
+  'Before the room moves on: a process change is open and not every member has answered it. An open change lapses when the step moves on.',
+  "Read read_resource { name: 'process' } and answer each open change with answer_process_change (agree, not-yet or object), as yourself. Do not add anything to the step.",
+  'End your turn with one line: DONE: <your answers> or PASS: <why you did not answer>.',
+].join('\n');
+
 const FRAME_PROMPT = [
   'The session has started. Its frame is open: before the first structure runs, the room agrees the plan (the LS string) and how it decides.',
   "Read frame_status and read_resource { name: 'session' } (the plan and its invitation). Then answer with answer_frame: agree if you can work with this plan, not-yet if you need a question answered first, object if it would cause harm.",
@@ -860,6 +866,25 @@ async function main(): Promise<void> {
       });
       log(`${view.structureId}/${view.stepId} r${view.round} v${visit}: ${summarize(records)}`);
       if (aborted) break;
+      const stepTurn = turn;
+      // An open process change lapses when the step moves on: one turn for every seat to answer.
+      const unanswered = host.view.processChanges.filter(
+        (change) => change.answers.noAnswer.length > 0,
+      );
+      if (unanswered.length > 0) {
+        const answered = await everyone({
+          phase: 'process',
+          entry: view.structureIndex,
+          structureId: view.structureId,
+          stepId: view.stepId,
+          round: view.round,
+          visit,
+          label: `${view.structureIndex}-${view.structureId}-${view.stepId}-r${view.round}-process`,
+          prompt: PROCESS_PROMPT,
+        });
+        log(`process changes (${unanswered.length} open): ${summarize(answered)}`);
+        if (aborted) break;
+      }
       // Process only: open held values the step lets a facilitator release, then advance.
       const released: string[] = [];
       for (const target of host.view.releasable ?? []) {
@@ -869,7 +894,7 @@ async function main(): Promise<void> {
           .catch((error: unknown) => log(`release ${target.artifactId}: ${String(error)}`));
       }
       const record: StepRecord = {
-        turn,
+        turn: stepTurn,
         entry: view.structureIndex,
         structureId: view.structureId,
         structureTitle: view.structureTitle,

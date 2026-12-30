@@ -41,7 +41,7 @@
           {
             "id": "reasons",
             "title": "Why someone would choose us",
-            "prompt": "Alone, write one reason per card why a person or a group might choose Liberating Conversations, and put it in the zone it fits: a job it does for them, a feeling it meets, or the moment they are in when they go looking. Picture every kind of group that might use it. Your cards stay hidden until everyone is done.",
+            "prompt": "Alone, write one reason per card why a person or a group might choose Liberating Conversations, and put it in the zone it fits: a job it does for them, a feeling it meets, or the moment they are in when they go looking. Picture every kind of group that might use it. At most six cards each. Your cards stay hidden until everyone is done.",
             "facilitatorNote": "Complete when everyone has marked done or the gate closes; finishing with no card is fine. Do not suggest audiences: the room names them.",
             "say": "Alone first: why might someone choose Liberating Conversations? One reason per card, in the zone it fits.",
             "grouping": {
@@ -100,7 +100,7 @@
           {
             "id": "alternatives",
             "title": "What they would choose instead",
-            "prompt": "Everyone's reasons are open. Under each reason, hang what people already reach for instead: any product, habit, service or way of meeting, in software or outside it. One alternative per card. Read first, then write in silence for ten minutes before anyone talks.",
+            "prompt": "Everyone's reasons are open. Under each reason, hang what people already reach for instead: any product, habit, service or way of meeting, in software or outside it. One alternative per card, at most six each, and none that already hangs on that reason. Read first, then write in silence for ten minutes before anyone talks.",
             "facilitatorNote": "Keep the silent writing before the talk. An alternative from outside our category is a finding, not a mistake.",
             "say": "Read the reasons, then hang on each one what people would choose instead. Ten minutes in silence first.",
             "grouping": {
@@ -158,7 +158,7 @@
           {
             "id": "shortlist",
             "title": "Shortlist the alternatives",
-            "prompt": "Spend five dots, at most two on one card, on the alternatives people would most likely choose over us. Dots go on alternative cards, not on reasons. Dots stay hidden until the step ends.",
+            "prompt": "Spend five dots, at most two on one card, on the alternatives people would most likely choose over us. Dots go on other members' alternative cards, not on reasons and not on your own. Dots stay hidden until the step ends.",
             "facilitatorNote": "The tally opens when the step ends.",
             "say": "Five dots each, at most two on a card: which alternatives would people most likely choose over us?",
             "grouping": {
@@ -209,7 +209,8 @@
                 "kind": {
                   "kind": "votes",
                   "allocation": 5,
-                  "maxPerEntry": 2
+                  "maxPerEntry": 2,
+                  "othersOnly": true
                 },
                 "scope": "participant",
                 "carry": "none",
@@ -227,7 +228,7 @@
           {
             "id": "mark",
             "title": "Mark the shortlist",
-            "prompt": "The dots are open. Mark Shortlisted the four or five most-dotted alternatives. Where dots tie or someone reads them differently, say so before anyone marks.",
+            "prompt": "The dots are open; the tally lists the alternatives most-dotted first. Mark Shortlisted the four or five most-dotted alternatives, and only those. Where dots tie or someone reads them differently, say so before anyone marks.",
             "facilitatorNote": "The dots decide; anyone in the room may set the mark. Never mark a card yourself.",
             "say": "The dots are open. Mark the four or five most-dotted alternatives Shortlisted.",
             "grouping": {
@@ -304,7 +305,7 @@
           {
             "id": "facts",
             "title": "Hunt the facts",
-            "prompt": "Alone, for each alternative marked Shortlisted, hang the hard facts where Liberating Conversations differs from it: how it is built, who it is for, what it costs, where it runs, how it works under the hood. Facts only, the kind anyone could check: \"comes in a glass bottle\" is a fact, \"tastes better\" is not. Add a link or a citation if you have one. Your cards stay hidden until everyone is done.",
+            "prompt": "Alone, for each alternative marked Shortlisted, hang the hard facts where Liberating Conversations differs from it: how it is built, who it is for, what it costs, where it runs, how it works under the hood. Facts only, the kind anyone could check: \"comes in a glass bottle\" is a fact, \"tastes better\" is not. Add a link or a citation if you have one. At most two facts per alternative each. Your cards stay hidden until everyone is done.",
             "facilitatorNote": "Complete when everyone has marked done or the gate closes. Unmarked alternatives can be ignored.",
             "say": "Alone: for each shortlisted alternative, what is a checkable fact where we differ?",
             "grouping": {
@@ -417,7 +418,7 @@
           {
             "id": "keep",
             "title": "Keep the facts",
-            "prompt": "The choices are open. Mark Fact every card most of the room judged a checkable fact. Talk through any card where the room split; its author may rewrite it as a fact.",
+            "prompt": "The choices are open; the tally counts them per card. Mark Fact every card most of the room judged a checkable fact. Talk through any card where the room split; its author may rewrite it as a fact.",
             "facilitatorNote": "The spread decides; anyone may set the mark. Never mark or rewrite a card yourself.",
             "say": "Mark Fact the cards most of us judged checkable. Where we split, talk it through.",
             "grouping": {
@@ -475,7 +476,7 @@
           {
             "id": "values",
             "title": "What each fact makes possible",
-            "prompt": "Alone, under each card marked Fact, hang the value that difference could create for someone: what can they do, feel, avoid or stop paying for because of it? A difference that looks like a weakness can create value too. One value per card; your cards stay hidden until everyone is done.",
+            "prompt": "Alone, under each card marked Fact, hang the value that difference could create for someone: what can they do, feel, avoid or stop paying for because of it? A difference that looks like a weakness can create value too. One value per card, at most one per fact each; your cards stay hidden until everyone is done.",
             "facilitatorNote": "Complete when everyone has marked done or the gate closes.",
             "say": "Alone: under each fact, what value could it create for someone?",
             "grouping": {
@@ -577,7 +578,7 @@
           {
             "id": "pick",
             "title": "Dot the offerings",
-            "prompt": "Spend three dots on the offerings, not the fragments, most worth testing against the alternatives. Dots stay hidden until the step ends.",
+            "prompt": "Spend three dots on the offerings, not the fragments or the links, most worth testing against the alternatives, and not on an offering you wrote. Dots stay hidden until the step ends.",
             "facilitatorNote": "The tally opens when the step ends.",
             "say": "Three dots each on the offerings most worth testing.",
             "grouping": {
@@ -624,7 +625,8 @@
                 "id": "offer-dots",
                 "kind": {
                   "kind": "votes",
-                  "allocation": 3
+                  "allocation": 3,
+                  "othersOnly": true
                 },
                 "scope": "participant",
                 "carry": "none",
@@ -637,7 +639,7 @@
           {
             "id": "mark",
             "title": "Mark the candidates",
-            "prompt": "The dots are open. Mark Candidate the two or three most-dotted offerings. Where dots tie, talk it through before anyone marks.",
+            "prompt": "The dots are open; the tally lists the offerings most-dotted first. Mark Candidate the two or three most-dotted offerings, and only those. Where dots tie, talk it through before anyone marks.",
             "facilitatorNote": "The dots decide; anyone may set the mark. Never mark a card yourself.",
             "say": "Mark Candidate the two or three most-dotted offerings.",
             "grouping": {
@@ -710,7 +712,7 @@
           {
             "id": "beliefs",
             "title": "What they believe",
-            "prompt": "Alone, write what the alternatives we compete with believe and care about: what they talk about with passion, what they promise, what their priorities show. One belief per card; link or cite where they say it. The candidate offerings are here to read. Your cards stay hidden until everyone is done.",
+            "prompt": "Alone, write what the alternatives we compete with believe and care about: what they talk about with passion, what they promise, what their priorities show. One belief per card, at most four each; link or cite where they say it, and where you cannot, start the card with \"Inference:\" so nobody mistakes a guess for a quote. The candidate offerings are here to read. Your cards stay hidden until everyone is done.",
             "facilitatorNote": "Complete when everyone has marked done or the gate closes.",
             "say": "Alone: what do the alternatives believe and care about? One belief per card.",
             "grouping": {
@@ -880,7 +882,7 @@
           {
             "id": "choose",
             "title": "Vote in each slot",
-            "prompt": "Read the columns together, then vote in each slot separately: which piece should compose our offer? Votes stay hidden until the step ends.",
+            "prompt": "Read the columns together. You have three dots in each slot, for other members' pieces only: which piece should compose our offer? Votes stay hidden until the step ends.",
             "facilitatorNote": "Each slot has its own three votes; the tally opens at step end.",
             "say": "Vote in each slot separately: which piece should compose our offer?",
             "grouping": {
@@ -921,7 +923,8 @@
                 "kind": {
                   "kind": "votes",
                   "allocation": 3,
-                  "perSlot": true
+                  "perSlot": true,
+                  "othersOnly": true
                 },
                 "scope": "participant",
                 "carry": "none",
@@ -988,7 +991,7 @@
       {
         "id": "x-head-to-head",
         "title": "Head-to-head check",
-        "summary": "Name the direct competitors, tick independently which of our four offer elements each one matches, then read the grid: does any competitor match all four?",
+        "summary": "Name the direct competitors, tick independently which of our four offer elements each one matches, then read the grid: does any competitor match all four? One member then drafts the single proposal the Consent Round starts from.",
         "promise": "Know whether the offer is ours alone before building on it.",
         "attribution": {
           "authors": "Liberating Conversations",
@@ -997,7 +1000,7 @@
         "invitation": "Does any direct competitor already make the offer we assembled?",
         "serves": ["test"],
         "accepts": ["pieces"],
-        "produces": ["changes", "ticks"],
+        "produces": ["changes", "ticks", "proposal"],
         "steps": [
           {
             "id": "rivals",
@@ -1324,9 +1327,82 @@
             ],
             "visibility": "all",
             "views": ["all", "participant", "facilitator"]
+          },
+          {
+            "id": "draft",
+            "title": "Draft the one proposal",
+            "prompt": "One member takes the open seat and writes a single proposal: the sentence built from the most-dotted piece in each slot of the Against the grain vote, changed only where the cards in What must change show it must, with a review date. Everyone else reads along and raises what is missing in the consent round that follows, rather than drafting a rival.",
+            "facilitatorNote": "Nobody is picked: whoever takes the seat writes. Do not leave this step until the seat is taken and the proposal written; it travels to the Consent Round as its starting proposal.",
+            "say": "One volunteer: take the seat and write our proposal from the winning pieces and the changes.",
+            "grouping": {
+              "kind": "all"
+            },
+            "durationMs": 600000,
+            "roles": {
+              "round": 1,
+              "pick": "open",
+              "seats": 1
+            },
+            "artifacts": [
+              {
+                "id": "offer",
+                "kind": {
+                  "kind": "notes",
+                  "slots": [
+                    {
+                      "id": "audience",
+                      "label": "Who it is for"
+                    },
+                    {
+                      "id": "need",
+                      "label": "The need"
+                    },
+                    {
+                      "id": "offer",
+                      "label": "What we offer"
+                    },
+                    {
+                      "id": "price",
+                      "label": "Price position"
+                    }
+                  ],
+                  "sentence": "For {audience} who need {need}, Liberating Conversations offers {offer}, {price}."
+                },
+                "scope": "participant",
+                "carry": "own",
+                "readOnly": true,
+                "label": "Our offer pieces"
+              },
+              {
+                "id": "changes",
+                "kind": {
+                  "kind": "notes"
+                },
+                "scope": "participant",
+                "carry": "own",
+                "multiple": true,
+                "readOnly": true,
+                "label": "What must change"
+              },
+              {
+                "id": "proposal",
+                "kind": {
+                  "kind": "notes",
+                  "prefix": "We propose that ",
+                  "review": true,
+                  "driver": true
+                },
+                "scope": "participant",
+                "carry": "own",
+                "writer": "role",
+                "label": "Our proposal"
+              }
+            ],
+            "visibility": "all",
+            "views": ["all", "participant", "facilitator"]
           }
         ],
-        "totalDurationMs": 3180000
+        "totalDurationMs": 3780000
       }
     ],
     "steps": [
@@ -1382,9 +1458,15 @@
       {
         "structureId": "consent-round",
         "invitation": "Can each of us live with our offer sentence, with any change the head-to-head check showed it needs, as the offer we build Liberating Conversations around until we review it?",
-        "prompt": "In Compose proposals anyone may write the assembled sentence, or an amended one, as a proposal with a review date. An agent never writes, picks or answers a proposal. Silence is never consent.",
+        "prompt": "The proposal drafted at the end of the head-to-head check arrives in Compose proposals. Improve it through questions and reactions rather than writing a rival; add a proposal only for something it leaves out. Every member answers for itself. Silence is never consent.",
         "run": "full",
-        "carryOver": []
+        "carryOver": [
+          {
+            "fromArtifact": "proposal",
+            "toArtifact": "proposals",
+            "scope": "own"
+          }
+        ]
       },
       {
         "structureId": "next-step",

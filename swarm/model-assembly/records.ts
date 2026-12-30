@@ -77,7 +77,8 @@ export interface TokenUsage {
   reasoning: number;
 }
 
-export type TurnPhase = 'frame' | 'step' | 'review';
+/** `process`: an extra turn to answer an open process change before the step moves on. */
+export type TurnPhase = 'frame' | 'step' | 'process' | 'review';
 
 export interface TurnRecord {
   /** Global turn number across the run (all seats of one step share it). */

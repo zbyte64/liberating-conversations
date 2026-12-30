@@ -234,8 +234,11 @@ const WRITABLE_KINDS: Record<string, true> = {
 /** A refusal's short code: the bridge's reason id when the text has one. */
 function refusalCode(result: string): string {
   if (/^Tool \S+ not found/.test(result)) return 'no-such-tool';
+  // `<command> refused: <reason> — <the engine's sentence>`, a JSON body, or loose text.
   const reason =
-    /"reason"\s*:\s*"([a-z][a-z-]+)"/.exec(result) ?? /\b([a-z]+(?:-[a-z]+)+)\b/.exec(result);
+    /\brefused: ([a-z][a-z-]*)/.exec(result) ??
+    /"reason"\s*:\s*"([a-z][a-z-]+)"/.exec(result) ??
+    /\b([a-z]+(?:-[a-z]+)+)\b/.exec(result);
   return reason?.[1] ?? 'error';
 }
 
@@ -451,18 +454,27 @@ function measure(run: Run): { seats: SeatMetrics[]; cards: CardRecord[] } {
     }
   }
 
-  // Participation: every step the room ran where the seat had something it could write.
+  // Participation: every step the room ran that asked each seat for something new to write. An
+  // artifact an earlier step of the structure already held is there to read, mark or tidy (an
+  // assemble, mark or merge step), so leaving it alone is not silence.
   const ranSteps = new Map<string, StepRecord>();
   for (const step of run.steps)
     ranSteps.set(`${step.entry}:${step.structureId}/${step.stepId}`, step);
   for (const [key, step] of ranSteps) {
     const structure = run.plan.structures.find((candidate) => candidate.id === step.structureId);
-    const planStep = structure?.steps.find((candidate) => candidate.id === step.stepId);
+    const at = structure?.steps.findIndex((candidate) => candidate.id === step.stepId) ?? -1;
+    const planStep = at >= 0 ? structure?.steps[at] : undefined;
+    const earlier = new Set(
+      (structure?.steps.slice(0, Math.max(at, 0)) ?? []).flatMap((candidate) =>
+        candidate.artifacts.map((artifact) => artifact.id),
+      ),
+    );
     const writable = (planStep?.artifacts ?? []).some(
       (artifact) =>
         WRITABLE_KINDS[artifact.kind] === true &&
         artifact.readOnly !== true &&
-        artifact.writer === undefined,
+        artifact.writer === undefined &&
+        !earlier.has(artifact.id),
     );
     if (!writable) continue;
     for (const seat of metrics.values()) {
@@ -485,7 +497,7 @@ function measure(run: Run): { seats: SeatMetrics[]; cards: CardRecord[] } {
       seat.providerErrors += 1;
       seat.lastProviderError = turn.providerError;
     }
-    if (/^\s*PASS\b/i.test(turn.finalText)) seat.passes += 1;
+    if (turn.phase === 'step' && /^\s*PASS\b/i.test(turn.finalText)) seat.passes += 1;
     seat.toolCalls += turn.toolCalls.length;
     for (const toolCall of turn.toolCalls) {
       if (!toolCall.isError) continue;
