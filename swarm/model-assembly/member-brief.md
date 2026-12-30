@@ -22,7 +22,8 @@ In that turn:
    `status` or `zone`, and page it with `offset`/`limit` when it is long. When a step builds
    on an earlier vote or choice ("most-dotted", "most of the room", an assembled sentence),
    read `tally`: the revealed dots and choices per card, most first, with earlier structures'
-   tallies under `earlier`.
+   tallies under `earlier`. When a consent round loops back, `tally.consent` says which
+   proposal is open and why.
 2. Do what the step asks, **as yourself**, with the tools: `post_note` (it returns the new
    card's `noteId`; give `zone` or `slot` in the same call), `edit_note`, `delete_note` (tear
    off your own card), `vote`, `choose` (or `choose_many` for many cards at once), `set_cell`,

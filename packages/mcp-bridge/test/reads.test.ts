@@ -142,6 +142,41 @@ describe('read_resource on artifacts (ADR 0073 agent reads)', () => {
 });
 
 describe('libcon://tally (ADR 0073 agent reads)', () => {
+  it('says why a proposal is still open after the loop, and stays sealed during consent', async () => {
+    const { peer, client } = await startAssembly('readsconsent', 'consent-round', 'propose');
+    try {
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'proposals', text: 'We propose that we meet weekly' },
+      });
+      const { noteId } = JSON.parse(textOf(posted)) as { noteId: string };
+      for (const stepId of ['clarify', 'reactions', 'consent']) {
+        await client.callTool({ name: 'advance_step', arguments: {} });
+        await peer.waitFor(() => peer.view.stepId === stepId);
+      }
+      const chosen = await client.callTool({
+        name: 'choose',
+        arguments: { artifactId: 'verdict', noteId, option: 'not-yet' },
+      });
+      expect(chosen.isError ?? false, textOf(chosen)).toBe(false);
+      const sealed = JSON.parse(await read(client, { name: 'tally' }));
+      expect(sealed.consent).toEqual([]);
+
+      await client.callTool({ name: 'advance_step', arguments: {} });
+      await peer.waitFor(() => peer.view.stepId === 'clarify');
+      const open = JSON.parse(await read(client, { name: 'tally' }));
+      expect(open.consent).toEqual([
+        expect.objectContaining({
+          noteId,
+          status: 'clarify',
+          why: 'not yet from Member: back to questions',
+        }),
+      ]);
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
   it('hides a sealed ballot until its step releases, then tallies its yes-dots', async () => {
     const { peer, client } = await startAssembly('readstally', 'statement-builder', 'draft', {
       id: 'tally-two',

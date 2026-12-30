@@ -11,9 +11,11 @@ import {
 } from '@libcon/agent-peer';
 import {
   activeCharterFieldsOf,
+  artifactHeldIn,
   cadenceStatusOf,
   charterOf,
   choicesOf,
+  consentStateOf,
   currentStructure,
   ledgerOf,
   processChangeCost,
@@ -118,7 +120,14 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
   const structure = currentStructure(state);
   const entry = state.stringIndex;
   if (structure === undefined || entry === null) {
-    return { structureId: null, stringIndex: null, votes: [], choices: [], earlier: [] };
+    return {
+      structureId: null,
+      stringIndex: null,
+      votes: [],
+      choices: [],
+      consent: [],
+      earlier: [],
+    };
   }
   const current = entryTallyOf(state, entry, structure);
   const earlier: EntryTally[] = [];
@@ -129,7 +138,68 @@ export function tallyOf(state: SessionState): Record<string, unknown> {
     const tally = entryTallyOf(state, index, plan);
     if (tally.votes.length > 0 || tally.choices.length > 0) earlier.push(tally);
   }
-  return { ...current, earlier };
+  return { ...current, consent: consentRowsOf(state, structure, entry), earlier };
+}
+
+/**
+ * Every proposal of the running structure with its consent status and, while it is open, the
+ * reason in words: who said not yet or objected, who has not answered, or that the proposer
+ * has not confirmed. Sealed while the running step's own consent ballot is still held, so a
+ * loop back to questions shows what the room must resolve without opening a live ballot.
+ */
+function consentRowsOf(
+  state: SessionState,
+  structure: StructurePlan,
+  entry: number,
+): readonly Record<string, unknown>[] {
+  const running = structure.steps[state.current?.stepIndex ?? -1];
+  if (
+    running?.artifacts.some(
+      (artifact) =>
+        artifact.kind === 'choice' && artifact.consent === true && artifactHeldIn(state, artifact),
+    ) === true
+  ) {
+    return [];
+  }
+  const proposals = new Set(
+    structure.steps.flatMap((step) =>
+      step.artifacts.flatMap((artifact) =>
+        artifact.kind === 'choice' && artifact.consent === true && artifact.of !== undefined
+          ? [artifact.of]
+          : [],
+      ),
+    ),
+  );
+  const nameOf = (peer: string): string =>
+    state.roster.find((member) => member.peer === peer)?.name ?? peer;
+  const names = (peers: readonly string[]): string => peers.map(nameOf).join(', ');
+  return [...proposals].flatMap((artifactId) =>
+    consentStateOf(state, structure, entry, artifactId).cards.map((card) => {
+      const why =
+        card.status === 'objected'
+          ? `objection from ${names(card.objects)}: the room resolves it`
+          : card.status === 'clarify'
+            ? `not yet from ${names(card.notYet)}: back to questions`
+            : card.status === 'awaiting'
+              ? card.priorObjectors.some((peer) => card.agree.includes(peer) === false)
+                ? `waiting for ${names(card.priorObjectors.filter((peer) => !card.agree.includes(peer)))} to agree to the amended version`
+                : 'waiting for the proposer to confirm the amended version'
+              : card.status === 'waiting' || card.status === 'unanswered'
+                ? `no answer yet from ${names(card.noAnswer)}`
+                : undefined;
+      return {
+        artifactId,
+        noteId: card.noteId,
+        version: card.version,
+        text: card.text.slice(0, TALLY_TEXT_MAX),
+        status: card.status,
+        ...(why !== undefined ? { why } : {}),
+        agree: card.agree.length,
+        notYet: names(card.notYet),
+        objects: names(card.objects),
+      };
+    }),
+  );
 }
 
 function entryTallyOf(state: SessionState, entry: number, structure: StructurePlan): EntryTally {

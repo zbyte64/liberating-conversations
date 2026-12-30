@@ -670,7 +670,9 @@ function stepPrompt(host: BridgePeer, visit: number): string {
   const view = host.view;
   const roundText = view.rounds > 1 ? `, round ${view.round} of ${view.rounds}` : '';
   const back =
-    visit > 1 ? ` The room has come back to this step (visit ${visit}): read what changed.` : '';
+    visit > 1
+      ? ` The room has come back to this step (visit ${visit}): read what changed. If a proposal sent it back, read_resource { name: 'tally' } lists each proposal's status and why it is open under consent; act on that, or PASS if you have nothing new.`
+      : '';
   const tempo =
     view.tempo === 'async'
       ? 'This step is async: when you have finished (or have nothing to add), call markDone with done: true.'
