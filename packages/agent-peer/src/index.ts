@@ -82,6 +82,7 @@ export type {
   ArtifactView,
   CohortNodeView,
   CohortView,
+  OpenBecauseView,
   DotCount,
   FlowView,
   GateView,

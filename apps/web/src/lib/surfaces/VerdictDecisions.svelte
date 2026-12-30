@@ -104,7 +104,9 @@
                 {#if decision === undefined}
                   <p class="verdict-outcome" data-testid="decision-unrecorded">
                     <strong>Not recorded</strong>
-                    <span class="opacity-75"> · the proposal did not reach consent.</span>
+                    <span class="opacity-75">
+                      · {card.openBecause?.reason ?? 'the proposal did not reach consent.'}
+                    </span>
                   </p>
                 {:else}
                   <p class="verdict-outcome" data-testid="decision-recorded">

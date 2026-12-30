@@ -19,6 +19,7 @@ import type {
   ProcessChangeKind,
   ProcessChangeOption,
   PromptAnswer,
+  ProposalConsentStatus,
   RemovalRepair,
   SequencedEvent,
   StepRole,
@@ -207,6 +208,21 @@ export interface NoteCardView {
   readonly relayedBy?: string;
 }
 
+/**
+ * Why a proposal the decide step did not record stayed open. Counts only, never
+ * names, so it is safe for every viewer; `reason` is the wording the verdict board shows.
+ */
+export interface OpenBecauseView {
+  /** The consent status that kept the proposal from being recorded. */
+  readonly status: Exclude<ProposalConsentStatus, 'agreed'>;
+  readonly agree: number;
+  readonly notYet: number;
+  readonly objects: number;
+  readonly noAnswer: number;
+  /** One line saying why, built from the status and counts. */
+  readonly reason: string;
+}
+
 /** One value a step collects, as the view shows it. */
 export interface ArtifactView {
   /** The declaration in the current step: `notes`, `list`, `votes`, `commitment`. */
@@ -289,6 +305,11 @@ export interface ArtifactView {
   readonly confirmedVersion?: number;
   /** The members whose agreement recorded a decision (ADR 0073 §6). */
   readonly agreedBy?: readonly string[];
+  /**
+   * On a proposal card of the decide step (`recordDecisions`) that was not recorded: why it stayed
+   * open. Absent on recorded cards.
+   */
+  readonly openBecause?: OpenBecauseView;
   /** Declaration flags for proposal cards (ADR 0049). */
   readonly versioned?: boolean;
   readonly reviewable?: boolean;

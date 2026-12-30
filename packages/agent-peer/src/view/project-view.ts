@@ -8,6 +8,8 @@ import {
   advanceHold,
   charterOf,
   advanceWarning,
+  consentStateOf,
+  memberNoun,
   activeProcessChangesOf,
   heatOf,
   cadenceStatusOf,
@@ -56,6 +58,7 @@ import {
 } from '@libcon/engine';
 
 import { activityOf } from '../activity.js';
+import { openBecauseOf } from '../verdict.js';
 import {
   boardViews,
   choiceViews,
@@ -97,6 +100,7 @@ import type {
   FrameView,
   GateView,
   NoteCardView,
+  OpenBecauseView,
   SkippedStepView,
   TurnView,
   ViewInput,
@@ -623,6 +627,15 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   // is shared, otherwise their own (and their group's) values.
   const declared = step?.artifacts ?? [];
   const artifacts: ArtifactView[] = [];
+  // The decide step's proposals that were not recorded, keyed by card (noteId), with why.
+  const openByNote = new Map<string, OpenBecauseView>();
+  if (step?.recordDecisions !== undefined && structure !== undefined) {
+    const decided = consentStateOf(state, structure, state.stringIndex ?? 0, step.recordDecisions);
+    for (const card of decided.cards) {
+      const open = openBecauseOf(card, (count) => memberNoun(state, count));
+      if (open !== undefined) openByNote.set(card.noteId, open);
+    }
+  }
   for (const artifact of declared) {
     if (artifact.kind === 'none' || artifact.kind === 'score') continue;
     const between = artifact.between ?? '';
@@ -680,6 +693,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       const bornStructure = value !== undefined ? bornStructureOf(value) : undefined;
       const placeholder = value !== undefined && isWithheldPlaceholder(value, ownPeer);
       const withheld = value !== undefined ? withheldViewFor(state, value, ownPeer) : undefined;
+      const open =
+        value?.noteId !== undefined && step?.recordDecisions === artifact.id
+          ? openByNote.get(value.noteId)
+          : undefined;
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
@@ -760,6 +777,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           : {}),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(value?.version !== undefined ? { version: value.version } : {}),
+        ...(open !== undefined ? { openBecause: open } : {}),
         ...(value?.confirmedVersion !== undefined
           ? { confirmedVersion: value.confirmedVersion }
           : {}),

@@ -6,11 +6,14 @@
  * person agreed on the current version; unanswered stays "no answer yet" and never counts as
  * consent unless the room's agreed lazy-consent rule applies at the gate deadline.
  */
+import type { ConsentCardState } from '@libcon/engine';
+
 import {
   consentOutcomeFromTallies,
   type ChoiceView,
   type ConsentOutcome,
 } from './flow-primitives.js';
+import type { OpenBecauseView } from './view/types.js';
 
 export { consentOutcomeFromTallies };
 
@@ -253,6 +256,50 @@ export function verdictOf(
         rework: false,
       };
   }
+}
+
+/**
+ * Why a decide-step proposal was not recorded: its consent status and counts, with the wording
+ * of `verdictOf`. Undefined when the proposal reached consent (`agreed`, recorded as a decision).
+ * `noun` names the room's deciding members (people, or agents in an assembly; `memberNoun`).
+ */
+export function openBecauseOf(
+  card: ConsentCardState,
+  noun: (count: number) => string = (count) => (count === 1 ? 'person' : 'people'),
+): OpenBecauseView | undefined {
+  if (card.status === 'agreed') return undefined;
+  const people = (n: number): string => `${n} ${noun(n)}`;
+  const counts = {
+    agree: card.agree.length,
+    notYet: card.notYet.length,
+    objects: card.objects.length,
+    noAnswer: card.noAnswer.length,
+  };
+  const reason = ((): string => {
+    switch (card.status) {
+      case 'objected':
+        return (
+          `${counts.objects} ${counts.objects === 1 ? 'objection' : 'objections'}` +
+          (counts.notYet > 0 ? `; ${people(counts.notYet)} asked to be heard first.` : '.')
+        );
+      case 'clarify':
+        return `${people(counts.notYet)} ${counts.notYet === 1 ? 'asks' : 'ask'} to be heard before consenting.`;
+      case 'awaiting':
+        return card.confirmed
+          ? 'An objector has not cleared their objection yet.'
+          : 'The proposer has not confirmed the amended text yet.';
+      case 'deferred':
+        return 'Deferred by agreement; not adopted this round.';
+      case 'waiting':
+        return (
+          `${people(counts.noAnswer)} ${counts.noAnswer === 1 ? 'has' : 'have'} not answered yet; ` +
+          'silence is not consent.'
+        );
+      case 'unanswered':
+        return 'Nobody answered this card.';
+    }
+  })();
+  return { status: card.status, ...counts, reason };
 }
 
 /** The participant-notes artifact whose cards hang on a proposal (amendments/rework), if any. */
