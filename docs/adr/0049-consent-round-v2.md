@@ -79,6 +79,15 @@ the loop (objected, clarify, awaiting, or an amended/once-objected proposal stil
 answers). `consent` and `reconsent` declare it; a `not-yet` there returns to clarifying
 questions, a new objection returns to resolve.
 
+A pass that changed nothing does not loop again: when a loop returns to a step, the engine
+keeps a hash of every proposal's version, status and answers on that step's visit, and a later
+loop does not return there while the hash is unchanged. Both loops share it, so the room is not
+sent round clarify, reactions and consent again with nothing new to hear. `resolve` and
+`reconsent` declare `skipWhenSettled: proposals`: when no proposal is objected, asking to be
+heard, awaiting a confirmation or waiting for re-consent, the engine goes past them to
+`decide`. The skip is named once it happened, never in the advance preview, since it turns on
+answers held until the consent step ends.
+
 A step may declare `recordDecisions: <proposals artifact id>`. When it starts, the engine
 records every agreed proposal once (deterministic note id `decision-<noteId>-v<version>`):
 onto the string's `decisions` side board through `recordAgreedDecision` (ADR 0051) when the

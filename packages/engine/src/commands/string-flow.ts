@@ -16,7 +16,7 @@ import {
 } from './shared.js';
 import { entryStepDurationMs, runningTimer } from './timers.js';
 import { carryArtifacts } from '../carry.js';
-import { consentLoopTarget, unresolvedProposalIdsOf } from '../consent.js';
+import { consentLoopTarget, nothingLeftToSettle, unresolvedProposalIdsOf } from '../consent.js';
 import { deriveExpansionProposal } from '../expansion.js';
 import type {
   Artifact,
@@ -198,7 +198,8 @@ export interface Landing {
  * rounds are never skipped: their shape is the point. The exception is a rotating step (a
  * Troika round) that no group has a client for: a round nobody can play is skipped and named.
  * A stations round past the `seats` the walk holds is skipped the same way: there is no station
- * left to visit, and the round would seat the audience at nothing.
+ * left to visit, and the round would seat the audience at nothing. A `skipWhenSettled` step is
+ * skipped when `settled` says its artifact has nothing left to settle.
  */
 function runnableFrom(
   structure: StructurePlan,
@@ -207,12 +208,18 @@ function runnableFrom(
   previous: readonly Group[],
   seats: number,
   assembly?: AssemblyKind,
+  settled?: (artifactId: string) => boolean,
 ): Landing {
-  const passed: { stepIndex: number; round?: number; stations?: number }[] = [];
+  const passed: { stepIndex: number; round?: number; stations?: number; settled?: string }[] = [];
   let at = index;
   let before = previous;
   while (at + 1 < structure.steps.length) {
     const step = structure.steps[at] as StepPlan;
+    if (step.skipWhenSettled !== undefined && settled?.(step.skipWhenSettled) === true) {
+      passed.push({ stepIndex: at, settled: step.skipWhenSettled });
+      at += 1;
+      continue;
+    }
     const stationRound = step.grouping.kind === 'stations' ? step.grouping.round : undefined;
     if (stationRound !== undefined && stationRound > seats) {
       passed.push({ stepIndex: at, round: stationRound, stations: seats });
@@ -314,7 +321,16 @@ function landingFrom(state: SessionState, structure: StructurePlan, following: n
         ? state.stationWalk.stations.length
         : (stationsOf(state, next, step)?.length ?? 0)
       : 0;
-  return runnableFrom(structure, following, state.roster, state.groups, seats, state.assembly);
+  const entryIndex = state.stringIndex ?? 0;
+  return runnableFrom(
+    structure,
+    following,
+    state.roster,
+    state.groups,
+    seats,
+    state.assembly,
+    (artifactId) => nothingLeftToSettle(state, structure, entryIndex, artifactId),
+  );
 }
 
 /** The round the running step is on (1-based), from the state that keeps it across the clock. */
@@ -329,6 +345,8 @@ export function runningRound(state: SessionState): number {
 /**
  * The widening steps an advance would skip right now: those an `advanceStep` would go past to
  * reach the next step. Empty when the advance repeats the step (a round) or cannot advance.
+ * A step skipped because nothing is left to settle is never previewed: whether it is skipped
+ * can turn on answers still held in the running step, so it is named only once it happened.
  */
 export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
   if (state.cohorts) return [];
@@ -339,7 +357,9 @@ export function skippedOnAdvance(state: SessionState): readonly SkippedStep[] {
   if (entry.run !== 'next-step' && runningRound(state) < step.rounds) return [];
   const following = (state.current?.stepIndex ?? 0) + 1;
   if (entry.run === 'next-step' || following >= structure.steps.length) return [];
-  return landingFrom(state, structure, following).skipped;
+  return landingFrom(state, structure, following).skipped.filter(
+    (skip) => skip.settled === undefined,
+  );
 }
 
 /**
@@ -646,11 +666,13 @@ export function transitionFromStep(
   }
   let nextIndex: number;
   let skipped: readonly SkippedStep[];
-  if (loopTarget !== undefined && loopTarget !== state.current.stepIndex) {
+  let loopSeen: string | undefined;
+  if (loopTarget !== undefined && loopTarget.index !== state.current.stepIndex) {
     // The published re-consent loop rule (ADR 0049): back to questions or resolve while any
     // proposal still needs the loop, never on a facilitator's judgement.
-    nextIndex = loopTarget;
+    nextIndex = loopTarget.index;
     skipped = [];
+    loopSeen = loopTarget.seen;
   } else {
     const hold = stationsHold(state, structure, structure.steps[following] as StepPlan, step);
     if (hold !== undefined) return reject('stations-unseated', hold);
@@ -731,6 +753,7 @@ export function transitionFromStep(
         rotation,
         roleRound: seats.roleRound,
         stationWalk: seats.stationWalk,
+        ...(loopSeen !== undefined ? { loopSeen } : {}),
         ...(spanStart ? { cohorts: spanStart.span } : {}),
       },
       ...(spanStart ? spanStart.opens : gateOpenEvents(next, index, context.now)),

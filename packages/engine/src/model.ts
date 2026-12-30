@@ -155,6 +155,8 @@ export interface SkippedStep {
   readonly round?: number;
   /** Set on a stations round the walk has no station for: how many stations the walk seats. */
   readonly stations?: number;
+  /** Set on a `skipWhenSettled` step: the earlier artifact that had nothing left to settle. */
+  readonly settled?: string;
 }
 
 /** One column of a `grid` artifact, as the engine needs it (ADR 0043). */
@@ -999,13 +1001,16 @@ export interface SessionState {
   readonly reached?: readonly { readonly stringIndex: number; readonly stepIndex: number }[];
   /**
    * How often each step has started in an entry (1 on its first pass). The published consent
-   * loop uses it to stop at `loop.max` rather than looping forever (ADR 0049).
+   * loop uses it to stop at `loop.max` rather than looping forever (ADR 0049). `loopSeen` is
+   * the consent state when a loop last returned to the step, so a pass that changed nothing
+   * does not send the room back again.
    */
   readonly stepVisits?: readonly {
     readonly stringIndex: number;
     readonly structureId: string;
     readonly stepId: string;
     readonly count: number;
+    readonly loopSeen?: string;
   }[];
   /**
    * The widening steps the running structure has skipped so far, in order. Reset when the next
@@ -1635,6 +1640,8 @@ export type Event =
       readonly roleRound?: RoleRound | null;
       /** A stations walk's snapshot, or null outside a station walk. */
       readonly stationWalk?: StationWalk | null;
+      /** Set when a consent loop returned to this step: the consent state it returned with. */
+      readonly loopSeen?: string;
       /**
        * The widening steps this transition went past. Empty for a new round; a `next` entry starts
        * a fresh list (see `SessionState.skipped`).

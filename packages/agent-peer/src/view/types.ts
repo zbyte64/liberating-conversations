@@ -127,6 +127,8 @@ export interface SkippedStepView {
   readonly round?: number;
   /** Set when the step was a stations round past the stations the walk seats: how many it seats. */
   readonly stations?: number;
+  /** Set when the step only has work while something is unsettled, and nothing was. */
+  readonly settled?: true;
 }
 
 /** A note in the shared harvest. */

@@ -250,6 +250,7 @@ function reduceStepStarted(
           visit.structureId === event.structureId &&
           visit.stepId === stepId,
       );
+      const seen = event.loopSeen !== undefined ? { loopSeen: event.loopSeen } : {};
       next.stepVisits =
         existing === undefined
           ? [
@@ -259,10 +260,11 @@ function reduceStepStarted(
                 structureId: event.structureId,
                 stepId,
                 count: 1,
+                ...seen,
               },
             ]
           : visits.map((visit) =>
-              visit === existing ? { ...visit, count: visit.count + 1 } : visit,
+              visit === existing ? { ...visit, count: visit.count + 1, ...seen } : visit,
             );
     }
   }

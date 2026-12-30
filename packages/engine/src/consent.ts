@@ -34,6 +34,8 @@ import type {
 } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 import { derivedSelectionFrom, isRoleCandidate, roleHoldersOf } from './roles.js';
+import { hashSeed } from './grouping.js';
+import { parseScoreText } from './score.js';
 
 /** The options fixed for a consent `choice` artifact. */
 export const CONSENT_OPTIONS = ['agree', 'not-yet', 'object'] as const;
@@ -743,41 +745,116 @@ export function loopPassCountOf(
 }
 
 /**
+ * Every proposal's version, status and answers, as one comparable hash: two passes with the
+ * same hash changed nothing the loop rule reads. Hashed, so the `stepStarted` event that
+ * carries it names nobody's answer.
+ */
+export function consentFingerprintOf(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  proposalsArtifactId: string,
+): string {
+  const sorted = (peers: readonly string[]): string[] => [...peers].sort();
+  const text = JSON.stringify(
+    consentStateOf(state, structure, entryIndex, proposalsArtifactId)
+      .cards.map((card) => [
+        card.noteId,
+        card.version,
+        card.status,
+        sorted(card.agree),
+        sorted(card.notYet),
+        sorted(card.objects),
+        card.confirmed,
+        card.deferred,
+      ])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+  return hashSeed(text).toString(16);
+}
+
+/** Where a consent loop returns, and the consent state it returns with. */
+export interface ConsentLoopReturn {
+  readonly index: number;
+  readonly seen: string;
+}
+
+/**
  * The loop rule of a step (ADR 0049): when leaving a step that declares `loop`, return to the
  * published step while any proposal still needs the loop, up to its `max` passes (3 by
  * default), never on a facilitator's judgement. The bound counts both the looping step and
  * the step it returns to, so two loops sharing a target (a consent step and a re-consent step
  * that both return to the questions step) cannot run it more than `max` times between them.
- * Returns an earlier step index, or undefined to continue forward (at the bound unresolved
- * proposals stay unrecorded).
+ * A pass that changed nothing does not loop again: when the proposals' versions, statuses
+ * and answers are what they were when a loop last returned to a target, the room goes on
+ * rather than repeating the same steps. Returns an earlier step and the state it returns
+ * with, or undefined to continue forward (unresolved proposals stay unrecorded).
  */
 export function consentLoopTarget(
   state: SessionState,
   structure: StructurePlan,
   step: StepPlan,
   entryIndex: number,
-): number | undefined {
+): ConsentLoopReturn | undefined {
   const loop = step.loop;
   if (loop === undefined || loop.while !== 'consent-unresolved') return undefined;
   const max = loop.max !== undefined ? Math.max(1, Math.floor(loop.max)) : 3;
   if (loopPassCountOf(state, entryIndex, structure.id, step.id) >= max) return undefined;
   const summary = consentStateOf(state, structure, entryIndex, loop.proposals);
   const statuses = new Set(summary.cards.map((card) => card.status));
-  /** The index of a loop target that still has passes left, or -1. */
+  const seen = consentFingerprintOf(state, structure, entryIndex, loop.proposals);
+  /** The index of a loop target with passes left that the room has not stalled on, or -1. */
   const target = (stepId: string): number => {
     const index = structure.steps.findIndex((candidate) => candidate.id === stepId);
     if (index < 0) return -1;
-    return loopPassCountOf(state, entryIndex, structure.id, stepId, 0) >= max ? -1 : index;
+    if (loopPassCountOf(state, entryIndex, structure.id, stepId, 0) >= max) return -1;
+    const visit = (state.stepVisits ?? []).find(
+      (candidate) =>
+        candidate.stringIndex === entryIndex &&
+        candidate.structureId === structure.id &&
+        candidate.stepId === stepId,
+    );
+    return visit?.loopSeen === seen ? -1 : index;
   };
   if (statuses.has('clarify') && loop.questions !== undefined) {
     const index = target(loop.questions);
-    if (index >= 0) return index;
+    if (index >= 0) return { index, seen };
   }
   if ((statuses.has('objected') || statuses.has('awaiting')) && loop.resolve !== undefined) {
     const index = target(loop.resolve);
-    if (index >= 0) return index;
+    if (index >= 0) return { index, seen };
   }
   return undefined;
+}
+
+/**
+ * Whether a step marked `skipWhenSettled` has nothing left to do: for a red / amber / green
+ * survey, no member answered red or amber; for consent proposals, no proposal still needs the
+ * loop or re-consent. Silence on a survey is no answer, so it leaves nothing to rework.
+ */
+export function nothingLeftToSettle(
+  state: SessionState,
+  structure: StructurePlan,
+  entryIndex: number,
+  artifactId: string,
+): boolean {
+  const survey = structure.steps
+    .flatMap((step) => step.artifacts.map((artifact) => ({ step, artifact })))
+    .find(({ artifact }) => artifact.id === artifactId && artifact.kind === 'score');
+  if (survey !== undefined) {
+    return !entryValues(state, entryIndex).some((value) => {
+      if (
+        value.stepId !== survey.step.id ||
+        value.artifactId !== artifactId ||
+        value.deleted === true
+      ) {
+        return false;
+      }
+      const answers = Object.values(parseScoreText(value.text)?.answers ?? {});
+      return answers.includes('red') || answers.includes('amber');
+    });
+  }
+  return unresolvedProposalIdsOf(state, structure, entryIndex, artifactId).size === 0;
 }
 
 /**

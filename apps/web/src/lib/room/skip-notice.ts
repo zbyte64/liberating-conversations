@@ -19,19 +19,29 @@ const ORDINALS = [
  * the same conversation twice; `lead` is the words before the titles). A Troika round reads
  * “Round 4 skipped: no group has a fourth person.”, once per round however many of its steps
  * were skipped. A stations round past the stations reads “Rounds 4 and 5 skipped: there are 3
- * stations, one round each.”, once for all of them.
+ * stations, one round each.”, once for all of them. A step with nothing left to settle reads
+ * “Next step skips “Resolve objections”: nothing is left open for it.”
  */
 export function skipNotice(lead: string, skips: readonly SkippedStepView[]): string {
-  const wholeRoom = skips.filter((skip) => skip.round === undefined);
-  const titles = wholeRoom.map((skip) => `“${skip.title}”`);
-  const named =
-    titles.length > 1
+  const listOf = (picked: readonly SkippedStepView[]): string => {
+    const titles = picked.map((skip) => `“${skip.title}”`);
+    return titles.length > 1
       ? `${titles.slice(0, -1).join(', ')} and ${titles.slice(-1)}`
       : titles.join('');
+  };
+  const wholeRoom = skips.filter((skip) => skip.round === undefined && skip.settled !== true);
+  const settled = skips.filter((skip) => skip.settled === true);
   const people = wholeRoom[0]?.people ?? 0;
   const sentences = wholeRoom.length
-    ? [`${lead} ${named}: ${people} ${people === 1 ? 'person' : 'people'} make one group.`]
+    ? [
+        `${lead} ${listOf(wholeRoom)}: ${people} ${people === 1 ? 'person' : 'people'} make one group.`,
+      ]
     : [];
+  if (settled.length > 0) {
+    sentences.push(
+      `${lead} ${listOf(settled)}: nothing is left open for ${settled.length > 1 ? 'them' : 'it'}.`,
+    );
+  }
   const rounds = [
     ...new Set(
       skips.flatMap((skip) =>

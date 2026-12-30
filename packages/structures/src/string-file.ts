@@ -143,6 +143,8 @@ export interface ResolvableStructure {
     };
     /** A widening step, skipped when the room is too small to split. */
     readonly skipWhenWhole?: boolean;
+    /** A step skipped once the named earlier artifact has nothing left to settle. */
+    readonly skipWhenSettled?: string;
     /** A spoken round the step asks for (ADR 0052). */
     readonly speakingOrder?: {
       readonly noPass?: boolean;
@@ -399,6 +401,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           }
         : {}),
       ...(step.skipWhenWhole === true ? { skipWhenWhole: true as const } : {}),
+      ...(step.skipWhenSettled !== undefined ? { skipWhenSettled: step.skipWhenSettled } : {}),
       ...(step.speakingOrder
         ? {
             speakingOrder: {
@@ -1049,6 +1052,9 @@ function readPlans(
         ...(roles !== undefined ? { roles } : {}),
         ...(routing !== undefined ? { routing } : {}),
         ...(value['skipWhenWhole'] === true ? { skipWhenWhole: true as const } : {}),
+        ...(typeof value['skipWhenSettled'] === 'string'
+          ? { skipWhenSettled: value['skipWhenSettled'] }
+          : {}),
         ...(speakingOrder !== undefined ? { speakingOrder } : {}),
         ...(loop !== undefined ? { loop } : {}),
         ...(recordDecisions !== undefined ? { recordDecisions } : {}),

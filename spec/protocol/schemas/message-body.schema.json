@@ -3746,6 +3746,10 @@
               "skipWhenWhole": {
                 "type": "boolean"
               },
+              "skipWhenSettled": {
+                "type": "string",
+                "minLength": 1
+              },
               "speakingOrder": {
                 "type": "object",
                 "properties": {

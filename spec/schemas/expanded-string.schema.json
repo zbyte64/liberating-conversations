@@ -1551,6 +1551,9 @@
         "skipWhenWhole": {
           "type": "boolean"
         },
+        "skipWhenSettled": {
+          "$ref": "#/$defs/ArtifactId"
+        },
         "speakingOrder": {
           "$ref": "#/$defs/SpeakingOrder"
         },

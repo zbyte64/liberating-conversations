@@ -433,8 +433,11 @@ argument on command or tool). `finishStructure` also records agreed proposals fo
 declaring `recordDecisions`. A recorded decision card cannot be edited or deleted (`invalid`).
 A step may declare `loop: { while: 'consent-unresolved', proposals, questions?, resolve?,
 onlyUnresolved?, max? }` (the published re-consent rule; `max` defaults to 3; state tracks
-`stepVisits`, and a looping step stops at its bound with unresolved proposals left unrecorded)
-and `recordDecisions: <proposals id>` (record agreed proposals when the step opens). `FlowView`
+`stepVisits`, and a looping step stops at its bound with unresolved proposals left unrecorded,
+or earlier when a pass changed no proposal version, status or answer). A step may declare
+`skipWhenSettled: <artifact id>`, skipped when that earlier artifact has nothing left to settle;
+the skip shows in `skippedSteps` with `settled: true`, never in `nextSkips`. A step may also
+declare `recordDecisions: <proposals id>` (record agreed proposals when the step opens). `FlowView`
 carries the current loop's `consentLoop { max, passes }`. A consent `choice` step running
 `async` or `cohort` tempo must use gate `silence: 'not-yet'` (validation error otherwise). When a
 consent gate closes at its deadline under a room-agreed lazy-consent rule, a `lazyConsented {

@@ -117,8 +117,7 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
     await advanceTo(roomOf(hostPage), 'Quick reactions');
     await advanceTo(roomOf(hostPage), 'Consent round');
     await agreeAllProposals([hostPage, ada.page]);
-    await advanceTo(roomOf(hostPage), 'Resolve objections');
-    await advanceTo(roomOf(hostPage), 'Re-consent amended proposals');
+    // Every proposal is agreed, so resolve and re-consent have nothing open and are skipped.
     await advanceTo(roomOf(hostPage), 'Record decisions');
 
     // The listing panel in the Lobby sheet publishes after the always-pass Turnstile check.
@@ -165,8 +164,7 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
     await advanceTo(roomOf(hostPage), 'Quick reactions');
     await advanceTo(roomOf(hostPage), 'Consent round');
     await agreeAllProposals([hostPage, ada.page, stranger.page]);
-    await advanceTo(roomOf(hostPage), 'Resolve objections');
-    await advanceTo(roomOf(hostPage), 'Re-consent amended proposals');
+    // Every proposal is agreed, so resolve and re-consent have nothing open and are skipped.
     await advanceTo(roomOf(hostPage), 'Record decisions');
     const lobbyAgain = await openSheet(hostPage, 'lobby');
     await expect(lobbyAgain.getByTestId('catalogue-hidden')).toBeVisible({ timeout: 30_000 });

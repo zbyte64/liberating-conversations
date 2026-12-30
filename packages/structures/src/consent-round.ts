@@ -146,6 +146,8 @@ const SURFACE = (artifacts: string[]) => ({
  * replies) → held quick reactions → held consent (agree / not yet / object) → resolve
  * objections (amendments with a strategy, proposer confirms the new version and the objector
  * clears) → re-consent loop on amended or objected proposals only → decisions recorded.
+ * Resolve and re-consent are skipped when no proposal is left open, and the loop stops early
+ * when a pass changed no proposal and no answer.
  */
 export const consentRound: StructureInput = {
   id: CONSENT_ROUND_ID,
@@ -250,6 +252,7 @@ export const consentRound: StructureInput = {
       facilitatorNote:
         'Objections are information about the proposal, not the person. Never outvote an objection. An amendment creates a new version: verdicts on the old version stay in the trail but stop counting, so the room consents again.',
       say: 'Hear the objection, then amend: modify it, shorten the term, measure the concern or defer it. The proposer confirms the amended text and the objector clears the objection.',
+      skipWhenSettled: 'proposals',
       grouping: { kind: 'all' },
       durationMs: 8 * MINUTE,
       rounds: 1,
@@ -262,10 +265,11 @@ export const consentRound: StructureInput = {
       id: 'reconsent',
       title: 'Re-consent amended proposals',
       prompt:
-        'Only proposals that were amended or still have an objection are here; an agreed proposal stays agreed. Choose agree, not yet or object on each again. The room repeats this step and resolve until every proposal here is agreed, amended and confirmed, or deferred — at most three passes by rule; after that any unresolved proposal stays unrecorded and the round moves to decisions.',
+        'Only proposals that were amended or still have an objection are here; an agreed proposal stays agreed. Choose agree, not yet or object on each again. The room repeats this step and resolve until each is agreed or deferred: at most three passes, and none after a pass that changed nothing. Then any unresolved proposal stays unrecorded and the round moves to decisions.',
       facilitatorNote:
-        'The step repeats by rule while any proposal still has an objection, asks to be heard, or awaits a clear or confirmation, at most three passes (loop.max). At the bound unresolved proposals stay unrecorded and the round reaches decisions. Unanswered stays no answer yet and is never consent.',
+        'The step repeats by rule while any proposal still has an objection, asks to be heard, or awaits a clear or confirmation, at most three passes (loop.max). A pass that changed no proposal and no answer does not loop again. At the bound unresolved proposals stay unrecorded and the round reaches decisions. Unanswered stays no answer yet and is never consent. The step is skipped when no proposal is left open.',
       say: 'Consent again to the amended proposals only. Agree if you can live with the new text; not yet sends it back to questions; object sends it back to resolve.',
+      skipWhenSettled: 'proposals',
       grouping: { kind: 'all' },
       durationMs: 4 * MINUTE,
       rounds: 1,

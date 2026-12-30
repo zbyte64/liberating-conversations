@@ -35,6 +35,13 @@ host's own plan for the artifact declares `sources`.
   card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
   The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
   carry them.
+- **Settled steps and the stalled loop.** A step gains `skipWhenSettled: <artifact id>`: the
+  engine goes past it when that earlier artifact has nothing left to settle (consent proposals
+  with none open, or a red / amber / green survey with no red or amber answer). A `SkippedStep`
+  gains `settled`, and the view's `SkippedStepView` `settled: true`; `nextSkips` never lists
+  such a skip. A consent loop no longer returns to a step when nothing changed since it last
+  returned there (`stepVisits[].loopSeen`, carried on `stepStarted.loopSeen`). Consent Round's
+  resolve and re-consent steps declare `skipWhenSettled: proposals`.
 - **Vote allocation.** `vote.allocation` is the points that one call spends on the card (a
   multiple of the declaration's `step`, placed as that many dots, all or none); it no longer
   replaces the voter's budget, which is always the declaration's `allocation`. A vote without

@@ -165,6 +165,15 @@ describe('stepContractOf on consent-round', () => {
     host.command(build.advance()); // clarify
     host.command(build.advance()); // reactions
     host.command(build.advance()); // consent
+    // An objection leaves the proposal open, so the round goes to resolve rather than past it.
+    const proposal = host.state.artifacts.find((value) => value.artifactId === 'proposals');
+    if (proposal?.noteId === undefined) throw new Error('no proposal card');
+    host.command({
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal.noteId,
+      option: 'object',
+    });
     host.command(build.advance()); // resolve
     expect(host.view().stepId).toBe('resolve');
     const contract = stepContractOf(host.state, host.view());

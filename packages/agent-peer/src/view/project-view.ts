@@ -574,6 +574,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         landedOn: runStructure?.steps[skip.landedOn]?.id ?? '',
         round: skip.round,
         stations: skip.stations,
+        ...(skip.settled !== undefined ? { settled: true as const } : {}),
       };
     });
   const summaryContent = projectSummaryOutputs(state, {

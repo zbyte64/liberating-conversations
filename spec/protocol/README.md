@@ -374,7 +374,13 @@ string | null }`, emitting `chose { artifact }`; on a consent choice the current
 onlyUnresolved?, max? }` (`max` default 3): the engine routes a `not-yet` back to `questions`,
   any objection or unconfirmed amendment to `resolve`, and carries only unresolved proposals when
   `onlyUnresolved` is true; state `stepVisits` counts passes, and at `max` the loop stops,
-  unresolved proposals stay unrecorded, and the round moves on to `decide`. `FlowView` exposes
+  unresolved proposals stay unrecorded, and the round moves on to `decide`. A loop does not
+  return to a step when the proposals' versions, statuses and answers are what they were when a
+  loop last returned there (`stepVisits[].loopSeen`, a hash carried on `stepStarted`), so a
+  pass that changed nothing goes on. A step may declare `skipWhenSettled: <artifact id>`: the
+  engine goes past it when that earlier artifact has nothing left to settle (consent proposals
+  none still open, or a red / amber / green survey with no red or amber answer), and the skip
+  is recorded with `settled` set; the advance preview never names it. `FlowView` exposes
   `consentLoop { max, passes }`. `recordDecisions { proposals, boardId? }` (`facilitate`,
   idempotent; only on a step declaring `recordDecisions: proposals` and while no consent choice
   over those proposals is held or gate-open) records agreed proposals as decisions with their

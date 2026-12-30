@@ -255,6 +255,7 @@ export const stepPlanSchema = z.object({
     })
     .optional(),
   skipWhenWhole: z.boolean().optional(),
+  skipWhenSettled: z.string().min(1).optional(),
   speakingOrder: z
     .object({
       noPass: z.boolean().optional(),

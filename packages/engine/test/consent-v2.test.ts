@@ -16,6 +16,7 @@ import {
   linesOf,
   parseChoiceValue,
   SessionHost,
+  skippedOnAdvance,
   type Command,
   type LsStringPlan,
   type SessionMember,
@@ -516,10 +517,14 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
         option: 'agree',
       });
     }
-    // Consent -> resolve -> reconsent -> decide: entering the Record decisions step records
-    // the agreed proposal and retires only the entries the proposal itself named.
-    nextStep(host, 3);
+    // The skip turns on answers still held in the consent step, so it is never previewed.
+    expect(skippedOnAdvance(host.state)).toEqual([]);
+    // Consent -> decide (nothing is left open, so resolve and reconsent are skipped): entering
+    // the Record decisions step records the agreed proposal and retires only the entries the
+    // proposal itself named.
+    nextStep(host, 1);
     expect(host.state.current?.stepIndex).toBe(6);
+    expect(host.state.skipped.map((skip) => skip.settled)).toEqual(['proposals', 'proposals']);
     expect(host.state.artifacts.find((card) => card.noteId === oldRule.noteId)?.status).toBe(
       'retired',
     );
@@ -833,7 +838,7 @@ describe('consent review regressions (ADR 0049)', () => {
     );
   });
 
-  it('stops at loop.max and reaches decisions with unresolved proposals unrecorded', () => {
+  it('does not loop again after a pass that changed nothing', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });
     agreeFrame(host);
@@ -857,6 +862,52 @@ describe('consent review regressions (ADR 0049)', () => {
     for (let index = 0; index < 12 && host.state.current?.stepIndex !== 6; index += 1) {
       advance(host);
       order.push(host.state.current?.stepIndex ?? -1);
+    }
+    // Resolve and re-consent changed no version and no answer, so re-consent goes on to
+    // decisions instead of sending the room back to resolve.
+    expect(order).toEqual([4, 5, 6]);
+    expect(
+      host.state.artifacts.some(
+        (artifact) => artifact.artifactId === 'decisions' && artifact.stepId === 'decide',
+      ),
+    ).toBe(false);
+  });
+
+  it('stops at loop.max and reaches decisions with unresolved proposals unrecorded', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'object',
+    });
+    for (const peer of ['alice', 'bob']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    const order: number[] = [];
+    for (let index = 0; index < 12 && host.state.current?.stepIndex !== 6; index += 1) {
+      advance(host);
+      const at = host.state.current?.stepIndex ?? -1;
+      order.push(at);
+      // Every resolve pass amends the proposal (a new version), so no pass is unchanged and
+      // only the bound ends the loop.
+      if (at === 4) {
+        accept(host, 'bob', {
+          type: 'editNote',
+          artifactId: 'proposals',
+          noteId: proposal,
+          text: `We propose that we rotate the chair (pass ${order.length})`,
+        });
+      }
     }
     expect(host.state.current?.stepIndex).toBe(6);
     expect(order).toEqual([4, 5, 4, 5, 4, 5, 6]);

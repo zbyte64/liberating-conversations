@@ -56,6 +56,7 @@ export interface PlanStepLike {
     readonly deal?: string;
   };
   readonly skipWhenWhole?: boolean;
+  readonly skipWhenSettled?: string;
   readonly speakingOrder?: {
     readonly noPass?: boolean;
     readonly seconds?: number;
@@ -530,6 +531,7 @@ export function structureDefinitionFromPlan(
             }
           : {}),
         ...(step.skipWhenWhole === true ? { skipWhenWhole: true } : {}),
+        ...(step.skipWhenSettled !== undefined ? { skipWhenSettled: step.skipWhenSettled } : {}),
         ...(step.speakingOrder !== undefined
           ? {
               speakingOrder: {

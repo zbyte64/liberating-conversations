@@ -1127,6 +1127,14 @@ export const structureStepSchema = z
      */
     skipWhenWhole: z.boolean().optional(),
     /**
+     * A step that only has work while something earlier is unsettled: the engine goes past it
+     * when the named artifact of an earlier step has nothing left to settle. For the proposals
+     * of a consent round, that is no proposal still objected, asking to be heard, awaiting a
+     * confirmation or waiting for re-consent; for a red / amber / green survey, no answer is
+     * red or amber. A rule the room can read, never a facilitator's call.
+     */
+    skipWhenSettled: artifactIdSchema.optional(),
+    /**
      * A spoken round the step wants (ADR 0052): the room's speaking-order companion shows
      * pre-armed. `seconds` is the per-speaker time (5–3600); `noPass` forbids passing.
      * Declaring the field at all, even empty, says the step asks for a round.
@@ -1785,6 +1793,38 @@ export const structureDefinitionSchema = z
             message: `step ${step.id} sameAs target ${step.roles.sameAs} is not an open-seat step`,
             path: ['steps', index, 'roles', 'sameAs'],
           });
+        }
+      }
+      if (step.skipWhenSettled !== undefined) {
+        const settled = step.skipWhenSettled;
+        const earlier = structure.steps.slice(0, index);
+        const proposals = structure.steps.some((candidate) =>
+          candidate.artifacts.some(
+            (artifact) =>
+              artifact.kind.kind === 'choice' &&
+              artifact.kind.consent === true &&
+              artifact.kind.of === settled,
+          ),
+        );
+        const survey = earlier.some((candidate) =>
+          candidate.artifacts.some(
+            (artifact) =>
+              artifact.id === settled &&
+              artifact.kind.kind === 'score' &&
+              artifact.kind.scale === 'rag' &&
+              artifact.kind.questions !== undefined,
+          ),
+        );
+        const declaredEarlier = earlier.some((candidate) =>
+          candidate.artifacts.some((artifact) => artifact.id === settled),
+        );
+        if (!declaredEarlier || (!proposals && !survey)) {
+          issue(
+            `step ${step.id} skipWhenSettled names ${settled}, which is neither consent proposals nor a red / amber / green survey of an earlier step`,
+          );
+        }
+        if (index === structure.steps.length - 1) {
+          issue(`step ${step.id} is the last step, so it cannot be skipped when settled`);
         }
       }
       if (step.loop !== undefined) {
