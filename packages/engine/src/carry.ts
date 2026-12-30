@@ -122,6 +122,9 @@ export function carryArtifacts(
       // A card's source travels with its claim (ADR 0074 §1).
       ...(source.source !== undefined ? { source: { ...source.source } } : {}),
       ...(source.rule !== undefined ? { rule: source.rule } : {}),
+      // A charter or room-rule proposal keeps the field it would set (ADR 0071 §1).
+      ...(source.charter !== undefined ? { charter: source.charter } : {}),
+      ...(source.roomRule !== undefined ? { roomRule: source.roomRule } : {}),
       ...(source.retires !== undefined
         ? { retires: source.retires.map((target) => ({ ...target })) }
         : {}),

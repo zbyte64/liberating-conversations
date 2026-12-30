@@ -21,7 +21,7 @@ import {
   type LsStringPlan,
   type StructurePlan,
 } from '../src/index.js';
-import { agreeFrame, oneStep } from './fixtures.js';
+import { agreeFrame, lookup, oneStep } from './fixtures.js';
 
 const HOST_SCOPES = [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES];
 const NOW = 10_000;
@@ -238,6 +238,38 @@ function consentToCharter(
   must(host, 'host', { type: 'advanceStep' });
   return proposal.noteId;
 }
+
+describe('charter proposals carried through a Consent Round', () => {
+  it('keeps the charter field on carried proposals, so a decision recorded later sets it', () => {
+    const host = makeHost({ members: ['ada'], plan: lookup('consent-round') as StructurePlan });
+    agreeFrame(host);
+    must(host, 'host', {
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we grow food together',
+      charter: { field: 'aim', value: 'Grow food together.' },
+    });
+    const proposal = host.state.artifacts.find((card) => card.artifactId === 'proposals');
+    if (proposal?.noteId === undefined) throw new Error('proposal card missing');
+    for (let index = 0; index < 3; index += 1) must(host, 'host', { type: 'advanceStep' });
+    expect(host.state.artifacts.find((card) => card.noteId === proposal.noteId)?.charter).toEqual({
+      field: 'aim',
+      value: 'Grow food together.',
+    });
+    for (const peer of ['host', 'ada']) {
+      must(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal.noteId,
+        option: 'agree',
+      });
+    }
+    // Nothing is left open, so the round goes from consent straight to Record decisions.
+    must(host, 'host', { type: 'advanceStep' });
+    expect(host.state.current?.stepIndex).toBe(6);
+    expect(charterOf(host.state)).toEqual({ aim: 'Grow food together.' });
+  });
+});
 
 describe('charter proposals and decisions (ADR 0071 §1)', () => {
   it('has no charter by default and records a consent decision with its review date', () => {
