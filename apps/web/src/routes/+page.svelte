@@ -29,6 +29,8 @@
   const hasSaved = $derived(saved.length > 0);
   /** The saved session whose Delete is waiting for confirmation. */
   let confirmingDelete = $state<string | null>(null);
+  /** Why "Create a public group" could not start, shown beside the buttons. */
+  let createError = $state('');
   /** The last delete result, announced in a persistent live region. */
   let homeStatus = $state('');
   let historyStore: HistoryStore | null = null;
@@ -85,11 +87,14 @@
     // leaves this page except in the invite fragment.
     const roomId = generateRoomId();
     const key = generateKey();
+    createError = '';
     if (kind === 'public') {
       // The builder opens on the public founding string; without storage it cannot be seeded.
-      const error = storage ? seedPublicGroup(storage, roomId) : 'this browser has no storage';
+      const error = storage
+        ? seedPublicGroup(storage, roomId)
+        : 'this browser does not allow local storage here (a private window may block it)';
       if (error !== undefined) {
-        homeStatus = `Could not prepare a public group: ${error}.`;
+        createError = `Could not prepare a public group: ${error}. Create a room instead and pick “Found a public group” in the builder’s templates.`;
         return;
       }
     }
@@ -167,6 +172,11 @@
           >
             Create a room
           </button>
+          {#if createError !== ''}
+            <div role="alert" class="alert alert-error" data-testid="create-error">
+              <span>{createError}</span>
+            </div>
+          {/if}
           <button
             type="button"
             class="btn btn-outline btn-lg"

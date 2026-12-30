@@ -26,7 +26,7 @@ import {
 } from './draft.js';
 import { importDraft, type ImportResult } from './import.js';
 import { newBuilder, type BuilderDraft, type BuilderIssue } from './model.js';
-import { loadLocally, saveLocally, type BuilderStorage } from './storage.js';
+import { consumeSeedMessage, loadLocally, saveLocally, type BuilderStorage } from './storage.js';
 import {
   applyTemplate as applyTemplateOp,
   draftFromTemplate,
@@ -97,9 +97,10 @@ export class BuilderDraftState {
       return;
     }
     const saved = loadLocally(this.#storage, this.#roomId);
+    const seeded = consumeSeedMessage(this.#storage, this.#roomId);
     if (saved) {
       this.draft = saved;
-      this.status = 'Loaded the string you built last in this browser.';
+      this.status = seeded ?? 'Loaded the string you built last in this browser.';
     }
   }
 

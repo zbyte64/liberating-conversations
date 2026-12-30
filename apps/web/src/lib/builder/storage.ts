@@ -53,6 +53,37 @@ export function loadLocally(storage: BuilderStorage, roomId: string): BuilderDra
   return read.ok ? read.draft : undefined;
 }
 
+const SEEDED_KEY_PREFIX = 'libcon.builder.seeded.';
+
+/**
+ * Save a draft the home page prepared for a new room, with the line the builder shows when it
+ * opens on it (instead of "the string you built last"). Returns the error, if any.
+ */
+export function seedLocally(
+  draft: BuilderDraft,
+  storage: BuilderStorage,
+  roomId: string,
+  message: string,
+): string | undefined {
+  const error = saveLocally(draft, storage, roomId);
+  if (error !== undefined) return error;
+  try {
+    storage.setItem(`${SEEDED_KEY_PREFIX}${roomId}`, message);
+    return undefined;
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : 'the draft could not be saved';
+  }
+}
+
+/** Read-and-clear the seeded line for this room: set once, shown once. */
+export function consumeSeedMessage(storage: BuilderStorage, roomId: string): string | undefined {
+  const key = `${SEEDED_KEY_PREFIX}${roomId}`;
+  const message = storage.getItem(key);
+  if (message === null) return undefined;
+  storage.removeItem(key);
+  return message;
+}
+
 /** Forget this room's locally saved draft. */
 export function clearLocally(storage: BuilderStorage, roomId: string): void {
   storage.removeItem(builderStorageKey(roomId));

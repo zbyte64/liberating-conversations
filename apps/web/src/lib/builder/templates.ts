@@ -13,7 +13,7 @@ import {
 
 import { draftOf } from './import.js';
 import { DEFAULT_INVITATION, DEFAULT_TITLE, newBuilder, type BuilderDraft } from './model.js';
-import { saveLocally, type BuilderStorage } from './storage.js';
+import { seedLocally, type BuilderStorage } from './storage.js';
 
 /**
  * The starter templates as drafts, so the picker opens one in the builder rather than
@@ -60,7 +60,12 @@ export function seedPublicGroup(storage: BuilderStorage, roomId: string): string
   const template = findTemplate(FOUND_A_PUBLIC_GROUP_TEMPLATE_ID);
   if (!template) return 'the public group template is missing';
   const draft = draftOf(buildTemplate(template, { languages: browserLanguages() }));
-  return saveLocally(draft, storage, roomId);
+  return seedLocally(
+    draft,
+    storage,
+    roomId,
+    'Started from “Found a public group”: the membership cards propose knock to join and a public listing, and the group consents to each one.',
+  );
 }
 
 /** One template's draft by id. */

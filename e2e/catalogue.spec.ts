@@ -194,6 +194,26 @@ test('Create a public group opens the builder on the public founding string', as
   await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
   await expect(page.getByTestId('builder-title')).toHaveValue('Found a public group');
   await expect(page.getByTestId('builder-entry')).toHaveCount(6);
+  await expect(page.getByTestId('builder-status')).toContainText(
+    'Started from “Found a public group”',
+  );
+});
+
+test('Create a public group shows an error when the browser blocks local storage', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByTestId('create-public-group').click();
+  await expect(page.getByTestId('create-error')).toBeVisible();
+  await expect(page.getByTestId('create-error')).toContainText('does not allow local storage');
+  await expect(page).toHaveURL(/\/$/);
 });
 
 /** A fresh browser context that will arrive through /groups rather than an invite link. */
