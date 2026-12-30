@@ -17,6 +17,7 @@ import type {
   ArtifactPlan,
   BoardPlan,
   Charter,
+  DecisionPresence,
   DueReview,
   Event,
   Ledger,
@@ -82,6 +83,8 @@ export const LEDGER_TEXT_MAX = 2000;
 export const LEDGER_MAX_TIME = 8_640_000_000_000_000;
 export const LEDGER_MAX_SIDE_BOARDS = LEDGER_MAX_BOARDS;
 const LEDGER_MAX_HELPERS = 20;
+/** Names one presence list may carry (ADR 0081). */
+const LEDGER_MAX_PRESENCE = 200;
 const LEDGER_MAX_NAME = 80;
 const LEDGER_MAX_PEER = 120;
 const LEDGER_MAX_TITLE = 80;
@@ -228,6 +231,10 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       if (entry['followUpBy'] !== undefined) {
         const followUpByIssue = personIssueOf(entry['followUpBy'], `${entryWhere}.followUpBy`);
         if (followUpByIssue !== undefined) return followUpByIssue;
+      }
+      if (entry['presence'] !== undefined) {
+        const presenceIssue = presenceIssueOf(entry['presence'], `${entryWhere}.presence`);
+        if (presenceIssue !== undefined) return presenceIssue;
       }
       const zone = entry['zone'];
       if (zone !== undefined && (typeof zone !== 'string' || !ZONE_ID.test(zone))) {
@@ -428,6 +435,8 @@ export interface AgreedDecisionInput {
   readonly review?: string;
   /** Who follows the decision up, as the agreed proposal named it (ADR 0079). */
   readonly followUp?: string;
+  /** Who was there when the decision was recorded (ADR 0081). */
+  readonly presence?: DecisionPresence;
   /** A group-consented rule attached to the entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
   /** A consented room rule recorded with this decision (ADR 0063 §2). */
@@ -622,6 +631,7 @@ export function recordAgreedDecision(
     ...(board.keep === true ? { kept: true } : {}),
     ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
     ...(input.followUp !== undefined ? { followUp: input.followUp } : {}),
+    ...(input.presence !== undefined ? { presence: clonePresence(input.presence) } : {}),
     ...(input.rule !== undefined ? { rule: input.rule } : {}),
     ...(input.roomRule !== undefined ? { roomRule: input.roomRule } : {}),
     ...(input.charter !== undefined ? { charter: input.charter } : {}),
@@ -634,6 +644,32 @@ export function recordAgreedDecision(
     ...(input.catalogueKey !== undefined ? { catalogueKey: input.catalogueKey } : {}),
   });
   return { ok: true, events, artifact, boardId: board.id, noteId };
+}
+
+function clonePresence(presence: DecisionPresence): DecisionPresence {
+  return {
+    agreed: [...presence.agreed],
+    ...(presence.silent !== undefined ? { silent: [...presence.silent] } : {}),
+    ...(presence.left !== undefined ? { left: [...presence.left] } : {}),
+    ...(presence.notDeciding !== undefined ? { notDeciding: [...presence.notDeciding] } : {}),
+  };
+}
+
+/** Why an untrusted presence snapshot is malformed (ADR 0081), or undefined. */
+function presenceIssueOf(value: unknown, where: string): string | undefined {
+  if (!isRecord(value)) return `${where} is an object`;
+  for (const key of ['agreed', 'silent', 'left', 'notDeciding'] as const) {
+    const list = value[key];
+    if (list === undefined && key !== 'agreed') continue;
+    if (
+      !Array.isArray(list) ||
+      list.length > LEDGER_MAX_PRESENCE ||
+      !list.every((name) => isText(name, LEDGER_MAX_NAME))
+    ) {
+      return `${where}.${key} is a list of names`;
+    }
+  }
+  return undefined;
 }
 
 function clonePerson(by: LedgerPerson): LedgerPerson {
@@ -782,6 +818,7 @@ export function ledgerOf(
         ...(reviewBy !== undefined ? { reviewBy } : {}),
         ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
         ...(followUpBy !== undefined ? { followUpBy } : {}),
+        ...(card.presence !== undefined ? { presence: clonePresence(card.presence) } : {}),
         ...(card.zone !== undefined ? { zone: card.zone } : {}),
         // A rule is exported only from a consent decision or a ledger-carried rule record.
         ...(card.rule !== undefined &&
@@ -1039,6 +1076,7 @@ export function seedLedger(
         ...(attributionFor(entry.followUpBy) !== undefined
           ? { followUpBy: attributionFor(entry.followUpBy) }
           : {}),
+        ...(entry.presence !== undefined ? { presence: clonePresence(entry.presence) } : {}),
         ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
         ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
         ...(entry.roomRule !== undefined ? { roomRule: entry.roomRule } : {}),

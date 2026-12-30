@@ -33,6 +33,7 @@ import {
   type ArtifactPlan,
   type CardSource,
   type Charter,
+  type DecisionPresence,
   type FlagNeed,
   type GridCellValue,
   type RoomRule,
@@ -299,6 +300,8 @@ export interface BoardNoteView {
   readonly followUp?: string;
   /** The display name of whoever last set `followUp` on the board (ADR 0079 §2). */
   readonly followUpByName?: string;
+  /** Who was there when this decision was recorded (ADR 0081). */
+  readonly presence?: DecisionPresence;
   /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
@@ -1370,6 +1373,7 @@ export function boardViews(
           ...(!placeholder && reviewByName !== undefined ? { reviewByName } : {}),
           ...(!placeholder && card.followUp !== undefined ? { followUp: card.followUp } : {}),
           ...(!placeholder && followUpByName !== undefined ? { followUpByName } : {}),
+          ...(!placeholder && card.presence !== undefined ? { presence: card.presence } : {}),
           ...(card.zone !== undefined ? { zone: card.zone } : {}),
           ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
           ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),

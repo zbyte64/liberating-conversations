@@ -333,6 +333,7 @@ function hiddenArtifact(artifact: Artifact): Artifact {
     followUpBy: _followUpBy,
     source: _source,
     folded: _folded,
+    presence: _presence,
     retires: _retires,
     decision: _decision,
     agreedBy: _agreedBy,

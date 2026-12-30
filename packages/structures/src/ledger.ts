@@ -72,6 +72,15 @@ export const ledgerEntrySchema = z
       .optional(),
     /** Who last set `followUp` on the board (ADR 0079 §2). */
     followUpBy: ledgerPersonSchema.optional(),
+    /** Who was there when the decision was recorded, by name (ADR 0081). */
+    presence: z
+      .object({
+        agreed: z.array(z.string().min(1).max(80)).max(200),
+        silent: z.array(z.string().min(1).max(80)).max(200).optional(),
+        left: z.array(z.string().min(1).max(80)).max(200).optional(),
+        notDeciding: z.array(z.string().min(1).max(80)).max(200).optional(),
+      })
+      .optional(),
     /** The zone the entry sits in on its board, when the board declares zones (ADR 0051). */
     zone: z
       .string()

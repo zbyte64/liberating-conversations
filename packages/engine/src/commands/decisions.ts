@@ -4,6 +4,7 @@
 import { gateClosedRefusal, writeStep } from './artifacts.js';
 import { type CommandContext, currentStep, currentStructure, reject } from './shared.js';
 import { consentStateOf, proposalVersionOf } from '../consent.js';
+import { decisionPresenceOf } from '../presence.js';
 import {
   charterRetirementEvents,
   DECISIONS_BOARD_ID,
@@ -159,6 +160,8 @@ export function decisionEventsFor(
   const events: Event[] = [];
   for (const card of newAgreed) {
     const noteId = decisionCardId(card.noteId, card.version);
+    // Who was there, fixed at recording (ADR 0081).
+    const presence = decisionPresenceOf(state, card);
     const catalogueKey: CatalogueKeypair | undefined =
       card.charter?.field === 'visibility' && card.charter.value === 'listed'
         ? context.catalogueKey
@@ -172,6 +175,7 @@ export function decisionEventsFor(
         noteId,
         ...(card.review !== undefined ? { review: card.review } : {}),
         ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
+        presence,
         ...(card.rule !== undefined ? { rule: card.rule } : {}),
         ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
         ...(card.charter !== undefined ? { charter: card.charter } : {}),
@@ -216,6 +220,7 @@ export function decisionEventsFor(
           noteId,
           ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
           ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
+          presence,
           ...(card.rule !== undefined ? { rule: card.rule } : {}),
           ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
           ...(card.charter !== undefined ? { charter: card.charter } : {}),

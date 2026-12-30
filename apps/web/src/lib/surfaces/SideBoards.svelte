@@ -28,6 +28,7 @@
   import { build, FOLLOW_UP_NONE_YET } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
   import FollowUpLine from './FollowUpLine.svelte';
+  import PresenceLine from './PresenceLine.svelte';
 
   const actions = useRoomActions();
 
@@ -211,6 +212,9 @@
           {/if}
           {#if note.followUp !== undefined}
             <FollowUpLine followUp={note.followUp} testid="board-note-follow-up" />
+          {/if}
+          {#if note.presence !== undefined}
+            <PresenceLine presence={note.presence} testid="board-note-presence" />
           {/if}
           {#if note.followUp !== undefined && note.followUpByName}
             <span class="note-tag" data-testid="board-note-follow-up-by">

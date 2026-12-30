@@ -136,6 +136,13 @@ host's own plan for the artifact declares `sources`.
   target keeps its words, carries with it and is blanked with it, and readable lines add "also
   written by …". MCP tool `fold_note`. Consent Round's questions step and Impact & Effort's
   placement step ask for folds.
+- **Who was there.** `SessionState` gains `departures: [{ peer, name, seat?, at }]` (the last
+  100 deciding members who left or were kicked while a structure ran, ADR 0081). A recorded
+  decision (board entry and step `decisions` card) gains `presence: { agreed, silent?, left?,
+  notDeciding? }` by display name: who agreed, whose silence the lazy-consent rule counted, who
+  left after the structure began and isn't back, and who was in the room without a say (guests
+  excluded). `LedgerEntry`, board notes and `ArtifactView` carry it; readable board lines end
+  with `[Agreed: … · Left before the decision: …]` and add `follow-up: …` to the tags.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

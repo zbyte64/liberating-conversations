@@ -74,6 +74,9 @@ export function cloneState(state: SessionState): SessionState {
       ? { dueReviews: state.dueReviews.map((entry) => ({ ...entry })) }
       : {}),
     banned: [...state.banned],
+    ...(state.departures !== undefined
+      ? { departures: state.departures.map((entry) => ({ ...entry })) }
+      : {}),
     removals: (state.removals ?? []).map((record) => ({
       ...record,
       agreedBy: [...record.agreedBy],

@@ -124,6 +124,8 @@ export function carryArtifacts(
       ...(source.followUpBy !== undefined ? { followUpBy: source.followUpBy } : {}),
       // A card's source travels with its claim (ADR 0074 §1).
       ...(source.source !== undefined ? { source: { ...source.source } } : {}),
+      // A decision keeps who was there when it was recorded (ADR 0081).
+      ...(source.presence !== undefined ? { presence: source.presence } : {}),
       // Folded-in cards ride with the card they joined (ADR 0080).
       ...(source.folded !== undefined
         ? { folded: source.folded.map((entry) => ({ ...entry })) }

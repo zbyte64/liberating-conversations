@@ -24,6 +24,7 @@ import type {
   SequencedEvent,
   StepRole,
   SvgBoardPlan,
+  DecisionPresence,
 } from '@libcon/engine';
 
 import type { ActivityEntry } from '../activity.js';
@@ -182,6 +183,8 @@ export interface NoteCardView {
   readonly followUp?: string;
   /** Cards their authors folded into this one, with each author's words (ADR 0080). */
   readonly folded?: readonly FoldedCardView[];
+  /** On a decision card: who was there when it was recorded (ADR 0081). */
+  readonly presence?: DecisionPresence;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -292,6 +295,8 @@ export interface ArtifactView {
   readonly followUp?: string;
   /** Cards their authors folded into this one, with each author's words (ADR 0080). */
   readonly folded?: readonly FoldedCardView[];
+  /** On a decision card: who was there when it was recorded (ADR 0081). */
+  readonly presence?: DecisionPresence;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */

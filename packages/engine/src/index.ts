@@ -323,6 +323,9 @@ export type {
   ExpansionRulePlan,
   Artifact,
   CardSource,
+  DecisionPresence,
+  Departure,
+  FoldedCard,
   FlagNeed,
   NoteFlag,
   WithheldHistoryEntry,
@@ -547,6 +550,7 @@ export {
   SOURCE_REQUIRED_DETAIL,
   SOURCE_URL_MAX,
 } from './card-source.js';
+export { decisionPresenceOf, presenceLine } from './presence.js';
 export {
   FOLLOW_UP_MAX,
   FOLLOW_UP_NONE_YET,

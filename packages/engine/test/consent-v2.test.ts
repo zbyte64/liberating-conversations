@@ -11,6 +11,7 @@ import {
   DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
   FOLLOW_UP_REQUIRED_DETAIL,
+  boardNoteLine,
   ledgerOf,
   HOST_CAPABILITIES,
   lazyConsentOfferOf,
@@ -1414,6 +1415,41 @@ describe('who follows a decision up (ADR 0079)', () => {
       followUp: 'Dee\nand Eli',
     });
     expect(multiline.accepted).toBe(false);
+  });
+});
+
+describe('who was there when a decision was recorded (ADR 0081)', () => {
+  it('names who agreed and who left before the decision on the record and in its line', () => {
+    const { host } = hostFor();
+    host.knock({ peer: 'dee', name: 'Dee' });
+    accept(host, 'alice', {
+      type: 'admit',
+      peer: 'dee',
+      capabilities: [...DEFAULT_MEMBER_CAPABILITIES],
+    });
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time');
+    nextStep(host, 3); // consent
+    accept(host, 'alice', { type: 'kick', peer: 'dee' });
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', { type: 'finishStructure' });
+    const decision = host.state.artifacts.find(
+      (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
+    );
+    expect(decision?.presence).toEqual({ agreed: ['Alice', 'Bob', 'Carol'], left: ['Dee'] });
+    expect(boardNoteLine(host.state, decision!)).toContain(
+      '[Agreed: Alice, Bob, Carol · Left before the decision: Dee]',
+    );
+    const entry = ledgerOf(host.state).boards.find((board) => board.id === 'decisions')?.entries[0];
+    expect(entry?.presence).toEqual({ agreed: ['Alice', 'Bob', 'Carol'], left: ['Dee'] });
   });
 });
 

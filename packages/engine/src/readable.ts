@@ -8,6 +8,7 @@
  * matched by its step id alone.
  */
 import { sourceLabel } from './card-source.js';
+import { presenceLine } from './presence.js';
 import { cellsOf, listOf, placementsOf, votesOf } from './commands/index.js';
 import { consentStateOf, lazyConsentRuleOf, parseChoiceValue } from './consent.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
@@ -535,12 +536,15 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   if (note.agreedBy !== undefined && state.assembly === 'agents') {
     tags.push(`agreed by ${note.agreedBy.length} agents`);
   }
+  if (note.followUp !== undefined) tags.push(`follow-up: ${note.followUp}`);
   const who =
     note.ledger !== undefined
       ? `${note.ledger.by.name}${note.provenance !== undefined ? ` (${note.provenance})` : ''}`
       : ownerLabel(state, note.owner);
   const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
-  return `${who}${mark}: ${note.text}`;
+  // Who was there when it was decided travels with the record (ADR 0081).
+  const presence = note.presence !== undefined ? ` [${presenceLine(note.presence)}]` : '';
+  return `${who}${mark}: ${note.text}${presence}`;
 }
 
 /**

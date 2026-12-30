@@ -430,7 +430,10 @@ without one or a clear, and a changed follow-up is a new version. An agreed prop
 recorded decisions and kept entries only, the agent rule of `setBoardReview`) sets it afterwards
 and records `followUpBy`.
 `ArtifactView` carries `followUp` on cards and `followUpLine` on the declaration; board notes
-carry `followUp` and `followUpByName`. A consent `choice` value is
+carry `followUp` and `followUpByName`. A recorded decision also carries `presence: { agreed,
+silent?, left?, notDeciding? }` (ADR 0081), names fixed at recording: who agreed, whose silence
+the lazy-consent rule counted, deciding members who left after the structure began, and people
+in the room without a say; board notes, `ArtifactView` and ledger entries carry it. A consent `choice` value is
 stored as `{ choices: { [noteId]: { option, version, at } }, history: [{ noteId, option,
 version, at }] }` (the legacy map reads as version 1), and a verdict on an older version stops
 counting while the old tally stays in the trail. Commands: `confirmProposal { artifactId,

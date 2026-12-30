@@ -15,6 +15,7 @@ import { dropTurnSeat, syncTurnRoster } from './turns.js';
 import { DEFAULT_MEMBER_CAPABILITIES, HOST_CAPABILITIES } from '../capabilities.js';
 import { BOARD_STEP_ID, type Event, type SessionMember } from '../model.js';
 import { keyBarredAt, seatBarredAt, utcDateAt } from '../removal.js';
+import { isConsentEligible } from '../consent.js';
 
 /** Reduce `memberJoined`. */
 function reduceMemberJoined(
@@ -303,6 +304,23 @@ function reduceKeyBound(
   return;
 }
 
+/** The departures a room keeps for its decision records (ADR 0081 §1). */
+const DEPARTURES_MAX = 100;
+
+/** Keep who left while a structure ran, when they had a say in its decisions (ADR 0081 §1). */
+function recordDeparture(next: Draft, leaving: SessionMember | undefined, at: number): void {
+  if (leaving === undefined || next.current === null || !isConsentEligible(next, leaving)) return;
+  next.departures = [
+    ...(next.departures ?? []),
+    {
+      peer: leaving.peer,
+      name: leaving.name,
+      ...(leaving.seat !== undefined ? { seat: leaving.seat } : {}),
+      at,
+    },
+  ].slice(-DEPARTURES_MAX);
+}
+
 /** Reduce `memberLeft`. */
 function dropMemberFlags(next: Draft, peer: string): void {
   if (next.flags === undefined) return;
@@ -325,6 +343,7 @@ function reduceMemberLeft(
   ) {
     next.stepDepartures = (next.stepDepartures ?? 0) + 1;
   }
+  recordDeparture(next, leaving, at);
   dropMemberFlags(next, event.peer);
   next.roster = next.roster.filter((member) => member.peer !== event.peer);
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);
@@ -359,6 +378,7 @@ function reduceKicked(
   ) {
     next.stepDepartures = (next.stepDepartures ?? 0) + 1;
   }
+  recordDeparture(next, leaving, at);
   dropMemberFlags(next, event.peer);
   next.roster = next.roster.filter((member) => member.peer !== event.peer);
   next.lobby = next.lobby.filter((knock) => knock.peer !== event.peer);

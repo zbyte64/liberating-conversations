@@ -341,6 +341,8 @@ export interface LedgerEntry {
   readonly followUp?: string;
   /** Who last set `followUp` on the board (ADR 0079 §2). */
   readonly followUpBy?: LedgerPerson;
+  /** Who was there when the decision was recorded (ADR 0081). */
+  readonly presence?: DecisionPresence;
   readonly zone?: string;
   /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
@@ -505,6 +507,28 @@ export interface WithheldInfo {
   readonly at: number;
 }
 
+/**
+ * Who was there when a decision was recorded (ADR 0081), by display name. Empty lists are
+ * left out; `agreed` is always present.
+ */
+export interface DecisionPresence {
+  readonly agreed: readonly string[];
+  /** Whose silence the room's lazy-consent rule counted as consent. */
+  readonly silent?: readonly string[];
+  /** Deciding members who left after the structure began and are not back. */
+  readonly left?: readonly string[];
+  /** People in the room without a say (watchers, agents in a people room, no `contribute`). */
+  readonly notDeciding?: readonly string[];
+}
+
+/** A deciding member who left or was removed while a structure ran (ADR 0081 §1). */
+export interface Departure {
+  readonly peer: string;
+  readonly name: string;
+  readonly seat?: string;
+  readonly at: number;
+}
+
 /** One card folded into another (ADR 0080): who wrote it and what it said. */
 export interface FoldedCard {
   readonly owner: string;
@@ -632,6 +656,8 @@ export interface Artifact {
    * shown on the card, carried and blanked with it. The folded cards themselves have left.
    */
   readonly folded?: readonly FoldedCard[];
+  /** Who was there when this decision was recorded (ADR 0081): on decision cards only. */
+  readonly presence?: DecisionPresence;
   /**
    * Earlier board entries this proposal's agreed decision retires (ADR 0049, ADR 0051),
    * declared on the proposal card and versioned with it.
@@ -1205,6 +1231,8 @@ export interface SessionState {
   readonly repliesOff?: { readonly stepId: string; readonly at: number };
   /** Humans who left during the running step (ADR 0064 §3 count, no names). */
   readonly stepDepartures?: number;
+  /** Deciding members who left or were removed while a structure ran, newest last (ADR 0081). */
+  readonly departures?: readonly Departure[];
   /**
    * Cards that were withheld at some point (ADR 0064 §1): when a withheld card returns, its
    * earlier versions stay out of other viewers' event logs even though the live card no

@@ -122,6 +122,7 @@ function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
     followUp: _followUp,
     followUpBy: _followUpBy,
     folded: _folded,
+    presence: _presence,
     source: _source,
     rule: _rule,
     roomRule: _roomRule,
@@ -822,6 +823,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
         ...(value?.driver !== undefined ? { driver: value.driver } : {}),
         ...(value?.followUp !== undefined ? { followUp: value.followUp } : {}),
+        ...(value?.presence !== undefined && !placeholder ? { presence: value.presence } : {}),
         ...(value?.folded !== undefined && !placeholder
           ? {
               folded: value.folded.map((entry) => ({

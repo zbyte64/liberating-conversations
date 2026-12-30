@@ -9,6 +9,7 @@
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
   import FollowUpLine from './FollowUpLine.svelte';
+  import PresenceLine from './PresenceLine.svelte';
 
   interface Props {
     readonly view: FlowView;
@@ -124,6 +125,9 @@
                       <span class="opacity-75"> · agreed by consent.</span>
                     {/if}
                   </p>
+                  {#if decision.presence !== undefined}
+                    <PresenceLine presence={decision.presence} />
+                  {/if}
                 {/if}
               </div>
             </article>
