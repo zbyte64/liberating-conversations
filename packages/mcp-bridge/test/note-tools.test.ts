@@ -87,6 +87,18 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('answers markDone on a sync step with a note, not an error', async () => {
+    const { peer, client } = await assemblyAt('statement-builder', 'notetools-sync', 'draft');
+    try {
+      expect(peer.view.tempo).toBe('sync');
+      const marked = await client.callTool({ name: 'markDone', arguments: { done: true } });
+      expect(marked.isError ?? false, textOf(marked)).toBe(false);
+      expect(JSON.parse(textOf(marked))).toMatchObject({ markedDone: false, gate: null });
+    } finally {
+      peer.close();
+    }
+  });
+
   it('lands a post in the zone it names', async () => {
     const { peer, client } = await assemblyAt('meeting-evaluation', 'notetools-zone', 'evaluation');
     try {

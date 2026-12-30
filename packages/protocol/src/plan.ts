@@ -216,6 +216,8 @@ export const stepPlanSchema = z.object({
   id: stepIdSchema,
   title: z.string().min(1).max(80),
   prompt: z.string().min(1).max(600),
+  /** The prompt an agent assembly shows instead of `prompt` (the same ask, in writing). */
+  assemblyPrompt: z.string().min(1).max(600).optional(),
   facilitatorNote: z.string().max(600).optional(),
   say: z.string().max(300).optional(),
   grouping: groupingPlanSchema,

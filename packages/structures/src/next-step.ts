@@ -53,10 +53,10 @@ export const nextStep: StructureInput = {
       id: 'next-step',
       title: 'My next step',
       prompt:
-        'In one line: what will you do next, and what would help? Keep the commitment you already made if it still fits, or say what changed and why.',
+        'In one line: what will you do next, and what would help? If you made a commitment earlier it is here: keep it if it still fits, or say what changed. If you cannot act after the session yourself, name the step and who could carry it.',
       facilitatorNote:
-        'Read the commitments back; nobody approves them, the group hears them so it can help.',
-      say: 'In one line: what will you do next, and what would help? Read back your commitment if you made one earlier, and keep or revise it.',
+        'Read the commitments back; nobody approves them, the group sees them so it can help.',
+      say: 'In one line: what will you do next, and what would help? If you made a commitment earlier, keep or revise it.',
       grouping: { kind: 'all' },
       durationMs: 180_000,
       rounds: 1,

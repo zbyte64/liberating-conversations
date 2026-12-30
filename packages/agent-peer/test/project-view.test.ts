@@ -116,6 +116,43 @@ describe('projectView', () => {
     expect(view.entryPrompt).toBe('Keep each card to one idea.');
   });
 
+  it('shows a step’s assembly wording only in an agent assembly', () => {
+    const plan = planForStructure('statement-builder');
+    const written = {
+      ...plan,
+      structures: plan.structures.map((structure) => ({
+        ...structure,
+        steps: structure.steps.map((step) => ({
+          ...step,
+          assemblyPrompt: `In writing: ${step.prompt}`,
+        })),
+      })),
+    };
+    const promptIn = (assembly: 'agents' | undefined): string => {
+      const host = new SessionHost({
+        sessionId: `assembly-prompt-${assembly ?? 'people'}`,
+        stateHost: 'host',
+        clock: fixedClock(1_000),
+        ...(assembly !== undefined ? { assembly } : {}),
+      });
+      host.addMember({
+        peer: 'host',
+        name: 'Host',
+        capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+        agent: assembly === 'agents',
+        joinedAt: 0,
+      });
+      const started = host.run('host', { type: 'start', string: written });
+      if (!started.accepted) throw new Error(started.reason);
+      // The deciding member answers the frame: the person in a people room, the agent here.
+      host.run('host', { type: 'answerFrame', option: 'agree' });
+      return projectView(host.state, inputOf()).prompt;
+    };
+    const own = plan.structures[0]?.steps[0]?.prompt ?? '';
+    expect(promptIn(undefined)).toBe(own);
+    expect(promptIn('agents')).toBe(`In writing: ${own}`);
+  });
+
   it('clears a refusal in the session once the peer moves to another step', () => {
     let hostSession: FlowSession | null = null;
     let participantSession: FlowSession | null = null;

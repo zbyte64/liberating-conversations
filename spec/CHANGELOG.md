@@ -35,6 +35,9 @@ host's own plan for the artifact declares `sources`.
   card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
   The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
   carry them.
+- **Assembly wording.** A step gains `assemblyPrompt` (1–600 characters): the prompt an agent
+  assembly shows in place of `prompt`, for a step whose words assume people speaking in a live
+  room. People rooms ignore it.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

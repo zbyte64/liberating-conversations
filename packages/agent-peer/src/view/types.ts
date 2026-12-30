@@ -637,7 +637,7 @@ export interface FlowView {
    * invitation, else the structure's own. Shown as the headline on the step.
    */
   readonly question: string;
-  /** The step's own how-to prompt. */
+  /** The step's own how-to prompt (its `assemblyPrompt` in an agent assembly, when it has one). */
   readonly prompt: string;
   /**
    * The string entry's per-use note for the facilitator (`StringStep.prompt`), beside the

@@ -1029,6 +1029,11 @@ export const structureStepSchema = z
     title: z.string().min(1).max(80),
     /** The prompt shown to participants for this step. */
     prompt: z.string().min(1).max(600),
+    /**
+     * The prompt an agent assembly (ADR 0073) shows instead of `prompt`, for a step whose
+     * wording assumes people speaking in a live room: the same ask, done in writing.
+     */
+    assemblyPrompt: z.string().min(1).max(600).optional(),
     /** Extra guidance for the facilitator, never shown to participants by default. */
     facilitatorNote: z.string().max(600).optional(),
     /**

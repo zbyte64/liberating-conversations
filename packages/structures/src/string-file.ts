@@ -96,6 +96,7 @@ export interface ResolvableStructure {
     readonly id: string;
     readonly title: string;
     readonly prompt: string;
+    readonly assemblyPrompt?: string;
     readonly facilitatorNote?: string;
     readonly say?: string;
     readonly grouping: {
@@ -352,6 +353,7 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
       id: step.id,
       title: step.title,
       prompt: step.prompt,
+      ...(step.assemblyPrompt !== undefined ? { assemblyPrompt: step.assemblyPrompt } : {}),
       ...(step.facilitatorNote !== undefined ? { facilitatorNote: step.facilitatorNote } : {}),
       ...(step.say !== undefined ? { say: step.say } : {}),
       grouping: groupingOf(step.grouping),
@@ -1019,6 +1021,9 @@ function readPlans(
         id: String(value['id'] ?? `${id}-${index}`),
         title: String(value['title'] ?? ''),
         prompt: String(value['prompt'] ?? ''),
+        ...(typeof value['assemblyPrompt'] === 'string' && value['assemblyPrompt'] !== ''
+          ? { assemblyPrompt: value['assemblyPrompt'] }
+          : {}),
         ...(typeof value['facilitatorNote'] === 'string' && value['facilitatorNote'] !== ''
           ? { facilitatorNote: value['facilitatorNote'] }
           : {}),

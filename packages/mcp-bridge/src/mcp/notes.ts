@@ -896,11 +896,20 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Mark done',
       description:
-        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). Async steps only: a sync step has no gate, so the call is refused there. With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
+        'Mark yourself done with the current async step’s gate, or clear the mark with false (any admitted participant). Async steps only: a sync step has no gate, so there the call changes nothing and answers `{ markedDone: false, gate: null }` with a note instead of an error. With onBehalfOf (a member peer id) this relays that member’s own done mark (`relay`). ' +
         RELAY_RULE,
       inputSchema: { done: commandFields.done, onBehalfOf: commandFields.relayFor.optional() },
     },
     async ({ done, onBehalfOf }) => {
+      // A sync step has no gate to mark: say so plainly rather than as a refusal, since
+      // calling it there is harmless and the room moves on when the facilitator advances.
+      if (peer.view.tempo === 'sync' && peer.view.gate === null) {
+        return ok({
+          markedDone: false,
+          gate: null,
+          note: 'This is a sync step: it has no gate, so there is nothing to mark done. The room moves on when the facilitator advances.',
+        });
+      }
       const result = await run({
         type: 'markDone',
         done,

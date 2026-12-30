@@ -15,6 +15,7 @@ export interface PlanStepLike {
   readonly id?: string;
   readonly title?: string;
   readonly prompt?: string;
+  readonly assemblyPrompt?: string;
   readonly facilitatorNote?: string;
   readonly say?: string;
   readonly grouping?: {
@@ -460,6 +461,7 @@ export function structureDefinitionFromPlan(
         id: step.id,
         title: step.title,
         prompt: step.prompt,
+        ...(step.assemblyPrompt !== undefined ? { assemblyPrompt: step.assemblyPrompt } : {}),
         ...(step.facilitatorNote !== undefined ? { facilitatorNote: step.facilitatorNote } : {}),
         ...(step.say !== undefined ? { say: step.say } : {}),
         grouping,

@@ -1357,6 +1357,11 @@
           "minLength": 1,
           "maxLength": 600
         },
+        "assemblyPrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
         "facilitatorNote": {
           "type": "string",
           "maxLength": 600

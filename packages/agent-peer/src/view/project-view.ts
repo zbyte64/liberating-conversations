@@ -1234,7 +1234,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     stepId: step?.id ?? '',
     stepTitle: step?.title ?? '',
     question: entry?.invitation ?? state.string.invitation ?? structure?.invitation ?? '',
-    prompt: step?.prompt ?? '',
+    // An agent assembly reads a step's written wording where the step has one (ADR 0073).
+    prompt: (state.assembly === 'agents' ? step?.assemblyPrompt : undefined) ?? step?.prompt ?? '',
     ...(entry?.prompt !== undefined ? { entryPrompt: entry.prompt } : {}),
     stepIndex: viewStepIndex,
     stepCount: structure?.steps.length ?? 0,
