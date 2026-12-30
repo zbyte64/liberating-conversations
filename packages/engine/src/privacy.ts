@@ -304,9 +304,40 @@ function eventArtifactVisible(
   return isVisibleTo(state, resolved, viewer);
 }
 
+/**
+ * A value `viewer` may not read, kept only for its identity: the words go, and so does
+ * everything the author wrote beside them (ink, reply and hang targets, slot, status marks,
+ * proposal fields, source, ADR 0074 §1) and the relay stamp that names who carried it. Its
+ * place on the board (`pos`, `zone`), its held/withheld/deleted flags and its key stay, so the
+ * reducer folds it and a placeholder can stand where the card is.
+ */
 function hiddenArtifact(artifact: Artifact): Artifact {
-  // A card's source goes with its words (ADR 0074 §1).
-  const { source: _source, ...rest } = artifact;
+  const {
+    ink: _ink,
+    attachedTo: _attachedTo,
+    replyTo: _replyTo,
+    slot: _slot,
+    status: _status,
+    statusBy: _statusBy,
+    reason: _reason,
+    outcome: _outcome,
+    timeBoxMinutes: _timeBoxMinutes,
+    due: _due,
+    review: _review,
+    reviewBy: _reviewBy,
+    rule: _rule,
+    roomRule: _roomRule,
+    charter: _charter,
+    driver: _driver,
+    source: _source,
+    retires: _retires,
+    decision: _decision,
+    agreedBy: _agreedBy,
+    provenance: _provenance,
+    ledger: _ledger,
+    relayedBy: _relayedBy,
+    ...rest
+  } = artifact;
   return { ...rest, text: '' };
 }
 

@@ -337,6 +337,31 @@ describe('card sources', () => {
     expect(JSON.stringify(adaState)).toContain('example.org/secret');
   });
 
+  it('hides everything an author wrote beside a held card’s words, not just the source', () => {
+    const host = hostFor(SOURCED('optional', true));
+    const root = accept(host, 'ada', { type: 'postNote', artifactId: 'facts', text: 'root' });
+    const rootEvent = root.events?.[0]?.event;
+    if (rootEvent?.type !== 'artifactPosted') throw new Error('no event');
+    const reply = accept(host, 'ada', {
+      type: 'postNote',
+      artifactId: 'facts',
+      text: 'held reply',
+      ink: 3,
+      replyTo: rootEvent.artifact.noteId,
+    });
+    const event = reply.events?.[0]?.event;
+    if (event?.type !== 'artifactPosted') throw new Error('no event');
+    expect(event.artifact).toMatchObject({ ink: 3, replyTo: rootEvent.artifact.noteId });
+    const forBo = redactEventForViewer(host.state, event, 'bo');
+    if (forBo.type !== 'artifactPosted') throw new Error('wrong event');
+    expect(forBo.artifact).toMatchObject({ text: '', held: true, owner: 'ada' });
+    expect(forBo.artifact.noteId).toBe(event.artifact.noteId);
+    expect(forBo.artifact.ink).toBeUndefined();
+    expect(forBo.artifact.replyTo).toBeUndefined();
+    const forAda = redactEventForViewer(host.state, event, 'ada');
+    expect(forAda).toEqual(event);
+  });
+
   it('reads a source in readable lines as cite and host', () => {
     const plan = SOURCED('optional');
     const host = hostFor(plan);
