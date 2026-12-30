@@ -611,17 +611,15 @@
     min-height: 2.25rem;
   }
 
-  /* The author line shares the row with the card's controls: it shrinks and ellipsizes so a
-     control never sits over the name and the note keeps one shape whether or not the surface
-     shows per-note icons. A compact card placed on a diagram keeps room for a readable name
-     (never squeezed to nothing by the provenance mark and icons): those wrap to a second row
-     there. A card in the flow keeps one row, so it keeps its size from step to step whichever
-     icons a step shows. */
+  /* The author line shares the row with the card's controls: it grows into what fits, keeps a
+     readable floor and never squeezes to nothing under the provenance mark and icons; when
+     the card is too narrow for one row the foot wraps under it (surfaces-core.css). */
   .note-foot {
     row-gap: 0.35rem;
   }
   .note-author {
-    flex: 1 1 0;
+    flex: 1 1 4rem;
+    min-width: min(100%, 2.5rem);
     max-width: 100%;
   }
   :global(.placed) .note-foot {

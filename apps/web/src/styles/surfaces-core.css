@@ -819,6 +819,19 @@
   overflow-wrap: anywhere;
 }
 
+/* On a coarse pointer the corner tear's invisible 44px hit area reaches 0.5rem further into
+ * the card than its 1.75rem glyph. The text and the body button keep clear of that band too,
+ * so a line never sits under the ×'s hit area. The column view's 2.75rem inset already clears
+ * the 44px glyph, so its more specific rule above still wins. */
+@media (pointer: coarse) {
+  .note-text {
+    padding-right: 1.75rem;
+  }
+  .note-body {
+    width: calc(100% - 1.75rem);
+  }
+}
+
 /* A symbol card: one to three emoji, large and centered, with the raw text kept in the same
    element for screen readers (the emoji's own names). */
 .note-text.symbol-text {
@@ -878,12 +891,13 @@
   resize: vertical;
 }
 
-/* One row, never wrapped: a step that adds a foot control (a tag, a reply, reactions) must not
- * give the card a second foot row. The controls keep their size; the author line and the tag
- * give way, cut with an ellipsis. */
+/* One row when the card fits it: the controls keep their size, and the author line, tag and
+ * provenance give way with an ellipsis. A card too narrow for them in one row (a tray card on
+ * a tablet, a compact placed card) wraps its marks and controls under the author rather than
+ * squeezing the name to nothing. */
 .note-foot {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   min-width: 0;
@@ -893,7 +907,7 @@
 .note-foot > * {
   flex-shrink: 0;
 }
-.note-foot > :is(.note-author, .note-tag) {
+.note-foot > :is(.note-author, .note-tag, .note-provenance) {
   flex-shrink: 1;
   min-width: 0;
 }
@@ -938,7 +952,7 @@
  * note's foot beside the author: one quiet outlined label in the note's dark ink, never a chip
  * hanging off the card. */
 .note-provenance {
-  flex: none;
+  flex: 0 1 auto;
   max-width: 50%;
   overflow: hidden;
   padding: 0 0.45rem;
