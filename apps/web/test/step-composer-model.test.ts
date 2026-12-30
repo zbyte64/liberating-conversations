@@ -356,6 +356,7 @@ describe('step composer drafts and save state', () => {
     extras = patchExtra(extras, 'notes', { rule: true });
     expect(extraFor(extras, 'notes')).toEqual({
       driver: 'deadline',
+      followUp: '',
       review: '',
       rule: true,
       roomRule: null,

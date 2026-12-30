@@ -25,8 +25,9 @@
     zoneAfterMoveAttempt,
   } from './board-controls';
   import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
-  import { build } from '@libcon/engine';
+  import { build, FOLLOW_UP_NONE_YET } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import FollowUpLine from './FollowUpLine.svelte';
 
   const actions = useRoomActions();
 
@@ -35,8 +36,8 @@
     readonly ownPeerId: string;
     /** The running structure, so each zone's prompt card carries its category. */
     readonly structureId?: string;
-    /** The room's replicated roster, for the author inks. */
-    readonly roster?: readonly InkMember[];
+    /** The room's replicated roster, for the author inks and the viewer's own name. */
+    readonly roster?: readonly (InkMember & { readonly name?: string })[];
     /** Next Step review order: unaddressed items first, addressed after. */
     readonly openFirst?: boolean;
     readonly testId?: string;
@@ -66,6 +67,8 @@
   let pendingRetire = $state<string | null>(null);
 
   const column = $derived(viewPrefs.column);
+  /** The viewer's own name: taking on a "none yet" decision writes it (ADR 0079 §2). */
+  const myName = $derived(roster?.find((member) => member.peer === ownPeerId)?.name);
   const openCount = $derived(openBoardCount(boards));
 
   function addBoardNote(event: SubmitEvent, boardId: string): void {
@@ -205,6 +208,26 @@
           {/if}
           {#if note.kept}
             <span class="note-tag" data-testid="board-note-kept">kept</span>
+          {/if}
+          {#if note.followUp !== undefined}
+            <FollowUpLine followUp={note.followUp} testid="board-note-follow-up" />
+          {/if}
+          {#if note.followUp !== undefined && note.followUpByName}
+            <span class="note-tag" data-testid="board-note-follow-up-by">
+              follow-up set by {note.followUpByName}
+            </span>
+          {/if}
+          {#if note.followUp === FOLLOW_UP_NONE_YET && !retired && myName !== undefined}
+            <button
+              type="button"
+              class="note-choice"
+              data-testid="board-follow-up-take"
+              onclick={() =>
+                actions.dispatch(build.setBoardFollowUp(board.id, note.noteId, myName))}
+            >
+              <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>I’ll follow it up</span>
+            </button>
           {/if}
           {#if retired}
             <button

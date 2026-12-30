@@ -385,6 +385,12 @@ const SAMPLE: Record<Command['type'], Command> = {
     noteId: 'n1',
     review: '2026-12-22',
   },
+  setBoardFollowUp: {
+    type: 'setBoardFollowUp',
+    boardId: 'parking-lot',
+    noteId: 'n1',
+    followUp: 'Dee',
+  },
   moveBoardNote: {
     type: 'moveBoardNote',
     boardId: 'parking-lot',
@@ -928,6 +934,20 @@ describe('permission matrix: every command needs its capability', () => {
             boardId: 'parking-lot',
             noteId: boardNoteId,
             review: '2026-12-22',
+          };
+        } else if (type === 'setBoardFollowUp') {
+          // Only a kept entry carries a follow-up (ADR 0079 §2).
+          host.run('waiting', {
+            type: 'keepBoardNote',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            keep: true,
+          });
+          sample = {
+            type: 'setBoardFollowUp',
+            boardId: 'parking-lot',
+            noteId: boardNoteId,
+            followUp: 'Dee',
           };
         } else if (type === 'moveBoardNote') {
           sample = {

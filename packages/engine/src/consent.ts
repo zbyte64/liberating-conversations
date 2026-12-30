@@ -375,6 +375,8 @@ export interface ConsentCardState {
   readonly owner: string;
   readonly text: string;
   readonly review?: string;
+  /** Who follows the proposal up, as its author wrote it (ADR 0079). */
+  readonly followUp?: string;
   readonly rule?: 'lazy-consent';
   /** The room rule this proposal card carries (ADR 0063 §2). */
   readonly roomRule?: RoomRule;
@@ -709,6 +711,7 @@ export function consentStateOf(
       owner: card.owner,
       text: card.text,
       ...(card.review !== undefined ? { review: card.review } : {}),
+      ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
       ...(card.rule !== undefined ? { rule: card.rule } : {}),
       ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
       ...(card.charter !== undefined ? { charter: card.charter } : {}),

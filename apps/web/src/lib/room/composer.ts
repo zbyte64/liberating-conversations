@@ -193,6 +193,8 @@ export interface ComposerCards {
 /** Optional proposal metadata shown under a proposal composer (ADR 0049). */
 export interface ProposalExtras {
   readonly driver: string;
+  /** Who follows the proposal up, or `none yet` (ADR 0079); empty when not written. */
+  readonly followUp: string;
   readonly review: string;
   readonly rule: boolean;
   /** A room rule being drafted on this proposal card (ADR 0063 §2), or null. */
@@ -204,6 +206,7 @@ export interface ProposalExtras {
 /** No proposal extras selected yet. */
 export const EMPTY_PROPOSAL_EXTRAS: ProposalExtras = {
   driver: '',
+  followUp: '',
   review: '',
   rule: false,
   roomRule: null,
@@ -212,10 +215,13 @@ export const EMPTY_PROPOSAL_EXTRAS: ProposalExtras = {
 
 /** The metadata an existing proposal card already carries, for editing. */
 export function proposalExtrasOf(
-  card: Pick<ArtifactView, 'driver' | 'review' | 'rule' | 'roomRule' | 'charter'> | undefined,
+  card:
+    | Pick<ArtifactView, 'driver' | 'followUp' | 'review' | 'rule' | 'roomRule' | 'charter'>
+    | undefined,
 ): ProposalExtras {
   return {
     driver: card?.driver ?? '',
+    followUp: card?.followUp ?? '',
     review: card?.review ?? '',
     rule: card?.rule === 'lazy-consent',
     roomRule: card?.roomRule ?? null,
@@ -241,12 +247,19 @@ export function validCharterOf(extras: ProposalExtras | undefined): Charter | nu
 export function proposalHasExtras(
   artifact: Pick<
     ArtifactView,
-    'kind' | 'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+    | 'kind'
+    | 'driverLine'
+    | 'followUpLine'
+    | 'reviewable'
+    | 'rules'
+    | 'roomRules'
+    | 'charterProposals'
   >,
 ): boolean {
   return (
     artifact.kind === 'notes' &&
     (artifact.driverLine === true ||
+      artifact.followUpLine !== undefined ||
       artifact.reviewable === true ||
       (artifact.rules ?? []).includes('lazy-consent') ||
       artifact.roomRules === true ||
@@ -258,22 +271,25 @@ export function proposalHasExtras(
 export function proposalAddOptions(
   artifact: Pick<
     ArtifactView,
-    'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+    'driverLine' | 'followUpLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
   >,
   extras: ProposalExtras | undefined,
 ): {
   readonly driver?: string;
+  readonly followUp?: string;
   readonly review?: string;
   readonly rule?: 'lazy-consent';
   readonly roomRule?: RoomRule;
   readonly charter?: Charter;
 } {
   const driver = (extras?.driver ?? '').trim();
+  const followUp = (extras?.followUp ?? '').trim();
   const review = (extras?.review ?? '').trim();
   const roomRule = validRoomRuleOf(extras);
   const charter = validCharterOf(extras);
   return {
     ...(artifact.driverLine === true && driver !== '' ? { driver } : {}),
+    ...(artifact.followUpLine !== undefined && followUp !== '' ? { followUp } : {}),
     ...(artifact.reviewable === true && review !== '' ? { review } : {}),
     ...((artifact.rules ?? []).includes('lazy-consent') && extras?.rule === true
       ? { rule: 'lazy-consent' as const }
@@ -287,23 +303,26 @@ export function proposalAddOptions(
 export function proposalEditOptions(
   artifact: Pick<
     ArtifactView,
-    'driverLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
+    'driverLine' | 'followUpLine' | 'reviewable' | 'rules' | 'roomRules' | 'charterProposals'
   >,
   extras: ProposalExtras | undefined,
 ): {
   readonly driver?: string | null;
+  readonly followUp?: string | null;
   readonly review?: string | null;
   readonly rule?: 'lazy-consent' | null;
   readonly roomRule?: RoomRule | null;
   readonly charter?: Charter | null;
 } {
   const driver = (extras?.driver ?? '').trim();
+  const followUp = (extras?.followUp ?? '').trim();
   const review = (extras?.review ?? '').trim();
   const allowsRule = (artifact.rules ?? []).includes('lazy-consent');
   const roomRule = validRoomRuleOf(extras);
   const charter = validCharterOf(extras);
   return {
     ...(artifact.driverLine === true ? { driver: driver === '' ? null : driver } : {}),
+    ...(artifact.followUpLine !== undefined ? { followUp: followUp === '' ? null : followUp } : {}),
     ...(artifact.reviewable === true ? { review: review === '' ? null : review } : {}),
     ...(allowsRule ? { rule: extras?.rule === true ? ('lazy-consent' as const) : null } : {}),
     ...(artifact.roomRules === true ? { roomRule } : {}),

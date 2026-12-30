@@ -63,6 +63,15 @@ export const ledgerEntrySchema = z
       .optional(),
     /** Who set `review` (ADR 0051). */
     reviewBy: ledgerPersonSchema.optional(),
+    /** Who follows the entry up: a name, or `none yet` (ADR 0079). One line. */
+    followUp: z
+      .string()
+      .min(1)
+      .max(120)
+      .regex(/^[^\r\n]*$/, 'a follow-up is one line')
+      .optional(),
+    /** Who last set `followUp` on the board (ADR 0079 §2). */
+    followUpBy: ledgerPersonSchema.optional(),
     /** The zone the entry sits in on its board, when the board declares zones (ADR 0051). */
     zone: z
       .string()

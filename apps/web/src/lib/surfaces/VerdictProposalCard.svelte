@@ -18,6 +18,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import type { VerdictCardModel } from './verdict-view';
+  import FollowUpLine from './FollowUpLine.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -122,6 +123,9 @@
       {/if}
       {#if card.driver !== undefined}
         <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+      {/if}
+      {#if card.followUp !== undefined}
+        <FollowUpLine followUp={card.followUp} />
       {/if}
       {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
         <p class="flex flex-wrap gap-x-2 text-xs opacity-80">

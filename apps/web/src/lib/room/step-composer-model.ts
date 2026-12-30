@@ -307,6 +307,7 @@ export function proposalMetadataChanged(
   const existingCharter = artifact.charterProposals === true ? (editable?.charter ?? null) : null;
   return (
     extra.driver.trim() !== (editable?.driver ?? '') ||
+    extra.followUp.trim() !== (editable?.followUp ?? '') ||
     extra.review.trim() !== (editable?.review ?? '') ||
     (extra.rule && (artifact.rules ?? []).includes('lazy-consent')) !==
       (editable?.rule === 'lazy-consent') ||

@@ -756,6 +756,13 @@
                         "required"
                       ]
                     },
+                    "followUp": {
+                      "type": "string",
+                      "enum": [
+                        "optional",
+                        "required"
+                      ]
+                    },
                     "statuses": {
                       "maxItems": 4,
                       "type": "array",

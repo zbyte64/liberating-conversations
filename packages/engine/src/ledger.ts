@@ -9,6 +9,7 @@
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
 import { charterCardActive } from './charter.js';
+import { FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
 import { isProtectedRecordCard } from './commands/flags.js';
 import type { CatalogueKeypair } from '@libcon/protocol';
 import type {
@@ -217,6 +218,17 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
         const reviewByIssue = personIssueOf(entry['reviewBy'], `${entryWhere}.reviewBy`);
         if (reviewByIssue !== undefined) return reviewByIssue;
       }
+      const followUp = entry['followUp'];
+      if (
+        followUp !== undefined &&
+        (typeof followUp !== 'string' || !readFollowUp(followUp).ok || followUp !== followUp.trim())
+      ) {
+        return `${entryWhere}.followUp is one line of 1 to ${FOLLOW_UP_MAX} characters`;
+      }
+      if (entry['followUpBy'] !== undefined) {
+        const followUpByIssue = personIssueOf(entry['followUpBy'], `${entryWhere}.followUpBy`);
+        if (followUpByIssue !== undefined) return followUpByIssue;
+      }
       const zone = entry['zone'];
       if (zone !== undefined && (typeof zone !== 'string' || !ZONE_ID.test(zone))) {
         return `${entryWhere}.zone is lower-case kebab-case`;
@@ -414,6 +426,8 @@ export interface AgreedDecisionInput {
   readonly noteId?: string;
   /** The next review date (`YYYY-MM-DD`), when the group set one. */
   readonly review?: string;
+  /** Who follows the decision up, as the agreed proposal named it (ADR 0079). */
+  readonly followUp?: string;
   /** A group-consented rule attached to the entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
   /** A consented room rule recorded with this decision (ADR 0063 §2). */
@@ -607,6 +621,7 @@ export function recordAgreedDecision(
     noteId,
     ...(board.keep === true ? { kept: true } : {}),
     ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
+    ...(input.followUp !== undefined ? { followUp: input.followUp } : {}),
     ...(input.rule !== undefined ? { rule: input.rule } : {}),
     ...(input.roomRule !== undefined ? { roomRule: input.roomRule } : {}),
     ...(input.charter !== undefined ? { charter: input.charter } : {}),
@@ -754,6 +769,7 @@ export function ledgerOf(
       seen.add(key);
       const statusBy = attributionOf(state, card.statusBy);
       const reviewBy = attributionOf(state, card.reviewBy);
+      const followUpBy = attributionOf(state, card.followUpBy);
       entries.push({
         text: card.text,
         by: byOf(state, card),
@@ -764,6 +780,8 @@ export function ledgerOf(
         ...(statusBy !== undefined ? { statusBy } : {}),
         ...(card.review !== undefined ? { review: card.review } : {}),
         ...(reviewBy !== undefined ? { reviewBy } : {}),
+        ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
+        ...(followUpBy !== undefined ? { followUpBy } : {}),
         ...(card.zone !== undefined ? { zone: card.zone } : {}),
         // A rule is exported only from a consent decision or a ledger-carried rule record.
         ...(card.rule !== undefined &&
@@ -1016,6 +1034,10 @@ export function seedLedger(
         ...(entry.review !== undefined ? { review: entry.review } : {}),
         ...(attributionFor(entry.reviewBy) !== undefined
           ? { reviewBy: attributionFor(entry.reviewBy) }
+          : {}),
+        ...(entry.followUp !== undefined ? { followUp: entry.followUp } : {}),
+        ...(attributionFor(entry.followUpBy) !== undefined
+          ? { followUpBy: attributionFor(entry.followUpBy) }
           : {}),
         ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
         ...(entry.rule !== undefined ? { rule: entry.rule } : {}),

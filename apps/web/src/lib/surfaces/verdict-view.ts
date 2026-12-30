@@ -36,6 +36,8 @@ export interface VerdictCardModel {
   /** True when version/confirmed metadata should be shown (older votes exist or resolve step). */
   readonly showVersion: boolean;
   readonly driver?: string;
+  /** Who follows the proposal up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
   readonly review?: string;
   readonly rule?: 'lazy-consent';
   /** Effective outcome/time-box line for an agenda topic card, with agenda defaults applied. */
@@ -87,7 +89,7 @@ function proposalMeta(
   topicDefaults?: FlowView['topicDefaults'],
 ): Pick<
   VerdictCardModel,
-  'source' | 'driver' | 'review' | 'rule' | 'confirmed' | 'version' | 'topicMeta'
+  'source' | 'driver' | 'followUp' | 'review' | 'rule' | 'confirmed' | 'version' | 'topicMeta'
 > {
   if (artifactId === undefined) return { version: 1, confirmed: false };
   const card = artifacts.find(
@@ -106,6 +108,7 @@ function proposalMeta(
     confirmed: (card?.confirmedVersion ?? 0) >= version,
     ...(card?.source !== undefined ? { source: card.source } : {}),
     ...(card?.driver !== undefined ? { driver: card.driver } : {}),
+    ...(card?.followUp !== undefined ? { followUp: card.followUp } : {}),
     ...(card?.review !== undefined ? { review: card.review } : {}),
     ...(card?.rule !== undefined ? { rule: card.rule } : {}),
     ...(topicMeta !== undefined ? { topicMeta } : {}),
@@ -154,6 +157,7 @@ export function verdictCardModel(options: {
     version: meta.version,
     showVersion: (card.superseded?.length ?? 0) > 0 || options.stepId === 'resolve',
     ...(meta.driver !== undefined ? { driver: meta.driver } : {}),
+    ...(meta.followUp !== undefined ? { followUp: meta.followUp } : {}),
     ...(meta.review !== undefined ? { review: meta.review } : {}),
     ...(meta.rule !== undefined ? { rule: meta.rule } : {}),
     ...(meta.topicMeta !== undefined ? { topicMeta: meta.topicMeta } : {}),

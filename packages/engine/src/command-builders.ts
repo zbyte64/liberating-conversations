@@ -50,6 +50,8 @@ export interface ScoreOptions {
 export interface NoteEditOptions {
   readonly review?: string | null;
   readonly driver?: string | null;
+  /** Who follows the proposal up (ADR 0079), or `null` to clear it. */
+  readonly followUp?: string | null;
   readonly rule?: 'lazy-consent' | null;
   readonly roomRule?: RoomRule | null;
   readonly charter?: Charter | null;
@@ -202,6 +204,7 @@ export const build = {
       ...(attachedTo !== undefined ? { attachedTo } : {}),
       ...(options.review !== undefined ? { review: options.review } : {}),
       ...(options.driver !== undefined ? { driver: options.driver } : {}),
+      ...(options.followUp !== undefined ? { followUp: options.followUp } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),
       ...(options.charter !== undefined ? { charter: options.charter } : {}),
@@ -454,6 +457,9 @@ export const build = {
   /** Set or clear a side-board note's review date. */
   setBoardReview(boardId: string, noteId: string, review: string | null): Command {
     return { type: 'setBoardReview', boardId, noteId, review };
+  },
+  setBoardFollowUp(boardId: string, noteId: string, followUp: string | null): Command {
+    return { type: 'setBoardFollowUp', boardId, noteId, followUp };
   },
 
   /** Place a side-board note in one of its board's zones, or clear it with `null`. */

@@ -547,6 +547,12 @@ export {
   SOURCE_REQUIRED_DETAIL,
   SOURCE_URL_MAX,
 } from './card-source.js';
+export {
+  FOLLOW_UP_MAX,
+  FOLLOW_UP_NONE_YET,
+  FOLLOW_UP_REQUIRED_DETAIL,
+  readFollowUp,
+} from './follow-up.js';
 export { BUNDLE_PART_MAX } from './commands/links.js';
 export {
   bundlesOf,

@@ -177,6 +177,8 @@ export interface NoteCardView {
   readonly reviewBy?: string;
   /** A proposal card's driver line (ADR 0049). */
   readonly driver?: string;
+  /** Who follows a proposal or decision up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -283,6 +285,8 @@ export interface ArtifactView {
   readonly reviewBy?: string;
   /** A proposal card's driver line (ADR 0049). */
   readonly driver?: string;
+  /** Who follows a proposal or decision up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -314,6 +318,8 @@ export interface ArtifactView {
   readonly versioned?: boolean;
   readonly reviewable?: boolean;
   readonly driverLine?: boolean;
+  /** A notes artifact whose cards take, or require, who follows them up (ADR 0079). */
+  readonly followUpLine?: 'optional' | 'required';
   /** A notes artifact that takes, or requires, a source on each card (ADR 0074 §1). */
   readonly sources?: 'optional' | 'required';
   readonly rules?: readonly string[];

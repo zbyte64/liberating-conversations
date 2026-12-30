@@ -287,6 +287,8 @@ export const commandFields = {
   due: z.string(),
   review: z.string(),
   driver: z.string(),
+  /** Who follows a proposal or decision up: a name, or `none yet` (ADR 0079). */
+  followUp: z.string(),
   rule: z.enum(['lazy-consent']),
   roomRule: roomRuleSchema,
   charter: charterSchema,
@@ -556,6 +558,7 @@ const postNoteCommandSchema = z.object({
   due: f.due.optional(),
   review: f.review.optional(),
   driver: f.driver.optional(),
+  followUp: f.followUp.optional(),
   rule: f.rule.optional(),
   roomRule: f.roomRule.optional(),
   charter: f.charter.optional(),
@@ -579,6 +582,7 @@ const editNoteCommandSchema = z.object({
   attachedTo: f.attachedTo.optional(),
   review: f.review.nullable().optional(),
   driver: f.driver.nullable().optional(),
+  followUp: f.followUp.nullable().optional(),
   rule: f.rule.nullable().optional(),
   roomRule: f.roomRule.nullable().optional(),
   charter: f.charter.nullable().optional(),
@@ -738,6 +742,15 @@ const setBoardReviewCommandSchema = z.object({
   boardId: f.boardId,
   noteId: f.noteId,
   review: f.review.nullable(),
+  relayFor: f.relayFor.optional(),
+});
+
+/** Set or change who follows a board entry up (ADR 0079 §2); `null` clears it. */
+const setBoardFollowUpCommandSchema = z.object({
+  type: z.literal('setBoardFollowUp'),
+  boardId: f.boardId,
+  noteId: f.noteId,
+  followUp: f.followUp.nullable(),
   relayFor: f.relayFor.optional(),
 });
 
@@ -951,6 +964,7 @@ export const commandSchema = z
     deleteBoardNoteCommandSchema,
     markBoardNoteCommandSchema,
     setBoardReviewCommandSchema,
+    setBoardFollowUpCommandSchema,
     moveBoardNoteCommandSchema,
     confirmProposalCommandSchema,
     recordDecisionsCommandSchema,

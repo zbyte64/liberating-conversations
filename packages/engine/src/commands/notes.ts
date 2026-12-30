@@ -10,6 +10,7 @@ import { type CommandContext, reject } from './shared.js';
 import { holds } from '../capabilities.js';
 import { readCardSource, SOURCE_REQUIRED_DETAIL } from '../card-source.js';
 import { openNodeOf } from '../cohort.js';
+import { FOLLOW_UP_REQUIRED_DETAIL, readFollowUp } from '../follow-up.js';
 import { proposalVersionOf } from '../consent.js';
 import { isCalendarDate, reviewDateIssue } from '../ledger.js';
 import type {
@@ -170,6 +171,17 @@ export function postNote(
     if (driver === undefined || driver.length < 1 || driver.length > 280) {
       return reject('invalid', 'a driver line is 1 to 280 characters');
     }
+  }
+  let followUp: string | undefined;
+  if (command.followUp !== undefined) {
+    if (declared.kind !== 'notes' || declared.followUp === undefined) {
+      return reject('invalid', `${declared.id} does not take a follow-up`);
+    }
+    const read = readFollowUp(command.followUp);
+    if (!read.ok) return reject('invalid', read.detail);
+    followUp = read.value;
+  } else if (declared.kind === 'notes' && declared.followUp === 'required') {
+    return reject('invalid', FOLLOW_UP_REQUIRED_DETAIL);
   }
   if (command.rule !== undefined) {
     if (declared.kind !== 'notes' || !(declared.rules ?? []).includes(command.rule)) {
@@ -413,6 +425,7 @@ export function postNote(
     ...(command.due !== undefined ? { due: command.due } : {}),
     ...(command.review !== undefined ? { review: command.review } : {}),
     ...(driver !== undefined ? { driver } : {}),
+    ...(followUp !== undefined ? { followUp } : {}),
     ...(command.rule !== undefined ? { rule: command.rule } : {}),
     ...(command.roomRule !== undefined ? { roomRule: command.roomRule } : {}),
     ...(command.charter !== undefined ? { charter: command.charter } : {}),
@@ -571,6 +584,19 @@ export function editNote(
       return reject('invalid', 'a driver line is 1 to 280 characters');
     }
   }
+  let followUpEdit: string | undefined;
+  if (command.followUp !== undefined) {
+    if (declared?.kind !== 'notes' || declared.followUp === undefined) {
+      return reject('invalid', `${command.artifactId} does not take a follow-up`);
+    }
+    if (command.followUp === null) {
+      if (declared.followUp === 'required') return reject('invalid', FOLLOW_UP_REQUIRED_DETAIL);
+    } else {
+      const read = readFollowUp(command.followUp);
+      if (!read.ok) return reject('invalid', read.detail);
+      followUpEdit = read.value;
+    }
+  }
   if (command.rule !== undefined) {
     if (
       declared?.kind !== 'notes' ||
@@ -670,6 +696,7 @@ export function editNote(
   const {
     review: previousReview,
     driver: previousDriver,
+    followUp: previousFollowUp,
     rule: previousRule,
     roomRule: previousRoomRule,
     charter: previousCharter,
@@ -690,6 +717,9 @@ export function editNote(
       : command.driver === null
         ? undefined
         : command.driver.trim();
+  const nextFollowUp = command.followUp === undefined ? previousFollowUp : followUpEdit;
+  // People agree to who carries a proposal, so a new follow-up is a new version (ADR 0079 §1).
+  const followUpChanged = nextFollowUp !== previousFollowUp;
   const nextRule =
     command.rule === undefined ? previousRule : command.rule === null ? undefined : command.rule;
   const nextRoomRule =
@@ -723,13 +753,15 @@ export function editNote(
     },
   });
   if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
-  // An edit that changes the text, rule or retires list of a versioned proposal creates a new
-  // version (ADR 0049); its confirmation and every verdict on the old version stop counting.
+  // An edit that changes the text, rule, follow-up or retires list of a versioned proposal
+  // creates a new version (ADR 0049); its confirmation and every verdict on the old version
+  // stop counting.
   const version =
     declared?.versioned === true
       ? proposalVersionOf(found.artifact) +
         (text === found.artifact.text &&
         !retiresChanged &&
+        !followUpChanged &&
         !ruleChanged &&
         !roomRuleChanged &&
         !charterChanged
@@ -751,6 +783,7 @@ export function editNote(
         text,
         ...(review !== undefined ? { review } : {}),
         ...(driverRaw !== undefined ? { driver: driverRaw } : {}),
+        ...(nextFollowUp !== undefined ? { followUp: nextFollowUp } : {}),
         ...(nextRule !== undefined ? { rule: nextRule } : {}),
         ...(nextRoomRule !== undefined ? { roomRule: nextRoomRule } : {}),
         ...(nextCharter !== undefined ? { charter: nextCharter } : {}),

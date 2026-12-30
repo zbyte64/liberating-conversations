@@ -21,6 +21,8 @@
   import { proposalMetadataChanged } from '#lib/room/step-composer-model.js';
   import CharterEditor from '#lib/room/CharterEditor.svelte';
   import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
+  import FollowUpField from '#lib/room/FollowUpField.svelte';
+  import FollowUpLine from '#lib/surfaces/FollowUpLine.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -215,6 +217,15 @@
               />
             </label>
           {/if}
+          {#if artifact.followUpLine !== undefined}
+            <FollowUpField
+              value={extra.followUp}
+              required={artifact.followUpLine === 'required'}
+              testidPrefix="proposal-edit"
+              dataKey={card.noteId ?? card.artifactId}
+              onChange={(followUp) => (extra = { ...extra, followUp })}
+            />
+          {/if}
           {#if artifact.reviewable === true}
             <label class="flex min-w-0 flex-col gap-1">
               <span class="label-caps text-base-content/70">Review date (optional, UTC)</span>
@@ -280,10 +291,13 @@
     tip="Set aside"
   />
 {/if}
-{#if (!editing && showMeta && (card.driver !== undefined || card.review !== undefined)) || answer !== undefined}
+{#if (!editing && showMeta && (card.driver !== undefined || card.followUp !== undefined || card.review !== undefined)) || answer !== undefined}
   <div class="note-strip">
     {#if !editing && showMeta && card.driver !== undefined}
       <p data-testid="composer-card-driver">{card.driver}</p>
+    {/if}
+    {#if !editing && showMeta && card.followUp !== undefined}
+      <FollowUpLine followUp={card.followUp} testid="composer-card-follow-up" />
     {/if}
     {#if !editing && showMeta && card.review !== undefined}
       <p data-testid="composer-card-review">review {card.review}</p>

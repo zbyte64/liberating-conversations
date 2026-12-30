@@ -1958,6 +1958,13 @@
                 "optional",
                 "required"
               ]
+            },
+            "followUp": {
+              "type": "string",
+              "enum": [
+                "optional",
+                "required"
+              ]
             }
           },
           "required": [

@@ -191,6 +191,7 @@ export interface ResolvableStructure {
         readonly charter?: true;
         readonly retires?: boolean;
         readonly sources?: 'optional' | 'required';
+        readonly followUp?: 'optional' | 'required';
         readonly prefix?: string;
         readonly slots?: readonly {
           readonly id: string;
@@ -521,6 +522,9 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.sources !== undefined
           ? { sources: artifact.kind.sources }
+          : {}),
+        ...(artifact.kind.kind === 'notes' && artifact.kind.followUp !== undefined
+          ? { followUp: artifact.kind.followUp }
           : {}),
         ...(artifact.kind.kind === 'notes' && artifact.kind.zones !== undefined
           ? {
@@ -1203,6 +1207,9 @@ function readPlans(
             ...(item['retires'] === true ? { retires: true as const } : {}),
             ...(item['sources'] === 'optional' || item['sources'] === 'required'
               ? { sources: item['sources'] }
+              : {}),
+            ...(item['followUp'] === 'optional' || item['followUp'] === 'required'
+              ? { followUp: item['followUp'] }
               : {}),
             ...(typeof item['prefix'] === 'string' ? { prefix: item['prefix'] } : {}),
             ...(Array.isArray(item['slots'])

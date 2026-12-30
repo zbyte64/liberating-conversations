@@ -8,6 +8,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
+  import FollowUpLine from './FollowUpLine.svelte';
 
   interface Props {
     readonly view: FlowView;
@@ -85,6 +86,9 @@
                 {/if}
                 {#if card.driver !== undefined}
                   <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
+                {/if}
+                {#if card.followUp !== undefined}
+                  <FollowUpLine followUp={card.followUp} testid="decision-follow-up" />
                 {/if}
                 {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
                   <p class="flex flex-wrap gap-x-2 text-xs opacity-80">

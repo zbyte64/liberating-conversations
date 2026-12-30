@@ -37,6 +37,7 @@ import {
   moveBoardNote,
   postBoardNote,
   setBoardReview,
+  setBoardFollowUp,
 } from './boards.js';
 import { choose, placeCard, rate, score, setCell, setPosition, vote } from './contributions.js';
 import { confirmProposal, makeListener, recordDecisions } from './decisions.js';
@@ -145,6 +146,7 @@ export const COMMAND_CAPABILITY: Readonly<Record<Command['type'], Capability | n
   deleteBoardNote: 'contribute',
   markBoardNote: 'contribute',
   setBoardReview: 'contribute',
+  setBoardFollowUp: 'contribute',
   moveBoardNote: 'contribute',
   keepBoardNote: 'contribute',
   markCommitment: 'contribute',
@@ -266,6 +268,8 @@ const HANDLERS: CommandHandlers = {
     markBoardNote(state, context.author.peer, command, context),
   setBoardReview: (state, command, context) =>
     setBoardReview(state, context.author.peer, command, context),
+  setBoardFollowUp: (state, command, context) =>
+    setBoardFollowUp(state, context.author.peer, command, context),
   moveBoardNote: (state, command, context) => moveBoardNote(state, command, context),
   keepBoardNote: (state, command, context) =>
     keepBoardNote(state, context.author.peer, command, context),

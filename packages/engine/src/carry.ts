@@ -119,6 +119,9 @@ export function carryArtifacts(
       ...(source.review !== undefined ? { review: source.review } : {}),
       ...(source.reviewBy !== undefined ? { reviewBy: source.reviewBy } : {}),
       ...(source.driver !== undefined ? { driver: source.driver } : {}),
+      // Who follows it up travels with the proposal and its decision (ADR 0079).
+      ...(source.followUp !== undefined ? { followUp: source.followUp } : {}),
+      ...(source.followUpBy !== undefined ? { followUpBy: source.followUpBy } : {}),
       // A card's source travels with its claim (ADR 0074 §1).
       ...(source.source !== undefined ? { source: { ...source.source } } : {}),
       ...(source.rule !== undefined ? { rule: source.rule } : {}),

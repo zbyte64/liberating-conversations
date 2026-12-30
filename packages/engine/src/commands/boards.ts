@@ -5,6 +5,7 @@ import { type CommandContext, reject } from './shared.js';
 import { watcherFlag } from './organize.js';
 import { holds } from '../capabilities.js';
 import { isAgentAssembly } from '../assembly.js';
+import { readFollowUp } from '../follow-up.js';
 import { contentRuleVerdict } from '../room-rules.js';
 import {
   keptEntryCount,
@@ -283,6 +284,50 @@ export function setBoardReview(
     command.review === null
       ? { ...plain, updatedAt: context.now }
       : { ...plain, review: command.review, reviewBy: from, updatedAt: context.now };
+  return { ok: true, events: [{ type: 'noteReviewed', artifact }] };
+}
+
+/**
+ * Set or clear who follows a recorded decision or kept entry up (ADR 0079 §2): how someone takes on a
+ * `none yet` decision. Any contributor may, like a review date; the record changes who carries
+ * the decision, never what was decided. The same agent boundary as `setBoardReview`.
+ */
+export function setBoardFollowUp(
+  state: SessionState,
+  from: string,
+  command: Extract<Command, { type: 'setBoardFollowUp' }>,
+  context: CommandContext,
+): CommandResult {
+  const board = boardOf(state, command.boardId);
+  if (!board) return reject('unknown-artifact', `this string declares no board ${command.boardId}`);
+  let followUp: string | undefined;
+  if (command.followUp !== null) {
+    const read = readFollowUp(command.followUp);
+    if (!read.ok) return reject('invalid', read.detail);
+    followUp = read.value;
+  }
+  const card = boardNoteOf(state, board.id, command.noteId);
+  if (!card) return reject('unknown-note', `${command.noteId} is not a live note on ${board.id}`);
+  if (card.decision === undefined && card.kept !== true) {
+    return reject(
+      'invalid',
+      `${card.noteId} is neither a recorded decision nor a kept entry, so it has no follow-up`,
+    );
+  }
+  const sender = memberOf(state, from);
+  if (sender?.agent === true && !(isAgentAssembly(state) && card.owner === from)) {
+    return reject(
+      'not-owner',
+      isAgentAssembly(state)
+        ? `an agent may set the follow-up only on its own entry; ${card.noteId} is not yours`
+        : 'an agent may set a board follow-up only for a named person',
+    );
+  }
+  const { followUp: _followUp, followUpBy: _followUpBy, ...plain } = card;
+  const artifact: Artifact =
+    followUp === undefined
+      ? { ...plain, updatedAt: context.now }
+      : { ...plain, followUp, followUpBy: from, updatedAt: context.now };
   return { ok: true, events: [{ type: 'noteReviewed', artifact }] };
 }
 

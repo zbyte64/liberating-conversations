@@ -170,6 +170,8 @@ export const artifactPlanSchema = z.object({
   wholes: artifactIdSchema.optional(),
   /** Whether cards of this notes artifact may, or must, name a source (ADR 0074 §1). */
   sources: z.enum(['optional', 'required']).optional(),
+  /** Whether proposal cards of this notes artifact may, or must, name who follows them up (ADR 0079). */
+  followUp: z.enum(['optional', 'required']).optional(),
   statuses: z.array(z.string()).max(4).readonly().optional(),
   marker: z.enum(['author', 'group']).optional(),
   zones: z.array(zoneSchema).max(12).readonly().optional(),

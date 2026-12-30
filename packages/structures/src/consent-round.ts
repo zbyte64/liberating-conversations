@@ -37,6 +37,7 @@ const PROPOSALS: ArtifactInput = {
     versioned: true,
     review: true,
     driver: true,
+    followUp: 'optional',
     rules: ['lazy-consent'],
     roomRules: true,
     charter: true,
@@ -177,7 +178,7 @@ export const consentRound: StructureInput = {
       id: 'propose',
       title: 'Compose proposals',
       prompt:
-        'Write each proposal as a full sentence starting with “We propose that”. One proposal per card; add the driver (the situation it answers) and a review date (today or later) if the decision should come back. Say what we would do, plainly enough for someone to agree with or object to.',
+        'Write each proposal as a full sentence starting with “We propose that”. One proposal per card; add the driver (the situation it answers), who follows it up (a name, or none yet) and a review date (today or later) if the decision should come back. Say what we would do, plainly enough for someone to agree with or object to.',
       facilitatorNote:
         'The starter is shown before the cursor so every proposal reads as a decision. Proposals stay with you until the questions step. A proposal that adopts the room’s lazy-consent rule can be tagged with that rule before consent.',
       say: 'Write each proposal as a full sentence starting with “We propose that”. Add the driver if it helps, and a review date if this decision should come back. One proposal per card.',

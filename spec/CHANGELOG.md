@@ -117,6 +117,17 @@ host's own plan for the artifact declares `sources`.
 - **Assembly wording.** A step gains `assemblyPrompt` (1–600 characters): the prompt an agent
   assembly shows in place of `prompt`, for a step whose words assume people speaking in a live
   room. People rooms ignore it.
+- **Who follows a decision up.** A `notes` artifact gains `followUp: 'optional' | 'required'`
+  (ADR 0079). `postNote` and `editNote` gain `followUp` (1–120 characters, one line; `none yet`
+  in any case is stored as `none yet`; `editNote` takes `null`), refused on an artifact that
+  doesn't declare it; a `required` artifact refuses a card without one and a clear. A changed
+  follow-up makes a new proposal version. `Artifact`, `LedgerEntry` and board notes gain
+  `followUp` and `followUpBy`; an agreed proposal's follow-up is copied onto its decision. New
+  command `setBoardFollowUp { boardId, noteId, followUp: string | null, relayFor? }`
+  (`contribute`, recorded decisions and kept entries only; the agent rule of `setBoardReview`),
+  emitted as
+  `noteReviewed`, and MCP tool `set_board_follow_up`. Consent Round's proposals declare
+  `followUp: 'optional'`.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

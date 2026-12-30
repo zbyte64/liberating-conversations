@@ -10,6 +10,8 @@ import {
   consentStateOf,
   DEFAULT_MEMBER_CAPABILITIES,
   fixedClock,
+  FOLLOW_UP_REQUIRED_DETAIL,
+  ledgerOf,
   HOST_CAPABILITIES,
   lazyConsentOfferOf,
   lazyConsentRuleOf,
@@ -125,6 +127,7 @@ function postProposal(
   extras: {
     readonly review?: string;
     readonly driver?: string;
+    readonly followUp?: string;
     readonly rule?: 'lazy-consent';
     readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
   } = {},
@@ -1316,5 +1319,100 @@ describe('consent review regressions (ADR 0049)', () => {
     const card = host.state.artifacts.find((artifact) => artifact.noteId === proposal);
     expect(card?.version).toBe(2);
     expect(card?.retires).toBeUndefined();
+  });
+});
+
+describe('who follows a decision up (ADR 0079)', () => {
+  it('records the follow-up on the decision and lets a member take on a none yet entry', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time');
+    // "None Yet" in any case is the explicit open answer, and a changed follow-up is a new version.
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we start on time',
+      followUp: '  None Yet ',
+    });
+    const card = host.state.artifacts.find((artifact) => artifact.noteId === proposal);
+    expect(card?.followUp).toBe('none yet');
+    expect(card?.version).toBe(2);
+    nextStep(host, 3); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', { type: 'finishStructure' });
+    const decision = host.state.artifacts.find(
+      (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
+    );
+    expect(decision?.followUp).toBe('none yet');
+    expect(
+      host.state.outputs.find(
+        (artifact) => artifact.stepId === 'decide' && artifact.artifactId === 'decisions',
+      )?.followUp,
+    ).toBe('none yet');
+
+    accept(host, 'carol', {
+      type: 'setBoardFollowUp',
+      boardId: 'decisions',
+      noteId: decision?.noteId ?? '',
+      followUp: 'Carol',
+    });
+    const taken = host.state.artifacts.find((artifact) => artifact.noteId === decision?.noteId);
+    expect(taken).toMatchObject({ followUp: 'Carol', followUpBy: 'carol' });
+    expect(taken?.text).toBe('We propose that we start on time');
+    const entry = ledgerOf(host.state).boards.find((board) => board.id === 'decisions')?.entries[0];
+    expect(entry).toMatchObject({ followUp: 'Carol', followUpBy: { name: 'Carol' } });
+  });
+
+  it('refuses a proposal without a follow-up where the artifact requires one', () => {
+    const { host } = hostFor();
+    const base = consentPlan();
+    const plan = {
+      ...base,
+      steps: base.steps.map((step) => ({
+        ...step,
+        artifacts: step.artifacts.map((artifact) =>
+          artifact.id === 'proposals' && artifact.kind === 'notes'
+            ? { ...artifact, followUp: 'required' as const }
+            : artifact,
+        ),
+      })),
+    } as StructurePlan;
+    accept(host, 'alice', { type: 'start', string: consentString({ plan }) });
+    agreeFrame(host);
+    const bare = host.run('bob', {
+      type: 'postNote',
+      artifactId: 'proposals',
+      text: 'We propose that we start on time',
+    });
+    expect(bare.accepted).toBe(false);
+    if (!bare.accepted) expect(bare.detail).toBe(FOLLOW_UP_REQUIRED_DETAIL);
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time', {
+      followUp: 'Dee',
+    });
+    const cleared = host.run('bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we start on time',
+      followUp: null,
+    });
+    expect(cleared.accepted).toBe(false);
+    const multiline = host.run('bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we start on time',
+      followUp: 'Dee\nand Eli',
+    });
+    expect(multiline.accepted).toBe(false);
   });
 });

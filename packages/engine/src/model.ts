@@ -337,6 +337,10 @@ export interface LedgerEntry {
   readonly review?: string;
   /** Who set `review` (ADR 0051). */
   readonly reviewBy?: LedgerPerson;
+  /** Who follows the entry up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
+  /** Who last set `followUp` on the board (ADR 0079 §2). */
+  readonly followUpBy?: LedgerPerson;
   readonly zone?: string;
   /** A group-consented rule carried as an entry (`lazy-consent`, ADR 0049). */
   readonly rule?: 'lazy-consent';
@@ -602,6 +606,13 @@ export interface Artifact {
   readonly confirmedVersion?: number;
   /** An optional driver line on a proposal card (ADR 0049). */
   readonly driver?: string;
+  /**
+   * Who follows a proposal or decision up (ADR 0079): a name the room wrote, or `none yet`.
+   * Free text, because the carrier is often outside the room.
+   */
+  readonly followUp?: string;
+  /** The peer who last set `followUp` on a board entry (`setBoardFollowUp`, ADR 0079 §2). */
+  readonly followUpBy?: string;
   /**
    * Where the card's claim comes from (ADR 0074 §1), when its artifact declares `sources`: an
    * https `url`, a plain-text `cite`, or both. The author's, like the text: held, revealed,
@@ -1798,6 +1809,7 @@ export type Event =
   /** The room agreed to turn replies off for the rest of the step (ADR 0064 §3). */
   | { readonly type: 'repliesDisabled'; readonly stepId: string; readonly at: number }
   /** One board note's review date was set or cleared (ADR 0051). */
+  /** A board entry's review date or follow-up changed (ADR 0051, ADR 0079 §2). */
   | { readonly type: 'noteReviewed'; readonly artifact: Artifact }
   /** A proposer confirmed an amended proposal's current version (ADR 0049). */
   | { readonly type: 'proposalConfirmed'; readonly artifact: Artifact }

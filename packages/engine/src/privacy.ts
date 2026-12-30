@@ -329,6 +329,8 @@ function hiddenArtifact(artifact: Artifact): Artifact {
     roomRule: _roomRule,
     charter: _charter,
     driver: _driver,
+    followUp: _followUp,
+    followUpBy: _followUpBy,
     source: _source,
     retires: _retires,
     decision: _decision,

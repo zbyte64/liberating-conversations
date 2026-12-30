@@ -24,6 +24,7 @@
   import ConsentReasons from './ConsentReasons.svelte';
   import VerdictAttached from './VerdictAttached.svelte';
   import VerdictDecisions from './VerdictDecisions.svelte';
+  import FollowUpLine from './FollowUpLine.svelte';
   import VerdictProposalCard from './VerdictProposalCard.svelte';
   import { canEditOwnCard } from '../room/composer';
   let { view, ownPeerId }: SurfaceProps = $props();
@@ -244,6 +245,9 @@
                 {/if}
                 {#if card.driver !== undefined}
                   <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+                {/if}
+                {#if card.followUp !== undefined}
+                  <FollowUpLine followUp={card.followUp} />
                 {/if}
                 {#if card.review !== undefined || card.rule === 'lazy-consent'}
                   <p class="flex flex-wrap gap-x-2 text-xs opacity-80">

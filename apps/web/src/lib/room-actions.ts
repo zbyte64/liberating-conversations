@@ -26,6 +26,8 @@ export interface RoomSaveNoteOptions {
   readonly due?: string;
   readonly review?: string;
   readonly driver?: string;
+  /** Who follows the proposal up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
   readonly rule?: 'lazy-consent';
   readonly roomRule?: RoomRule;
   readonly charter?: Charter;

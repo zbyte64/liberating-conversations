@@ -1434,6 +1434,8 @@ export class FlowSession {
       readonly due?: string;
       readonly review?: string;
       readonly driver?: string;
+      /** Who follows the proposal up, or `none yet` (ADR 0079). */
+      readonly followUp?: string;
       readonly source?: CardSource;
       readonly rule?: 'lazy-consent';
       readonly roomRule?: RoomRule;
@@ -1458,6 +1460,9 @@ export class FlowSession {
       ...(options.due !== undefined && options.due !== '' ? { due: options.due } : {}),
       ...(options.review !== undefined && options.review !== '' ? { review: options.review } : {}),
       ...(options.driver !== undefined && options.driver !== '' ? { driver: options.driver } : {}),
+      ...(options.followUp !== undefined && options.followUp !== ''
+        ? { followUp: options.followUp }
+        : {}),
       ...(options.source !== undefined ? { source: options.source } : {}),
       ...(options.rule !== undefined ? { rule: options.rule } : {}),
       ...(options.roomRule !== undefined ? { roomRule: options.roomRule } : {}),

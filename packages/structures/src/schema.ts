@@ -335,6 +335,8 @@ export const artifactKindSchema = z
          * card must. Absent: a card takes no source.
          */
         sources: z.enum(['optional', 'required']).optional(),
+        /** Cards of this artifact may, or must, name who follows them up (ADR 0079). */
+        followUp: z.enum(['optional', 'required']).optional(),
       })
       .meta({ title: 'NotesArtifact' }),
     z

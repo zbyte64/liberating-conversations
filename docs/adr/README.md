@@ -77,6 +77,7 @@ and marking the old one superseded; decisions are not edited away.
 | 69  | Proposed: self-selected breakouts over a structure                                                        | [0076](0076-self-selected-breakouts.md)                                                                                       |
 | 70  | Proposed: join policies, and free-forming overflow rooms behind a public door                             | [0077](0077-join-policies-and-free-forming-overflow.md)                                                                       |
 | 71  | Proposed: personal block lists, kept on the person's own device                                           | [0078](0078-personal-block-lists.md)                                                                                          |
+| 72  | A decision names who follows it up, or says "none yet"                                                    | [0079](0079-decisions-name-who-follows-up.md)                                                                                 |
 
 ## Format
 

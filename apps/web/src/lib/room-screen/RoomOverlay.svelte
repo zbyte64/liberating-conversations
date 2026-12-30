@@ -137,6 +137,7 @@
       boards={view.boards}
       structureId={view.structureId}
       {ownPeerId}
+      roster={view.roster}
       openFirst={isNextStepStep(view)}
       canFacilitate={view.canFacilitate}
     />

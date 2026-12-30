@@ -229,6 +229,9 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
       ...(saveOptions.driver !== undefined && saveOptions.driver !== ''
         ? { driver: saveOptions.driver }
         : {}),
+      ...(saveOptions.followUp !== undefined && saveOptions.followUp !== ''
+        ? { followUp: saveOptions.followUp }
+        : {}),
       ...(saveOptions.rule !== undefined ? { rule: saveOptions.rule } : {}),
       ...(saveOptions.roomRule !== undefined ? { roomRule: saveOptions.roomRule } : {}),
       ...(saveOptions.charter !== undefined ? { charter: saveOptions.charter } : {}),

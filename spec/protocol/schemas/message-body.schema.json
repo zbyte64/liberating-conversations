@@ -1376,6 +1376,9 @@
             "driver": {
               "type": "string"
             },
+            "followUp": {
+              "type": "string"
+            },
             "rule": {
               "type": "string",
               "enum": [
@@ -1453,6 +1456,12 @@
               ]
             },
             "driver": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "followUp": {
               "type": [
                 "string",
                 "null"
@@ -2066,6 +2075,36 @@
             "boardId",
             "noteId",
             "review"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "setBoardFollowUp"
+            },
+            "boardId": {
+              "type": "string"
+            },
+            "noteId": {
+              "type": "string"
+            },
+            "followUp": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "relayFor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "boardId",
+            "noteId",
+            "followUp"
           ]
         },
         {
@@ -4177,6 +4216,13 @@
                       "$ref": "#/$defs/ArtifactId"
                     },
                     "sources": {
+                      "type": "string",
+                      "enum": [
+                        "optional",
+                        "required"
+                      ]
+                    },
+                    "followUp": {
                       "type": "string",
                       "enum": [
                         "optional",

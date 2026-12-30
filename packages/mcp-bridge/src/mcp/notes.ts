@@ -92,7 +92,7 @@ export function registerNotesTools(ctx: McpContext): void {
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
         ' The result carries the `noteId` of the card this call wrote (the new card, or the one an edit in place rewrote; absent for a list). `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
-        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
+        ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `followUp` (who carries the decision forward: a name, or `none yet`; one line of 1–120 characters; required where the artifact declares `followUp: required`, ADR 0079), a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
       inputSchema: {
         artifactId: commandFields.artifactId,
         text: commandFields.text.optional(),
@@ -103,6 +103,7 @@ export function registerNotesTools(ctx: McpContext): void {
         due: commandFields.due.optional(),
         review: commandFields.review.optional(),
         driver: commandFields.driver.optional(),
+        followUp: commandFields.followUp.optional(),
         source: commandFields.source.optional(),
         rule: commandFields.rule.optional(),
         retires: commandFields.retires.optional(),
@@ -126,6 +127,7 @@ export function registerNotesTools(ctx: McpContext): void {
       due,
       review,
       driver,
+      followUp,
       source,
       rule,
       retires,
@@ -145,6 +147,7 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(due !== undefined ? { due } : {}),
         ...(review !== undefined ? { review } : {}),
         ...(driver !== undefined ? { driver } : {}),
+        ...(followUp !== undefined ? { followUp } : {}),
         ...(source !== undefined ? { source } : {}),
         ...(rule !== undefined ? { rule } : {}),
         ...(retires !== undefined ? { retires } : {}),
@@ -195,7 +198,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Edit a note',
       description:
-        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. When the notes artifact declares `sources`, `source` replaces the card’s source and `null` clears it (an `https` link at most 500 characters with no credentials, a plain-text citation at most 120 characters, or both; ADR 0074). A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own edit and source verbatim. ' +
+        'Edit one of the author’s own note cards in place: the card keeps its id, place and provenance (contribute; with onBehalfOf the relayed author’s own edit, `relay`). Editing a versioned proposal’s text, `followUp`, `rule` or `retires` list creates a new version and old verdicts stop counting; a proposer confirms the amended text separately with `confirm_proposal`. When the notes artifact declares `sources`, `source` replaces the card’s source and `null` clears it (an `https` link at most 500 characters with no credentials, a plain-text citation at most 120 characters, or both; ADR 0074). A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own edit and source verbatim. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -203,13 +206,25 @@ export function registerNotesTools(ctx: McpContext): void {
         text: commandFields.text,
         review: commandFields.review.nullable().optional(),
         driver: commandFields.driver.nullable().optional(),
+        followUp: commandFields.followUp.nullable().optional(),
         source: commandFields.source.nullable().optional(),
         rule: commandFields.rule.nullable().optional(),
         retires: commandFields.retires.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, noteId, text, review, driver, source, rule, retires, onBehalfOf }) => {
+    async ({
+      artifactId,
+      noteId,
+      text,
+      review,
+      driver,
+      followUp,
+      source,
+      rule,
+      retires,
+      onBehalfOf,
+    }) => {
       const result = await run({
         type: 'editNote',
         artifactId,
@@ -217,6 +232,7 @@ export function registerNotesTools(ctx: McpContext): void {
         text,
         ...(review !== undefined ? { review } : {}),
         ...(driver !== undefined ? { driver } : {}),
+        ...(followUp !== undefined ? { followUp } : {}),
         ...(source !== undefined ? { source } : {}),
         ...(rule !== undefined ? { rule } : {}),
         ...(retires !== undefined ? { retires } : {}),
@@ -337,6 +353,31 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ reviewed: boardId, noteId, review }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'set_board_follow_up',
+    {
+      title: 'Set who follows a kept decision up',
+      description:
+        'Set who follows a recorded decision (or kept board entry) up (a name, or `none yet`; one line of 1–120 characters) or clear it with null (contribute, ADR 0079). This is how someone takes on a decision recorded with `none yet`: write the name the person gave, never volunteer someone. In a people room an agent sets it only by relaying a named person with onBehalfOf (`relay`); in an agent assembly an agent may set it on its own entry.',
+      inputSchema: {
+        boardId: commandFields.boardId,
+        noteId: commandFields.noteId,
+        followUp: commandFields.followUp.nullable(),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ boardId, noteId, followUp, onBehalfOf }) => {
+      const result = await run({
+        type: 'setBoardFollowUp',
+        boardId,
+        noteId,
+        followUp,
+        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+      });
+      return result.ok ? ok({ followUp: boardId, noteId, value: followUp }) : result.result;
     },
   );
 

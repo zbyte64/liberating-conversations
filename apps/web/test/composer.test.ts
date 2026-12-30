@@ -142,6 +142,7 @@ describe('composer card rules', () => {
       }),
     ).toEqual({
       driver: 'Keep meetings short',
+      followUp: '',
       review: '2027-01-15',
       rule: true,
       roomRule: null,
@@ -150,6 +151,7 @@ describe('composer card rules', () => {
 
     const extras = {
       driver: '  Keep meetings short ',
+      followUp: '',
       review: '2027-01-15',
       rule: true,
       roomRule: null,
@@ -168,6 +170,7 @@ describe('composer card rules', () => {
     expect(
       proposalAddOptions(note({ driverLine: true }), {
         driver: '',
+        followUp: '',
         review: '2027-01-15',
         rule: true,
         roomRule: null,
@@ -176,6 +179,7 @@ describe('composer card rules', () => {
     expect(
       proposalEditOptions(note({ driverLine: true }), {
         driver: '',
+        followUp: '',
         review: '2027-01-15',
         rule: true,
         roomRule: null,

@@ -16,6 +16,7 @@
   } from '#lib/room/composer';
   import CharterEditor from '#lib/room/CharterEditor.svelte';
   import RoomRuleEditor from '#lib/room/RoomRuleEditor.svelte';
+  import FollowUpField from '#lib/room/FollowUpField.svelte';
 
   interface Props {
     readonly artifact: ArtifactView;
@@ -204,6 +205,15 @@
               })}
           />
         </label>
+      {/if}
+      {#if artifact.followUpLine !== undefined}
+        <FollowUpField
+          value={extra.followUp}
+          required={artifact.followUpLine === 'required'}
+          testidPrefix="proposal"
+          dataKey={artifact.artifactId}
+          onChange={(followUp) => onPatchExtra(artifact.artifactId, { followUp })}
+        />
       {/if}
       {#if artifact.reviewable === true}
         <label class="flex min-w-0 flex-col gap-1">

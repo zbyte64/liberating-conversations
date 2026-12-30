@@ -285,6 +285,10 @@ export interface BoardNoteView {
   readonly reviewBy?: string;
   /** The display name of whoever set `review` (ADR 0051). */
   readonly reviewByName?: string;
+  /** Who follows the entry up, or `none yet` (ADR 0079). */
+  readonly followUp?: string;
+  /** The display name of whoever last set `followUp` on the board (ADR 0079 §2). */
+  readonly followUpByName?: string;
   /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
@@ -1321,6 +1325,7 @@ export function boardViews(
             : (state.roster.find((member) => member.peer === value)?.name ?? value);
         const statusByName = attribution(card.statusBy);
         const reviewByName = attribution(card.reviewBy);
+        const followUpByName = attribution(card.followUpBy);
         const placeholder =
           card.withheld !== undefined &&
           options.ownPeerId !== undefined &&
@@ -1343,6 +1348,8 @@ export function boardViews(
           ...(!placeholder && card.review !== undefined ? { review: card.review } : {}),
           ...(!placeholder && card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
           ...(!placeholder && reviewByName !== undefined ? { reviewByName } : {}),
+          ...(!placeholder && card.followUp !== undefined ? { followUp: card.followUp } : {}),
+          ...(!placeholder && followUpByName !== undefined ? { followUpByName } : {}),
           ...(card.zone !== undefined ? { zone: card.zone } : {}),
           ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
           ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
