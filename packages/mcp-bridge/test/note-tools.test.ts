@@ -71,6 +71,22 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('says what was wrong when the engine refuses a post', async () => {
+    const { peer, client } = await assemblyAt('statement-builder', 'notetools-detail', 'draft');
+    try {
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'pieces', text: 'small groups' },
+      });
+      expect(posted.isError).toBe(true);
+      expect(textOf(posted)).toContain(
+        'postNote refused: invalid — a card on pieces must name its slot',
+      );
+    } finally {
+      peer.close();
+    }
+  });
+
   it('lands a post in the zone it names', async () => {
     const { peer, client } = await assemblyAt('meeting-evaluation', 'notetools-zone', 'evaluation');
     try {

@@ -595,6 +595,8 @@ export class FlowSession {
   #refusalId = 0;
   /** The command the latest refusal answered, kept with `refusalId` for surfaces to match. */
   #refusedCommand: RefusedCommand | null = null;
+  /** The engine's sentence for the latest refusal, when it gave one. */
+  #refusalDetail = '';
   /** The step the latest refusal belongs to: a step change clears the refusal. */
   #refusalStep = '';
   /** The last refusal object the peer handed over, so one refusal is counted once. */
@@ -863,6 +865,7 @@ export class FlowSession {
       hostOffset: this.#hostOffset(),
       refusal: {
         reason: this.#refusal,
+        ...(this.#refusalDetail !== '' ? { detail: this.#refusalDetail } : {}),
         id: this.#refusalId,
         command: this.#refusedCommand,
       },
@@ -1156,11 +1159,15 @@ export class FlowSession {
       const refusal = this.#peer.lastRefusal;
       if (refusal && refusal !== this.#seenRefusal) {
         this.#seenRefusal = refusal;
-        this.#refuse(refusal.reason, {
-          type: refusal.command,
-          ...(refusal.artifactId !== undefined ? { artifactId: refusal.artifactId } : {}),
-          ...(refusal.noteId !== undefined ? { noteId: refusal.noteId } : {}),
-        });
+        this.#refuse(
+          refusal.reason,
+          {
+            type: refusal.command,
+            ...(refusal.artifactId !== undefined ? { artifactId: refusal.artifactId } : {}),
+            ...(refusal.noteId !== undefined ? { noteId: refusal.noteId } : {}),
+          },
+          refusal.detail,
+        );
       }
       for (const event of this.#peer.lastApplied) this.#log.push(event);
       if (from === this.#failover.hostPeerId || type === 'flow-snapshot') {
@@ -1199,7 +1206,7 @@ export class FlowSession {
             accepted: result.accepted,
             reason: result.accepted ? '' : result.reason,
           });
-          if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
+          if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command, result.detail);
           this.#announce();
         });
         return;
@@ -1210,7 +1217,7 @@ export class FlowSession {
         accepted: result.accepted,
         reason: result.accepted ? '' : result.reason,
       });
-      if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command);
+      if (!result.accepted) this.#refuse(result.reason ?? 'invalid', command, result.detail);
       this.#announce();
       return;
     }
@@ -1471,8 +1478,9 @@ export class FlowSession {
   }
 
   /** Show a refusal in the view; each one is a new arrival, so `refusalId` moves on. */
-  #refuse(reason: string, command?: Command | RefusedCommand): void {
+  #refuse(reason: string, command?: Command | RefusedCommand, detail?: string): void {
     this.#refusal = reason;
+    this.#refusalDetail = detail ?? '';
     this.#refusalId += 1;
     this.#refusedCommand = command === undefined ? null : refusedCommandOf(command);
     this.#refusalStep = stepIdentityOf(this.#state(), this.#ownPeerId);

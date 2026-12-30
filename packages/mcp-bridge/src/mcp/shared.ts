@@ -112,9 +112,15 @@ export function createMcpContext(peer: BridgePeer, server: McpServer): McpContex
 
   function failure(outcome: CommandOutcome, command: string): ToolError {
     const reason = outcome.accepted ? '' : outcome.reason;
+    const detail = outcome.accepted ? undefined : outcome.detail;
     return {
       isError: true,
-      content: [{ type: 'text', text: `${command} refused: ${reason}` }],
+      content: [
+        {
+          type: 'text',
+          text: `${command} refused: ${reason}${detail !== undefined && detail !== reason ? ` — ${detail}` : ''}`,
+        },
+      ],
     };
   }
 

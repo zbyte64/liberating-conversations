@@ -89,6 +89,33 @@ describe('projectView', () => {
     expect(projectView(state, inputOf()).refusal).toBe('');
   });
 
+  it('keeps each step’s own prompt and gives the entry’s prompt to the facilitator note', () => {
+    const host = new SessionHost({
+      sessionId: 'entry-prompt',
+      stateHost: 'host',
+      clock: fixedClock(1_000),
+    });
+    host.addMember({
+      peer: 'host',
+      name: 'Host',
+      capabilities: [...HOST_CAPABILITIES, ...DEFAULT_MEMBER_CAPABILITIES],
+      agent: false,
+      joinedAt: 0,
+    });
+    const plan = planForStructure('1-2-4-all');
+    const string = {
+      ...plan,
+      steps: plan.steps.map((entry) => ({ ...entry, prompt: 'Keep each card to one idea.' })),
+    };
+    const started = host.run('host', { type: 'start', string });
+    if (!started.accepted) throw new Error(started.reason);
+    agreeFrame(host);
+    const view = projectView(host.state, inputOf());
+    const step = host.state.string.structures[0]?.steps[view.stepIndex];
+    expect(view.prompt).toBe(step?.prompt);
+    expect(view.entryPrompt).toBe('Keep each card to one idea.');
+  });
+
   it('clears a refusal in the session once the peer moves to another step', () => {
     let hostSession: FlowSession | null = null;
     let participantSession: FlowSession | null = null;

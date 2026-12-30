@@ -328,9 +328,12 @@ export function registerFacilitationTools(ctx: McpContext): void {
       if (frame === null) {
         return ok({ open: false, agreed: false, frame: null });
       }
+      // `decisionRule` is a stable id; the words say who it means in this room kind.
+      const members = state.assembly === 'agents' ? 'agent member' : 'person';
       return ok({
         open: frame.status === 'open',
         agreed: frame.status === 'agreed',
+        decisionRuleText: `Every consent step needs each eligible ${members}’s own answer (agree, not yet or object). Silence never agrees.`,
         frame,
         activeLazyConsentRule: lazyConsentRuleOf(state) ?? null,
         ...(frame.mine !== null ? { mine: frame.mine } : {}),

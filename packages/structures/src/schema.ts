@@ -1146,7 +1146,7 @@ export const structureStepSchema = z
         resolve: stepIdRefSchema.optional(),
         /** Carry only the proposals that still need the loop into this step. */
         onlyUnresolved: z.boolean().optional(),
-        /** Most times a looping step runs (passes); at the bound unresolved proposals stay unrecorded. */
+        /** Most passes of the looping step and of the step it returns to; at the bound unresolved proposals stay unrecorded. */
         max: z.number().int().min(1).max(20).default(3),
       })
       .meta({ id: 'StepLoop', description: 'A published loop rule on a step.' })

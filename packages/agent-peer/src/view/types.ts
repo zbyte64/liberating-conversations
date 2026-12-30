@@ -635,8 +635,14 @@ export interface FlowView {
    * invitation, else the structure's own. Shown as the headline on the step.
    */
   readonly question: string;
-  /** The step's how-to prompt: the entry's prompt override, else the step's own prompt. */
+  /** The step's own how-to prompt. */
   readonly prompt: string;
+  /**
+   * The string entry's per-use note for the facilitator (`StringStep.prompt`), beside the
+   * structure on every step of that entry. Never shown as a step's participant prompt: one
+   * note cannot be the ask of every step.
+   */
+  readonly entryPrompt?: string;
   readonly stepIndex: number;
   readonly stepCount: number;
   /** The structure running, and its place in the string. */
@@ -809,6 +815,8 @@ export interface FlowView {
   /** True when the host asked everyone not to keep a local copy of this session. */
   readonly localSavingDisabled: boolean;
   readonly refusal: string;
+  /** The engine's sentence for the latest refusal (what was wrong), or an empty string. */
+  readonly refusalDetail: string;
   /** Moves on with every refusal that arrives, so a page can tell a new refusal from the last. */
   readonly refusalId: number;
   /** The command the latest refusal answered (paired with `refusalId`), with the card it named. */
@@ -992,6 +1000,8 @@ export interface RefusedCommand {
 /** A refusal as the session holds it; the projection only reads it. */
 export interface ViewRefusal {
   readonly reason: string;
+  /** The engine's sentence saying what was wrong, when it gave one. */
+  readonly detail?: string;
   /** Counts refusals as they arrive; the view's `refusalId` tells a new refusal from an old one. */
   readonly id: number;
   /** The command the latest refusal answered, kept with `id` for surfaces to match. */

@@ -261,7 +261,11 @@ export function stageModel(input: StageModelInput): StageModel {
       : [];
 
   const facilitatorSay = currentPlanStep?.say;
-  const facilitatorNote = currentPlanStep?.facilitatorNote;
+  // The string entry's own note for the facilitator sits beside the step's note.
+  const facilitatorNote =
+    [view?.entryPrompt, currentPlanStep?.facilitatorNote]
+      .filter((note): note is string => note !== undefined && note !== '')
+      .join(' ') || undefined;
 
   const nextUp = ((): StageNextUp | undefined => {
     if (!view) return undefined;

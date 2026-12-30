@@ -1233,7 +1233,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     stepId: step?.id ?? '',
     stepTitle: step?.title ?? '',
     question: entry?.invitation ?? state.string.invitation ?? structure?.invitation ?? '',
-    prompt: entry?.prompt ?? step?.prompt ?? '',
+    prompt: step?.prompt ?? '',
+    ...(entry?.prompt !== undefined ? { entryPrompt: entry.prompt } : {}),
     stepIndex: viewStepIndex,
     stepCount: structure?.steps.length ?? 0,
     structureId: structure?.id ?? '',
@@ -1379,6 +1380,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     canHost: me?.capabilities.includes('host:settings') ?? false,
     localSavingDisabled: state.settings.disableLocalSaving === true,
     refusal: refusal.reason,
+    refusalDetail: refusal.detail ?? '',
     refusalId: refusal.id,
     refusedCommand: refusal.command,
     // Label (ADR 0073 §2): the peer's own agent flag stays a badge/identity fact.

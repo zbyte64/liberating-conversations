@@ -66,7 +66,13 @@ const KNOCK_INTERVAL_MS = 300;
 
 /** The outcome of one command, as an MCP tool reports it. */
 export type CommandOutcome =
-  { readonly accepted: true } | { readonly accepted: false; readonly reason: string };
+  | { readonly accepted: true }
+  | {
+      readonly accepted: false;
+      readonly reason: string;
+      /** The engine's sentence saying what was wrong, when it gave one. */
+      readonly detail?: string;
+    };
 
 /** The bridge's own traffic and lifecycle counters (`libcon://usage`). */
 export interface BridgeUsage {
@@ -664,7 +670,7 @@ export class BridgePeer {
     if (this.isHost) {
       const reason = this.lastRefusal;
       trace('bridge-command-out', { command: command.type, reason });
-      return reason === '' ? { accepted: true } : { accepted: false, reason };
+      return reason === '' ? { accepted: true } : this.#refused(reason);
     }
     // A participant learns the outcome from the events it applies (accepted) or from the
     // refusal the host sends back. Give the round trip a bounded wait, then assume accepted:
@@ -673,7 +679,13 @@ export class BridgePeer {
       () => undefined,
     );
     const reason = this.lastRefusal;
-    return reason === '' ? { accepted: true } : { accepted: false, reason };
+    return reason === '' ? { accepted: true } : this.#refused(reason);
+  }
+
+  /** A refusal outcome with the engine's sentence, so an agent learns what to fix. */
+  #refused(reason: string): CommandOutcome {
+    const detail = this.session.view().refusalDetail;
+    return { accepted: false, reason, ...(detail !== '' ? { detail } : {}) };
   }
 
   /** A chat line in the room (not a session command: chat is transport-level). */

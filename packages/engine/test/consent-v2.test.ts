@@ -872,6 +872,46 @@ describe('consent review regressions (ADR 0049)', () => {
     ).toBe(false);
   });
 
+  it('bounds the whole round when consent and re-consent both return to clarify', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we rotate the chair');
+    nextStep(host, 3); // consent
+    accept(host, 'carol', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: proposal,
+      option: 'not-yet',
+    });
+    for (const peer of ['alice', 'bob']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    const order: number[] = [];
+    for (let index = 0; index < 40 && host.state.current?.stepIndex !== 6; index += 1) {
+      advance(host);
+      const at = host.state.current?.stepIndex ?? -1;
+      order.push(at);
+      // Carol keeps asking to be heard wherever the round asks her again.
+      if (at === 5) {
+        host.run('carol', {
+          type: 'choose',
+          artifactId: 'reconsent',
+          noteId: proposal,
+          option: 'not-yet',
+        });
+      }
+    }
+    expect(host.state.current?.stepIndex).toBe(6);
+    // The first pass through clarify came before consent; at most two loops return to it.
+    expect(order.filter((stepIndex) => stepIndex === 1).length).toBeLessThanOrEqual(2);
+  });
+
   it('records agreed decisions when finishStructure ends the structure early', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });

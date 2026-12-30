@@ -1597,6 +1597,8 @@ export class FlowPeer {
   lastRefusal: {
     readonly command: string;
     readonly reason: string;
+    /** The engine's own sentence for the refusal (what was wrong), when the host sent one. */
+    readonly detail?: string;
     readonly artifactId?: string;
     readonly noteId?: string;
   } | null = null;
@@ -1804,6 +1806,9 @@ export class FlowPeer {
         this.lastRefusal = {
           command: String(body['command'] ?? ''),
           reason: String(body['reason'] ?? ''),
+          ...(typeof body['detail'] === 'string' && body['detail'] !== ''
+            ? { detail: body['detail'] }
+            : {}),
           ...(typeof body['artifactId'] === 'string' ? { artifactId: body['artifactId'] } : {}),
           ...(typeof body['noteId'] === 'string' ? { noteId: body['noteId'] } : {}),
         };

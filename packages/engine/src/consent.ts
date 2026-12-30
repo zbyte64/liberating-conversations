@@ -730,6 +730,8 @@ export function loopPassCountOf(
   entryIndex: number,
   structureId: string,
   stepId: string,
+  /** The count of a step never entered: 1 for the running step (its first pass), 0 otherwise. */
+  unvisited = 1,
 ): number {
   const visit = (state.stepVisits ?? []).find(
     (candidate) =>
@@ -737,14 +739,17 @@ export function loopPassCountOf(
       candidate.structureId === structureId &&
       candidate.stepId === stepId,
   );
-  return visit?.count ?? 1;
+  return visit?.count ?? unvisited;
 }
 
 /**
  * The loop rule of a step (ADR 0049): when leaving a step that declares `loop`, return to the
  * published step while any proposal still needs the loop, up to its `max` passes (3 by
- * default), never on a facilitator's judgement. Returns an earlier step index, or undefined to
- * continue forward (at the bound unresolved proposals stay unrecorded).
+ * default), never on a facilitator's judgement. The bound counts both the looping step and
+ * the step it returns to, so two loops sharing a target (the Consent Round's consent and
+ * re-consent both return to clarify) cannot run the round more than `max` times between them.
+ * Returns an earlier step index, or undefined to continue forward (at the bound unresolved
+ * proposals stay unrecorded).
  */
 export function consentLoopTarget(
   state: SessionState,
@@ -758,12 +763,18 @@ export function consentLoopTarget(
   if (loopPassCountOf(state, entryIndex, structure.id, step.id) >= max) return undefined;
   const summary = consentStateOf(state, structure, entryIndex, loop.proposals);
   const statuses = new Set(summary.cards.map((card) => card.status));
+  /** The index of a loop target that still has passes left, or -1. */
+  const target = (stepId: string): number => {
+    const index = structure.steps.findIndex((candidate) => candidate.id === stepId);
+    if (index < 0) return -1;
+    return loopPassCountOf(state, entryIndex, structure.id, stepId, 0) >= max ? -1 : index;
+  };
   if (statuses.has('clarify') && loop.questions !== undefined) {
-    const index = structure.steps.findIndex((candidate) => candidate.id === loop.questions);
+    const index = target(loop.questions);
     if (index >= 0) return index;
   }
   if ((statuses.has('objected') || statuses.has('awaiting')) && loop.resolve !== undefined) {
-    const index = structure.steps.findIndex((candidate) => candidate.id === loop.resolve);
+    const index = target(loop.resolve);
     if (index >= 0) return index;
   }
   return undefined;
