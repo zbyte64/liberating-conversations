@@ -44,11 +44,34 @@ interface ContractInputBase {
   readonly reveal: ContractReveal;
 }
 
+/** One zone a card sits in, with the prompt and capacity the room declares. */
+export interface ContractZone {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt?: string;
+  readonly capacity?: number;
+}
+
 export interface ContractTextInput extends ContractInputBase {
   readonly kind: 'text';
   readonly prefix?: string;
   /** Maximum length of the text (characters). */
   readonly max: number;
+  /** The slots a card names (who / what / why); `slotRequired` says a card must pick one. */
+  readonly slots?: readonly { readonly id: string; readonly label: string }[];
+  readonly slotRequired?: true;
+  /** The zones a card sits in. */
+  readonly zones?: readonly ContractZone[];
+  /** Statuses a card may carry, and who may set them (`author`: the card's author; `group`: anyone). */
+  readonly statuses?: readonly string[];
+  readonly marker?: 'author' | 'group';
+  /** The artifact a card hangs on; `attachRequired` says a card must hang on one. */
+  readonly attachTo?: string;
+  readonly attachRequired?: boolean;
+  /** The cards of the `attachTo` artifact a card may hang on (pointer-only on agents-excluded steps). */
+  readonly attachOver?: readonly ContractCard[];
+  /** Whether a card must cite a source (`required`) or may (`optional`). */
+  readonly sources?: 'optional' | 'required';
 }
 
 export interface ContractChooseInput extends ContractInputBase {
@@ -65,6 +88,18 @@ export interface ContractVoteInput extends ContractInputBase {
   readonly kind: 'vote';
   /** The points budget a voter may spend. */
   readonly budget: number;
+  readonly over: readonly ContractCard[];
+  /** True when a voter may not spend points on their own cards. */
+  readonly othersOnly?: true;
+}
+
+/** Links between the cards of one artifact (`between`), by the declared relations (ADR 0074). */
+export interface ContractLinkInput extends ContractInputBase {
+  readonly kind: 'link';
+  readonly between: string;
+  readonly relations: readonly string[];
+  /** The `part-of` wholes artifact of `between`, when the step declares one. */
+  readonly wholes?: string;
   readonly over: readonly ContractCard[];
 }
 
@@ -118,7 +153,8 @@ export type ContractInput =
   | ContractVoteInput
   | ContractPlaceInput
   | ContractGridInput
-  | ContractScoreInput;
+  | ContractScoreInput
+  | ContractLinkInput;
 
 /** The current step's contract, as `libcon://contract` serves it. */
 export interface StepContract {
@@ -197,6 +233,8 @@ function askOf(input: ContractInput): string {
       return `one placement per card for ${label}`;
     case 'grid':
       return `one grid of cells for ${label}`;
+    case 'link':
+      return `links between cards for ${label}`;
     case 'score':
       return input.form === 'questions'
         ? `one answer per question for ${label}`
@@ -288,6 +326,26 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           label,
           ...(declared.prefix !== undefined ? { prefix: declared.prefix } : {}),
           max: NOTE_MAX_CHARS,
+          ...(declared.slots !== undefined
+            ? {
+                slots: declared.slots.map((slot) => ({ id: slot.id, label: slot.label })),
+                slotRequired: true as const,
+              }
+            : {}),
+          ...(declared.zones !== undefined
+            ? { zones: declared.zones.map((zone) => ({ ...zone })) }
+            : {}),
+          ...(declared.statuses !== undefined
+            ? { statuses: [...declared.statuses], marker: declared.marker ?? 'author' }
+            : {}),
+          ...(declared.attachTo !== undefined
+            ? {
+                attachTo: declared.attachTo,
+                attachRequired: declared.attachTo !== declared.id,
+                attachOver: pointersOnly ? [] : cardsOf(view, declared.attachTo),
+              }
+            : {}),
+          ...(declared.sources !== undefined ? { sources: declared.sources } : {}),
           held,
           reveal,
         });
@@ -319,10 +377,29 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           label,
           budget: declared.jar ?? 3,
           over: pointersOnly ? [] : cardsOf(view, undefined, declared.id),
+          ...(declared.othersOnly === true ? { othersOnly: true as const } : {}),
           held,
           reveal,
         });
         break;
+      case 'links': {
+        if (declared.between === undefined) {
+          unsupported.push(`${label} is links without a between artifact`);
+          break;
+        }
+        inputs.push({
+          kind: 'link',
+          artifactId: declared.id,
+          label,
+          between: declared.between,
+          relations: [...(declared.relations ?? [])],
+          ...(declared.wholes !== undefined ? { wholes: declared.wholes } : {}),
+          over: pointersOnly ? [] : cardsOf(view, declared.between),
+          held,
+          reveal,
+        });
+        break;
+      }
       case 'placement':
         inputs.push({
           kind: 'place',

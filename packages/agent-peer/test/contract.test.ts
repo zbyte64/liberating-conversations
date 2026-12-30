@@ -333,3 +333,130 @@ describe('proxy authorship through the flow layer', () => {
     expect(invited?.peer).toBe(`m-${seatHash(secret).slice(0, 16)}`);
   });
 });
+
+describe('stepContractOf on declared artifact options', () => {
+  it('states slots, zones, statuses and sources on text inputs', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-text-options-fixture', 'all', [
+          {
+            id: 'pieces',
+            kind: {
+              kind: 'notes',
+              slots: [
+                { id: 'who', label: 'Who' },
+                { id: 'what', label: 'What' },
+              ],
+              sources: 'required',
+            },
+            label: 'Pieces',
+          },
+          {
+            id: 'feedback',
+            kind: { kind: 'notes', zones: [{ id: 'keep', label: 'Keep doing', capacity: 3 }] },
+            label: 'Feedback',
+          },
+          {
+            id: 'shared',
+            kind: { kind: 'notes', statuses: ['shared'], marker: 'group' },
+            label: 'Shared',
+          },
+          { id: 'mine', kind: { kind: 'notes', statuses: ['done'] }, label: 'Mine' },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.inputs.find((input) => input.artifactId === 'pieces')).toMatchObject({
+      kind: 'text',
+      slots: [
+        { id: 'who', label: 'Who' },
+        { id: 'what', label: 'What' },
+      ],
+      slotRequired: true,
+      sources: 'required',
+    });
+    expect(contract.inputs.find((input) => input.artifactId === 'feedback')).toMatchObject({
+      zones: [{ id: 'keep', label: 'Keep doing', capacity: 3 }],
+    });
+    expect(contract.inputs.find((input) => input.artifactId === 'shared')).toMatchObject({
+      statuses: ['shared'],
+      marker: 'group',
+    });
+    expect(contract.inputs.find((input) => input.artifactId === 'mine')).toMatchObject({
+      statuses: ['done'],
+      marker: 'author',
+    });
+  });
+
+  it('states the cards a note may attach to, and that it must attach', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-attach-fixture', 'all', [
+          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
+          { id: 'builds', kind: { kind: 'notes', attachTo: 'ideas' }, label: 'Builds' },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    host.command({ type: 'postNote', artifactId: 'ideas', text: 'Cards to build on' });
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.inputs.find((input) => input.artifactId === 'builds')).toMatchObject({
+      kind: 'text',
+      attachTo: 'ideas',
+      attachRequired: true,
+      attachOver: [{ text: 'Cards to build on' }],
+    });
+  });
+
+  it('states othersOnly and the budget on a vote input', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-vote-fixture', 'all', [
+          { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
+          {
+            id: 'budget',
+            kind: { kind: 'votes', allocation: 5, othersOnly: true },
+            label: 'Budget',
+          },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.inputs.find((input) => input.artifactId === 'budget')).toMatchObject({
+      kind: 'vote',
+      budget: 5,
+      othersOnly: true,
+    });
+  });
+
+  it('states links between the cards of an artifact, over those cards', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-links-fixture', 'all', [
+          { id: 'people', kind: { kind: 'notes' }, label: 'People' },
+          {
+            id: 'links',
+            kind: { kind: 'links', between: 'people', relations: ['knows', 'advises'] },
+            label: 'Links',
+          },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    host.command({ type: 'postNote', artifactId: 'people', text: 'Ada' });
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.unsupported).toBeUndefined();
+    expect(contract.inputs.find((input) => input.artifactId === 'links')).toMatchObject({
+      kind: 'link',
+      between: 'people',
+      relations: ['knows', 'advises'],
+      over: [{ text: 'Ada' }],
+    });
+  });
+});

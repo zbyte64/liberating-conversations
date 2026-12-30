@@ -3,6 +3,7 @@
  */
 import {
   ACTIVITY_LIMIT,
+  type ArtifactView,
   activityOf,
   progressOf,
   stepContractOf,
@@ -12,11 +13,15 @@ import {
   activeCharterFieldsOf,
   cadenceStatusOf,
   charterOf,
+  choicesOf,
+  currentStructure,
   ledgerOf,
   processChangeCost,
   processChangeLabel,
   processChangeRecordStatusOf,
   roomRulesOf,
+  type SessionState,
+  votePointsOf,
 } from '@libcon/engine';
 import { STRUCTURES, summarizeStructure, toJsonSchemas } from '@libcon/structures';
 import type {
@@ -26,6 +31,155 @@ import type {
 import { z } from 'zod';
 
 import { processStatusOf, type McpContext } from './shared.js';
+
+/** `read_resource` text past this many characters is paged down, never cut mid-value. */
+const READ_TEXT_MAX = 60_000;
+const ARTIFACTS_LIMIT = 200;
+const TRUNCATED_HINT =
+  'Too large for one read: page with offset and limit, or filter with artifactId, owner, status or zone.';
+
+/** Filters and paging of `libcon://artifacts`; an absent field matches every artifact. */
+export interface ArtifactsQuery {
+  readonly artifactId?: string;
+  readonly owner?: string;
+  readonly status?: string;
+  readonly zone?: string;
+  readonly offset?: number;
+  readonly limit?: number;
+}
+
+/** The artifacts a query matches (`total`) and the page it asks for (`page`). */
+export function artifactsPage(
+  artifacts: readonly ArtifactView[],
+  query: ArtifactsQuery,
+): { total: number; offset: number; returned: number; page: readonly ArtifactView[] } {
+  const matched = artifacts.filter(
+    (artifact) =>
+      (query.artifactId === undefined || artifact.artifactId === query.artifactId) &&
+      (query.owner === undefined || artifact.owner === query.owner) &&
+      (query.status === undefined || artifact.status === query.status) &&
+      (query.zone === undefined || artifact.zone === query.zone),
+  );
+  const offset = query.offset ?? 0;
+  const page = matched.slice(offset, query.limit === undefined ? undefined : offset + query.limit);
+  return { total: matched.length, offset, returned: page.length, page };
+}
+
+/** Compact is minified JSON; otherwise indented for reading. */
+function render(value: unknown, compact: boolean): string {
+  return compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+}
+
+interface VoteRow {
+  readonly stepId: string;
+  readonly votesArtifactId: string;
+  readonly artifactId: string;
+  readonly noteId: string;
+  readonly owner: string;
+  readonly points: number;
+  readonly voters: readonly string[];
+}
+
+interface ChoiceRow {
+  readonly stepId: string;
+  readonly choiceArtifactId: string;
+  readonly artifactId: string;
+  readonly noteId: string;
+  readonly owner?: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly total: number;
+}
+
+/**
+ * The votes and choices cast on the cards of the running structure, for the current string
+ * entry. Held (sealed) values are skipped, so a tally appears only once its step has revealed.
+ * Only yes-side dots count as points.
+ */
+export function tallyOf(state: SessionState): Record<string, unknown> {
+  const structure = currentStructure(state);
+  const entry = state.stringIndex;
+  if (structure === undefined || entry === null) {
+    return { structureId: null, stringIndex: null, votes: [], choices: [] };
+  }
+  const revealed = state.outputs.filter(
+    (value) => value.held !== true && (value.entry === undefined || value.entry === entry),
+  );
+  const ownerOf = new Map<string, string>();
+  for (const value of revealed) {
+    if (value.noteId !== undefined)
+      ownerOf.set(`${value.artifactId}\n${value.noteId}`, value.owner);
+  }
+  const votes: VoteRow[] = [];
+  const choices: ChoiceRow[] = [];
+  for (const step of structure.steps) {
+    for (const declared of step.artifacts) {
+      const ballots = revealed.filter(
+        (value) => value.stepId === step.id && value.artifactId === declared.id,
+      );
+      if (declared.kind === 'votes') {
+        const cards = new Map<
+          string,
+          { artifactId: string; noteId: string; owner: string; points: number; voters: Set<string> }
+        >();
+        for (const ballot of ballots) {
+          for (const dot of votePointsOf(ballot, declared.step)) {
+            if (dot.note === undefined || dot.side !== 'yes') continue;
+            const key = `${dot.entry}\n${dot.note}`;
+            const card = cards.get(key) ?? {
+              artifactId: dot.entry,
+              noteId: dot.note,
+              owner: dot.for,
+              points: 0,
+              voters: new Set<string>(),
+            };
+            card.points += dot.points;
+            card.voters.add(ballot.owner);
+            cards.set(key, card);
+          }
+        }
+        for (const card of cards.values()) {
+          votes.push({
+            stepId: step.id,
+            votesArtifactId: declared.id,
+            artifactId: card.artifactId,
+            noteId: card.noteId,
+            owner: card.owner,
+            points: card.points,
+            voters: [...card.voters],
+          });
+        }
+      } else if (
+        declared.kind === 'choice' &&
+        declared.consent !== true &&
+        declared.of !== undefined
+      ) {
+        const cards = new Map<string, Record<string, number>>();
+        for (const ballot of ballots) {
+          for (const [noteId, option] of Object.entries(choicesOf(ballot))) {
+            const counts = cards.get(noteId) ?? {};
+            counts[option] = (counts[option] ?? 0) + 1;
+            cards.set(noteId, counts);
+          }
+        }
+        for (const [noteId, counts] of cards) {
+          const owner = ownerOf.get(`${declared.of}\n${noteId}`);
+          choices.push({
+            stepId: step.id,
+            choiceArtifactId: declared.id,
+            artifactId: declared.of,
+            noteId,
+            ...(owner !== undefined ? { owner } : {}),
+            counts,
+            total: Object.values(counts).reduce((sum, n) => sum + n, 0),
+          });
+        }
+      }
+    }
+  }
+  votes.sort((a, b) => b.points - a.points);
+  choices.sort((a, b) => b.total - a.total);
+  return { structureId: structure.id, stringIndex: entry, votes, choices };
+}
 
 export function registerResources(ctx: McpContext): void {
   const { peer, server: mcp, json, servedState } = ctx;
@@ -82,6 +236,7 @@ export function registerResources(ctx: McpContext): void {
         stepTitle: view.stepTitle,
         question: view.question,
         prompt: view.prompt,
+        ...(view.entryPrompt !== undefined ? { entryPrompt: view.entryPrompt } : {}),
         round: view.round,
         rounds: view.rounds,
         timeLeft: view.timeLeft,
@@ -270,6 +425,49 @@ export function registerResources(ctx: McpContext): void {
       ),
   );
 
+  /** The artifacts view: the query's page beside the step's shared views. */
+  const artifactsReport = (query: ArtifactsQuery, compact: boolean): Record<string, unknown> => {
+    const view = peer.view;
+    const page = artifactsPage(view.artifacts, query);
+    return {
+      total: page.total,
+      offset: page.offset,
+      returned: page.returned,
+      artifacts: compact
+        ? page.page.map((entry) =>
+            Object.fromEntries(
+              Object.entries(entry).filter(
+                ([, value]) =>
+                  value !== undefined &&
+                  value !== null &&
+                  value !== '' &&
+                  !(Array.isArray(value) && value.length === 0),
+              ),
+            ),
+          )
+        : page.page,
+      clusters: view.clusters,
+      tags: view.tags,
+      entryTags: view.entryTags,
+      ...(compact ? {} : { harvest: view.harvest }),
+      dots: view.dots,
+      scores: view.scores,
+    };
+  };
+
+  /** The `read_resource` text for artifacts: halve the page until the text fits the cap. */
+  const artifactsText = (query: ArtifactsQuery, compact: boolean): string => {
+    let limit = query.limit ?? ARTIFACTS_LIMIT;
+    let text = render(artifactsReport({ ...query, limit }, compact), compact);
+    if (text.length <= READ_TEXT_MAX) return text;
+    do {
+      limit = Math.floor(limit / 2);
+      const report = artifactsReport({ ...query, limit }, compact);
+      text = render({ truncated: true, hint: TRUNCATED_HINT, ...report }, compact);
+    } while (text.length > READ_TEXT_MAX && limit > 0);
+    return text;
+  };
+
   server.registerResource(
     'artifacts',
     'libcon://artifacts',
@@ -278,18 +476,18 @@ export function registerResources(ctx: McpContext): void {
       description: 'What this step collected, with clusters and tags.',
       mimeType: 'application/json',
     },
-    async (uri) => {
-      const view = peer.view;
-      return json(uri.href, {
-        artifacts: view.artifacts,
-        clusters: view.clusters,
-        tags: view.tags,
-        entryTags: view.entryTags,
-        harvest: view.harvest,
-        dots: view.dots,
-        scores: view.scores,
-      });
+    async (uri) => json(uri.href, artifactsReport({}, false)),
+  );
+
+  server.registerResource(
+    'tally',
+    'libcon://tally',
+    {
+      title: 'Tally',
+      description: 'The votes and choices on this structure’s cards, once their step has revealed.',
+      mimeType: 'application/json',
     },
+    async (uri) => json(uri.href, tallyOf(servedState())),
   );
 
   server.registerResource(
@@ -398,11 +596,38 @@ export function registerResources(ctx: McpContext): void {
     'read_resource',
     {
       title: 'Read a libcon:// resource',
-      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}.`,
-      inputSchema: { name: z.string().min(1).max(32) },
+      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}. Compact JSON unless compact is false. Only artifacts takes artifactId, owner, status and zone filters and offset/limit paging (200 per page by default, 500 at most).`,
+      inputSchema: {
+        name: z.string().min(1).max(32),
+        compact: z.boolean().optional(),
+        artifactId: z.string().min(1).max(64).optional(),
+        owner: z.string().min(1).max(200).optional(),
+        status: z.string().min(1).max(64).optional(),
+        zone: z.string().min(1).max(64).optional(),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      },
     },
-    async ({ name }, extra) => {
+    async ({ name, compact = true, artifactId, owner, status, zone, offset, limit }, extra) => {
       const key = name.replace(/^libcon:\/\//, '');
+      const query: ArtifactsQuery = { artifactId, owner, status, zone, offset, limit };
+      if (key === 'artifacts') {
+        return { content: [{ type: 'text' as const, text: artifactsText(query, compact) }] };
+      }
+      const filtered = [artifactId, owner, status, zone, offset, limit].some(
+        (value) => value !== undefined,
+      );
+      if (filtered) {
+        return {
+          isError: true as const,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'artifactId, owner, status, zone, offset and limit apply to libcon://artifacts only',
+            },
+          ],
+        };
+      }
       const read = readers.get(key);
       if (read === undefined) {
         return {
@@ -419,7 +644,38 @@ export function registerResources(ctx: McpContext): void {
       const text = result.contents
         .map((entry) => ('text' in entry && typeof entry.text === 'string' ? entry.text : ''))
         .join('\n');
-      return { content: [{ type: 'text' as const, text }] };
+      const value: unknown = JSON.parse(text);
+      const out = render(value, compact);
+      if (out.length <= READ_TEXT_MAX) return { content: [{ type: 'text' as const, text: out }] };
+      // Too large: drop the largest top-level fields until it fits, and name them, so the
+      // reader keeps the rest whole instead of half a document.
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        const hint = `libcon://${key} is ${out.length} characters; read libcon://artifacts with a filter instead.`;
+        return {
+          content: [{ type: 'text' as const, text: render({ truncated: true, hint }, true) }],
+        };
+      }
+      const sizes = Object.entries(value)
+        .map(([field, part]) => ({ field, size: JSON.stringify(part ?? null).length }))
+        .sort((a, b) => b.size - a.size);
+      const kept: Record<string, unknown> = { ...value };
+      const omitted: string[] = [];
+      let fitted = render(kept, true);
+      for (const { field } of sizes) {
+        if (fitted.length <= READ_TEXT_MAX) break;
+        delete kept[field];
+        omitted.push(field);
+        fitted = render(
+          {
+            truncated: true,
+            omitted,
+            hint: 'The omitted fields were too large for one read; libcon://artifacts with a filter and paging carries the cards.',
+            ...kept,
+          },
+          true,
+        );
+      }
+      return { content: [{ type: 'text' as const, text: fitted }] };
     },
   );
 }

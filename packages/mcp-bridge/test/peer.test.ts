@@ -129,7 +129,11 @@ describe('a guest bridge peer', () => {
       await peer.waitFor(() => peer.view.stepId === 'solo');
       expect(peer.view.stepId).toBe('solo');
       const excluded = await peer.command({ type: 'postNote', artifactId: 'notes', text: 'no' });
-      expect(excluded).toEqual({ accepted: false, reason: 'agents-excluded' });
+      expect(excluded).toEqual({
+        accepted: false,
+        reason: 'agents-excluded',
+        detail: 'this step keeps its content away from agents',
+      });
 
       host.flow.command({ type: 'advanceStep' });
       host.flow.command({ type: 'advanceStep' });
