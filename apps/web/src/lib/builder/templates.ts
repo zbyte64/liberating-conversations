@@ -3,10 +3,17 @@
  * rather than dropping a file on the planner, while keeping a title or invitation the planner
  * already typed.
  */
-import { TEMPLATES, buildTemplate, templateLanguages } from '@libcon/structures';
+import {
+  FOUND_A_PUBLIC_GROUP_TEMPLATE_ID,
+  TEMPLATES,
+  buildTemplate,
+  findTemplate,
+  templateLanguages,
+} from '@libcon/structures';
 
 import { draftOf } from './import.js';
 import { DEFAULT_INVITATION, DEFAULT_TITLE, newBuilder, type BuilderDraft } from './model.js';
+import { saveLocally, type BuilderStorage } from './storage.js';
 
 /**
  * The starter templates as drafts, so the picker opens one in the builder rather than
@@ -42,6 +49,18 @@ export function templateDrafts(): readonly {
     ...(template.help !== undefined ? { help: template.help } : {}),
     draft: draftOf(buildTemplate(template, { languages })),
   }));
+}
+
+/**
+ * Seed a new room's builder with "Found a public group" (ADR 0071 §3, ADR 0072), so the host
+ * opens on a string whose membership cards propose knock to join and a public listing. The
+ * charter still takes effect only when the group consents. Returns the save error, if any.
+ */
+export function seedPublicGroup(storage: BuilderStorage, roomId: string): string | undefined {
+  const template = findTemplate(FOUND_A_PUBLIC_GROUP_TEMPLATE_ID);
+  if (!template) return 'the public group template is missing';
+  const draft = draftOf(buildTemplate(template, { languages: browserLanguages() }));
+  return saveLocally(draft, storage, roomId);
 }
 
 /** One template's draft by id. */

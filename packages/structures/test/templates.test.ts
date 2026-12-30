@@ -19,6 +19,7 @@ import {
   FOCUS_REVIEW_TEMPLATE_ID,
   FOUND_A_WORKING_GROUP_HELP,
   FOUND_A_WORKING_GROUP_TEMPLATE_ID,
+  FOUND_A_PUBLIC_GROUP_TEMPLATE_ID,
   GET_UNSTUCK_TEMPLATE_ID,
   PROPOSAL_FORMING_ID,
   SELECTION_PROCESS_ID,
@@ -89,6 +90,7 @@ describe('starter templates', () => {
       PICTURE_FORMING_TEMPLATE_ID,
       FOCUS_REVIEW_TEMPLATE_ID,
       FOUND_A_WORKING_GROUP_TEMPLATE_ID,
+      FOUND_A_PUBLIC_GROUP_TEMPLATE_ID,
     ]);
     for (const id of [
       KICKOFF_TEMPLATE_ID,
@@ -320,6 +322,29 @@ describe('starter templates', () => {
     expect(buildTemplate(blameless).steps[1]?.carryOver).toEqual([
       { fromArtifact: 'next-step', toArtifact: 'solo-notes', scope: 'own' },
     ]);
+  });
+
+  it('ships found-a-public-group with membership cards proposing knock and listed', () => {
+    const template = findTemplate(FOUND_A_PUBLIC_GROUP_TEMPLATE_ID);
+    if (!template) throw new Error('found-a-public-group template missing');
+    const string = buildTemplate(template, { languages: ['de'] });
+    expect(lsStringSchema.safeParse(string).success).toBe(true);
+    const working = findTemplate(FOUND_A_WORKING_GROUP_TEMPLATE_ID);
+    if (!working) throw new Error('found-a-working-group template missing');
+    expect(string.steps.map((step) => step.structureId)).toEqual(
+      buildTemplate(working).steps.map((step) => step.structureId),
+    );
+    expect(string.steps[2]?.starterCards?.map((card) => card.charter)).toEqual([
+      { field: 'joinRule', value: 'knock' },
+      { field: 'size', value: 12 },
+      { field: 'identity', value: 'names' },
+      { field: 'visibility', value: 'listed' },
+      { field: 'agents', value: 'observe' },
+      { field: 'languages', value: ['de'] },
+      { field: 'nudges', value: 'person' },
+    ]);
+    // The name card a listing needs is still proposed in the first sitting.
+    expect(string.steps[1]?.starterCards?.[0]?.charter?.field).toBe('name');
   });
 
   it('ships found-a-working-group as three async sittings with prefilled charter and rule cards', () => {

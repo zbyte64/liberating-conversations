@@ -176,6 +176,8 @@ export const PROPOSAL_FORMING_TEMPLATE_ID = 'proposal-forming';
 export const PICTURE_FORMING_TEMPLATE_ID = 'picture-forming';
 export const FOCUS_REVIEW_TEMPLATE_ID = 'focus-review';
 export const FOUND_A_WORKING_GROUP_TEMPLATE_ID = 'found-a-working-group';
+/** "Found a public group": the founding string whose cards start listed and knock-only. */
+export const FOUND_A_PUBLIC_GROUP_TEMPLATE_ID = 'found-a-public-group';
 
 /** Help text for founding a working group (ADR 0071 §4): deliberate small, exist up to 40. */
 export const FOUND_A_WORKING_GROUP_HELP =
@@ -833,18 +835,26 @@ export function foundingNameProposal(): StarterCard {
 /**
  * The seven prefilled membership proposal cards of the founding string (ADR 0071 §3): one per
  * field, each with its conservative default. The language card carries the browser's language
- * when the template is instantiated.
+ * when the template is instantiated. `listed` starts the join rule at `knock` and the
+ * visibility at `listed` (ADR 0070, ADR 0072): still proposals the group must consent to.
  */
 export function foundingCharterProposals(
   languages: readonly string[] = ['en'],
+  listed = false,
 ): readonly StarterCard[] {
   const tags = templateLanguages(languages);
   return [
-    {
-      artifactId: 'proposals',
-      text: 'We propose that people join this group only by invitation, so a member vouches for each newcomer.',
-      charter: { field: 'joinRule', value: 'invite' },
-    },
+    listed
+      ? {
+          artifactId: 'proposals',
+          text: 'We propose that anyone who finds the group may knock to join, and a member admits each newcomer from the lobby.',
+          charter: { field: 'joinRule', value: 'knock' },
+        }
+      : {
+          artifactId: 'proposals',
+          text: 'We propose that people join this group only by invitation, so a member vouches for each newcomer.',
+          charter: { field: 'joinRule', value: 'invite' },
+        },
     {
       artifactId: 'proposals',
       text: 'We propose that the group holds at most 12 members, and we review the size as we grow.',
@@ -855,11 +865,17 @@ export function foundingCharterProposals(
       text: 'We propose that people take part under a name they choose for this group, with no accounts or passkeys.',
       charter: { field: 'identity', value: 'names' },
     },
-    {
-      artifactId: 'proposals',
-      text: 'We propose that this group stays hidden from any public catalogue until we agree to list it.',
-      charter: { field: 'visibility', value: 'hidden' },
-    },
+    listed
+      ? {
+          artifactId: 'proposals',
+          text: 'We propose that the group is listed in the public catalogue while a member is online, showing only its name, aim, languages and size.',
+          charter: { field: 'visibility', value: 'listed' },
+        }
+      : {
+          artifactId: 'proposals',
+          text: 'We propose that this group stays hidden from any public catalogue until we agree to list it.',
+          charter: { field: 'visibility', value: 'hidden' },
+        },
     {
       artifactId: 'proposals',
       text: 'We propose that agents may observe the room, and hold no other capability until we agree otherwise.',
@@ -888,17 +904,24 @@ export function foundingRuleProposals(): readonly StarterCard[] {
 }
 
 /**
- * "Found a working group" (ADR 0071 §3): three sittings — aim, membership and rules, then
- * roles — each able to run async through personal links. Written in our own words.
+ * The founding string (ADR 0071 §3): three sittings — aim, membership and rules, then roles —
+ * each able to run async through personal links. Written in our own words. `listed` only
+ * changes the starting join-rule and visibility cards.
  */
-const foundAWorkingGroup: TemplateSpec = {
-  id: FOUND_A_WORKING_GROUP_TEMPLATE_ID,
-  title: 'Found a working group',
-  summary:
-    'Start a working group in three sittings: shape and consent to the aim, agree the membership charter and the group’s room rules, then choose a facilitator and a secretary with terms.',
-  help: FOUND_A_WORKING_GROUP_HELP,
-  invitation: 'What is our working group for, who belongs, and how do we decide together?',
-  entries: [
+function foundingTemplate(
+  head: Pick<TemplateSpec, 'id' | 'title' | 'summary'>,
+  listed: boolean,
+): TemplateSpec {
+  return {
+    ...head,
+    help: FOUND_A_WORKING_GROUP_HELP,
+    invitation: 'What is our working group for, who belongs, and how do we decide together?',
+    entries: foundingEntries(listed),
+  };
+}
+
+function foundingEntries(listed: boolean): TemplateSpec['entries'] {
+  return [
     {
       structureId: PROPOSAL_FORMING_ID,
       async: true,
@@ -916,10 +939,11 @@ const foundAWorkingGroup: TemplateSpec = {
     {
       structureId: CONSENT_ROUND_ID,
       async: true,
-      invitation:
-        'Sitting 2 — Membership: consent to the seven founding fields, joined, size, identity, visibility, agents, languages and nudges. Each card starts from a conservative default; amend any field you cannot live with.',
+      invitation: listed
+        ? 'Sitting 2 — Membership: consent to the seven founding fields, joined, size, identity, visibility, agents, languages and nudges. The cards start from a public group: knock to join and listed in the catalogue; amend any field you cannot live with.'
+        : 'Sitting 2 — Membership: consent to the seven founding fields, joined, size, identity, visibility, agents, languages and nudges. Each card starts from a conservative default; amend any field you cannot live with.',
       starterCards: (options: TemplateBuildOptions) =>
-        foundingCharterProposals(options.languages ?? ['en']),
+        foundingCharterProposals(options.languages ?? ['en'], listed),
     },
     {
       structureId: CONSENT_ROUND_ID,
@@ -940,8 +964,29 @@ const foundAWorkingGroup: TemplateSpec = {
       invitation:
         'Sitting 3 — Roles: choose a secretary who keeps the record for a stated term, and state the role and its term before anyone is nominated.',
     },
-  ],
-};
+  ];
+}
+
+const foundAWorkingGroup = foundingTemplate(
+  {
+    id: FOUND_A_WORKING_GROUP_TEMPLATE_ID,
+    title: 'Found a working group',
+    summary:
+      'Start a working group in three sittings: shape and consent to the aim, agree the membership charter and the group’s room rules, then choose a facilitator and a secretary with terms.',
+  },
+  false,
+);
+
+/** The same founding string, its membership cards starting from a listed, knock-only group. */
+const foundAPublicGroup = foundingTemplate(
+  {
+    id: FOUND_A_PUBLIC_GROUP_TEMPLATE_ID,
+    title: 'Found a public group',
+    summary:
+      'Start a group strangers can find on /groups: the same three sittings, with the membership cards proposing knock to join and a public listing for the group to consent to.',
+  },
+  true,
+);
 
 /** The starter templates and situation recipes a new string can begin from. */
 export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
@@ -967,6 +1012,7 @@ export const TEMPLATES: readonly TemplateSpec[] = Object.freeze([
   pictureFormingTemplate,
   focusReviewTemplate,
   foundAWorkingGroup,
+  foundAPublicGroup,
 ]);
 
 /** Look a template up by id. */

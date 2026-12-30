@@ -187,6 +187,15 @@ test('a listed knock group appears on /groups, admits a stranger, and disappears
   }
 });
 
+test('Create a public group opens the builder on the public founding string', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('home-name').fill('Hosty');
+  await page.getByTestId('create-public-group').click();
+  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+  await expect(page.getByTestId('builder-title')).toHaveValue('Found a public group');
+  await expect(page.getByTestId('builder-entry')).toHaveCount(6);
+});
+
 /** A fresh browser context that will arrive through /groups rather than an invite link. */
 async function knockerFromCatalogue(browser: Browser): Promise<Joiner> {
   const context = await browser.newContext();

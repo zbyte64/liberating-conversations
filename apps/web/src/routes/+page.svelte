@@ -12,6 +12,7 @@
     type HistoryStore,
   } from '#lib/history';
   import { loadDisplayName, markRoomCreated, saveDisplayName } from '#lib/identity';
+  import { seedPublicGroup } from '#lib/builder/templates';
   import { browserDatabase, browserPreferences, browserTabStore } from '#lib/storage-environment';
   import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
 
@@ -74,7 +75,7 @@
     homeStatus = `Deleted “${entry.title}” from this device.`;
   }
 
-  function createRoom(assembly?: 'agents'): void {
+  function createRoom(kind?: 'agents' | 'public'): void {
     // Creating here would mint a room this origin can never open: the room page refuses.
     if (insecure) return;
     // The name is saved here so the room page never asks again; an empty name is ignored by
@@ -84,10 +85,20 @@
     // leaves this page except in the invite fragment.
     const roomId = generateRoomId();
     const key = generateKey();
+    if (kind === 'public') {
+      // The builder opens on the public founding string; without storage it cannot be seeded.
+      const error = storage ? seedPublicGroup(storage, roomId) : 'this browser has no storage';
+      if (error !== undefined) {
+        homeStatus = `Could not prepare a public group: ${error}.`;
+        return;
+      }
+    }
     markRoomCreated(roomId, tabStorage);
     // The invite uses the origin this browser actually opened, not the server's configured
     // PUBLIC_ORIGIN (which may name a different host, e.g. in Docker).
-    const invite = new URL(buildInviteUrl(window.location.origin, roomId, key, assembly));
+    const invite = new URL(
+      buildInviteUrl(window.location.origin, roomId, key, kind === 'agents' ? kind : undefined),
+    );
     void goto(`${invite.pathname}${invite.hash}`);
   }
 </script>
@@ -155,6 +166,14 @@
             data-testid="create-room"
           >
             Create a room
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline btn-lg"
+            onclick={() => createRoom('public')}
+            data-testid="create-public-group"
+          >
+            Create a public group
           </button>
           <button
             type="button"
