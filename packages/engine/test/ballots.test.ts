@@ -759,6 +759,104 @@ describe('votes on other people’s cards (othersOnly)', () => {
   });
 });
 
+describe('a vote’s allocation spends points in one call, never the budget', () => {
+  const chipsPlan = plan(
+    [
+      {
+        id: 'spend',
+        title: 'Spend',
+        prompt: 'Spend your chips.',
+        grouping: { kind: 'all' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'ideas',
+            kind: { kind: 'notes' },
+            label: 'Ideas',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'chips',
+            kind: { kind: 'votes', allocation: 30, step: 10, maxPerEntry: 20 },
+            label: 'Chips',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'dots',
+            kind: { kind: 'votes', allocation: 3 },
+            label: 'Dots',
+            scope: 'participant',
+            carry: 'none',
+          },
+        ],
+        visibility: 'all',
+      },
+    ],
+    'allocation-fixture',
+  );
+
+  it('places several chips at once within the caps, all or none', () => {
+    const host = started(chipsPlan);
+    const first = post(host, 'carol', 'ideas', 'first');
+    const second = post(host, 'carol', 'ideas', 'second');
+    const spend = (artifactId: string, noteFor: string, allocation?: number) =>
+      host.run('bob', {
+        type: 'vote',
+        artifactId,
+        forOwner: 'carol',
+        forId: 'ideas',
+        noteFor,
+        side: 'yes',
+        ...(allocation !== undefined ? { allocation } : {}),
+      });
+    const chipsOf = (): number => {
+      const jar = host.state.artifacts.find(
+        (value) => value.artifactId === 'chips' && value.owner === 'bob',
+      );
+      return jar === undefined ? 0 : votesOf(jar).length;
+    };
+    expect(spend('chips', first, 20)).toMatchObject({ accepted: true });
+    expect(chipsOf()).toBe(2);
+    // Three more chips would pass the 30-point budget: nothing is placed.
+    expect(spend('chips', second, 30)).toMatchObject({
+      accepted: false,
+      detail: 'all 3 dots are already placed',
+    });
+    expect(chipsOf()).toBe(2);
+    expect(spend('chips', second, 15)).toMatchObject({
+      accepted: false,
+      detail: 'allocation is a whole number of 10-point dots',
+    });
+    // A large allocation never raises the budget.
+    expect(spend('chips', second, 10)).toMatchObject({ accepted: true });
+    expect(spend('chips', second, 10)).toMatchObject({
+      accepted: false,
+      detail: 'all 3 dots are already placed',
+    });
+  });
+
+  it('keeps one dot per card on a vote without chips', () => {
+    const host = started(chipsPlan);
+    const card = post(host, 'carol', 'ideas', 'only');
+    expect(
+      host.run('bob', {
+        type: 'vote',
+        artifactId: 'dots',
+        forOwner: 'carol',
+        forId: 'ideas',
+        noteFor: card,
+        side: 'yes',
+        allocation: 2,
+      }),
+    ).toMatchObject({
+      accepted: false,
+      detail: 'this vote takes one dot per card: call once per card',
+    });
+  });
+});
+
 describe('votes on the cards of one artifact and zone (of, ofZone)', () => {
   const zonedPlan = plan(
     [

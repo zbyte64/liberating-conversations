@@ -454,7 +454,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Cast or relay a dot',
       description:
-        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `forId` is the card’s notes artifact id (not the note id), `noteFor` its note id, and `forOwner` its owner (as `libcon://artifacts` lists them); `allocation` spends that many points at once on a budget vote. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `forId` is the card’s notes artifact id (not the note id), `noteFor` its note id, and `forOwner` its owner (as `libcon://artifacts` lists them); `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget, and a vote without chips takes one dot per card. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,

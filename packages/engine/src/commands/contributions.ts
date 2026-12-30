@@ -484,6 +484,10 @@ export function setCell(
  *   `step`, so the dots a voter may have out at once are `allocation / step` (ADR 0035 §12).
  * - `maxPerEntry` caps the points on one target in the same units. When the artifact declares
  *   `perSlot`, the allocation applies to each slot of a slotted notes target separately.
+ * - The command's own `allocation` is the points this one call spends on the card (a multiple
+ *   of `step`; default one dot). It never changes the budget: every dot it places meets the
+ *   same caps, and the call places all of them or none. Without chips (`step` 1 and no
+ *   `maxPerEntry`), a card takes one dot from a voter.
  * - When the artifact declares `othersOnly`, a dot may not go to a card the voter owns: their own
  *   card, or a group card whose group includes them (`own-card`).
  * - A dot goes on a card, never on a link record. With `of`, only cards of that notes artifact
@@ -555,8 +559,16 @@ export function vote(
   );
   const pointsPerDot = declared.step ?? 1;
   const budget = pointsPerDot > 1;
-  const allocationPoints = command.allocation ?? declared.jar ?? 3;
-  const maxDots = Math.floor(allocationPoints / pointsPerDot);
+  const maxDots = Math.floor((declared.jar ?? 3) / pointsPerDot);
+  // The dots this call places: `allocation` points at `step` each (one dot by default).
+  const spend = command.allocation ?? pointsPerDot;
+  if (!Number.isInteger(spend / pointsPerDot) || spend < pointsPerDot) {
+    return reject('invalid', `allocation is a whole number of ${pointsPerDot}-point dots`);
+  }
+  const placing = spend / pointsPerDot;
+  if (placing > 1 && !budget && declared.maxPerEntry === undefined) {
+    return reject('invalid', 'this vote takes one dot per card: call once per card');
+  }
   let next: VoteDot[];
   if (budget && command.remove === true) {
     const index = dots.findLastIndex(
@@ -568,57 +580,57 @@ export function vote(
     );
     if (index < 0) return reject('invalid', 'no chip is placed on that card to take back');
     next = dots.filter((_, at) => at !== index);
-  } else if (!budget && existing >= 0) {
+  } else if (!budget && existing >= 0 && placing === 1) {
     next = dots.filter((_, index) => index !== existing);
   } else {
-    if (declared.perSlot !== true && dots.length >= maxDots) {
-      return reject('invalid', `all ${maxDots} dots are already placed`);
-    }
-    if (declared.maxPerEntry !== undefined) {
-      const maxOnEntry = Math.floor(declared.maxPerEntry / pointsPerDot);
-      const onEntry = dots.filter(
-        (dot) =>
-          dot.for === command.forOwner &&
-          dot.entry === command.forId &&
-          dot.note === command.noteFor,
-      ).length;
-      if (onEntry >= maxOnEntry) {
-        return reject(
-          'invalid',
-          `at most ${maxOnEntry} ${maxOnEntry === 1 ? 'dot' : 'dots'} on one entry`,
-        );
+    next = [...dots];
+    for (let placed = 0; placed < placing; placed += 1) {
+      if (declared.perSlot !== true && next.length >= maxDots) {
+        return reject('invalid', `all ${maxDots} dots are already placed`);
       }
-    }
-    if (declared.perSlot === true) {
-      if (command.noteFor === undefined || target.slot === undefined) {
-        return reject('invalid', `a vote on ${declared.id} must target a card in a slot`);
+      if (declared.maxPerEntry !== undefined) {
+        const maxOnEntry = Math.floor(declared.maxPerEntry / pointsPerDot);
+        const onEntry = next.filter(
+          (dot) =>
+            dot.for === command.forOwner &&
+            dot.entry === command.forId &&
+            dot.note === command.noteFor,
+        ).length;
+        if (onEntry >= maxOnEntry) {
+          return reject(
+            'invalid',
+            `at most ${maxOnEntry} ${maxOnEntry === 1 ? 'dot' : 'dots'} on one entry`,
+          );
+        }
       }
-      const slot = target.slot;
-      const used = dots.filter((dot) => {
-        if (dot.note === undefined) return false;
-        const card = state.artifacts.find(
-          (value) =>
-            value.stepId === step.id &&
-            value.artifactId === dot.entry &&
-            value.owner === dot.for &&
-            value.noteId === dot.note &&
-            value.deleted !== true,
-        );
-        return card?.slot === slot;
-      }).length;
-      if (used >= maxDots) {
-        return reject('invalid', `all ${maxDots} dots for slot ${slot} are already placed`);
+      if (declared.perSlot === true) {
+        if (command.noteFor === undefined || target.slot === undefined) {
+          return reject('invalid', `a vote on ${declared.id} must target a card in a slot`);
+        }
+        const slot = target.slot;
+        const used = next.filter((dot) => {
+          if (dot.note === undefined) return false;
+          const card = state.artifacts.find(
+            (value) =>
+              value.stepId === step.id &&
+              value.artifactId === dot.entry &&
+              value.owner === dot.for &&
+              value.noteId === dot.note &&
+              value.deleted !== true,
+          );
+          return card?.slot === slot;
+        }).length;
+        if (used >= maxDots) {
+          return reject('invalid', `all ${maxDots} dots for slot ${slot} are already placed`);
+        }
       }
-    }
-    next = [
-      ...dots,
-      {
+      next.push({
         for: command.forOwner,
         entry: command.forId,
         ...(command.noteFor !== undefined ? { note: command.noteFor } : {}),
         side: command.side,
-      },
-    ];
+      });
+    }
   }
   const artifact: Artifact = {
     stepId: step.id,

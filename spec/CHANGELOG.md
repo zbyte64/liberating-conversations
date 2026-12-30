@@ -35,6 +35,10 @@ host's own plan for the artifact declares `sources`.
   card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
   The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
   carry them.
+- **Vote allocation.** `vote.allocation` is the points that one call spends on the card (a
+  multiple of the declaration's `step`, placed as that many dots, all or none); it no longer
+  replaces the voter's budget, which is always the declaration's `allocation`. A vote without
+  chips (`step` 1, no `maxPerEntry`) refuses more than one dot per call.
 - **Assembly wording.** A step gains `assemblyPrompt` (1–600 characters): the prompt an agent
   assembly shows in place of `prompt`, for a step whose words assume people speaking in a live
   room. People rooms ignore it.
