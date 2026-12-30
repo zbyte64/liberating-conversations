@@ -759,6 +759,137 @@ describe('votes on other people’s cards (othersOnly)', () => {
   });
 });
 
+describe('votes on the cards of one artifact and zone (of, ofZone)', () => {
+  const zonedPlan = plan(
+    [
+      {
+        id: 'pick',
+        title: 'Pick',
+        prompt: 'Dot the bundles.',
+        grouping: { kind: 'all' },
+        durationMs: 60_000,
+        artifacts: [
+          {
+            id: 'values',
+            kind: {
+              kind: 'notes',
+              zones: [
+                { id: 'offerings', label: 'Offerings' },
+                { id: 'loose', label: 'Loose' },
+              ],
+            },
+            label: 'Values',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'bundles',
+            kind: { kind: 'links', between: 'values', relations: ['part-of'], wholes: 'offerings' },
+            label: 'Bundles',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'other',
+            kind: { kind: 'notes' },
+            label: 'Other',
+            scope: 'participant',
+            carry: 'none',
+          },
+          {
+            id: 'dots',
+            kind: { kind: 'votes', allocation: 3, of: 'values', ofZone: 'offerings' },
+            label: 'Dots',
+            scope: 'participant',
+            carry: 'none',
+          },
+        ],
+        visibility: 'all',
+      },
+    ],
+    'zoned-votes-fixture',
+  );
+
+  it('takes dots only on the named artifact’s cards in the named zone, never on links', () => {
+    const host = started(zonedPlan);
+    const offer = host.run('carol', {
+      type: 'postNote',
+      artifactId: 'values',
+      text: 'an offering',
+      zone: 'offerings',
+    });
+    expect(offer.accepted).toBe(true);
+    const offering = host.state.artifacts.find((value) => value.text === 'an offering');
+    const fragment = post(host, 'carol', 'values', 'a fragment');
+    const elsewhere = post(host, 'carol', 'other', 'elsewhere');
+    const cast = (forId: string, noteFor: string | undefined) =>
+      host.run('bob', {
+        type: 'vote',
+        artifactId: 'dots',
+        forOwner: 'carol',
+        forId,
+        noteFor,
+        side: 'yes',
+      });
+    expect(cast('values', fragment)).toMatchObject({
+      accepted: false,
+      detail: 'this vote is for cards in the offerings zone',
+    });
+    expect(cast('other', elsewhere)).toMatchObject({
+      accepted: false,
+      detail: 'this vote is for cards of values',
+    });
+    expect(cast('values', offering?.noteId)).toMatchObject({ accepted: true });
+    const linked = host.run('carol', {
+      type: 'link',
+      artifactId: 'bundles',
+      from: fragment,
+      to: offering?.noteId ?? '',
+      relation: 'part-of',
+    });
+    expect(linked.accepted, linked.accepted ? '' : linked.detail).toBe(true);
+    const link = host.state.artifacts.find((value) => value.artifactId === 'bundles');
+    expect(cast('bundles', link?.noteId)).toMatchObject({
+      accepted: false,
+      detail: 'a dot goes on a card, not on a link between cards',
+    });
+  });
+
+  it('refuses an artifact that names a zone its target does not declare', () => {
+    expect(() =>
+      plan(
+        [
+          {
+            id: 'pick',
+            title: 'Pick',
+            prompt: 'Dot.',
+            grouping: { kind: 'all' },
+            durationMs: 60_000,
+            artifacts: [
+              {
+                id: 'ideas',
+                kind: { kind: 'notes' },
+                label: 'Ideas',
+                scope: 'participant',
+                carry: 'none',
+              },
+              {
+                id: 'dots',
+                kind: { kind: 'votes', allocation: 3, of: 'ideas', ofZone: 'nowhere' },
+                label: 'Dots',
+                scope: 'participant',
+                carry: 'none',
+              },
+            ],
+            visibility: 'all',
+          },
+        ],
+        'bad-zone-fixture',
+      ),
+    ).toThrow(/names zone nowhere/);
+  });
+});
+
 describe('sentence slots and per-slot votes (ADR 0035 §8)', () => {
   const slotPlan = plan(
     [

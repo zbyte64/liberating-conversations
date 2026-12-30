@@ -18,7 +18,14 @@
   import { useRoomActions } from '#lib/room-actions';
   import { longPressTip } from '#lib/ui/tip';
 
-  import { dotsOn, myDotsOn, pointsOnEntry, voteTargetOf, type ArtifactVoteState } from './helpers';
+  import {
+    dotsOn,
+    myDotsOn,
+    pointsOnEntry,
+    takesDot,
+    voteTargetOf,
+    type ArtifactVoteState,
+  } from './helpers';
   import NoteText from './NoteText.svelte';
   import OwnAnswerFace from './OwnAnswerFace.svelte';
   import type { NoteExpansion } from './note-expansion';
@@ -248,7 +255,7 @@
       {/if}
     {/if}
   {/if}
-  {#if votesArtifact && (artifact.kind === 'notes' || artifact.kind === 'commitment')}
+  {#if votesArtifact && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}
@@ -449,7 +456,7 @@
     {/if}
   {/if}
 
-  {#if votesArtifact && artifact.kind === 'list'}
+  {#if votesArtifact && artifact.kind === 'list' && takesDot(votesArtifact, artifact)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}

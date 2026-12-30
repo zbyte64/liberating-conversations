@@ -259,6 +259,12 @@ export function pointsOnEntry(
   return pointsOn(sealed ? myDots : dots, target);
 }
 
+/** Whether a vote's declaration lets a dot go on this card (`of` and `ofZone`, ADR 0073 run). */
+export function takesDot(votes: ArtifactView, card: ArtifactView): boolean {
+  if (votes.of !== undefined && card.artifactId !== votes.of) return false;
+  return votes.ofZone === undefined || card.zone === votes.ofZone;
+}
+
 /** The entries a voting step offers: every list or note value of the step. */
 export function votables(artifacts: readonly ArtifactView[]): readonly ArtifactView[] {
   return artifacts.filter(

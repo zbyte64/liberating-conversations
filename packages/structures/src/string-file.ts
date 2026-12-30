@@ -170,6 +170,7 @@ export interface ResolvableStructure {
         readonly perSlot?: boolean;
         readonly othersOnly?: true;
         readonly of?: string;
+        readonly ofZone?: string;
         readonly options?: readonly { readonly id: string; readonly label: string }[];
         readonly consent?: true;
         readonly topic?: true;
@@ -522,11 +523,13 @@ export function summarizeStructure(structure: ResolvableStructure): StructurePla
                 : {}),
               ...(artifact.kind.perSlot === true ? { perSlot: true } : {}),
               ...(artifact.kind.othersOnly === true ? { othersOnly: true } : {}),
+              ...(artifact.kind.ofZone !== undefined ? { ofZone: artifact.kind.ofZone } : {}),
             }
           : {}),
         ...((artifact.kind.kind === 'choice' ||
           artifact.kind.kind === 'placement' ||
-          artifact.kind.kind === 'score') &&
+          artifact.kind.kind === 'score' ||
+          artifact.kind.kind === 'votes') &&
         artifact.kind.of !== undefined
           ? { of: artifact.kind.of }
           : {}),
@@ -1086,6 +1089,7 @@ function readPlans(
               : {}),
             ...(item['perSlot'] === true ? { perSlot: true as const } : {}),
             ...(item['othersOnly'] === true ? { othersOnly: true as const } : {}),
+            ...(typeof item['ofZone'] === 'string' ? { ofZone: item['ofZone'] } : {}),
             ...(typeof item['of'] === 'string' ? { of: item['of'] } : {}),
             ...(isScoreScale(item['scale']) ? { scale: item['scale'] } : {}),
             ...(Array.isArray(item['criteria'])

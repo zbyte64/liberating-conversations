@@ -88,6 +88,7 @@ interface PlanArtifactLike {
   readonly perSlot?: boolean;
   readonly othersOnly?: true;
   readonly of?: string;
+  readonly ofZone?: string;
   readonly scale?: string;
   readonly criteria?: readonly {
     readonly id?: string;
@@ -236,6 +237,8 @@ function artifactKindFromPlan(artifact: PlanArtifactLike): Record<string, unknow
         ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),
         ...(artifact.perSlot === true ? { perSlot: true } : {}),
         ...(artifact.othersOnly === true ? { othersOnly: true } : {}),
+        ...(artifact.of !== undefined ? { of: artifact.of } : {}),
+        ...(artifact.ofZone !== undefined ? { ofZone: artifact.ofZone } : {}),
       };
     case 'choice':
       return {

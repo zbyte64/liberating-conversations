@@ -516,6 +516,9 @@
                     "of": {
                       "$ref": "#/$defs/ArtifactId"
                     },
+                    "ofZone": {
+                      "$ref": "#/$defs/ArtifactId"
+                    },
                     "scale": {
                       "type": "string",
                       "enum": [

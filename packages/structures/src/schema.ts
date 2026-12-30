@@ -358,6 +358,10 @@ export const artifactKindSchema = z
         perSlot: z.boolean().optional(),
         /** Dots go only to other people’s cards: a voter cannot spend on their own card or a group card they belong to. */
         othersOnly: z.literal(true).optional(),
+        /** The notes artifact of this step whose cards take dots (absent: any notes card of the step). */
+        of: artifactIdSchema.optional(),
+        /** Dots go only to cards of `of` sitting in this zone (a declared zone of `of`), such as bundle cards. */
+        ofZone: artifactIdSchema.optional(),
       })
       .meta({ title: 'VotesArtifact' }),
     z
@@ -1341,6 +1345,33 @@ export const structureStepSchema = z
             path: ['artifacts'],
           });
         }
+      }
+      if (artifact.kind.kind === 'votes' && artifact.kind.of !== undefined) {
+        const of = artifact.kind.of;
+        const ofZone = artifact.kind.ofZone;
+        const target = step.artifacts.find((other) => other.id === of);
+        if (target?.kind.kind !== 'notes') {
+          ctx.addIssue({
+            code: 'custom',
+            message: `votes ${artifact.id} names ${of}, which is not a notes artifact of step ${step.id}`,
+            path: ['artifacts'],
+          });
+        } else if (
+          ofZone !== undefined &&
+          target.kind.zones?.some((zone) => zone.id === ofZone) !== true
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `votes ${artifact.id} names zone ${ofZone}, which ${of} does not declare`,
+            path: ['artifacts'],
+          });
+        }
+      } else if (artifact.kind.kind === 'votes' && artifact.kind.ofZone !== undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `votes ${artifact.id} names a zone, so it needs of`,
+          path: ['artifacts'],
+        });
       }
       if (artifact.kind.kind === 'votes' && artifact.kind.perSlot === true) {
         const slotted = step.artifacts.some(

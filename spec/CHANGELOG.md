@@ -30,6 +30,11 @@ host's own plan for the artifact declares `sources`.
 - **Votes on other people’s cards.** A `votes` artifact gains `othersOnly: true`. A dot on a
   card its voter owns (their own card, or a group card whose group includes them) is refused
   `own-card`. Without the field, dots on own cards still work.
+- **Votes on one artifact or zone.** A `votes` artifact gains `of` (a notes artifact of the
+  step) and `ofZone` (a declared zone of `of`, which needs `of`). A dot on another artifact's
+  card, or on a card outside the zone, is refused `invalid`; so is any dot on a links record.
+  The plan, the view and the agent contract (`ofZone`, and an `over` list without links)
+  carry them.
 
 ## 2026-12-29 — catalogue names, assembly labels and the client half of ADR 0072
 

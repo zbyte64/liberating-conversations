@@ -712,6 +712,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(artifact.maxPerEntry !== undefined ? { maxPerEntry: artifact.maxPerEntry } : {}),
         ...(artifact.perSlot === true ? { perSlot: true } : {}),
         ...(artifact.othersOnly === true ? { othersOnly: true } : {}),
+        ...(artifact.ofZone !== undefined ? { ofZone: artifact.ofZone } : {}),
         ...(artifact.of !== undefined ? { of: artifact.of } : {}),
         ...(artifact.options !== undefined
           ? { options: artifact.options.map((option) => ({ ...option })) }

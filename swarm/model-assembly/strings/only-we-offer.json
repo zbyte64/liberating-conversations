@@ -210,7 +210,8 @@
                   "kind": "votes",
                   "allocation": 5,
                   "maxPerEntry": 2,
-                  "othersOnly": true
+                  "othersOnly": true,
+                  "of": "alternatives"
                 },
                 "scope": "participant",
                 "carry": "none",
@@ -626,7 +627,9 @@
                 "kind": {
                   "kind": "votes",
                   "allocation": 3,
-                  "othersOnly": true
+                  "othersOnly": true,
+                  "of": "values",
+                  "ofZone": "offerings"
                 },
                 "scope": "participant",
                 "carry": "none",

@@ -440,6 +440,46 @@ describe('stepContractOf on declared artifact options', () => {
     );
   });
 
+  it('lists only the zone’s cards as a zoned vote’s targets, never link records', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-zoned-vote-fixture', 'all', [
+          {
+            id: 'values',
+            kind: {
+              kind: 'notes',
+              zones: [
+                { id: 'offerings', label: 'Offerings' },
+                { id: 'loose', label: 'Loose' },
+              ],
+            },
+            label: 'Values',
+          },
+          {
+            id: 'dots',
+            kind: { kind: 'votes', allocation: 3, of: 'values', ofZone: 'offerings' },
+            label: 'Dots',
+          },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    host.command({
+      type: 'postNote',
+      artifactId: 'values',
+      text: 'an offering',
+      zone: 'offerings',
+    });
+    host.command({ type: 'postNote', artifactId: 'values', text: 'a fragment' });
+    const contract = stepContractOf(host.state, host.view());
+    const vote = contract.inputs.find((input) => input.artifactId === 'dots');
+    expect(vote).toMatchObject({ kind: 'vote', ofZone: 'offerings' });
+    expect(vote?.kind === 'vote' ? vote.over.map((card) => card.text) : []).toEqual([
+      'an offering',
+    ]);
+  });
+
   it('says a per-slot budget applies in each slot', () => {
     const host = hostSession();
     host.command(

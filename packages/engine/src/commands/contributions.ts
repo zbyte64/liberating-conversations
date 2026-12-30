@@ -486,6 +486,8 @@ export function setCell(
  *   `perSlot`, the allocation applies to each slot of a slotted notes target separately.
  * - When the artifact declares `othersOnly`, a dot may not go to a card the voter owns: their own
  *   card, or a group card whose group includes them (`own-card`).
+ * - A dot goes on a card, never on a link record. With `of`, only cards of that notes artifact
+ *   take dots; with `ofZone`, only those of its cards sitting in that zone.
  * - A vote names what it is for by artifact id and owner, and the target must exist in the
  *   current step: nobody votes for a note that is not there.
  */
@@ -513,6 +515,16 @@ export function vote(
   if (!target) return reject('unknown-artifact', `${command.forId} is not written yet`);
   if (command.forId === command.artifactId) {
     return reject('invalid', 'a vote cannot be cast for a vote');
+  }
+  const targetKind = step.artifacts.find((artifact) => artifact.id === command.forId)?.kind;
+  if (targetKind === 'links') {
+    return reject('invalid', 'a dot goes on a card, not on a link between cards');
+  }
+  if (declared.of !== undefined && command.forId !== declared.of) {
+    return reject('invalid', `this vote is for cards of ${declared.of}`);
+  }
+  if (declared.ofZone !== undefined && target.zone !== declared.ofZone) {
+    return reject('invalid', `this vote is for cards in the ${declared.ofZone} zone`);
   }
   if (command.side !== 'yes' && command.side !== 'no') return reject('invalid', 'unknown side');
   const voter = memberOf(state, from) as SessionMember;

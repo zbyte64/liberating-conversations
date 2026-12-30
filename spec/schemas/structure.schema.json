@@ -1164,6 +1164,12 @@
             "othersOnly": {
               "type": "boolean",
               "const": true
+            },
+            "of": {
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "ofZone": {
+              "$ref": "#/$defs/ArtifactId"
             }
           },
           "required": [

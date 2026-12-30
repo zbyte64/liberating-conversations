@@ -97,6 +97,8 @@ export interface ContractVoteInput extends ContractInputBase {
   readonly over: readonly ContractCard[];
   /** True when a voter may not spend points on their own cards. */
   readonly othersOnly?: true;
+  /** Dots go only on cards in this zone (of the artifact `over` lists). */
+  readonly ofZone?: string;
 }
 
 /** Links between the cards of one artifact (`between`), by the declared relations (ADR 0074). */
@@ -261,11 +263,12 @@ function cardsOf(
   view: FlowView,
   artifactId: string | undefined,
   excludeArtifactId?: string,
+  keep: (artifact: FlowView['artifacts'][number]) => boolean = () => true,
 ): ContractCard[] {
   const seen = new Set<string>();
   const cards: ContractCard[] = [];
   for (const artifact of view.artifacts) {
-    if (artifact.noteId === undefined) continue;
+    if (artifact.noteId === undefined || !keep(artifact)) continue;
     if (artifactId !== undefined) {
       if (artifact.artifactId !== artifactId) continue;
     } else if (artifact.artifactId === excludeArtifactId) {
@@ -313,6 +316,9 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
   }
 
   const pointersOnly = step.visibility === 'agents-excluded';
+  const links = new Set(
+    step.artifacts.filter((artifact) => artifact.kind === 'links').map((artifact) => artifact.id),
+  );
   const inputs: ContractInput[] = [];
   const unsupported: string[] = [];
   for (const declared of step.artifacts) {
@@ -385,7 +391,18 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           budget: declared.jar ?? 3,
           ...(declared.perSlot === true ? { perSlot: true as const } : {}),
           ...(declared.maxPerEntry !== undefined ? { maxPerEntry: declared.maxPerEntry } : {}),
-          over: pointersOnly ? [] : cardsOf(view, undefined, declared.id),
+          // The cards a dot may go on: never link records; only `of`'s cards in `ofZone` when set.
+          over: pointersOnly
+            ? []
+            : cardsOf(
+                view,
+                declared.of,
+                declared.id,
+                (artifact) =>
+                  !links.has(artifact.artifactId) &&
+                  (declared.ofZone === undefined || artifact.zone === declared.ofZone),
+              ),
+          ...(declared.ofZone !== undefined ? { ofZone: declared.ofZone } : {}),
           ...(declared.othersOnly === true ? { othersOnly: true as const } : {}),
           held,
           reveal,

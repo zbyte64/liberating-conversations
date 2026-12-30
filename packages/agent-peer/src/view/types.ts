@@ -359,6 +359,8 @@ export interface ArtifactView {
   readonly perSlot?: boolean;
   /** `votes`: dots go only to other people’s cards (no own or own-group cards). */
   readonly othersOnly?: true;
+  /** `votes`: dots go only to cards of `of` in this zone. */
+  readonly ofZone?: string;
   /** When a held artifact's values open (ADR 0035 §3), resolved for the declaration. */
   readonly reveal?: 'release' | 'step-end' | 'gate' | 'never';
   /** A commitment that asks for a by-when date (ADR 0035 §11). */

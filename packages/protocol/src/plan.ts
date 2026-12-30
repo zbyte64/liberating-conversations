@@ -117,6 +117,8 @@ export const artifactPlanSchema = z.object({
   perSlot: z.boolean().optional(),
   othersOnly: z.literal(true).optional(),
   of: artifactIdSchema.optional(),
+  /** `votes`: dots go only to cards of `of` in this zone. */
+  ofZone: artifactIdSchema.optional(),
   scale: z.enum(['1-3', '1-5', '0-10', 'rag']).optional(),
   criteria: z
     .array(
