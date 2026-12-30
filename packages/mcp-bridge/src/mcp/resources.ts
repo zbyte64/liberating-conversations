@@ -381,6 +381,9 @@ export function registerResources(ctx: McpContext): void {
         sealed: view.sealed,
         placements: view.placements.filter((placement) => placement.revealed),
         choices: view.choices.filter((choice) => choice.revealed),
+        // ADR 0035 §9: the card dealt to this peer in a routed round, and the routing itself.
+        routing: view.routing ?? null,
+        myCard: view.myCard ?? null,
         lazyConsentRule:
           view.choices.find((choice) => choice.lazyConsentRule !== undefined)?.lazyConsentRule ??
           null,

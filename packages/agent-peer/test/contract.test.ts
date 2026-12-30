@@ -209,6 +209,43 @@ describe('stepContractOf on consent-round', () => {
   });
 });
 
+describe('stepContractOf on a build round', () => {
+  it('marks the card routed to the viewer on the build input', () => {
+    const host = hostSession();
+    const fixture = oneStepPlan('x-build-fixture', 'all', [
+      { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas', carry: 'own' },
+      { id: 'builds', kind: { kind: 'notes', attachTo: 'ideas' }, label: 'Builds' },
+    ]);
+    // Ideas are written first; the routed round deals them and takes no new ones.
+    const plan: LsStringPlan = {
+      ...fixture,
+      structures: fixture.structures.map((structure) => ({
+        ...structure,
+        steps: structure.steps.flatMap((step) => [
+          { ...step, id: 'write' },
+          {
+            ...step,
+            id: 'build',
+            routing: { of: 'ideas', round: 1, action: 'build', deal: 'rotate' } as const,
+          },
+        ]),
+      })),
+    };
+    host.command(build.startString(plan));
+    agreeFrame(host);
+    host.command({ type: 'postNote', artifactId: 'ideas', text: 'an idea' });
+    host.command({ type: 'advanceStep' });
+    const routed = host.view().myCard;
+    expect(routed?.text).toBe('an idea');
+    const contract = stepContractOf(host.state, host.view());
+    const builds = contract.inputs.find(
+      (candidate): candidate is ContractTextInput =>
+        candidate.kind === 'text' && candidate.artifactId === 'builds',
+    );
+    expect(builds?.routedToYou).toBe(routed?.noteId);
+  });
+});
+
 describe('stepContractOf on an agents-excluded step', () => {
   it('keeps the ask and the choices but leaves every over list empty', () => {
     const host = hostSession();
@@ -252,7 +289,7 @@ describe('stepContractOf on an agents-excluded step', () => {
     const place = contract.inputs.find(
       (candidate): candidate is ContractPlaceInput => candidate.kind === 'place',
     );
-    expect(place).toMatchObject({ axes: ['x'], over: [] });
+    expect(place).toMatchObject({ axes: ['x'], range: { min: 0, max: 1 }, over: [] });
     const text = contract.inputs.find(
       (candidate): candidate is ContractTextInput => candidate.kind === 'text',
     );

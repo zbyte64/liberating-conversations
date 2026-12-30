@@ -72,6 +72,8 @@ export interface ContractTextInput extends ContractInputBase {
   readonly attachRequired?: boolean;
   /** The cards of the `attachTo` artifact a card may hang on (pointer-only on agents-excluded steps). */
   readonly attachOver?: readonly ContractCard[];
+  /** The `attachTo` card dealt to the viewer in a build round: the only card a build may hang on. */
+  readonly routedToYou?: string;
   /** Whether a card must cite a source (`required`) or may (`optional`). */
   readonly sources?: 'optional' | 'required';
 }
@@ -114,6 +116,8 @@ export interface ContractLinkInput extends ContractInputBase {
 export interface ContractPlaceInput extends ContractInputBase {
   readonly kind: 'place';
   readonly axes: readonly string[];
+  /** Every axis value is a fraction of the axis, 0 (low) to 1 (high). */
+  readonly range: { readonly min: 0; readonly max: 1 };
   readonly over: readonly ContractCard[];
 }
 
@@ -238,7 +242,7 @@ function askOf(input: ContractInput): string {
     case 'vote':
       return `${input.perSlot === true ? `${input.budget} points in each slot` : `a budget of ${input.budget} points`} for ${label}${input.maxPerEntry !== undefined ? `, at most ${input.maxPerEntry} on one card` : ''}${input.othersOnly === true ? ', on other members’ cards only' : ''}`;
     case 'place':
-      return `one placement per card for ${label}`;
+      return `one placement per card for ${label}, each axis a fraction from 0 to 1`;
     case 'grid':
       return `one grid of cells for ${label}`;
     case 'link':
@@ -356,6 +360,11 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
                 attachTo: declared.attachTo,
                 attachRequired: declared.attachTo !== declared.id,
                 attachOver: pointersOnly ? [] : cardsOf(view, declared.attachTo),
+                ...(view.routing?.action === 'build' &&
+                view.routing.of === declared.attachTo &&
+                view.myCard
+                  ? { routedToYou: view.myCard.noteId }
+                  : {}),
               }
             : {}),
           ...(declared.sources !== undefined ? { sources: declared.sources } : {}),
@@ -432,6 +441,7 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           artifactId: declared.id,
           label,
           axes: [...(declared.axes ?? [])],
+          range: { min: 0, max: 1 },
           over: pointersOnly ? [] : cardsOf(view, declared.of),
           held,
           reveal,

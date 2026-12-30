@@ -380,14 +380,14 @@ describe('build routing', () => {
       expect(routed).not.toBeNull();
       const own = cards.find((card) => card.owner === 'ada');
       expect(own).toBeDefined();
-      expect(
-        refused(host, 'ada', {
-          type: 'postNote',
-          artifactId: 'builds',
-          text: 'wrong card',
-          attachedTo: own?.noteId as string,
-        }),
-      ).toBe('invalid');
+      const wrong = host.run('ada', {
+        type: 'postNote',
+        artifactId: 'builds',
+        text: 'wrong card',
+        attachedTo: own?.noteId as string,
+      });
+      expect(wrong.accepted).toBe(false);
+      expect(wrong.accepted ? '' : wrong.detail).toContain(`(${routed?.noteId})`);
       expect(
         refused(host, 'host', {
           type: 'postNote',
@@ -406,6 +406,18 @@ describe('build routing', () => {
       expect(built.attachedTo).toBe(routed?.noteId);
     });
   }
+
+  it('refuses a new card on the routed artifact mid-round, so the deal cannot shift', () => {
+    const host = newHost();
+    startPlan(host, buildPlan('rotate'));
+    for (const peer of ['ada', 'bo', 'cy']) {
+      accepted(host, peer, { type: 'postNote', artifactId: 'ideas', text: `${peer} idea` });
+    }
+    accepted(host, 'host', { type: 'advanceStep' });
+    expect(refused(host, 'bo', { type: 'postNote', artifactId: 'ideas', text: 'late idea' })).toBe(
+      'invalid',
+    );
+  });
 });
 
 // ------------------------------------------------------------------ §11 commitments

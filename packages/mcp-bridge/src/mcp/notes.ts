@@ -713,7 +713,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Place or relay a placement',
       description:
-        'Place a card on a placement artifact’s axes, or lift it with null. In a people room, relay one member’s own placement (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy; agents never place for themselves there. In an agent assembly (ADR 0073), an agent member places for itself with no onBehalfOf; relay is refused. ' +
+        'Place a card on a placement artifact’s axes, or lift it with null. Each axis value is a fraction 0–1 of the axis. For many cards at once, use place_cards. In a people room, relay one member’s own placement (`relay`): onBehalfOf is that member’s peer id, stored owned by them with relayedBy; agents never place for themselves there. In an agent assembly (ADR 0073), an agent member places for itself with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -733,6 +733,51 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
       return result.ok ? ok({ placed: noteId }) : result.result;
+    },
+  );
+
+  server.registerTool(
+    'place_cards',
+    {
+      title: 'Place or relay several placements at once',
+      description:
+        'Place several cards of one placement artifact in one call (the same as `place_card` once per entry, run in order). `values: null` lifts that card. Each axis value is a fraction 0–1 of the axis. The same rules as `place_card` apply to the whole call: with onBehalfOf this relays one member’s own placements (`relay`); in an agent assembly (ADR 0073) an agent places for itself with no onBehalfOf. Each refused entry reports its reason in `refused`; the call is an error only when every entry was refused. ' +
+        RELAY_RULE,
+      inputSchema: {
+        artifactId: commandFields.artifactId,
+        placements: z
+          .array(
+            z.object({
+              noteId: commandFields.noteId,
+              values: commandFields.placementValues.nullable(),
+            }),
+          )
+          .min(1)
+          .max(60),
+        onBehalfOf: commandFields.relayFor.optional(),
+      },
+    },
+    async ({ artifactId, placements, onBehalfOf }) => {
+      const refused = ownBallotRefusal('place_cards', onBehalfOf);
+      if (refused) return refused;
+      const placed: string[] = [];
+      const failed: Array<{ noteId: string; reason: string }> = [];
+      for (const { noteId, values } of placements) {
+        const result = await run({
+          type: 'placeCard',
+          artifactId,
+          noteId,
+          values: values === null ? null : { ...values },
+          ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+        });
+        if (result.ok) placed.push(noteId);
+        else {
+          const reason = result.result.content.map((part) => part.text).join('\n');
+          failed.push({ noteId, reason });
+        }
+      }
+      const body = ok({ placed, refused: failed });
+      return failed.length === placements.length ? { ...body, isError: true as const } : body;
     },
   );
 

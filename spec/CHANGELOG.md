@@ -59,6 +59,15 @@ host's own plan for the artifact declares `sources`.
   multiple of the declaration's `step`, placed as that many dots, all or none); it no longer
   replaces the voter's budget, which is always the declaration's `allocation`. A vote without
   chips (`step` 1, no `maxPerEntry`) refuses more than one dot per call.
+- **Routed cards.** `libcon://step` gains `routing` and `myCard` (the viewer's dealt card, or
+  `null`), and a build round's `text` contract input carries `routedToYou`. A build on another
+  card is refused `invalid` with the routed id in the detail (`… routed to you (n219)`), as is
+  a rating of a card not routed to you. A new card on a routed artifact (`routing.of`) during
+  a routed step is refused `invalid`, so the deal stays fixed for the round.
+- **Batch placement.** The MCP tool `place_cards { artifactId, placements: [{ noteId, values }],
+  onBehalfOf? }` (1–60) runs `place_card` once per entry and returns
+  `{ placed, refused: [{ noteId, reason }] }`. A contract `place` input carries
+  `range: { min: 0, max: 1 }`: every axis value is a fraction of its axis.
 - **Assembly wording.** A step gains `assemblyPrompt` (1–600 characters): the prompt an agent
   assembly shows in place of `prompt`, for a step whose words assume people speaking in a live
   room. People rooms ignore it.

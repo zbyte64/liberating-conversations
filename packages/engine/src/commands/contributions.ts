@@ -695,7 +695,10 @@ export function rate(
   const assigned = routedFor(state, step, rater.peer);
   if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
   if (assigned.noteId !== command.noteId) {
-    return reject('invalid', 'that card is not routed to you in this round');
+    return reject(
+      'invalid',
+      `that card is not routed to you in this round (routed to you: ${assigned.noteId})`,
+    );
   }
   const artifact: Artifact = {
     stepId: step.id,

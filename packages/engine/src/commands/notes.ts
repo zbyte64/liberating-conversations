@@ -326,6 +326,14 @@ export function postNote(
       }
     }
   }
+  // The deal is fixed for the round: a new card on the routed artifact would reshuffle who
+  // holds which card while members are already working on theirs.
+  if (step.routing !== undefined && declared.id === step.routing.of) {
+    return reject(
+      'invalid',
+      `the ${declared.id} cards are dealt for this round; no new ${declared.id} card until a step collects them`,
+    );
+  }
   if (
     step.routing?.action === 'build' &&
     declared.kind === 'notes' &&
@@ -334,7 +342,10 @@ export function postNote(
     const assigned = routedFor(state, step, from);
     if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
     if (command.attachedTo !== assigned.noteId) {
-      return reject('invalid', 'a note built in this round must hang on the card routed to you');
+      return reject(
+        'invalid',
+        `a note built in this round must hang on the card routed to you (${assigned.noteId})`,
+      );
     }
   }
   let replyRoot: string | undefined;
@@ -600,7 +611,10 @@ export function editNote(
       const assigned = routedFor(state, step, from);
       if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
       if (command.attachedTo !== assigned.noteId) {
-        return reject('invalid', 'a note built in this round must hang on the card routed to you');
+        return reject(
+          'invalid',
+          `a note built in this round must hang on the card routed to you (${assigned.noteId})`,
+        );
       }
     }
   }

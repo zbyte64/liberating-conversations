@@ -5,6 +5,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { placementsOf } from '@libcon/engine';
+import type { LsStringPlan } from '@libcon/engine';
+
 import { connectInProcess } from '../src/client.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { BridgePeer } from '../src/peer.js';
@@ -52,6 +55,103 @@ async function assemblyAt(structureId: string, roomId: string, stepId: string) {
 }
 
 describe('note tools (post_note noteId and zone, delete_note, choose_many, guards)', () => {
+  it('places several cards in one call, reporting a bad noteId as refused', async () => {
+    const plan: LsStringPlan = {
+      id: 'notetools-place-cards',
+      title: 'Place cards in one call',
+      summary: 'A placement step over one notes artifact.',
+      invitation: 'Where does each card sit?',
+      steps: [{ structureId: 'x-notetools-place-cards', run: 'full', carryOver: [] }],
+      structures: [
+        {
+          id: 'x-notetools-place-cards',
+          title: 'Place cards in one call',
+          summary: 'A placement step over one notes artifact.',
+          invitation: 'Where does each card sit?',
+          attribution: { authors: 'Test', url: 'https://example.test' },
+          steps: [
+            {
+              id: 'place',
+              title: 'Place',
+              prompt: 'Place each card.',
+              grouping: { kind: 'all' },
+              visibility: 'all',
+              durationMs: 60_000,
+              rounds: 1,
+              artifacts: [
+                { id: 'items', kind: 'notes', scope: 'participant', carry: 'own', label: 'Items' },
+                {
+                  id: 'places',
+                  kind: 'placement',
+                  scope: 'participant',
+                  carry: 'none',
+                  label: 'Places',
+                  of: 'items',
+                  axes: ['x', 'y'],
+                  held: true,
+                  reveal: 'release',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const peer = await BridgePeer.start({
+      headless: true,
+      invite: inviteOf('notetools-place-cards', 'agents'),
+      name: 'Member',
+      scope: [],
+      assembly: 'agents',
+      model: 'member-model',
+    });
+    const client = await connectInProcess(peer, 'member-client');
+    try {
+      peer.startString(plan);
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      await peer.waitFor(() => peer.view.stepId === 'place');
+      const noteIds: string[] = [];
+      for (const text of ['first card', 'second card']) {
+        const posted = await client.callTool({
+          name: 'post_note',
+          arguments: { artifactId: 'items', text },
+        });
+        const body = JSON.parse(textOf(posted)) as { noteId: string };
+        noteIds.push(body.noteId);
+      }
+      const [first, second] = noteIds as [string, string];
+      const batch = await client.callTool({
+        name: 'place_cards',
+        arguments: {
+          artifactId: 'places',
+          placements: [
+            { noteId: first, values: { x: 0.25, y: 0.75 } },
+            { noteId: 'n999', values: { x: 0.5, y: 0.5 } },
+            { noteId: second, values: { x: 1, y: 0 } },
+          ],
+        },
+      });
+      expect(batch.isError ?? false, textOf(batch)).toBe(false);
+      const body = JSON.parse(textOf(batch)) as {
+        placed: string[];
+        refused: Array<{ noteId: string; reason: string }>;
+      };
+      expect(body.placed).toEqual([first, second]);
+      expect(body.refused.map((entry) => entry.noteId)).toEqual(['n999']);
+      expect(body.refused[0]?.reason).toContain('no live card n999');
+      const stored = peer.state.artifacts.find(
+        (artifact) => artifact.artifactId === 'places' && artifact.owner === peer.peerId,
+      );
+      if (!stored) throw new Error('no placements stored');
+      expect(placementsOf(stored)).toEqual({
+        [first]: { x: 0.25, y: 0.75 },
+        [second]: { x: 1, y: 0 },
+      });
+    } finally {
+      peer.close();
+    }
+  });
+
   it('returns the new card’s noteId from post_note', async () => {
     const { peer, client } = await assemblyAt('statement-builder', 'notetools-post', 'draft');
     try {

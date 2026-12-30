@@ -903,6 +903,23 @@ function primitivePlan(): LsStringPlan {
           visibility: 'all',
         },
         {
+          id: 'pieces',
+          title: 'Pieces',
+          prompt: 'Write a piece.',
+          grouping: { kind: 'solo' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'pieces',
+              kind: { kind: 'notes' },
+              scope: 'participant',
+              carry: 'own',
+              label: 'Pieces',
+            },
+          ],
+          visibility: 'all',
+        },
+        {
           id: 'build',
           title: 'Build',
           prompt: 'Build on the card you were handed.',
@@ -1480,10 +1497,11 @@ describe('democratic primitives in the agent-peer view', () => {
     const p2 = session(sessions, 'p2');
     host.command(build.startString(primitivePlan()));
     agreeFrame(host);
-    advanceTo(sessions, 'build');
+    advanceTo(sessions, 'pieces');
     p1.saveNote('pieces', 'Piece one');
     p2.saveNote('pieces', 'Piece two');
     host.saveNote('pieces', 'Piece three');
+    advanceTo(sessions, 'build');
 
     const view = p1.view();
     expect(view.routing).toEqual({
