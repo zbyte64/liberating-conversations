@@ -348,6 +348,7 @@ describe('stepContractOf on declared artifact options', () => {
                 { id: 'who', label: 'Who' },
                 { id: 'what', label: 'What' },
               ],
+              sentence: '{who} will {what}',
               sources: 'required',
             },
             label: 'Pieces',
@@ -375,6 +376,7 @@ describe('stepContractOf on declared artifact options', () => {
         { id: 'what', label: 'What' },
       ],
       slotRequired: true,
+      sentence: '{who} will {what}',
       sources: 'required',
     });
     expect(contract.inputs.find((input) => input.artifactId === 'feedback')).toMatchObject({
@@ -419,7 +421,7 @@ describe('stepContractOf on declared artifact options', () => {
           { id: 'ideas', kind: { kind: 'notes' }, label: 'Ideas' },
           {
             id: 'budget',
-            kind: { kind: 'votes', allocation: 5, othersOnly: true },
+            kind: { kind: 'votes', allocation: 5, maxPerEntry: 2, othersOnly: true },
             label: 'Budget',
           },
         ]),
@@ -430,8 +432,41 @@ describe('stepContractOf on declared artifact options', () => {
     expect(contract.inputs.find((input) => input.artifactId === 'budget')).toMatchObject({
       kind: 'vote',
       budget: 5,
+      maxPerEntry: 2,
       othersOnly: true,
     });
+    expect(contract.cost).toContain(
+      'a budget of 5 points for budget, at most 2 on one card, on other members’ cards only',
+    );
+  });
+
+  it('says a per-slot budget applies in each slot', () => {
+    const host = hostSession();
+    host.command(
+      build.startString(
+        oneStepPlan('x-slot-vote-fixture', 'all', [
+          {
+            id: 'pieces',
+            kind: {
+              kind: 'notes',
+              slots: [
+                { id: 'who', label: 'Who' },
+                { id: 'what', label: 'What' },
+              ],
+            },
+            label: 'Pieces',
+          },
+          { id: 'dots', kind: { kind: 'votes', allocation: 3, perSlot: true }, label: 'Slot dots' },
+        ]),
+      ),
+    );
+    agreeFrame(host);
+    const contract = stepContractOf(host.state, host.view());
+    expect(contract.inputs.find((input) => input.artifactId === 'dots')).toMatchObject({
+      budget: 3,
+      perSlot: true,
+    });
+    expect(contract.cost).toContain('3 points in each slot for slot dots');
   });
 
   it('states links between the cards of an artifact, over those cards', () => {

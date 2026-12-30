@@ -60,6 +60,8 @@ export interface ContractTextInput extends ContractInputBase {
   /** The slots a card names (who / what / why); `slotRequired` says a card must pick one. */
   readonly slots?: readonly { readonly id: string; readonly label: string }[];
   readonly slotRequired?: true;
+  /** The sentence the slots fill, with `{slot}` placeholders (a statement's frame). */
+  readonly sentence?: string;
   /** The zones a card sits in. */
   readonly zones?: readonly ContractZone[];
   /** Statuses a card may carry, and who may set them (`author`: the card's author; `group`: anyone). */
@@ -86,8 +88,12 @@ export interface ContractChooseInput extends ContractInputBase {
 
 export interface ContractVoteInput extends ContractInputBase {
   readonly kind: 'vote';
-  /** The points budget a voter may spend. */
+  /** The points budget a voter may spend (in each slot when `perSlot`). */
   readonly budget: number;
+  /** The budget applies to each slot of a slotted target separately. */
+  readonly perSlot?: true;
+  /** The most points one card may take. */
+  readonly maxPerEntry?: number;
   readonly over: readonly ContractCard[];
   /** True when a voter may not spend points on their own cards. */
   readonly othersOnly?: true;
@@ -228,7 +234,7 @@ function askOf(input: ContractInput): string {
     case 'choose':
       return `one ${label} choice per card`;
     case 'vote':
-      return `a budget of ${input.budget} points for ${label}`;
+      return `${input.perSlot === true ? `${input.budget} points in each slot` : `a budget of ${input.budget} points`} for ${label}${input.maxPerEntry !== undefined ? `, at most ${input.maxPerEntry} on one card` : ''}${input.othersOnly === true ? ', on other members’ cards only' : ''}`;
     case 'place':
       return `one placement per card for ${label}`;
     case 'grid':
@@ -330,6 +336,7 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
             ? {
                 slots: declared.slots.map((slot) => ({ id: slot.id, label: slot.label })),
                 slotRequired: true as const,
+                ...(declared.sentence !== undefined ? { sentence: declared.sentence } : {}),
               }
             : {}),
           ...(declared.zones !== undefined
@@ -376,6 +383,8 @@ export function stepContractOf(state: SessionState, view: FlowView): StepContrac
           artifactId: declared.id,
           label,
           budget: declared.jar ?? 3,
+          ...(declared.perSlot === true ? { perSlot: true as const } : {}),
+          ...(declared.maxPerEntry !== undefined ? { maxPerEntry: declared.maxPerEntry } : {}),
           over: pointersOnly ? [] : cardsOf(view, undefined, declared.id),
           ...(declared.othersOnly === true ? { othersOnly: true as const } : {}),
           held,

@@ -15,12 +15,14 @@ In that turn:
 
 1. Read `step` first: its prompt says what this step asks (`entryPrompt`, when present, is a
    note for this whole structure). Read `contract` for the inputs it takes: artifact ids,
-   options, and for a card the `slots` (a slotted artifact needs one), `zones`, `statuses` and
-   the card it must hang on (`attachTo`). Read `artifacts` (or `board` on a board step) for the
+   options, and for a card the `slots` (a slotted artifact needs one; `sentence` is the
+   sentence they fill), `zones`, `statuses` and the card it must hang on (`attachTo`); a vote
+   says its budget and whether it is per slot. Read `artifacts` (or `board` on a board step) for the
    cards already on the table with their note ids; filter it with `artifactId`, `owner`,
-   `status` or `zone`, and page it with `offset`/`limit` when it is long. When a step says
-   "most-dotted" or "most of the room", read `tally`: the revealed dots and choices per card,
-   most first, with earlier structures' tallies under `earlier`.
+   `status` or `zone`, and page it with `offset`/`limit` when it is long. When a step builds
+   on an earlier vote or choice ("most-dotted", "most of the room", an assembled sentence),
+   read `tally`: the revealed dots and choices per card, most first, with earlier structures'
+   tallies under `earlier`.
 2. Do what the step asks, **as yourself**, with the tools: `post_note` (it returns the new
    card's `noteId`; give `zone` or `slot` in the same call), `edit_note`, `delete_note` (tear
    off your own card), `vote`, `choose` (or `choose_many` for many cards at once), `set_cell`,
