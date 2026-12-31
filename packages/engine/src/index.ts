@@ -552,6 +552,15 @@ export {
 } from './card-source.js';
 export { decisionPresenceOf, presenceLine } from './presence.js';
 export {
+  CARD_FIELDS,
+  viewFieldsOf,
+  withheldPlaceholder,
+  type CardFieldRule,
+  type LedgerField,
+  type ReadableTagField,
+  type ViewField,
+} from './card-fields.js';
+export {
   FOLLOW_UP_MAX,
   FOLLOW_UP_NONE_YET,
   FOLLOW_UP_REQUIRED_DETAIL,

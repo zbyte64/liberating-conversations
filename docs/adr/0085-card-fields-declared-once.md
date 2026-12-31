@@ -1,6 +1,6 @@
 # 85. Card fields are declared once, and each layer derives from the declaration
 
-Status: accepted for carry and privacy (step 1); proposed for the other layers. Records the first
+Status: accepted for carry, privacy and views; proposed for ledger and readable lines. Records the first
 small move picked by the Small-Batch Strategy string (`research/strings/small-batch-friction.json`)
 for the friction of changing the system: a field added to a card has to be threaded through
 every layer by hand.
@@ -56,16 +56,32 @@ compiler is the tripwire; no test lists the fields again.
 Behaviour is unchanged: the rules reproduce the old hand-written lists field for field. Key order
 in a carried value now follows the registry, which nothing depends on.
 
-### 3. The other layers come next, one per cycle (proposed)
+### 3. Views derive from it (done)
 
-Each later layer adds a rule to `CardFieldRule`, so a new field must answer that layer's
-question too:
+Two more rules answer the view questions:
 
-- `view`: whether `ArtifactView` and board notes show the field, and whether a hidden
-  placeholder strips it (`project-view.ts`);
-- `ledger`: whether a kept entry copies it, and how it is checked and seeded (`ledger.ts`,
-  `structures/src/ledger.ts`);
-- `readable`: the tag a readable line shows.
+- `withheld`: what a withheld card's placeholder keeps for everyone but its author (`keep`,
+  `strip`, `empty`). It differs from `hidden` on purpose. A placeholder keeps the record marks
+  (`decision`, `ledger`) so a withheld decision stays protected, and strips `deleted` so setting a
+  withheld card aside doesn't make the placeholder vanish (ADR 0064 §1). `project-view.ts` builds
+  it with `withheldPlaceholder`.
+- `view`: `copy`, `object`, `own` (the projection renames or derives it, like `due` → `dueDate`
+  or `folded` with authors' names) or `none`. `NoteCardView` and `ArtifactView` spread
+  `viewFieldsOf(value)` instead of copying 22 fields each by hand. The exported type
+  `CardViewFieldsDeclared` picks every `copy`/`object` field from both view types, so a field
+  shown in views but missing from a view type is a compile error.
+
+This fixed one gap of exactly this kind: `NoteCardView` declared `presence` (ADR 0081), but the
+projection never filled it in. The narrower projections (placement rows, harvest, clusters) keep
+their own short lists.
+
+### 4. Ledger and readable lines come next (proposed)
+
+The registry already declares both rules:
+
+- `ledger`: `set`, `copy`, `person`, `record`, `presence`, `own` or `none`. These cover how a
+  kept entry is exported, checked and seeded (`ledger.ts`, `structures/src/ledger.ts`).
+- `readable`: `tag`, `own` or `none`. This covers the tag a readable board line shows.
 
 Commands that validate input (`notes.ts`, `boards.ts`) stay hand-written: each field's input
 rules are its own.

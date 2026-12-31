@@ -50,13 +50,16 @@ import {
   skippedOnAdvance,
   spotlightOfStep,
   statementReadOnly,
+  viewFieldsOf,
   votesOf,
+  withheldPlaceholder,
   type Artifact,
   type FlagNeed,
   type GateCloseReason,
   type SessionState,
   type SkippedStep,
   type StepPlan,
+  type ViewField,
 } from '@libcon/engine';
 
 import { activityOf } from '../activity.js';
@@ -108,36 +111,20 @@ import type {
   ViewInput,
 } from './types.js';
 
-/** An artifact as this viewer may see it: a withheld card loses its words and marks. */
+/**
+ * An artifact as this viewer may see it: a withheld card loses its words and marks, by each
+ * field's `withheld` rule in CARD_FIELDS (ADR 0085).
+ */
 function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
   if (value.withheld === undefined || value.owner === ownPeer) return value;
-  const {
-    ink: _ink,
-    status: _status,
-    statusBy: _statusBy,
-    reason: _reason,
-    review: _review,
-    reviewBy: _reviewBy,
-    driver: _driver,
-    followUp: _followUp,
-    followUpBy: _followUpBy,
-    folded: _folded,
-    presence: _presence,
-    source: _source,
-    rule: _rule,
-    roomRule: _roomRule,
-    charter: _charter,
-    relayedBy: _relayedBy,
-    attachedTo: _attachedTo,
-    replyTo: _replyTo,
-    slot: _slot,
-    outcome: _outcome,
-    timeBoxMinutes: _timeBoxMinutes,
-    deleted: _deleted,
-    ...rest
-  } = value;
-  return { ...rest, text: '' };
+  return withheldPlaceholder(value);
 }
+
+/**
+ * Every field CARD_FIELDS shows in card views is declared on both views (ADR 0085): a field
+ * marked `view: 'copy'` that a view type lacks fails here.
+ */
+export type CardViewFieldsDeclared = [Pick<NoteCardView, ViewField>, Pick<ArtifactView, ViewField>];
 
 function stateForViewer(state: SessionState, ownPeer: string): SessionState {
   const withheld = [...state.outputs, ...state.artifacts].some(
@@ -486,20 +473,9 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       stepId: value.stepId,
       bornStepId: value.bornStepId ?? value.stepId,
       ...(bornStructure !== undefined ? { bornStructure } : {}),
-      ...(value.pos ? { pos: { ...value.pos } } : {}),
-      ...(value.zone !== undefined ? { zone: value.zone } : {}),
       held: value.held === true,
-      ...(value.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
-      ...(value.slot !== undefined ? { slot: value.slot } : {}),
-      ...(value.status !== undefined ? { status: value.status } : {}),
-      ...(value.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
-      ...(value.reason !== undefined ? { reason: value.reason } : {}),
-      ...(value.ink !== undefined ? { ink: value.ink } : {}),
-      ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
-      ...(value.review !== undefined ? { review: value.review } : {}),
-      ...(value.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
-      ...(value.driver !== undefined ? { driver: value.driver } : {}),
-      ...(value.followUp !== undefined ? { followUp: value.followUp } : {}),
+      // Fields shown under their own name, by their `view` rule (ADR 0085).
+      ...viewFieldsOf(value),
       ...(value.folded !== undefined
         ? {
             folded: value.folded.map((entry) => ({
@@ -510,18 +486,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
             })),
           }
         : {}),
-      ...(value.source !== undefined ? { source: { ...value.source } } : {}),
-      ...(value.rule !== undefined ? { rule: value.rule } : {}),
-      ...(value.roomRule !== undefined ? { roomRule: value.roomRule } : {}),
-      ...(value.charter !== undefined ? { charter: value.charter } : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
       ...ownFlag,
       ...(isProtectedRecordCard(value) ? { flagBlocked: true as const } : {}),
       ...(value.reflection === true ? { reflection: true as const } : {}),
-      ...(value.version !== undefined ? { version: value.version } : {}),
-      ...(value.confirmedVersion !== undefined ? { confirmedVersion: value.confirmedVersion } : {}),
-      ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
-      ...(value.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
       ...(value.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
     };
   };
@@ -767,8 +735,9 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.noteId !== undefined ? { noteId: value.noteId } : {}),
         ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
         ...(bornStructure !== undefined ? { bornStructure } : {}),
-        ...(value?.pos ? { pos: { ...value.pos } } : {}),
-        ...(value?.zone !== undefined ? { zone: value.zone } : {}),
+        // Fields shown under their own name, by their `view` rule (ADR 0085). A withheld
+        // placeholder's value is already stripped by `visibleArtifact`.
+        ...(value !== undefined ? viewFieldsOf(value) : {}),
         ...(artifact.zones !== undefined
           ? {
               zones: artifact.zones.map((zone) => ({
@@ -804,8 +773,6 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(artifact.due === true ? { due: true } : {}),
         ...(artifact.joinable === true ? { joinable: true } : {}),
         ...(artifact.attachTo !== undefined ? { attachTo: artifact.attachTo } : {}),
-        ...(value?.attachedTo !== undefined ? { attachedTo: value.attachedTo } : {}),
-        ...(value?.slot !== undefined ? { slot: value.slot } : {}),
         ...(artifact.multiple === true ? { multiple: true } : {}),
         ...(value?.due !== undefined ? { dueDate: value.due } : {}),
         ...(helperParts !== undefined && Object.keys(helperParts).length > 0
@@ -814,16 +781,6 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(helpers !== undefined
           ? { helpers: [...helpers], joined: helpers.includes(ownPeer) }
           : {}),
-        ...(value?.status !== undefined ? { status: value.status } : {}),
-        ...(value?.statusBy !== undefined ? { statusBy: value.statusBy } : {}),
-        ...(value?.reason !== undefined ? { reason: value.reason } : {}),
-        ...(value?.ink !== undefined ? { ink: value.ink } : {}),
-        ...(value?.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
-        ...(value?.review !== undefined ? { review: value.review } : {}),
-        ...(value?.reviewBy !== undefined ? { reviewBy: value.reviewBy } : {}),
-        ...(value?.driver !== undefined ? { driver: value.driver } : {}),
-        ...(value?.followUp !== undefined ? { followUp: value.followUp } : {}),
-        ...(value?.presence !== undefined && !placeholder ? { presence: value.presence } : {}),
         ...(value?.folded !== undefined && !placeholder
           ? {
               folded: value.folded.map((entry) => ({
@@ -834,24 +791,14 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
               })),
             }
           : {}),
-        ...(value?.source !== undefined && !placeholder ? { source: { ...value.source } } : {}),
-        ...(value?.rule !== undefined ? { rule: value.rule } : {}),
-        ...(value?.roomRule !== undefined && !placeholder ? { roomRule: value.roomRule } : {}),
-        ...(value?.charter !== undefined && !placeholder ? { charter: value.charter } : {}),
         ...(withheld !== undefined ? { withheld } : {}),
         ...(placeholder ? {} : ownFlagOf(value)),
         ...(value !== undefined && isProtectedRecordCard(value)
           ? { flagBlocked: true as const }
           : {}),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
-        ...(value?.version !== undefined ? { version: value.version } : {}),
         ...(open !== undefined ? { openBecause: open } : {}),
         ...(consentReasons !== undefined ? { consentReasons } : {}),
-        ...(value?.confirmedVersion !== undefined
-          ? { confirmedVersion: value.confirmedVersion }
-          : {}),
-        ...(value?.outcome !== undefined ? { outcome: value.outcome } : {}),
-        ...(value?.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
         ...(artifact.topic === true ? { topic: true as const } : {}),
         ...(artifact.versioned === true ? { versioned: true } : {}),
         ...(artifact.review === true ? { reviewable: true } : {}),
