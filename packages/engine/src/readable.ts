@@ -7,6 +7,7 @@
  * in (`Artifact.entry`). A value without an entry (written before entries were recorded) is
  * matched by its step id alone.
  */
+import type { ReadableTagField } from './card-fields.js';
 import { sourceLabel } from './card-source.js';
 import { presenceLine } from './presence.js';
 import { cellsOf, listOf, placementsOf, votesOf } from './commands/index.js';
@@ -515,6 +516,39 @@ function noteLines(cards: readonly Artifact[], nameOf: (owner: string) => string
   return lines;
 }
 
+/** One board-line tag for a card, or undefined when the card has nothing to say there. */
+type BoardNoteTag = (
+  note: Artifact,
+  state: SessionState,
+  attribution: (peer: string) => string,
+) => string | undefined;
+
+/**
+ * The tags a readable board line shows, in the order it shows them: one for every field
+ * CARD_FIELDS marks `readable: 'tag'` (ADR 0085), so a new tagged field can't go unshown.
+ */
+const BOARD_NOTE_TAGS = {
+  ledger: (note) => (note.ledger !== undefined ? 'earlier' : undefined),
+  kept: (note) => (note.kept === true ? 'kept' : undefined),
+  status: (note, _state, attribution) => {
+    if (note.status === 'addressed') return 'addressed';
+    if (note.status !== 'retired') return undefined;
+    return note.statusBy !== undefined ? `retired by ${attribution(note.statusBy)}` : 'retired';
+  },
+  review: (note) => (note.review !== undefined ? `review ${note.review}` : undefined),
+  reviewBy: (note, _state, attribution) =>
+    note.reviewBy !== undefined ? `review set by ${attribution(note.reviewBy)}` : undefined,
+  zone: (note) => (note.zone !== undefined ? `zone ${note.zone}` : undefined),
+  provenance: (note) => note.provenance,
+  agreedBy: (note, state) =>
+    note.agreedBy !== undefined && state.assembly === 'agents'
+      ? `agreed by ${note.agreedBy.length} agents`
+      : undefined,
+  followUp: (note) => (note.followUp !== undefined ? `follow-up: ${note.followUp}` : undefined),
+} satisfies { readonly [K in ReadableTagField]: BoardNoteTag };
+
+const BOARD_NOTE_TAG_LIST: readonly BoardNoteTag[] = Object.values(BOARD_NOTE_TAGS);
+
 /**
  * One side-board entry as a reader sees it (ADR 0051): credit, provenance/status tags
  * (`earlier`, `kept`, `addressed`, `retired`, `review YYYY-MM-DD`, `zone …`), then its words.
@@ -523,20 +557,10 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   const attribution = (value: string): string =>
     state.roster.find((member) => member.peer === value)?.name ?? value;
   const tags: string[] = [];
-  if (note.ledger !== undefined) tags.push('earlier');
-  if (note.kept === true) tags.push('kept');
-  if (note.status === 'addressed') tags.push('addressed');
-  if (note.status === 'retired') {
-    tags.push(note.statusBy !== undefined ? `retired by ${attribution(note.statusBy)}` : 'retired');
+  for (const tagOf of BOARD_NOTE_TAG_LIST) {
+    const tag = tagOf(note, state, attribution);
+    if (tag !== undefined) tags.push(tag);
   }
-  if (note.review !== undefined) tags.push(`review ${note.review}`);
-  if (note.reviewBy !== undefined) tags.push(`review set by ${attribution(note.reviewBy)}`);
-  if (note.zone !== undefined) tags.push(`zone ${note.zone}`);
-  if (note.provenance !== undefined) tags.push(note.provenance);
-  if (note.agreedBy !== undefined && state.assembly === 'agents') {
-    tags.push(`agreed by ${note.agreedBy.length} agents`);
-  }
-  if (note.followUp !== undefined) tags.push(`follow-up: ${note.followUp}`);
   const who =
     note.ledger !== undefined
       ? `${note.ledger.by.name}${note.provenance !== undefined ? ` (${note.provenance})` : ''}`

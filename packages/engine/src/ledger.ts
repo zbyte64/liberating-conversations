@@ -8,7 +8,7 @@
  */
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
-import { CARD_FIELDS, LEDGER_FIELDS, type LedgerField, type LedgerRule } from './card-fields.js';
+import { CARD_FIELDS, type LedgerField, type LedgerRule } from './card-fields.js';
 import { charterCardActive } from './charter.js';
 import { FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
 import { isProtectedRecordCard } from './commands/flags.js';
@@ -329,6 +329,9 @@ const ENTRY_FIELD_ISSUES = {
       ? undefined
       : `${where} is an agent assembly or people`,
 } satisfies { readonly [K in LedgerField]: EntryFieldIssue };
+
+/** The ledger fields in the order entries are checked, written and read (files pin it). */
+const LEDGER_FIELDS = Object.keys(ENTRY_FIELD_ISSUES) as readonly LedgerField[];
 
 type Assert<T extends true> = T;
 type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]

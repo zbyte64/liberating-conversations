@@ -553,8 +553,6 @@ export {
 export { decisionPresenceOf, presenceLine } from './presence.js';
 export {
   CARD_FIELDS,
-  LEDGER_FIELDS,
-  READABLE_TAG_FIELDS,
   viewFieldsOf,
   withheldPlaceholder,
   type CardFieldRule,

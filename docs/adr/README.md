@@ -83,7 +83,7 @@ and marking the old one superseded; decisions are not edited away.
 | 75  | Proposed: two-lane maps, with paired opposites and worse paths under each step                            | [0082](0082-two-lane-maps.md)                                                                                                 |
 | 76  | Proposed: a pivot trigger is a consented decision with a check date, read against cited signals           | [0083](0083-pivot-triggers-and-signals.md)                                                                                    |
 | 77  | Proposed: simulated runs are rehearsals; their evidence is labelled and never meets a trigger             | [0084](0084-simulated-evidence-is-labelled.md)                                                                                |
-| 78  | Card fields are declared once; carry and privacy derive from the declaration                              | [0085](0085-card-fields-declared-once.md)                                                                                     |
+| 78  | Card fields are declared once; carry, privacy, views, ledger and readable lines derive from it            | [0085](0085-card-fields-declared-once.md)                                                                                     |
 
 ## Format
 

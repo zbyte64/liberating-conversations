@@ -1,6 +1,6 @@
 # 85. Card fields are declared once, and each layer derives from the declaration
 
-Status: accepted for carry, privacy, views and the ledger; proposed for readable lines. Records the first
+Status: accepted. Records the first
 small move picked by the Small-Batch Strategy string (`research/strings/small-batch-friction.json`)
 for the friction of changing the system: a field added to a card has to be threaded through
 every layer by hand.
@@ -47,14 +47,15 @@ compiler is the tripwire; no test lists the fields again.
 
 ### 2. Carry and privacy derive from it (done)
 
-- `carry.ts` sets the computed fields (identity, owner, scope, text, `bornStepId`, `held`,
-  `updatedAt`) and copies the rest with `copyCarriedFields`. The per-field comments moved to the
-  registry.
+- `carry.ts` hands the computed fields (identity, owner, scope, text, `bornStepId`, `held`,
+  `updatedAt`) to `carriedCard`, which builds the carried value and copies the rest. The
+  per-field comments moved to the registry.
 - `privacy.ts` hides a card with `hiddenCard`, which removes every `blank` field and empties
   `text`.
 
 Behaviour is unchanged: the rules reproduce the old hand-written lists field for field. Key order
-in a carried value now follows the registry, which nothing depends on.
+is unchanged too. The session export golden file pins it, so the registry lists fields in the old
+carry order, and `carriedCard` writes them in that order.
 
 ### 3. Views derive from it (done)
 
@@ -87,8 +88,9 @@ their own short lists.
 - `mark`: only `addressed` and `retired`;
 - `none`.
 
-`ledgerOf` exports an entry and `seedLedger` reads it back by walking `LEDGER_FIELDS` with those
-rules. A cross-kind import's provenance still overrides the file's (ADR 0073 §6).
+`ledgerOf` exports an entry and `seedLedger` reads it back by walking the ledger fields with
+those rules, in the old key order. A cross-kind import's provenance still overrides the file's
+(ADR 0073 §6).
 
 `ledgerSeedIssue` checks each field with `ENTRY_FIELD_ISSUES`, a map that `satisfies` one check
 per ledger field. Its keys run in the old order, so error messages are unchanged. Two type checks
@@ -103,18 +105,27 @@ tie the shapes together:
 A new ledger field therefore needs a registry rule, a check, the engine type and the schema.
 Missing any one is a compile error.
 
-### 5. Readable lines come next (proposed)
+### 5. Readable lines derive from it (done)
 
-The registry already declares `readable`: `tag`, `own` or `none`. This covers the tag a readable
-board line shows.
+`readable` is `tag`, `own` or `none`. `own` covers fields a line shows another way: the credit,
+the source in a card line, folded cards, the `[presence]` suffix, and `statusBy` inside the
+retired tag.
+
+`boardNoteLine` builds its tags from `BOARD_NOTE_TAGS`, a map that `satisfies` one formatter per
+`tag` field, in display order. A field marked `tag` without a formatter is a compile error, and
+so is a formatter for a field not marked `tag`. Output is unchanged.
 
 Commands that validate input (`notes.ts`, `boards.ts`) stay hand-written: each field's input
 rules are its own.
 
 ## Consequences
 
-- A new card field costs one registry line plus its own command and UI code. Forgetting carry or
-  privacy is no longer possible.
+- A new card field costs one registry line with six answers, plus its own command and UI code.
+  Leaving it out of carry, privacy, a withheld placeholder, the card views, the ledger or a
+  readable tag is no longer possible by accident: each one is either derived or a compile error.
+- Still hand-written: command input checks, the narrower view projections (placement rows,
+  harvest, clusters), ledger commitments (a separate shape), and the web components that draw a
+  field.
 - The rules are data, so a test or a spec generator can list them. The spec's per-field
   carry and privacy notes can later be generated from the registry instead of written by hand.
 - Fields with special carry logic (`held`, `bornStepId`) stay as code in `carry.ts`, marked

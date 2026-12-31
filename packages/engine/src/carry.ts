@@ -3,7 +3,7 @@
  * reads is passed in, so both the command path and the reducer can use it.
  */
 import { artifactHeldIn } from './assembly.js';
-import { copyCarriedFields } from './card-fields.js';
+import { carriedCard } from './card-fields.js';
 import type { Artifact, ArtifactPlan, CarryOver, StepPlan } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 
@@ -88,25 +88,28 @@ export function carryArtifacts(
     const key = `${declaredId}\u0000${owner}\u0000${source.noteId ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
-    const card: Record<string, unknown> = {
-      stepId: step.id,
-      artifactId: declaredId,
-      owner,
-      scope: carriedScope,
-      text: source.text,
-      bornStepId: source.bornStepId ?? source.stepId,
-    };
-    // Every other field travels by its rule in CARD_FIELDS (ADR 0085).
-    copyCarriedFields(source, card, declared.kind === 'notes');
     // A value still held stays held while the step it moves into declares that artifact held:
     // that is the step the facilitator releases in. Carried into a step that does not hold
     // it, the value is shared (nothing there could release it). An author-only artifact
     // (`reveal: 'never'`) is always private to its author, wherever it travels.
-    if (source.held === true && (alwaysPrivate || artifactHeldIn({ assembly }, declared))) {
-      card['held'] = true;
-    }
-    card['updatedAt'] = source.updatedAt;
-    carried.push(card as unknown as Artifact);
+    const held = source.held === true && (alwaysPrivate || artifactHeldIn({ assembly }, declared));
+    // Every other field travels by its rule in CARD_FIELDS (ADR 0085).
+    carried.push(
+      carriedCard(
+        source,
+        {
+          stepId: step.id,
+          artifactId: declaredId,
+          owner,
+          scope: carriedScope,
+          text: source.text,
+          bornStepId: source.bornStepId ?? source.stepId,
+          ...(held ? { held: true } : {}),
+          updatedAt: source.updatedAt,
+        },
+        declared.kind === 'notes',
+      ),
+    );
   };
   for (const declared of step.artifacts) {
     if (declared.kind === 'votes' || declared.carry === 'none') continue;

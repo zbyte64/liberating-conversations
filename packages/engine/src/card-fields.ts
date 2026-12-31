@@ -136,6 +136,8 @@ type FieldsWhere<Layer extends keyof CardFieldRule, Values> = {
   [K in CardField]: (typeof CARD_FIELDS)[K][Layer] extends Values ? K : never;
 }[CardField];
 
+/** Fields carry computes rather than copies. */
+export type CarrySetField = FieldsWhere<'carry', 'set'>;
 /** Fields card views show under their own name. */
 export type ViewField = FieldsWhere<'view', 'copy' | 'object'>;
 /** Fields a kept ledger entry carries beside its text, author and time. */
@@ -152,56 +154,48 @@ function fieldsWhere<Layer extends keyof CardFieldRule>(
   return FIELDS.filter((field) => values.includes(CARD_FIELDS[field][layer]));
 }
 
-const CARRIED = fieldsWhere('carry', 'copy', 'object', 'list', 'notes');
 const BLANKED = fieldsWhere('hidden', 'blank');
 const EMPTIED = fieldsWhere('hidden', 'empty');
 const STRIPPED = fieldsWhere('withheld', 'strip');
 const WITHHELD_EMPTIED = fieldsWhere('withheld', 'empty');
 const VIEWED = fieldsWhere('view', 'copy', 'object');
 
-/** The fields a kept ledger entry carries beside its text, author and time, in registry order. */
-export const LEDGER_FIELDS = fieldsWhere(
-  'ledger',
-  'copy',
-  'person',
-  'record',
-  'presence',
-  'mark',
-) as readonly LedgerField[];
-
-/** The fields a readable board line tags, in registry order. */
-export const READABLE_TAG_FIELDS = fieldsWhere('readable', 'tag') as readonly ReadableTagField[];
-
 function copyEntry(entry: unknown): unknown {
   return typeof entry === 'object' && entry !== null ? { ...entry } : entry;
 }
 
 /**
- * Copy onto `target` every field of `source` that travels with a carried card. `notes` says
+ * The card `source` becomes when it is carried: the `set` fields from `computed`, every other
+ * field by its `carry` rule, in registry order (exports pin the key order). `notes` says
  * whether the target artifact is a notes artifact (the `notes` rule).
  */
-export function copyCarriedFields(
+export function carriedCard(
   source: Artifact,
-  target: Record<string, unknown>,
+  computed: { readonly [K in CarrySetField]?: Artifact[K] },
   notes: boolean,
-): void {
-  for (const field of CARRIED) {
-    const value: unknown = source[field];
+): Artifact {
+  const set = computed as Readonly<Record<string, unknown>>;
+  const card: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    const carry: CarryRule = CARD_FIELDS[field].carry;
+    if (carry === 'drop') continue;
+    const value: unknown = carry === 'set' ? set[field] : source[field];
     if (value === undefined) continue;
-    switch (CARD_FIELDS[field].carry as CarryRule) {
+    switch (carry) {
       case 'notes':
-        if (notes) target[field] = value;
+        if (notes) card[field] = value;
         break;
       case 'object':
-        target[field] = { ...(value as object) };
+        card[field] = { ...(value as object) };
         break;
       case 'list':
-        target[field] = (value as readonly unknown[]).map(copyEntry);
+        card[field] = (value as readonly unknown[]).map(copyEntry);
         break;
       default:
-        target[field] = value;
+        card[field] = value;
     }
   }
+  return card as unknown as Artifact;
 }
 
 function without(
