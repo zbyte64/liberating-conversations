@@ -8,7 +8,15 @@
  */
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
-import { CARD_FIELDS, type LedgerField, type LedgerRule } from './card-fields.js';
+import {
+  CARD_FIELDS,
+  commitmentFieldsOf,
+  decisionFieldsOf,
+  type CommitmentField,
+  type DecisionField,
+  type LedgerField,
+  type LedgerRule,
+} from './card-fields.js';
 import { charterCardActive } from './charter.js';
 import { FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
 import { isProtectedRecordCard } from './commands/flags.js';
@@ -29,7 +37,6 @@ import type {
   LsStringPlan,
   RejectionReason,
   RemovalRecord,
-  RoomRule,
   SessionState,
   ZonePlan,
 } from './model.js';
@@ -254,17 +261,14 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
     }
     const personIssue = personIssueOf(commitment['by'], `${where}.by`);
     if (personIssue !== undefined) return personIssue;
-    const provenance = commitment['provenance'];
-    if (
-      provenance !== undefined &&
-      provenance !== 'agreed by an agent assembly' &&
-      provenance !== 'agreed by people'
-    ) {
-      return `${where}.provenance is an agent assembly or people`;
-    }
-    const due = commitment['due'];
-    if (due !== undefined && (typeof due !== 'string' || !isCalendarDate(due))) {
-      return `${where}.due is a date in YYYY-MM-DD`;
+    for (const [field, issueOf] of Object.entries(COMMITMENT_FIELD_ISSUES) as [
+      CommitmentField,
+      (value: unknown, where: string) => string | undefined,
+    ][]) {
+      const fieldValue = commitment[field];
+      if (fieldValue === undefined) continue;
+      const fieldIssue = issueOf(fieldValue, `${where}.${field}`);
+      if (fieldIssue !== undefined) return fieldIssue;
     }
     const helpers = commitment['helpers'];
     if (!Array.isArray(helpers)) return `${where}.helpers must be an array of names`;
@@ -333,6 +337,17 @@ const ENTRY_FIELD_ISSUES = {
 /** The ledger fields in the order entries are checked, written and read (files pin it). */
 const LEDGER_FIELDS = Object.keys(ENTRY_FIELD_ISSUES) as readonly LedgerField[];
 
+/**
+ * How each open-commitment field is checked when a ledger is read, in the order the checks
+ * run: one check for every field CARD_FIELDS marks `commitment: 'copy'` (ADR 0085).
+ */
+const COMMITMENT_FIELD_ISSUES = {
+  provenance: (value: unknown, where: string) => ENTRY_FIELD_ISSUES.provenance(value, where),
+  due: (value: unknown, where: string) => ENTRY_FIELD_ISSUES.review(value, where),
+} satisfies {
+  readonly [K in CommitmentField]: (value: unknown, where: string) => string | undefined;
+};
+
 type Assert<T extends true> = T;
 type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]
   ? true
@@ -344,6 +359,11 @@ type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] ex
  */
 export type LedgerEntryFieldsDeclared = Assert<
   SameKeys<LedgerEntry, Record<'text' | 'by' | 'at' | LedgerField, unknown>>
+>;
+
+/** An open commitment is its text, author, helpers and time plus its `commitment` fields. */
+export type LedgerCommitmentFieldsDeclared = Assert<
+  SameKeys<LedgerCommitment, Record<'text' | 'by' | 'helpers' | 'at' | CommitmentField, unknown>>
 >;
 
 /** A local alias so validation does not collide with the exported `personIssue` helper below. */
@@ -436,8 +456,13 @@ export function tickDueReviews(
   return [{ type: 'reviewsDue', entries: due }];
 }
 
-/** Input for recording an agreed decision on a side board (ADR 0051). */
-export interface AgreedDecisionInput {
+/**
+ * Input for recording an agreed decision on a side board (ADR 0051). Besides the fields below
+ * it takes every field an agreed proposal hands
+ * its decision (`decision: 'copy'` in CARD_FIELDS, ADR 0085): review date, follow-up, rule,
+ * room rule and charter field.
+ */
+export interface AgreedDecisionInput extends Pick<Artifact, DecisionField> {
   /** The agreed words, as the group settled them. */
   readonly text: string;
   /** The admitted member the entry is credited to. */
@@ -448,18 +473,8 @@ export interface AgreedDecisionInput {
   readonly boardId?: string;
   /** The card id; defaults to the room's next note id. */
   readonly noteId?: string;
-  /** The next review date (`YYYY-MM-DD`), when the group set one. */
-  readonly review?: string;
-  /** Who follows the decision up, as the agreed proposal named it (ADR 0079). */
-  readonly followUp?: string;
   /** Who was there when the decision was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
-  /** A group-consented rule attached to the entry (`lazy-consent`, ADR 0049). */
-  readonly rule?: 'lazy-consent';
-  /** A consented room rule recorded with this decision (ADR 0063 §2). */
-  readonly roomRule?: RoomRule;
-  /** A consented charter field recorded with this decision (ADR 0071 §1). */
-  readonly charter?: Charter;
   /** The catalogue keypair a `visibility: 'listed'` decision carries (ADR 0072 §2). */
   readonly catalogueKey?: CatalogueKeypair;
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
@@ -646,12 +661,9 @@ export function recordAgreedDecision(
     text,
     noteId,
     ...(board.keep === true ? { kept: true } : {}),
-    ...(input.review !== undefined ? { review: input.review, reviewBy: input.by } : {}),
-    ...(input.followUp !== undefined ? { followUp: input.followUp } : {}),
+    ...decisionFieldsOf(input),
+    ...(input.review !== undefined ? { reviewBy: input.by } : {}),
     ...(input.presence !== undefined ? { presence: clonePresence(input.presence) } : {}),
-    ...(input.rule !== undefined ? { rule: input.rule } : {}),
-    ...(input.roomRule !== undefined ? { roomRule: input.roomRule } : {}),
-    ...(input.charter !== undefined ? { charter: input.charter } : {}),
     ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };
@@ -882,10 +894,9 @@ export function ledgerOf(
       commitments.push({
         text: card.text,
         by: carriedBy(state, card, card.ledger.by),
-        ...(card.due !== undefined ? { due: card.due } : {}),
+        ...commitmentFieldsOf(card),
         helpers: [...(card.ledger.helpers ?? [])],
         at: card.ledger.at,
-        ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
       });
     }
   }
@@ -910,7 +921,7 @@ export function ledgerOf(
     commitments.push({
       text: card.text,
       by: personOf(state, card.owner),
-      ...(card.due !== undefined ? { due: card.due } : {}),
+      ...commitmentFieldsOf(card),
       helpers: helperNames(state, card.stepId, card.artifactId, card.owner),
       at: atOf(card),
     });
@@ -1109,16 +1120,15 @@ export function seedLedger(
     }
   }
   for (const [index, commitment] of ledger.commitments.entries()) {
-    const provenance =
-      crossKindProvenance !== undefined ? crossKindProvenance : commitment.provenance;
     artifacts.push({
       stepId: BOARD_STEP_ID,
       artifactId: `${LEDGER_COMMITMENT_PREFIX}${index + 1}`,
       owner: ownerFor(commitment.by),
       scope: 'participant',
       text: commitment.text,
-      ...(commitment.due !== undefined ? { due: commitment.due } : {}),
-      ...(provenance !== undefined ? { provenance } : {}),
+      ...commitmentFieldsOf(commitment),
+      // A cross-kind import says where it was agreed (ADR 0073 §6).
+      ...(crossKindProvenance !== undefined ? { provenance: crossKindProvenance } : {}),
       ledger: {
         kind: 'commitment',
         by: clonePerson(commitment.by),

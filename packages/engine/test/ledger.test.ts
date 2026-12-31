@@ -7,6 +7,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ledgerSchema,
   type Ledger,
+  type LedgerCommitment as LedgerCommitmentShape,
   type LedgerEntry as LedgerEntryShape,
 } from '@libcon/structures';
 
@@ -26,6 +27,7 @@ import {
   validateCommand,
   type Artifact,
   type Command,
+  type LedgerCommitment,
   type LedgerEntry,
   type LsStringPlan,
   type SessionMember,
@@ -140,6 +142,7 @@ function boardCard(host: SessionHost, text: string): Artifact {
 describe('the published ledger entry shape (ADR 0085)', () => {
   it('has exactly the fields the engine exports and seeds', () => {
     expectTypeOf<keyof LedgerEntryShape>().toEqualTypeOf<keyof LedgerEntry>();
+    expectTypeOf<keyof LedgerCommitmentShape>().toEqualTypeOf<keyof LedgerCommitment>();
   });
 });
 

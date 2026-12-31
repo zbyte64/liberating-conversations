@@ -4,6 +4,7 @@
 import { gateClosedRefusal, writeStep } from './artifacts.js';
 import { type CommandContext, currentStep, currentStructure, reject } from './shared.js';
 import { consentStateOf, proposalVersionOf } from '../consent.js';
+import { decisionFieldsOf } from '../card-fields.js';
 import { decisionPresenceOf } from '../presence.js';
 import {
   charterRetirementEvents,
@@ -173,12 +174,9 @@ export function decisionEventsFor(
         at: context.now,
         boardId: board.id,
         noteId,
-        ...(card.review !== undefined ? { review: card.review } : {}),
-        ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
+        // What the proposal hands its decision, by CARD_FIELDS' `decision` rule (ADR 0085).
+        ...decisionFieldsOf(card),
         presence,
-        ...(card.rule !== undefined ? { rule: card.rule } : {}),
-        ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
-        ...(card.charter !== undefined ? { charter: card.charter } : {}),
         ...(catalogueKey !== undefined ? { catalogueKey } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
         agreedBy: [...card.agree],
@@ -218,12 +216,9 @@ export function decisionEventsFor(
           scope: decisionsDeclared.scope,
           text: card.text,
           noteId,
-          ...(card.review !== undefined ? { review: card.review, reviewBy: card.owner } : {}),
-          ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
+          ...decisionFieldsOf(card),
+          ...(card.review !== undefined ? { reviewBy: card.owner } : {}),
           presence,
-          ...(card.rule !== undefined ? { rule: card.rule } : {}),
-          ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
-          ...(card.charter !== undefined ? { charter: card.charter } : {}),
           agreedBy: [...card.agree],
           decision: {
             proposal: card.noteId,

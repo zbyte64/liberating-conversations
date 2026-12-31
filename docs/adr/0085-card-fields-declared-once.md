@@ -115,17 +115,64 @@ retired tag.
 `tag` field, in display order. A field marked `tag` without a formatter is a compile error, and
 so is a formatter for a field not marked `tag`. Output is unchanged.
 
-Commands that validate input (`notes.ts`, `boards.ts`) stay hand-written: each field's input
-rules are its own.
+### 6. Decisions, side-board notes and ledger commitments derive from it (done)
+
+A second look at what was still hand-written found three more places that copied fields:
+
+- **`decision`** (`copy` or `none`): what an agreed proposal hands its recorded decision. It was
+  copied by hand in five places:
+  - `ConsentCardState`;
+  - its builder in `consent.ts`;
+  - the board input and the step's decision card in `commands/decisions.ts`;
+  - `AgreedDecisionInput` and `recordAgreedDecision` in `ledger.ts`.
+
+  Both types now extend `Pick<Artifact, DecisionField>`, and all three builders spread
+  `decisionFieldsOf`. A proposal field like ADR 0083's trigger reaches the decision by setting
+  one rule. `presence` is computed at recording and `retires` is acted on, so neither is marked
+  `copy`. `reviewBy` is stamped with the proposer.
+- **`board`**: the side-board note view (`BoardNoteView`), with the same values as `view`.
+  `boardFieldsOf(placeholder ? withheldPlaceholder(card) : card)` replaces 11 guarded copies.
+  Running a placeholder through its `withheld` rule is exactly what the guards did: everything is
+  dropped except `zone`. `BoardNoteFieldsDeclared` makes a `board` field missing from the view
+  type a compile error.
+- **`commitment`** (`set`, `copy` or `none`): an open commitment in the ledger (`due`,
+  `provenance`).
+  - The two export paths and the seed spread `commitmentFieldsOf`.
+  - The checks run through `COMMITMENT_FIELD_ISSUES`, with messages unchanged.
+  - `LedgerCommitmentFieldsDeclared` and `ledger.test.ts` tie the engine and published shapes
+    to the registry.
+
+  One visible change: a carried commitment's `provenance` now comes before `helpers` and `at`
+  in the ledger file, not after them. Only cross-kind imports have it.
+
+### 7. What stays hand-written, and why
+
+- **Command input checks** (`notes.ts`, `boards.ts`, `command-builders.ts`, the bridge's
+  options). Each check is the field's own meaning: "none yet" normalisation, https-only
+  sources, calendar dates, who may set the field. A registry rule couldn't say that without
+  becoming a second programming language. The risk worth guarding is a field accepted and then
+  dropped. Each feature's command tests cover that, because they post the field and read it
+  back.
+- **Narrow surface projections**: placement rows, harvest, clusters and verdict tallies. Each
+  shows the few fields its surface draws: harvest a name, text and source; a verdict card its
+  rule marks. A new field leaving them out is the right default. Adding a column for each would
+  make every field answer questions that are almost always "no", which is the friction this ADR
+  removes.
+- **Web components that draw a field.** How a field looks is a design decision, made per surface
+  and checked in the browser. The registry ensures the field reaches the view; whether and how
+  it is drawn belongs to the feature's UI work and its end-to-end test.
 
 ## Consequences
 
-- A new card field costs one registry line with six answers, plus its own command and UI code.
-  Leaving it out of carry, privacy, a withheld placeholder, the card views, the ledger or a
-  readable tag is no longer possible by accident: each one is either derived or a compile error.
-- Still hand-written: command input checks, the narrower view projections (placement rows,
-  harvest, clusters), ledger commitments (a separate shape), and the web components that draw a
-  field.
+- A new card field costs one registry line with nine answers, plus its own command checks and
+  UI. Leaving it out of any of these by accident is no longer possible, because each is either
+  derived or a compile error:
+  - carry, privacy and the withheld placeholder;
+  - the card views and the side-board view;
+  - the proposal-to-decision hand-over;
+  - the ledger's entries and commitments;
+  - readable tags.
+- What stays hand-written, and why, is listed in §7.
 - The rules are data, so a test or a spec generator can list them. The spec's per-field
   carry and privacy notes can later be generated from the registry instead of written by hand.
 - Fields with special carry logic (`held`, `bornStepId`) stay as code in `carry.ts`, marked

@@ -18,7 +18,9 @@ import {
   consentStateOf,
   isAssemblyMember,
   isGuestMember,
+  boardFieldsOf,
   isProtectedRecordCard,
+  withheldPlaceholder,
   lazyConsentRuleOf,
   roomRulesOf,
   parseChoiceValue,
@@ -31,6 +33,7 @@ import {
   votesOf,
   type Artifact,
   type ArtifactPlan,
+  type BoardField,
   type CardSource,
   type Charter,
   type DecisionPresence,
@@ -276,6 +279,12 @@ export interface SlotTally {
   readonly points: number;
   readonly voters: readonly string[];
 }
+
+/**
+ * Every field CARD_FIELDS shows on side-board notes is declared on the view (ADR 0085): a field
+ * marked `board: 'copy'` that `BoardNoteView` lacks fails here.
+ */
+export type BoardNoteFieldsDeclared = Pick<BoardNoteView, BoardField>;
 
 /** One note on a string-level side board (ADR 0035 §5). */
 export interface BoardNoteView {
@@ -1364,20 +1373,12 @@ export function boardViews(
               ? `${card.ledger.by.name} (earlier)`
               : nameOfOwner(card.owner),
           text: placeholder ? '' : card.text,
-          ...(!placeholder && card.source !== undefined ? { source: { ...card.source } } : {}),
-          ...(!placeholder && card.status !== undefined ? { status: card.status } : {}),
-          ...(!placeholder && card.statusBy !== undefined ? { statusBy: card.statusBy } : {}),
+          // Fields shown under their own name, by CARD_FIELDS' `board` rule (ADR 0085); a
+          // withheld placeholder keeps only what its `withheld` rule keeps.
+          ...boardFieldsOf(placeholder ? withheldPlaceholder(card) : card),
           ...(!placeholder && statusByName !== undefined ? { statusByName } : {}),
-          ...(!placeholder && card.review !== undefined ? { review: card.review } : {}),
-          ...(!placeholder && card.reviewBy !== undefined ? { reviewBy: card.reviewBy } : {}),
           ...(!placeholder && reviewByName !== undefined ? { reviewByName } : {}),
-          ...(!placeholder && card.followUp !== undefined ? { followUp: card.followUp } : {}),
           ...(!placeholder && followUpByName !== undefined ? { followUpByName } : {}),
-          ...(!placeholder && card.presence !== undefined ? { presence: card.presence } : {}),
-          ...(card.zone !== undefined ? { zone: card.zone } : {}),
-          ...(!placeholder && card.rule !== undefined ? { rule: card.rule } : {}),
-          ...(!placeholder && card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
-          ...(!placeholder && card.charter !== undefined ? { charter: card.charter } : {}),
           ...(withheld !== undefined ? { withheld } : {}),
           ...(isProtectedRecordCard(card) ? { flagBlocked: true as const } : {}),
           ...(!placeholder && options.ownPeerId !== undefined

@@ -21,8 +21,8 @@
  *   check. A confirmed `defer` strategy settles an objection by deferring the proposal.
  */
 import { isAssemblyMember } from './assembly.js';
+import { decisionFieldsOf, type DecisionField } from './card-fields.js';
 import { holds } from './capabilities.js';
-import type { Charter, RoomRule } from '@libcon/protocol';
 import type {
   Artifact,
   ArtifactPlan,
@@ -369,19 +369,15 @@ export interface VersionTally {
   readonly noAnswer: readonly string[];
 }
 
-/** One proposal card's consent state. */
-export interface ConsentCardState {
+/**
+ * One proposal card's consent state. It carries every field the card hands to its recorded
+ * decision (`decision: 'copy'` in CARD_FIELDS, ADR 0085): review date, follow-up, rule, room
+ * rule and charter field.
+ */
+export interface ConsentCardState extends Pick<Artifact, DecisionField> {
   readonly noteId: string;
   readonly owner: string;
   readonly text: string;
-  readonly review?: string;
-  /** Who follows the proposal up, as its author wrote it (ADR 0079). */
-  readonly followUp?: string;
-  readonly rule?: 'lazy-consent';
-  /** The room rule this proposal card carries (ADR 0063 §2). */
-  readonly roomRule?: RoomRule;
-  /** The charter field this proposal card carries (ADR 0071 §1). */
-  readonly charter?: Charter;
   readonly version: number;
   readonly status: ProposalConsentStatus;
   readonly agree: readonly string[];
@@ -710,11 +706,7 @@ export function consentStateOf(
       noteId,
       owner: card.owner,
       text: card.text,
-      ...(card.review !== undefined ? { review: card.review } : {}),
-      ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
-      ...(card.rule !== undefined ? { rule: card.rule } : {}),
-      ...(card.roomRule !== undefined ? { roomRule: card.roomRule } : {}),
-      ...(card.charter !== undefined ? { charter: card.charter } : {}),
+      ...decisionFieldsOf(card),
       version,
       status,
       agree: tally.agree,

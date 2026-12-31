@@ -20,10 +20,16 @@
  *   card aside doesn't make it vanish.
  * - `view`: how card views (`NoteCardView`, `ArtifactView`) show it: `copy`, `object` (a
  *   one-level copy), `own` (the projection renames or derives it) or `none`.
+ * - `board`: how a side-board note view (`BoardNoteView`) shows it, with the same values.
+ * - `decision`: whether an agreed proposal hands it to its recorded decision (`copy`) or not
+ *   (`none`): the Decisions board entry, the step's decision card and the consent state that
+ *   carries it between them.
  * - `ledger`: how a kept board entry treats it (`ledger.ts`): `set` (text, author, time),
  *   `copy`, `person` (a peer id on the card, a person in the ledger), `record` (only from a
  *   consent decision or a ledger-carried record), `presence` (a copied snapshot), `mark` (a
  *   board mark: only `addressed` and `retired` are kept) or `none`.
+ * - `commitment`: how an open commitment in the ledger treats it: `set` (text, author), `copy`
+ *   or `none`. Helpers and time come from the commitment's own record.
  * - `readable`: whether a readable board line shows it as a tag (`tag`, in `readable.ts`),
  *   another way (`own`) or not at all (`none`).
  */
@@ -33,7 +39,9 @@ export type CarryRule = 'set' | 'copy' | 'object' | 'list' | 'notes' | 'drop';
 export type HiddenRule = 'keep' | 'blank' | 'empty';
 export type WithheldRule = 'keep' | 'strip' | 'empty';
 export type ViewRule = 'copy' | 'object' | 'own' | 'none';
+export type DecisionRule = 'copy' | 'none';
 export type LedgerRule = 'set' | 'copy' | 'person' | 'record' | 'presence' | 'mark' | 'none';
+export type CommitmentRule = 'set' | 'copy' | 'none';
 export type ReadableRule = 'tag' | 'own' | 'none';
 
 export interface CardFieldRule {
@@ -41,7 +49,10 @@ export interface CardFieldRule {
   readonly hidden: HiddenRule;
   readonly withheld: WithheldRule;
   readonly view: ViewRule;
+  readonly board: ViewRule;
+  readonly decision: DecisionRule;
   readonly ledger: LedgerRule;
+  readonly commitment: CommitmentRule;
   readonly readable: ReadableRule;
 }
 
@@ -50,83 +61,101 @@ function rule<
   H extends HiddenRule,
   W extends WithheldRule,
   V extends ViewRule,
+  B extends ViewRule,
+  D extends DecisionRule,
   L extends LedgerRule,
+  M extends CommitmentRule,
   R extends ReadableRule,
->(carry: C, hidden: H, withheld: W, view: V, ledger: L, readable: R) {
-  return { carry, hidden, withheld, view, ledger, readable } as const;
+>(
+  carry: C,
+  hidden: H,
+  withheld: W,
+  view: V,
+  board: B,
+  decision: D,
+  ledger: L,
+  commitment: M,
+  readable: R,
+) {
+  return { carry, hidden, withheld, view, board, decision, ledger, commitment, readable } as const;
 }
 
 export const CARD_FIELDS = {
-  // Columns: carry, hidden, withheld, view, ledger, readable.
-  stepId: rule('set', 'keep', 'keep', 'own', 'none', 'none'),
-  artifactId: rule('set', 'keep', 'keep', 'own', 'none', 'none'),
-  owner: rule('set', 'keep', 'keep', 'own', 'set', 'own'),
-  scope: rule('set', 'keep', 'keep', 'none', 'none', 'none'),
-  text: rule('set', 'empty', 'empty', 'own', 'set', 'own'),
+  // Columns: carry, hidden, withheld, view, board, decision, ledger, commitment, readable.
+  stepId: rule('set', 'keep', 'keep', 'own', 'none', 'none', 'none', 'none', 'none'),
+  artifactId: rule('set', 'keep', 'keep', 'own', 'none', 'none', 'none', 'none', 'none'),
+  owner: rule('set', 'keep', 'keep', 'own', 'own', 'none', 'set', 'set', 'own'),
+  scope: rule('set', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
+  text: rule('set', 'empty', 'empty', 'own', 'own', 'none', 'set', 'set', 'own'),
   // Identity travels: the card is the same card at the next rung.
-  noteId: rule('copy', 'keep', 'keep', 'own', 'none', 'none'),
+  noteId: rule('copy', 'keep', 'keep', 'own', 'own', 'none', 'none', 'none', 'none'),
   // The card it hangs on keeps its place in the chain across the rung.
-  attachedTo: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
+  attachedTo: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // The author's chosen ink travels with the card (ADR 0041); absent means their own.
-  ink: rule('notes', 'blank', 'strip', 'copy', 'none', 'none'),
+  ink: rule('notes', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A reply keeps its parent only when the parent is carried to the same target artifact.
-  replyTo: rule('notes', 'blank', 'strip', 'copy', 'none', 'none'),
+  replyTo: rule('notes', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A topic card's outcome and time box travel with the card (ADR 0053).
-  outcome: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
-  timeBoxMinutes: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
+  outcome: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  timeBoxMinutes: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A slot card keeps its column across the rung (ADR 0035 §8).
-  slot: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
+  slot: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A commitment's by-when date travels with the promise (ADR 0035 §11); views call it dueDate.
-  due: rule('copy', 'blank', 'keep', 'own', 'none', 'none'),
+  due: rule('copy', 'blank', 'keep', 'own', 'none', 'none', 'none', 'copy', 'none'),
   // A proposal's version, confirmation, review date, driver line and rule travel with it (ADR 0049).
-  version: rule('copy', 'keep', 'keep', 'copy', 'none', 'none'),
-  confirmedVersion: rule('copy', 'keep', 'keep', 'copy', 'none', 'none'),
-  review: rule('copy', 'blank', 'strip', 'copy', 'copy', 'tag'),
-  reviewBy: rule('copy', 'blank', 'strip', 'copy', 'person', 'tag'),
-  driver: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
+  version: rule('copy', 'keep', 'keep', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  confirmedVersion: rule('copy', 'keep', 'keep', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  review: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'copy', 'none', 'tag'),
+  // A decision's review is set by its proposer, stamped when it is recorded.
+  reviewBy: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'person', 'none', 'tag'),
+  driver: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // Who follows it up travels with the proposal and its decision (ADR 0079).
-  followUp: rule('copy', 'blank', 'strip', 'copy', 'copy', 'tag'),
-  followUpBy: rule('copy', 'blank', 'strip', 'none', 'person', 'none'),
+  followUp: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'copy', 'none', 'tag'),
+  // Board notes show the name of whoever took the follow-up (ADR 0079 §2).
+  followUpBy: rule('copy', 'blank', 'strip', 'none', 'own', 'none', 'person', 'none', 'none'),
   // A card's source travels with its claim (ADR 0074 §1).
-  source: rule('object', 'blank', 'strip', 'object', 'none', 'own'),
-  // A decision keeps who was there when it was recorded (ADR 0081).
-  presence: rule('copy', 'blank', 'strip', 'copy', 'presence', 'own'),
+  source: rule('object', 'blank', 'strip', 'object', 'object', 'none', 'none', 'none', 'own'),
+  // A decision keeps who was there when it was recorded (ADR 0081); it is computed then.
+  presence: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'presence', 'none', 'own'),
   // Folded-in cards ride with the card they joined (ADR 0080); views name their authors.
-  folded: rule('list', 'blank', 'strip', 'own', 'none', 'own'),
+  folded: rule('list', 'blank', 'strip', 'own', 'none', 'none', 'none', 'none', 'own'),
   // A rule, charter field or room rule is exported only from a decision (ADR 0063, 0071).
-  rule: rule('copy', 'blank', 'strip', 'copy', 'record', 'none'),
-  charter: rule('copy', 'blank', 'strip', 'copy', 'record', 'none'),
-  roomRule: rule('copy', 'blank', 'strip', 'copy', 'record', 'none'),
-  retires: rule('list', 'blank', 'keep', 'none', 'none', 'none'),
+  rule: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'record', 'none', 'none'),
+  charter: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'record', 'none', 'none'),
+  roomRule: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'record', 'none', 'none'),
+  // What an agreed decision retires is acted on when it is recorded, not kept on it.
+  retires: rule('list', 'blank', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
   // A recorded decision keeps its provenance if copied.
-  decision: rule('object', 'blank', 'keep', 'none', 'none', 'none'),
-  agreedBy: rule('list', 'blank', 'keep', 'none', 'none', 'tag'),
+  decision: rule('object', 'blank', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
+  agreedBy: rule('list', 'blank', 'keep', 'none', 'none', 'none', 'none', 'none', 'tag'),
   // A card brought up from an earlier rung still says where it came from.
-  broughtFrom: rule('object', 'keep', 'keep', 'none', 'none', 'none'),
+  broughtFrom: rule('object', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
   // Proxy authorship travels with the value; views show the relayer's name.
-  relayedBy: rule('copy', 'blank', 'strip', 'own', 'none', 'none'),
-  bornStepId: rule('set', 'keep', 'keep', 'own', 'none', 'none'),
-  pos: rule('object', 'keep', 'keep', 'object', 'none', 'none'),
+  relayedBy: rule('copy', 'blank', 'strip', 'own', 'none', 'none', 'none', 'none', 'none'),
+  bornStepId: rule('set', 'keep', 'keep', 'own', 'none', 'none', 'none', 'none', 'none'),
+  pos: rule('object', 'keep', 'keep', 'object', 'none', 'none', 'none', 'none', 'none'),
   // A card's zone travels with it, like its place on the board (ADR 0040 §7).
-  zone: rule('copy', 'keep', 'keep', 'copy', 'copy', 'tag'),
+  zone: rule('copy', 'keep', 'keep', 'copy', 'copy', 'none', 'copy', 'none', 'tag'),
   // A watcher's note keeps its watcher mark across rungs (ADR 0073 §3).
-  watcher: rule('copy', 'keep', 'keep', 'none', 'none', 'none'),
+  watcher: rule('copy', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
   // Cross-kind ledger provenance travels with an imported card (ADR 0073 §6).
-  provenance: rule('copy', 'blank', 'keep', 'none', 'copy', 'tag'),
+  provenance: rule('copy', 'blank', 'keep', 'none', 'none', 'none', 'copy', 'copy', 'tag'),
   // A withheld card stays withheld when it moves to the next rung (ADR 0064 §1).
-  withheld: rule('object', 'keep', 'keep', 'own', 'none', 'none'),
+  withheld: rule('object', 'keep', 'keep', 'own', 'own', 'none', 'none', 'none', 'none'),
   // A card's status, and the reason it carries, travel with it.
-  status: rule('copy', 'blank', 'strip', 'copy', 'mark', 'tag'),
-  statusBy: rule('copy', 'blank', 'strip', 'copy', 'person', 'own'),
-  reason: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
-  held: rule('set', 'keep', 'keep', 'own', 'none', 'none'),
-  updatedAt: rule('set', 'keep', 'keep', 'none', 'none', 'none'),
-  reflection: rule('drop', 'keep', 'keep', 'own', 'none', 'none'),
-  kept: rule('drop', 'keep', 'keep', 'none', 'none', 'tag'),
-  ledger: rule('drop', 'blank', 'keep', 'none', 'none', 'tag'),
-  deleted: rule('drop', 'keep', 'strip', 'none', 'none', 'none'),
-  external: rule('drop', 'keep', 'keep', 'none', 'none', 'none'),
-  entry: rule('drop', 'keep', 'keep', 'none', 'none', 'none'),
+  status: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'mark', 'none', 'tag'),
+  statusBy: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'person', 'none', 'own'),
+  reason: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  held: rule('set', 'keep', 'keep', 'own', 'none', 'none', 'none', 'none', 'none'),
+  updatedAt: rule('set', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
+  reflection: rule('drop', 'keep', 'keep', 'own', 'none', 'none', 'none', 'none', 'none'),
+  // Board notes show Keep only when it is set.
+  kept: rule('drop', 'keep', 'keep', 'none', 'own', 'none', 'none', 'none', 'tag'),
+  // Board notes show an imported entry as imported and credit its earlier author.
+  ledger: rule('drop', 'blank', 'keep', 'none', 'own', 'none', 'none', 'none', 'tag'),
+  deleted: rule('drop', 'keep', 'strip', 'none', 'none', 'none', 'none', 'none', 'none'),
+  external: rule('drop', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
+  entry: rule('drop', 'keep', 'keep', 'none', 'none', 'none', 'none', 'none', 'none'),
 } as const satisfies { readonly [K in keyof Artifact]-?: CardFieldRule };
 
 type CardField = keyof typeof CARD_FIELDS;
@@ -140,8 +169,14 @@ type FieldsWhere<Layer extends keyof CardFieldRule, Values> = {
 export type CarrySetField = FieldsWhere<'carry', 'set'>;
 /** Fields card views show under their own name. */
 export type ViewField = FieldsWhere<'view', 'copy' | 'object'>;
+/** Fields side-board note views show under their own name. */
+export type BoardField = FieldsWhere<'board', 'copy' | 'object'>;
+/** Fields an agreed proposal hands to its recorded decision. */
+export type DecisionField = FieldsWhere<'decision', 'copy'>;
 /** Fields a kept ledger entry carries beside its text, author and time. */
 export type LedgerField = FieldsWhere<'ledger', 'copy' | 'person' | 'record' | 'presence' | 'mark'>;
+/** Fields an open ledger commitment carries beside its text, author, helpers and time. */
+export type CommitmentField = FieldsWhere<'commitment', 'copy'>;
 /** Fields a readable board line shows as a tag. */
 export type ReadableTagField = FieldsWhere<'readable', 'tag'>;
 
@@ -159,6 +194,9 @@ const EMPTIED = fieldsWhere('hidden', 'empty');
 const STRIPPED = fieldsWhere('withheld', 'strip');
 const WITHHELD_EMPTIED = fieldsWhere('withheld', 'empty');
 const VIEWED = fieldsWhere('view', 'copy', 'object');
+const BOARD_SHOWN = fieldsWhere('board', 'copy', 'object');
+const DECIDED = fieldsWhere('decision', 'copy');
+const COMMITTED = fieldsWhere('commitment', 'copy');
 
 function copyEntry(entry: unknown): unknown {
   return typeof entry === 'object' && entry !== null ? { ...entry } : entry;
@@ -228,13 +266,38 @@ export function withheldPlaceholder(artifact: Artifact): Artifact {
   return without(artifact, STRIPPED, WITHHELD_EMPTIED);
 }
 
-/** The fields card views show under their own name, copied by their `view` rule. */
-export function viewFieldsOf(value: Artifact): { readonly [K in ViewField]?: Artifact[K] } {
-  const fields: Record<string, unknown> = {};
-  for (const field of VIEWED) {
+/** The defined `fields` of `value`, objects copied one level, in registry order. */
+function pick(value: Partial<Artifact>, fields: readonly CardField[]): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const field of fields) {
     const shown: unknown = value[field];
     if (shown === undefined) continue;
-    fields[field] = CARD_FIELDS[field].view === 'object' ? { ...(shown as object) } : shown;
+    picked[field] =
+      typeof shown === 'object' && shown !== null && !Array.isArray(shown) ? { ...shown } : shown;
   }
-  return fields as { readonly [K in ViewField]?: Artifact[K] };
+  return picked;
+}
+
+/** The fields card views show under their own name, by their `view` rule. */
+export function viewFieldsOf(value: Artifact): { readonly [K in ViewField]?: Artifact[K] } {
+  return pick(value, VIEWED) as { readonly [K in ViewField]?: Artifact[K] };
+}
+
+/** The fields side-board note views show under their own name, by their `board` rule. */
+export function boardFieldsOf(value: Artifact): { readonly [K in BoardField]?: Artifact[K] } {
+  return pick(value, BOARD_SHOWN) as { readonly [K in BoardField]?: Artifact[K] };
+}
+
+/** The fields an agreed proposal hands to its recorded decision (`decision: 'copy'`). */
+export function decisionFieldsOf(
+  value: Pick<Artifact, DecisionField>,
+): Pick<Artifact, DecisionField> {
+  return pick(value, DECIDED) as Pick<Artifact, DecisionField>;
+}
+
+/** The fields an open ledger commitment carries (`commitment: 'copy'`). */
+export function commitmentFieldsOf(
+  value: Pick<Artifact, CommitmentField>,
+): Pick<Artifact, CommitmentField> {
+  return pick(value, COMMITTED) as Pick<Artifact, CommitmentField>;
 }
