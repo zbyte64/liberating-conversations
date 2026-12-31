@@ -17,6 +17,7 @@ import type {
   PromptAnswerCard,
   SessionState,
 } from './model.js';
+import { hiddenCard } from './card-fields.js';
 import { stepArtifacts, structureOf } from './readable.js';
 import { aggregateScoreText, parseScoreText } from './score.js';
 import { cloneState } from './state/index.js';
@@ -304,47 +305,6 @@ function eventArtifactVisible(
   return isVisibleTo(state, resolved, viewer);
 }
 
-/**
- * A value `viewer` may not read, kept only for its identity: the words go, and so does
- * everything the author wrote beside them (ink, reply and hang targets, slot, status marks,
- * proposal fields, source, ADR 0074 §1) and the relay stamp that names who carried it. Its
- * place on the board (`pos`, `zone`), its held/withheld/deleted flags and its key stay, so the
- * reducer folds it and a placeholder can stand where the card is.
- */
-function hiddenArtifact(artifact: Artifact): Artifact {
-  const {
-    ink: _ink,
-    attachedTo: _attachedTo,
-    replyTo: _replyTo,
-    slot: _slot,
-    status: _status,
-    statusBy: _statusBy,
-    reason: _reason,
-    outcome: _outcome,
-    timeBoxMinutes: _timeBoxMinutes,
-    due: _due,
-    review: _review,
-    reviewBy: _reviewBy,
-    rule: _rule,
-    roomRule: _roomRule,
-    charter: _charter,
-    driver: _driver,
-    followUp: _followUp,
-    followUpBy: _followUpBy,
-    source: _source,
-    folded: _folded,
-    presence: _presence,
-    retires: _retires,
-    decision: _decision,
-    agreedBy: _agreedBy,
-    provenance: _provenance,
-    ledger: _ledger,
-    relayedBy: _relayedBy,
-    ...rest
-  } = artifact;
-  return { ...rest, text: '' };
-}
-
 /** The declaration of an anonymous score artifact, or undefined for every other value. */
 function anonymousScore(state: SessionState, value: Artifact): ArtifactPlan | undefined {
   const declared = declarationFor(state, value);
@@ -478,7 +438,7 @@ function redactEventArtifacts(
     const declared = anonymousScore(state, artifact);
     if (declared === undefined) {
       if (eventArtifactVisible(state, artifact, viewer)) kept.push(artifact);
-      else if (hidden === 'blank') kept.push(hiddenArtifact(artifact));
+      else if (hidden === 'blank') kept.push(hiddenCard(artifact));
       continue;
     }
     if (viewer === null) {
@@ -505,10 +465,10 @@ export function redactEventForViewer(
     case 'noteFolded': {
       const artifact = eventArtifactVisible(state, event.artifact, viewer)
         ? event.artifact
-        : hiddenArtifact(event.artifact);
+        : hiddenCard(event.artifact);
       const into = eventArtifactVisible(state, event.into, viewer)
         ? event.into
-        : hiddenArtifact(event.into);
+        : hiddenCard(event.into);
       return { ...event, artifact, into };
     }
     case 'artifactPosted':
@@ -529,7 +489,7 @@ export function redactEventForViewer(
     case 'cellSet': {
       const artifact = eventArtifactVisible(state, event.artifact, viewer)
         ? event.artifact
-        : hiddenArtifact(event.artifact);
+        : hiddenCard(event.artifact);
       return { ...event, artifact };
     }
     case 'promptAnswered': {
@@ -551,7 +511,7 @@ export function redactEventForViewer(
       if (declared === undefined) {
         const artifact = eventArtifactVisible(state, event.artifact, viewer)
           ? event.artifact
-          : hiddenArtifact(event.artifact);
+          : hiddenCard(event.artifact);
         return { ...event, artifact };
       }
       // The author keeps their own answer; everybody else gets the aggregate of the others.
@@ -560,7 +520,7 @@ export function redactEventForViewer(
       const aggregate = anonymizeScoreValues(state, group, { keepOwnFor: viewer }).find(
         (artifact) => artifact.owner === 'anonymous',
       );
-      return { ...event, artifact: aggregate ?? hiddenArtifact(event.artifact) };
+      return { ...event, artifact: aggregate ?? hiddenCard(event.artifact) };
     }
     case 'sessionStarted':
     case 'stepStarted':

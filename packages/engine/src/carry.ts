@@ -3,6 +3,7 @@
  * reads is passed in, so both the command path and the reducer can use it.
  */
 import { artifactHeldIn } from './assembly.js';
+import { copyCarriedFields } from './card-fields.js';
 import type { Artifact, ArtifactPlan, CarryOver, StepPlan } from './model.js';
 import { BOARD_STEP_ID } from './model.js';
 
@@ -87,85 +88,25 @@ export function carryArtifacts(
     const key = `${declaredId}\u0000${owner}\u0000${source.noteId ?? ''}`;
     if (seen.has(key)) return;
     seen.add(key);
-    carried.push({
+    const card: Record<string, unknown> = {
       stepId: step.id,
       artifactId: declaredId,
       owner,
       scope: carriedScope,
       text: source.text,
-      // Identity travels: the card is the same card at the next rung.
-      ...(source.noteId !== undefined ? { noteId: source.noteId } : {}),
-      // The card it hangs on keeps its place in the chain across the rung.
-      ...(source.attachedTo !== undefined ? { attachedTo: source.attachedTo } : {}),
-      // The author's chosen ink travels with the card (ADR 0041); absent means their own.
-      ...(declared.kind === 'notes' && source.ink !== undefined ? { ink: source.ink } : {}),
-      // A reply keeps its parent only when the parent is carried to the same target artifact.
-      ...(declared.kind === 'notes' && source.replyTo !== undefined
-        ? { replyTo: source.replyTo }
-        : {}),
-      // A topic card's outcome and time box travel with the card (ADR 0053).
-      ...(source.outcome !== undefined ? { outcome: source.outcome } : {}),
-      ...(source.timeBoxMinutes !== undefined ? { timeBoxMinutes: source.timeBoxMinutes } : {}),
-      // A slot card keeps its column across the rung (ADR 0035 §8).
-      ...(source.slot !== undefined ? { slot: source.slot } : {}),
-      // A commitment's by-when date travels with the promise (ADR 0035 §11).
-      ...(source.due !== undefined ? { due: source.due } : {}),
-      // A proposal card's version, confirmation, review date, driver line and rule travel with
-      // it (ADR 0049); a recorded decision keeps its provenance if copied.
-      ...(source.version !== undefined ? { version: source.version } : {}),
-      ...(source.confirmedVersion !== undefined
-        ? { confirmedVersion: source.confirmedVersion }
-        : {}),
-      ...(source.review !== undefined ? { review: source.review } : {}),
-      ...(source.reviewBy !== undefined ? { reviewBy: source.reviewBy } : {}),
-      ...(source.driver !== undefined ? { driver: source.driver } : {}),
-      // Who follows it up travels with the proposal and its decision (ADR 0079).
-      ...(source.followUp !== undefined ? { followUp: source.followUp } : {}),
-      ...(source.followUpBy !== undefined ? { followUpBy: source.followUpBy } : {}),
-      // A card's source travels with its claim (ADR 0074 §1).
-      ...(source.source !== undefined ? { source: { ...source.source } } : {}),
-      // A decision keeps who was there when it was recorded (ADR 0081).
-      ...(source.presence !== undefined ? { presence: source.presence } : {}),
-      // Folded-in cards ride with the card they joined (ADR 0080).
-      ...(source.folded !== undefined
-        ? { folded: source.folded.map((entry) => ({ ...entry })) }
-        : {}),
-      ...(source.rule !== undefined ? { rule: source.rule } : {}),
-      // A charter or room-rule proposal keeps the field it would set (ADR 0071 §1).
-      ...(source.charter !== undefined ? { charter: source.charter } : {}),
-      ...(source.roomRule !== undefined ? { roomRule: source.roomRule } : {}),
-      ...(source.retires !== undefined
-        ? { retires: source.retires.map((target) => ({ ...target })) }
-        : {}),
-      ...(source.decision !== undefined ? { decision: { ...source.decision } } : {}),
-      ...(source.agreedBy !== undefined ? { agreedBy: [...source.agreedBy] } : {}),
-      // A card brought up from an earlier rung still says where it came from.
-      ...(source.broughtFrom !== undefined ? { broughtFrom: { ...source.broughtFrom } } : {}),
-      // Proxy authorship travels with the value: the card is still the person's, relayed by the same peer.
-      ...(source.relayedBy !== undefined ? { relayedBy: source.relayedBy } : {}),
       bornStepId: source.bornStepId ?? source.stepId,
-      ...(source.pos !== undefined ? { pos: { ...source.pos } } : {}),
-      // A card's zone travels with it, like its place on the board (ADR 0040 §7).
-      ...(source.zone !== undefined ? { zone: source.zone } : {}),
-      // A watcher's note keeps its watcher mark across rungs (ADR 0073 §3).
-      ...(source.watcher === true ? { watcher: true as const } : {}),
-      // Cross-kind ledger provenance travels with an imported card (ADR 0073 §6).
-      ...(source.provenance !== undefined ? { provenance: source.provenance } : {}),
-      // A withheld card stays withheld when it moves to the next rung (ADR 0064 §1).
-      ...(source.withheld !== undefined ? { withheld: { ...source.withheld } } : {}),
-      // A card's status, and the reason it carries, travel with it.
-      ...(source.status !== undefined ? { status: source.status } : {}),
-      ...(source.statusBy !== undefined ? { statusBy: source.statusBy } : {}),
-      ...(source.reason !== undefined ? { reason: source.reason } : {}),
-      // A value still held stays held while the step it moves into declares that artifact held:
-      // that is the step the facilitator releases in. Carried into a step that does not hold
-      // it, the value is shared (nothing there could release it). An author-only artifact
-      // (`reveal: 'never'`) is always private to its author, wherever it travels.
-      ...(source.held === true && (alwaysPrivate || artifactHeldIn({ assembly }, declared))
-        ? { held: true }
-        : {}),
-      updatedAt: source.updatedAt,
-    });
+    };
+    // Every other field travels by its rule in CARD_FIELDS (ADR 0085).
+    copyCarriedFields(source, card, declared.kind === 'notes');
+    // A value still held stays held while the step it moves into declares that artifact held:
+    // that is the step the facilitator releases in. Carried into a step that does not hold
+    // it, the value is shared (nothing there could release it). An author-only artifact
+    // (`reveal: 'never'`) is always private to its author, wherever it travels.
+    if (source.held === true && (alwaysPrivate || artifactHeldIn({ assembly }, declared))) {
+      card['held'] = true;
+    }
+    card['updatedAt'] = source.updatedAt;
+    carried.push(card as unknown as Artifact);
   };
   for (const declared of step.artifacts) {
     if (declared.kind === 'votes' || declared.carry === 'none') continue;
