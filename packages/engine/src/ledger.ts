@@ -8,6 +8,7 @@
  */
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
+import { CARD_FIELDS, LEDGER_FIELDS, type LedgerField, type LedgerRule } from './card-fields.js';
 import { charterCardActive } from './charter.js';
 import { FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
 import { isProtectedRecordCard } from './commands/flags.js';
@@ -205,63 +206,14 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
       const personIssue = personIssueOf(entry['by'], `${entryWhere}.by`);
       if (personIssue !== undefined) return personIssue;
       if (!isTime(entry['at'])) return `${entryWhere}.at must be a non-negative number`;
-      const status = entry['status'];
-      if (status !== undefined && status !== 'addressed' && status !== 'retired') {
-        return `${entryWhere}.status is addressed, retired or absent`;
-      }
-      if (entry['statusBy'] !== undefined) {
-        const statusByIssue = personIssueOf(entry['statusBy'], `${entryWhere}.statusBy`);
-        if (statusByIssue !== undefined) return statusByIssue;
-      }
-      const review = entry['review'];
-      if (review !== undefined && (typeof review !== 'string' || !isCalendarDate(review))) {
-        return `${entryWhere}.review is a date in YYYY-MM-DD`;
-      }
-      if (entry['reviewBy'] !== undefined) {
-        const reviewByIssue = personIssueOf(entry['reviewBy'], `${entryWhere}.reviewBy`);
-        if (reviewByIssue !== undefined) return reviewByIssue;
-      }
-      const followUp = entry['followUp'];
-      if (
-        followUp !== undefined &&
-        (typeof followUp !== 'string' || !readFollowUp(followUp).ok || followUp !== followUp.trim())
-      ) {
-        return `${entryWhere}.followUp is one line of 1 to ${FOLLOW_UP_MAX} characters`;
-      }
-      if (entry['followUpBy'] !== undefined) {
-        const followUpByIssue = personIssueOf(entry['followUpBy'], `${entryWhere}.followUpBy`);
-        if (followUpByIssue !== undefined) return followUpByIssue;
-      }
-      if (entry['presence'] !== undefined) {
-        const presenceIssue = presenceIssueOf(entry['presence'], `${entryWhere}.presence`);
-        if (presenceIssue !== undefined) return presenceIssue;
-      }
-      const zone = entry['zone'];
-      if (zone !== undefined && (typeof zone !== 'string' || !ZONE_ID.test(zone))) {
-        return `${entryWhere}.zone is lower-case kebab-case`;
-      }
-      if (zone !== undefined && !zoneIds.has(zone)) {
-        return `${entryWhere}.zone is not a zone of board ${id}`;
-      }
-      const rule = entry['rule'];
-      if (rule !== undefined && rule !== 'lazy-consent') {
-        return `${entryWhere}.rule is lazy-consent or absent`;
-      }
-      const roomRule = entry['roomRule'];
-      if (roomRule !== undefined && !roomRuleSchema.safeParse(roomRule).success) {
-        return `${entryWhere}.roomRule is not a valid room rule`;
-      }
-      const charter = entry['charter'];
-      if (charter !== undefined && !charterSchema.safeParse(charter).success) {
-        return `${entryWhere}.charter is not a valid charter field`;
-      }
-      const provenance = entry['provenance'];
-      if (
-        provenance !== undefined &&
-        provenance !== 'agreed by an agent assembly' &&
-        provenance !== 'agreed by people'
-      ) {
-        return `${entryWhere}.provenance is an agent assembly or people`;
+      for (const [field, issueOf] of Object.entries(ENTRY_FIELD_ISSUES) as [
+        LedgerField,
+        EntryFieldIssue,
+      ][]) {
+        const fieldValue = entry[field];
+        if (fieldValue === undefined) continue;
+        const fieldIssue = issueOf(fieldValue, `${entryWhere}.${field}`, zoneIds, id);
+        if (fieldIssue !== undefined) return fieldIssue;
       }
     }
   }
@@ -328,6 +280,68 @@ export function ledgerSeedIssue(value: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** Why one kept-entry field is malformed, or undefined; `zones` are its board's zone ids. */
+type EntryFieldIssue = (
+  value: unknown,
+  where: string,
+  zones: ReadonlySet<string>,
+  boardId: string,
+) => string | undefined;
+
+const personFieldIssue: EntryFieldIssue = (value, where) => personIssueOf(value, where);
+
+/**
+ * How each kept-entry field is checked when a ledger is read, in the order the checks run: one
+ * check for every field CARD_FIELDS gives a ledger rule (ADR 0085), so a new ledger field
+ * can't be read unchecked.
+ */
+const ENTRY_FIELD_ISSUES = {
+  status: (value, where) =>
+    value === 'addressed' || value === 'retired'
+      ? undefined
+      : `${where} is addressed, retired or absent`,
+  statusBy: personFieldIssue,
+  review: (value, where) =>
+    typeof value === 'string' && isCalendarDate(value)
+      ? undefined
+      : `${where} is a date in YYYY-MM-DD`,
+  reviewBy: personFieldIssue,
+  followUp: (value, where) =>
+    typeof value === 'string' && readFollowUp(value).ok && value === value.trim()
+      ? undefined
+      : `${where} is one line of 1 to ${FOLLOW_UP_MAX} characters`,
+  followUpBy: personFieldIssue,
+  presence: (value, where) => presenceIssueOf(value, where),
+  zone: (value, where, zones, boardId) => {
+    if (typeof value !== 'string' || !ZONE_ID.test(value))
+      return `${where} is lower-case kebab-case`;
+    return zones.has(value) ? undefined : `${where} is not a zone of board ${boardId}`;
+  },
+  rule: (value, where) =>
+    value === 'lazy-consent' ? undefined : `${where} is lazy-consent or absent`,
+  roomRule: (value, where) =>
+    roomRuleSchema.safeParse(value).success ? undefined : `${where} is not a valid room rule`,
+  charter: (value, where) =>
+    charterSchema.safeParse(value).success ? undefined : `${where} is not a valid charter field`,
+  provenance: (value, where) =>
+    value === 'agreed by an agent assembly' || value === 'agreed by people'
+      ? undefined
+      : `${where} is an agent assembly or people`,
+} satisfies { readonly [K in LedgerField]: EntryFieldIssue };
+
+type Assert<T extends true> = T;
+type SameKeys<A, B> = [Exclude<keyof A, keyof B> | Exclude<keyof B, keyof A>] extends [never]
+  ? true
+  : false;
+
+/**
+ * A kept entry is its text, author and time plus exactly the fields CARD_FIELDS gives a ledger
+ * rule (ADR 0085). The published schema's keys are checked against it in `ledger.test.ts`.
+ */
+export type LedgerEntryFieldsDeclared = Assert<
+  SameKeys<LedgerEntry, Record<'text' | 'by' | 'at' | LedgerField, unknown>>
+>;
 
 /** A local alias so validation does not collide with the exported `personIssue` helper below. */
 function personIssueOf(value: unknown, where: string): string | undefined {
@@ -772,6 +786,43 @@ export function commitmentIsOpen(card: Pick<Artifact, 'status'>): boolean {
   return card.status !== 'done' && card.status !== 'dropped';
 }
 
+/** A board mark a ledger keeps: other statuses stay in the run (ADR 0051). */
+function isKeptMark(value: unknown): boolean {
+  return value === 'addressed' || value === 'retired';
+}
+
+/**
+ * A kept card as a ledger entry: its text, author and time, then every field by its `ledger`
+ * rule in CARD_FIELDS (ADR 0085).
+ */
+function ledgerEntryOf(state: SessionState, card: Artifact): LedgerEntry {
+  const entry: Record<string, unknown> = { text: card.text, by: byOf(state, card), at: atOf(card) };
+  // A rule, room rule or charter field is exported only from a consent decision or a
+  // ledger-carried record (ADR 0063 §2, ADR 0071 §1).
+  const record = card.decision !== undefined || card.ledger?.kind === 'board';
+  for (const field of LEDGER_FIELDS) {
+    const value: unknown = card[field];
+    if (value === undefined) continue;
+    switch (CARD_FIELDS[field].ledger as LedgerRule) {
+      case 'person':
+        entry[field] = attributionOf(state, value as string);
+        break;
+      case 'record':
+        if (record) entry[field] = value;
+        break;
+      case 'presence':
+        entry[field] = clonePresence(value as DecisionPresence);
+        break;
+      case 'mark':
+        if (isKeptMark(value)) entry[field] = value;
+        break;
+      default:
+        entry[field] = value;
+    }
+  }
+  return entry as unknown as LedgerEntry;
+}
+
 /**
  * The room's ledger right now: every declared keep board with its live kept entries, and every
  * open commitment (the promises a group has already heard). Deterministic apart from the
@@ -803,40 +854,7 @@ export function ledgerOf(
       const key = `${card.owner}\u0000${card.noteId ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const statusBy = attributionOf(state, card.statusBy);
-      const reviewBy = attributionOf(state, card.reviewBy);
-      const followUpBy = attributionOf(state, card.followUpBy);
-      entries.push({
-        text: card.text,
-        by: byOf(state, card),
-        at: atOf(card),
-        ...(card.status === 'addressed' || card.status === 'retired'
-          ? { status: card.status }
-          : {}),
-        ...(statusBy !== undefined ? { statusBy } : {}),
-        ...(card.review !== undefined ? { review: card.review } : {}),
-        ...(reviewBy !== undefined ? { reviewBy } : {}),
-        ...(card.followUp !== undefined ? { followUp: card.followUp } : {}),
-        ...(followUpBy !== undefined ? { followUpBy } : {}),
-        ...(card.presence !== undefined ? { presence: clonePresence(card.presence) } : {}),
-        ...(card.zone !== undefined ? { zone: card.zone } : {}),
-        // A rule is exported only from a consent decision or a ledger-carried rule record.
-        ...(card.rule !== undefined &&
-        (card.decision !== undefined || card.ledger?.kind === 'board')
-          ? { rule: card.rule }
-          : {}),
-        // A room rule carries the same provenance rule (ADR 0063 §2).
-        ...(card.roomRule !== undefined &&
-        (card.decision !== undefined || card.ledger?.kind === 'board')
-          ? { roomRule: card.roomRule }
-          : {}),
-        // A charter field carries the same provenance rule (ADR 0071 §1).
-        ...(card.charter !== undefined &&
-        (card.decision !== undefined || card.ledger?.kind === 'board')
-          ? { charter: card.charter }
-          : {}),
-        ...(card.provenance !== undefined ? { provenance: card.provenance } : {}),
-      });
+      entries.push(ledgerEntryOf(state, card));
     }
     boards.push({
       id: board.id,
@@ -1053,8 +1071,7 @@ export function seedLedger(
   let note = 0;
   for (const board of ledgerBoards) {
     for (const entry of board.entries) {
-      const provenance = crossKindProvenance !== undefined ? crossKindProvenance : entry.provenance;
-      artifacts.push({
+      const card: Record<string, unknown> = {
         stepId: BOARD_STEP_ID,
         artifactId: board.id,
         owner: ownerFor(entry.by),
@@ -1062,29 +1079,29 @@ export function seedLedger(
         text: entry.text,
         noteId: `ledger-${note}`,
         kept: true,
-        ...(entry.status === 'addressed' || entry.status === 'retired'
-          ? { status: entry.status }
-          : {}),
-        ...(attributionFor(entry.statusBy) !== undefined
-          ? { statusBy: attributionFor(entry.statusBy) }
-          : {}),
-        ...(entry.review !== undefined ? { review: entry.review } : {}),
-        ...(attributionFor(entry.reviewBy) !== undefined
-          ? { reviewBy: attributionFor(entry.reviewBy) }
-          : {}),
-        ...(entry.followUp !== undefined ? { followUp: entry.followUp } : {}),
-        ...(attributionFor(entry.followUpBy) !== undefined
-          ? { followUpBy: attributionFor(entry.followUpBy) }
-          : {}),
-        ...(entry.presence !== undefined ? { presence: clonePresence(entry.presence) } : {}),
-        ...(entry.zone !== undefined ? { zone: entry.zone } : {}),
-        ...(entry.rule !== undefined ? { rule: entry.rule } : {}),
-        ...(entry.roomRule !== undefined ? { roomRule: entry.roomRule } : {}),
-        ...(entry.charter !== undefined ? { charter: entry.charter } : {}),
-        ...(provenance !== undefined ? { provenance } : {}),
-        ledger: { kind: 'board', by: clonePerson(entry.by), at: entry.at },
-        updatedAt: now,
-      });
+      };
+      // Every entry field comes back by its `ledger` rule in CARD_FIELDS (ADR 0085).
+      for (const field of LEDGER_FIELDS) {
+        const value: unknown = entry[field];
+        if (value === undefined) continue;
+        switch (CARD_FIELDS[field].ledger as LedgerRule) {
+          case 'person':
+            card[field] = attributionFor(value as LedgerPerson);
+            break;
+          case 'presence':
+            card[field] = clonePresence(value as DecisionPresence);
+            break;
+          case 'mark':
+            if (isKeptMark(value)) card[field] = value;
+            break;
+          default:
+            card[field] = value;
+        }
+      }
+      if (crossKindProvenance !== undefined) card['provenance'] = crossKindProvenance;
+      card['ledger'] = { kind: 'board', by: clonePerson(entry.by), at: entry.at };
+      card['updatedAt'] = now;
+      artifacts.push(card as unknown as Artifact);
       note += 1;
     }
   }

@@ -22,8 +22,8 @@
  *   one-level copy), `own` (the projection renames or derives it) or `none`.
  * - `ledger`: how a kept board entry treats it (`ledger.ts`): `set` (text, author, time),
  *   `copy`, `person` (a peer id on the card, a person in the ledger), `record` (only from a
- *   consent decision or a ledger-carried record), `presence` (a copied snapshot), `own` (its
- *   own rule) or `none`.
+ *   consent decision or a ledger-carried record), `presence` (a copied snapshot), `mark` (a
+ *   board mark: only `addressed` and `retired` are kept) or `none`.
  * - `readable`: whether a readable board line shows it as a tag (`tag`, in `readable.ts`),
  *   another way (`own`) or not at all (`none`).
  */
@@ -33,7 +33,7 @@ export type CarryRule = 'set' | 'copy' | 'object' | 'list' | 'notes' | 'drop';
 export type HiddenRule = 'keep' | 'blank' | 'empty';
 export type WithheldRule = 'keep' | 'strip' | 'empty';
 export type ViewRule = 'copy' | 'object' | 'own' | 'none';
-export type LedgerRule = 'set' | 'copy' | 'person' | 'record' | 'presence' | 'own' | 'none';
+export type LedgerRule = 'set' | 'copy' | 'person' | 'record' | 'presence' | 'mark' | 'none';
 export type ReadableRule = 'tag' | 'own' | 'none';
 
 export interface CardFieldRule {
@@ -116,7 +116,7 @@ export const CARD_FIELDS = {
   // A withheld card stays withheld when it moves to the next rung (ADR 0064 §1).
   withheld: rule('object', 'keep', 'keep', 'own', 'none', 'none'),
   // A card's status, and the reason it carries, travel with it.
-  status: rule('copy', 'blank', 'strip', 'copy', 'own', 'tag'),
+  status: rule('copy', 'blank', 'strip', 'copy', 'mark', 'tag'),
   statusBy: rule('copy', 'blank', 'strip', 'copy', 'person', 'own'),
   reason: rule('copy', 'blank', 'strip', 'copy', 'none', 'none'),
   held: rule('set', 'keep', 'keep', 'own', 'none', 'none'),
@@ -139,7 +139,7 @@ type FieldsWhere<Layer extends keyof CardFieldRule, Values> = {
 /** Fields card views show under their own name. */
 export type ViewField = FieldsWhere<'view', 'copy' | 'object'>;
 /** Fields a kept ledger entry carries beside its text, author and time. */
-export type LedgerField = FieldsWhere<'ledger', 'copy' | 'person' | 'record' | 'presence' | 'own'>;
+export type LedgerField = FieldsWhere<'ledger', 'copy' | 'person' | 'record' | 'presence' | 'mark'>;
 /** Fields a readable board line shows as a tag. */
 export type ReadableTagField = FieldsWhere<'readable', 'tag'>;
 
@@ -158,6 +158,19 @@ const EMPTIED = fieldsWhere('hidden', 'empty');
 const STRIPPED = fieldsWhere('withheld', 'strip');
 const WITHHELD_EMPTIED = fieldsWhere('withheld', 'empty');
 const VIEWED = fieldsWhere('view', 'copy', 'object');
+
+/** The fields a kept ledger entry carries beside its text, author and time, in registry order. */
+export const LEDGER_FIELDS = fieldsWhere(
+  'ledger',
+  'copy',
+  'person',
+  'record',
+  'presence',
+  'mark',
+) as readonly LedgerField[];
+
+/** The fields a readable board line tags, in registry order. */
+export const READABLE_TAG_FIELDS = fieldsWhere('readable', 'tag') as readonly ReadableTagField[];
 
 function copyEntry(entry: unknown): unknown {
   return typeof entry === 'object' && entry !== null ? { ...entry } : entry;

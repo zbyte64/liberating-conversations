@@ -1,6 +1,6 @@
 # 85. Card fields are declared once, and each layer derives from the declaration
 
-Status: accepted for carry, privacy and views; proposed for ledger and readable lines. Records the first
+Status: accepted for carry, privacy, views and the ledger; proposed for readable lines. Records the first
 small move picked by the Small-Batch Strategy string (`research/strings/small-batch-friction.json`)
 for the friction of changing the system: a field added to a card has to be threaded through
 every layer by hand.
@@ -75,13 +75,38 @@ This fixed one gap of exactly this kind: `NoteCardView` declared `presence` (ADR
 projection never filled it in. The narrower projections (placement rows, harvest, clusters) keep
 their own short lists.
 
-### 4. Ledger and readable lines come next (proposed)
+### 4. The ledger derives from it (done)
 
-The registry already declares both rules:
+`ledger` is one of these rules:
 
-- `ledger`: `set`, `copy`, `person`, `record`, `presence`, `own` or `none`. These cover how a
-  kept entry is exported, checked and seeded (`ledger.ts`, `structures/src/ledger.ts`).
-- `readable`: `tag`, `own` or `none`. This covers the tag a readable board line shows.
+- `set`: text, author and time;
+- `copy`;
+- `person`: a peer id on the card, a `{ name, peer?, key? }` in the file;
+- `record`: only from a consent decision or a ledger-carried record (ADR 0063 §2, ADR 0071 §1);
+- `presence`: a copied snapshot;
+- `mark`: only `addressed` and `retired`;
+- `none`.
+
+`ledgerOf` exports an entry and `seedLedger` reads it back by walking `LEDGER_FIELDS` with those
+rules. A cross-kind import's provenance still overrides the file's (ADR 0073 §6).
+
+`ledgerSeedIssue` checks each field with `ENTRY_FIELD_ISSUES`, a map that `satisfies` one check
+per ledger field. Its keys run in the old order, so error messages are unchanged. Two type checks
+tie the shapes together:
+
+- `LedgerEntryFieldsDeclared` requires the engine's `LedgerEntry` to have exactly text, by, at and
+  the ledger fields.
+- `ledger.test.ts` requires the published `@libcon/structures` entry schema to have the same keys.
+  The engine may not import the structures library (`agnostic.test.ts`), so this check lives in
+  the test.
+
+A new ledger field therefore needs a registry rule, a check, the engine type and the schema.
+Missing any one is a compile error.
+
+### 5. Readable lines come next (proposed)
+
+The registry already declares `readable`: `tag`, `own` or `none`. This covers the tag a readable
+board line shows.
 
 Commands that validate input (`notes.ts`, `boards.ts`) stay hand-written: each field's input
 rules are its own.

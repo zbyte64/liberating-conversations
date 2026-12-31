@@ -2,9 +2,13 @@
  * Room ledgers (ADR 0046): author-only keep marks, open commitments, ledger seeding with
  * ownership rules, read-only imported text and the round trip through the interchange schema.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { ledgerSchema, type Ledger } from '@libcon/structures';
+import {
+  ledgerSchema,
+  type Ledger,
+  type LedgerEntry as LedgerEntryShape,
+} from '@libcon/structures';
 
 import {
   applyEvent,
@@ -22,6 +26,7 @@ import {
   validateCommand,
   type Artifact,
   type Command,
+  type LedgerEntry,
   type LsStringPlan,
   type SessionMember,
   type StructurePlan,
@@ -131,6 +136,12 @@ function boardCard(host: SessionHost, text: string): Artifact {
   if (!card) throw new Error(`no board card "${text}"`);
   return card;
 }
+
+describe('the published ledger entry shape (ADR 0085)', () => {
+  it('has exactly the fields the engine exports and seeds', () => {
+    expectTypeOf<keyof LedgerEntryShape>().toEqualTypeOf<keyof LedgerEntry>();
+  });
+});
 
 describe('keepBoardNote: only the author keeps an entry', () => {
   it('keeps and unkeeps own entries on a ledger board; refuses others, facilitators and ordinary boards', () => {
