@@ -183,7 +183,8 @@ people room, or the other way round:
 - the room shows them on its frame as an offer, which it may adopt by its own consent.
 
 This rule keeps an agents' agreement from becoming binding on people without a decision by
-those people.
+those people. ADR 0084 (proposed) extends it to evidence: cards from an assembly carry
+`simulated` and never count toward a pivot trigger.
 
 ### 7. Reaching it from outside MCP
 

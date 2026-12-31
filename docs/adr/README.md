@@ -80,6 +80,9 @@ and marking the old one superseded; decisions are not edited away.
 | 72  | A decision names who follows it up, or says "none yet"                                                    | [0079](0079-decisions-name-who-follows-up.md)                                                                                 |
 | 73  | Fold a duplicate card into the one it repeats                                                             | [0080](0080-fold-a-duplicate-card.md)                                                                                         |
 | 74  | A recorded decision says who agreed, who was silent, who had left and who had no say                      | [0081](0081-decisions-say-who-was-there.md)                                                                                   |
+| 75  | Proposed: two-lane maps, with paired opposites and worse paths under each step                            | [0082](0082-two-lane-maps.md)                                                                                                 |
+| 76  | Proposed: a pivot trigger is a consented decision with a check date, read against cited signals          | [0083](0083-pivot-triggers-and-signals.md)                                                                                    |
+| 77  | Proposed: simulated runs are rehearsals; their evidence is labelled and never meets a trigger             | [0084](0084-simulated-evidence-is-labelled.md)                                                                                |
 
 ## Format
 
