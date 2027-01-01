@@ -125,7 +125,10 @@ export async function openHostRoom(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByTestId('home-name').fill('Hosty');
   await page.getByTestId('create-room').click();
-  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/);
+  // Opening a room meets the relay: with many browsers at once that can take longer than a click.
+  await expect(page.getByTestId('room-id')).toHaveText(/^r[A-Za-z0-9_-]{22}$/, {
+    timeout: 20_000,
+  });
   await expect(page.getByTestId('builder')).toBeVisible();
 }
 

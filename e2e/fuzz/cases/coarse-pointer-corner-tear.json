@@ -67,18 +67,6 @@
       "via": "next"
     },
     {
-      "at": "1.5.1",
-      "who": 0,
-      "kind": "advance",
-      "via": "next"
-    },
-    {
-      "at": "1.6.1",
-      "who": 0,
-      "kind": "advance",
-      "via": "next"
-    },
-    {
       "at": "1.7.1",
       "who": 0,
       "kind": "advance",
