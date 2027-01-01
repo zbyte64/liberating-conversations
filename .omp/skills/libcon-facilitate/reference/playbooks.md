@@ -510,7 +510,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** In one line: what will you do next, and what would help? If you made a commitment earlier, keep or revise it.
   - **Note:** Read the commitments back; nobody approves them, the group sees them so it can help.
 - `join` · **Join up** · all · 2 min · `all`
-  - **Prompt:** Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything. Join only what you will help with yourself. Nobody approves, ranks or merges these for anyone else.
+  - **Prompt:** Read everyone’s next step. Where someone else’s overlaps yours, join theirs instead of keeping two, and reword your own to what is left for you, if anything (write it again: the new line replaces yours). Join only what you will help with yourself, and say which part you will carry. Nobody approves, ranks or merges these for anyone else.
   - **Say:** Read the next steps. If someone else’s overlaps yours, join theirs instead of keeping two. Join only what you will help with.
   - **Note:** Joining is each person’s own call: never join someone up, merge two next steps or drop one for them. A next step with nobody beside it still stands.
 
@@ -1036,11 +1036,11 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Steps:**
 - `options` · **Write options** · solo · 3 min · `group`
-  - **Prompt:** Write each option the room could pursue on its own card. Keep it short enough to place on a map and clear enough to compare with the others.
+  - **Prompt:** Read the options already on the table first. Write a new option on its own card only when no card already says it; keep it short enough to place on a map.
   - **Say:** Write each option the room could pursue on its own card. Keep it short enough to place on a map.
-  - **Note:** Work alone first; every person’s options go on the map.
+  - **Note:** Work alone first; every person’s new options go on the map.
 - `place` · **Place every option** · all · 5 min · `all`
-  - **Prompt:** Place every option yourself: effort on the horizontal axis (easy to hard) and impact on the vertical axis (low to high). There is no group answer here; each person’s placement matters.
+  - **Prompt:** If your option repeats a card already there, fold yours into it first. Then place every option yourself: effort on the horizontal axis (easy to hard) and impact on the vertical axis (low to high). There is no group answer here; each person’s placement matters.
   - **Say:** Place every option yourself: effort across, impact up. There is no group answer here; each person’s placement matters.
   - **Note:** Every person places every card independently; the placements stay held until the step ends. Explain the axes once: effort grows to the right, impact grows upward.
   - **Held:** `placements` (step-end)
@@ -1085,11 +1085,11 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Steps:**
 - `propose` · **Compose proposals** · solo · 4 min · `group`
-  - **Prompt:** Write each proposal as a full sentence starting with “We propose that”. One proposal per card; add the driver (the situation it answers) and a review date if the decision should come back. Say what we would do, plainly enough for someone to agree with or object to.
+  - **Prompt:** Write each proposal as a full sentence starting with “We propose that”. One proposal per card; add the driver (the situation it answers), who follows it up (a name, or none yet) and a review date (today or later) if the decision should come back. Say what we would do, plainly enough for someone to agree with or object to.
   - **Say:** Write each proposal as a full sentence starting with “We propose that”. Add the driver if it helps, and a review date if this decision should come back. One proposal per card.
   - **Note:** The starter is shown before the cursor so every proposal reads as a decision. Proposals stay with you until the questions step. A proposal that adopts the room’s lazy-consent rule can be tagged with that rule before consent.
 - `clarify` · **Clarifying questions** · all · 5 min · `all`
-  - **Prompt:** Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question. Hold opinions for the reactions round.
+  - **Prompt:** Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. If your proposal repeats another, fold yours into it. Hold opinions for the reactions round.
   - **Say:** Ask only what you need to understand a proposal. Hang each question on the proposal; the author answers under it. Hold opinions for reactions.
   - **Note:** Questions clarify the what, never the why. Opinion questions wait for the reactions round; the proposal’s author answers with a reply (ADR 0041).
 - `reactions` · **Quick reactions** · all · 4 min · `all`
@@ -1098,12 +1098,12 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Note:** Hold the reactions until the step ends so nobody anchors on the first voice. The proposer may amend afterwards only to serve the original driver.
   - **Held:** `reactions` (step-end)
 - `consent` · **Consent round** · all · 4 min · `all`
-  - **Prompt:** For each proposal, choose agree, not yet or object. Agree means you can live with it, even if it is not your favourite. Not yet asks to be heard and sends the proposal back to questions. Object means the proposal would take the group where it cannot go; the room will resolve it together. Tallies open when the step ends.
+  - **Prompt:** For each proposal, choose agree, not yet or object. Agree means you can live with it. Not yet asks to be heard and sends it back to questions. Object means it would take the group where it cannot go; the room resolves it together. With not yet or object, add what would let you agree. Tallies and reasons open when the step ends; on a later pass only proposals not yet agreed are asked.
   - **Say:** Agreement means no objection, not everyone’s favourite. Agree if you can live with it. Not yet asks to be heard; object means it blocks until we amend it.
   - **Note:** Consent to what you can live with, not only what you prefer. A not yet asks for the proposal to go back to questions; an objection goes to resolve. The tally stays hidden until the step ends.
   - **Held:** `verdict` (step-end)
 - `resolve` · **Resolve objections** · all · 8 min · `all`
-  - **Prompt:** For each proposal with an objection or a not yet, hear the concern and add amendment notes hung on the proposal. Choose a strategy for each amendment: modify the proposal, shorten the term, measure the concern or defer it. The proposer edits the proposal (a new version) and confirms the amended text; the objector clears their objection. A proposal resolves only when both happen.
+  - **Prompt:** For each proposal with an objection or a not yet, read the reasons, hear the concern and hang amendment notes on it (or withdraw a duplicate). Choose a strategy for each amendment: modify, shorten the term, measure the concern or defer. The proposer edits the proposal (a new version) and confirms it; the objector clears their objection. A proposal resolves only when both happen.
   - **Say:** Hear the objection, then amend: modify it, shorten the term, measure the concern or defer it. The proposer confirms the amended text and the objector clears the objection.
   - **Note:** Objections are information about the proposal, not the person. Never outvote an objection. An amendment creates a new version: verdicts on the old version stay in the trail but stop counting, so the room consents again.
 - `reconsent` · **Re-consent amended proposals** · all · 4 min · `all`
