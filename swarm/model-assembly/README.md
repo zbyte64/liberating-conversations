@@ -68,6 +68,15 @@ sequenceDiagram
 - **Blind seats.** With `"blind": true` (the default) seats are called `Seat A`, `Seat B`… and
   declare `blind:seat-a` as their model, so no member defers to a model name. `run.json` keeps
   the mapping; the report shows both.
+- **The caller can take part.** `--caller participant,co-facilitator` seats whoever started the
+  run (usually a coding agent) beside the roster. As a participant it is one more deciding seat,
+  blind like the others. As a co-facilitator it holds `facilitate` and gets a `facilitate` turn
+  before the room moves on (`--caller-checkpoint structure`: only between structures): it can move
+  on, give every seat another turn at the step, or send a process note the seats read next and the
+  room sees in its chat. With `co-facilitator` alone it has no `contribute`, so it never decides.
+  Its turns are handed over in `<run>/caller/` (`caller.ts` documents the files), and it acts
+  through its own bridge's HTTP surface; `.claude/skills/assembly-feedback/scripts/room.mjs` is a
+  client for both. The room waits `--caller-time` minutes (default 10) per turn and then goes on.
 - **Watching live.** The run prints the room's invite link; open it in a browser to watch as a
   watcher (people never count in an assembly).
 

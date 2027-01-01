@@ -12,6 +12,7 @@
  *   resources/*.json    final libcon:// resources read by the facilitator (session, activity…)
  *   transcripts/<seat>/<NNN>-<label>.jsonl   the seat's omp --mode json stream for that turn
  *   reviews/<seat>.json the seat's end-of-run design review (review-schema.json)
+ *   caller/             the caller's desk, when `--caller` seated one (see caller.ts)
  *   report.md, metrics.json                 written by audit.ts
  */
 
@@ -28,6 +29,8 @@ export interface SeatInfo {
   /** The model id the seat declared to the room (a blind label when the roster is blind). */
   readonly declaredModel: string;
   readonly thinking?: string;
+  /** The seat of whoever started the run (`--caller`), not of a roster model. */
+  readonly caller?: true;
   /** The seat's peer id in the room. */
   readonly peerId: string;
 }
@@ -56,6 +59,12 @@ export interface RunInfo {
     readonly error: string;
   }[];
   readonly seats: readonly SeatInfo[];
+  /** Who the caller was, when `--caller` seated one; it is in `seats` only as a participant. */
+  readonly caller?: {
+    readonly slug: string;
+    readonly display: string;
+    readonly roles: readonly string[];
+  };
   readonly options: Readonly<Record<string, unknown>>;
 }
 
@@ -81,8 +90,9 @@ export interface TokenUsage {
  * `process`: an extra turn to answer an open process change before the step moves on.
  * `answer`: an extra turn for the seats that have not answered an open consent proposal.
  * `reply`: an extra turn for a seat whose own card got a reply or attached card in the step.
+ * `facilitate`: the co-facilitating caller is asked before the room moves on.
  */
-export type TurnPhase = 'frame' | 'step' | 'process' | 'answer' | 'reply' | 'review';
+export type TurnPhase = 'frame' | 'step' | 'process' | 'answer' | 'reply' | 'facilitate' | 'review';
 
 export interface TurnRecord {
   /** Global turn number across the run (all seats of one step share it). */

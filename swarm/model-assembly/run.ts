@@ -34,6 +34,12 @@
  *   --frame-rounds <n>    frame turns before giving up; default 3
  *   --max-steps <n>       step visits before giving up; default 80
  *   --no-review           skip the end-of-run design review
+ *   --caller <roles>      seat whoever started the run too: `participant` (a deciding member),
+ *                         `co-facilitator` (holds `facilitate`, and is asked before the room
+ *                         moves on), or both, comma-separated; see `caller.ts`
+ *   --caller-model <id>   the model the caller declares; default `caller`
+ *   --caller-time <min>   minutes the room waits for each caller turn; default 10
+ *   --caller-checkpoint <step|structure>  how often the co-facilitator is asked; default step
  *   --strict              fail when a roster model does not answer the preflight (default:
  *                         seat only the models that answer, and record the others as skipped)
  *
@@ -59,6 +65,7 @@ import {
 import { parseLsString, type LsString } from '@libcon/structures';
 
 import { auditRun } from './audit.ts';
+import { CallerDesk, parseCallerRoles, type CallerReply } from './caller.ts';
 import {
   newRepliesBySeat,
   openBallotsBySeat,
@@ -111,6 +118,10 @@ const only = option('only')
   .filter((entry) => entry !== '');
 const review = !flag('no-review');
 const strict = flag('strict');
+const callerOption = option('caller');
+const callerModel = option('caller-model') ?? 'caller';
+const callerMinutes = Number(option('caller-time') ?? 10);
+const callerCheckpoint = option('caller-checkpoint') ?? 'step';
 const omp = process.env['OMP_BIN'] ?? 'omp';
 
 const log = (...parts: unknown[]): void => {
@@ -121,6 +132,17 @@ function fail(message: string): never {
   log(message);
   process.exit(2);
 }
+
+const callerRoles = parseCallerRoles(callerOption ?? '');
+if (callerRoles.unknown.length > 0 || (callerOption !== undefined && !callerRoles.roles.length)) {
+  fail('--caller takes participant, co-facilitator, or both (comma-separated)');
+}
+if (!(callerMinutes > 0)) fail('--caller-time needs a positive number of minutes');
+if (!['step', 'structure'].includes(callerCheckpoint)) {
+  fail('--caller-checkpoint is step or structure');
+}
+const callerParticipates = callerRoles.roles.includes('participant');
+const callerFacilitates = callerRoles.roles.includes('co-facilitator');
 
 // ------------------------------------------------------------------ inputs
 
@@ -331,6 +353,8 @@ interface Seat extends SeatInfo {
   readonly sessionDir: string;
   readonly systemPrompt: string;
   turns: number;
+  /** Set on the caller's own seat: its turns go to the desk, not to an omp process. */
+  readonly desk?: CallerDesk;
 }
 
 const overlay = [
@@ -467,6 +491,73 @@ async function seatMembers(
   return seats;
 }
 
+/**
+ * Seat the caller (`--caller`). Every agent is admitted with the member defaults, so the host
+ * then adds `facilitate` for a co-facilitator, and takes the member scopes from one who does not
+ * take part: without `contribute` it is never eligible for the frame, a consent or a gate.
+ */
+async function seatCaller(
+  invite: string,
+  host: BridgePeer,
+  facilitator: McpClient,
+  desk: CallerDesk,
+): Promise<Seat> {
+  const letter = String.fromCharCode(65 + roster.seats.length);
+  const slug = callerParticipates ? `seat-${letter.toLowerCase()}` : 'co-facilitator';
+  const display = !callerParticipates ? 'Co-facilitator' : blind ? `Seat ${letter}` : 'Caller';
+  const declaredModel = blind && callerParticipates ? `blind:${slug}` : callerModel;
+  const peer = await BridgePeer.start({
+    invite: parseBridgeInvite(invite),
+    name: display,
+    scope: ['observe', 'contribute', 'organize', 'design'],
+    relay: true,
+    assemblyMember: true,
+    model: declaredModel,
+    operator,
+  });
+  const member = (): readonly string[] =>
+    host.state.roster.find((entry) => entry.peer === peer.peerId)?.capabilities ?? [];
+  await host.waitFor(() => member().length > 0, 30_000);
+  if (callerFacilitates) {
+    await call(facilitator, 'grant', { peer: peer.peerId, capabilities: ['facilitate'] });
+    await host.waitFor(() => member().includes('facilitate'), 10_000);
+  }
+  if (!callerParticipates) {
+    await call(facilitator, 'revoke', {
+      peer: peer.peerId,
+      capabilities: ['contribute', 'organize', 'design'],
+    });
+    await host.waitFor(() => !member().includes('contribute'), 10_000);
+  }
+  const http = await serveHttp(0, peer);
+  mkdirSync(path.join(out, 'transcripts', slug), { recursive: true });
+  const systemPrompt = brief.replaceAll('{{SEAT}}', display).replaceAll('{{CONTEXT}}', context);
+  desk.seat({
+    slug,
+    display,
+    roles: callerRoles.roles,
+    url: `http://127.0.0.1:${http.port}`,
+    brief: systemPrompt,
+  });
+  log(`seated the caller as ${display} (${callerRoles.roles.join(', ')}), ${peer.peerId}`);
+  return {
+    slug,
+    display,
+    name: 'Caller',
+    model: callerModel,
+    declaredModel,
+    caller: true,
+    peerId: peer.peerId,
+    peer,
+    http,
+    cwd: out,
+    sessionDir: '',
+    systemPrompt,
+    turns: 0,
+    desk,
+  };
+}
+
 // ------------------------------------------------------------------ turns
 
 interface TurnContext {
@@ -597,7 +688,59 @@ function jsonReply(text: string): unknown {
   return undefined;
 }
 
+/** The caller's turn: handed over on its desk, answered when it says so (or never). */
+async function callerTurn(
+  seat: Seat,
+  desk: CallerDesk,
+  context: TurnContext,
+): Promise<{ readonly record: TurnRecord; readonly reply: CallerReply | undefined }> {
+  const startedAt = new Date();
+  // Seats share a turn number across a batch; the desk needs one id per question.
+  seat.turns += 1;
+  const id = seat.turns;
+  const reply = await desk.ask(
+    { id, phase: context.phase, label: context.label, prompt: context.prompt },
+    () => aborted,
+  );
+  const calls = desk.calls(id);
+  const transcript = path.join(
+    'transcripts',
+    seat.slug,
+    `${String(context.turn).padStart(3, '0')}-${safe(context.label)}.json`,
+  );
+  writeFileSync(
+    path.join(out, transcript),
+    JSON.stringify({ prompt: context.prompt, calls, reply: reply ?? null }, null, 2),
+  );
+  const record: TurnRecord = {
+    turn: context.turn,
+    phase: context.phase,
+    seat: seat.slug,
+    entry: context.entry,
+    structureId: context.structureId,
+    stepId: context.stepId,
+    round: context.round,
+    visit: context.visit,
+    startedAt: startedAt.toISOString(),
+    ms: Date.now() - startedAt.getTime(),
+    exitCode: 0,
+    timedOut: reply === undefined,
+    requests: 0,
+    tokens: emptyTokens(),
+    costUsd: 0,
+    toolCalls: calls.map(({ name, args, isError, result }) => ({ name, args, isError, result })),
+    finalText: reply?.line ?? '',
+    ...(reply?.json !== undefined ? { yielded: reply.json } : {}),
+    transcript,
+  };
+  appendLine(path.join(out, 'turns.jsonl'), record);
+  return { record, reply };
+}
+
 function runTurn(seat: Seat, context: TurnContext): Promise<TurnRecord> {
+  if (seat.desk !== undefined) {
+    return callerTurn(seat, seat.desk, context).then(({ record }) => record);
+  }
   const first = seat.turns === 0;
   seat.turns += 1;
   const transcript = path.join(
@@ -674,22 +817,59 @@ function runTurn(seat: Seat, context: TurnContext): Promise<TurnRecord> {
   return promise;
 }
 
-function stepPrompt(host: BridgePeer, visit: number): string {
+function stepPrompt(host: BridgePeer, visit: number, note?: ProcessNote): string {
   const view = host.view;
   const roundText = view.rounds > 1 ? `, round ${view.round} of ${view.rounds}` : '';
   const back =
-    visit > 1
-      ? ` The room has come back to this step (visit ${visit}): read what changed. If a proposal sent it back, read_resource { name: 'tally' } lists each proposal's status and why it is open under consent; act on that, or PASS if you have nothing new.`
-      : '';
+    note?.again === true
+      ? ' The co-facilitator gives every seat another turn at this step before the room moves on.'
+      : visit > 1
+        ? ` The room has come back to this step (visit ${visit}): read what changed. If a proposal sent it back, read_resource { name: 'tally' } lists each proposal's status and why it is open under consent; act on that, or PASS if you have nothing new.`
+        : '';
   const tempo =
     view.tempo === 'async'
       ? 'This step is async: when you have finished (or have nothing to add), call markDone with done: true.'
       : 'This step is sync: act now; the room moves on when every seat has ended its turn.';
   return [
     `The room is at structure ${view.structureIndex + 1} of ${view.structureCount}, "${view.structureTitle}", step ${view.stepIndex + 1} of ${view.stepCount}, "${view.stepTitle}"${roundText}.${back}`,
+    ...(note?.text !== undefined
+      ? [`Process note from the co-facilitator, ${note.from}: "${note.text}"`]
+      : []),
     tempo,
     "Read the step now with read_resource { name: 'step' } (and 'contract', 'artifacts' or 'board' as you need), then do what the step asks, as yourself. If read_resource { name: 'process' } shows an open process change, answer it.",
     'End your turn with one line: DONE: <what you did> or PASS: <why you added nothing>.',
+  ].join('\n');
+}
+
+/** What the co-facilitator says to the seats at their next turn. */
+interface ProcessNote {
+  readonly from: string;
+  readonly text?: string;
+  /** The seats stay at the same step for another turn. */
+  readonly again: boolean;
+}
+
+/** The co-facilitator's turn: what just happened, and what happens if it says nothing. */
+function facilitatePrompt(host: BridgePeer, records: readonly TurnRecord[], names: string): string {
+  const view = host.view;
+  const opens = (host.view.releasable ?? [])
+    .filter((target) => target.stepId === view.stepId)
+    .map((target) => target.artifactId);
+  const where =
+    view.summary !== null
+      ? `"${view.summary.structureTitle}" has finished and the room is on its summary screen.${view.summary.next === null ? '' : ` Next: "${view.summary.next.title}".`}`
+      : `The seats have ended their turns at "${view.structureTitle}", step "${view.stepTitle}".`;
+  return [
+    `You co-facilitate (${names}). ${where}`,
+    ...records.map((record) => {
+      const refused = record.toolCalls.filter((entry) => entry.isError).length;
+      return `- ${record.seat}: ${record.toolCalls.length} calls${refused > 0 ? `, ${refused} refused` : ''}${record.timedOut ? ', TIMED OUT' : ''}. ${record.finalText.split('\n').at(-1)?.slice(0, 200) ?? ''}`;
+    }),
+    ...(opens.length > 0 ? [`Moving on opens the held cards of: ${opens.join(', ')}.`] : []),
+    view.summary !== null
+      ? 'Move on to the next structure, or run a different one next with change_next if the room asked for it.'
+      : 'Move on (the scripted facilitator releases and advances), or give the seats another turn at this step, with a process note saying why. You may also use set_timer or release yourself.',
+    'You hold the process, never the content: do not rank, rewrite or answer for anyone.',
   ].join('\n');
 }
 
@@ -775,6 +955,10 @@ async function main(): Promise<void> {
     .map((result) => result.entry);
   if (seated.length === 0) fail('no roster model answered the preflight');
   const seats = await seatMembers(seated, hosted.url, host, runId);
+  const desk = callerRoles.roles.length > 0 ? new CallerDesk(out, callerMinutes * 60_000) : null;
+  const caller = desk === null ? null : await seatCaller(hosted.url, host, facilitator, desk);
+  // A caller who takes part is a seat like any other; one who only co-facilitates is not.
+  if (caller !== null && callerParticipates) seats.push(caller);
   const info: RunInfo = {
     runId,
     startedAt: new Date().toISOString(),
@@ -792,15 +976,21 @@ async function main(): Promise<void> {
       model: entry.model,
       error: error ?? '',
     })),
-    seats: seats.map(({ slug, display, name, model, declaredModel, thinking, peerId }) => ({
-      slug,
-      display,
-      name,
-      model,
-      declaredModel,
-      ...(thinking !== undefined ? { thinking } : {}),
-      peerId,
-    })),
+    seats: seats.map(
+      ({ slug, display, name, model, declaredModel, thinking, caller: isCaller, peerId }) => ({
+        slug,
+        display,
+        name,
+        model,
+        declaredModel,
+        ...(thinking !== undefined ? { thinking } : {}),
+        ...(isCaller === true ? { caller: true as const } : {}),
+        peerId,
+      }),
+    ),
+    ...(caller !== null
+      ? { caller: { slug: caller.slug, display: caller.display, roles: callerRoles.roles } }
+      : {}),
     options: {
       entries: entriesLimit ?? null,
       turnTime,
@@ -847,6 +1037,45 @@ async function main(): Promise<void> {
       })
       .join(' ');
 
+  // The co-facilitator's word before the room moves: undefined when nobody holds the role (or it
+  // let the turn pass), and the scripted facilitator goes on as it always does.
+  let note: ProcessNote | undefined;
+  const checkIn = async (
+    where: Omit<TurnContext, 'turn' | 'prompt' | 'phase' | 'label'>,
+    records: readonly TurnRecord[],
+  ): Promise<CallerReply | undefined> => {
+    if (caller === null || desk === null || !callerFacilitates || aborted) return undefined;
+    turn += 1;
+    const { record, reply } = await callerTurn(caller, desk, {
+      ...where,
+      turn,
+      phase: 'facilitate',
+      label: `${where.entry}-${where.structureId}-${where.stepId}-facilitate`,
+      prompt: facilitatePrompt(host, records, caller.display),
+    });
+    log(
+      `co-facilitator: ${record.timedOut ? 'no answer, moving on' : `${reply?.move ?? 'go'} ${reply?.line ?? ''}`}`,
+    );
+    const text = reply?.note?.trim();
+    // A word with nothing in it leaves an earlier note standing until the seats have read it.
+    if (reply !== undefined && (reply.move === 'again' || text)) {
+      note = { from: caller.display, ...(text ? { text } : {}), again: reply.move === 'again' };
+    }
+    // The note is also a chat line, so everybody in the room can see what the seats were told.
+    if (text) {
+      await caller.peer
+        .chat(text)
+        .catch((error: unknown) => log(`co-facilitator chat: ${String(error)}`));
+    }
+    return reply;
+  };
+  /** Another screen than `before`: the co-facilitator moved the room with its own tools. */
+  const movedFrom = (before: BridgePeer['view']): boolean =>
+    host.view.structureIndex !== before.structureIndex ||
+    host.view.stepId !== before.stepId ||
+    host.view.round !== before.round ||
+    (host.view.summary === null) !== (before.summary === null);
+
   try {
     await call(facilitator, 'start_session', { string });
 
@@ -892,6 +1121,18 @@ async function main(): Promise<void> {
         break;
       }
       if (view.summary !== null) {
+        await checkIn(
+          {
+            entry: view.structureIndex,
+            structureId: view.summary.structureId,
+            stepId: 'summary',
+            round: 1,
+            visit: 1,
+          },
+          [],
+        );
+        if (aborted) break;
+        if (movedFrom(view)) continue;
         await call(facilitator, 'advance_step');
         await waitForMove(host, view);
         continue;
@@ -915,8 +1156,9 @@ async function main(): Promise<void> {
         round: view.round,
         visit,
         label: `${view.structureIndex}-${view.structureId}-${view.stepId}-r${view.round}`,
-        prompt: stepPrompt(host, visit),
+        prompt: stepPrompt(host, visit, note),
       });
+      note = undefined;
       log(`${view.structureId}/${view.stepId} r${view.round} v${visit}: ${summarize(records)}`);
       if (aborted) break;
       const stepTurn = turn;
@@ -987,9 +1229,14 @@ async function main(): Promise<void> {
         log(`process changes (${unanswered.length} open): ${summarize(answered)}`);
         if (aborted) break;
       }
+      const atStep = host.view;
+      const word = callerCheckpoint === 'step' ? await checkIn(where, records) : undefined;
+      if (aborted) break;
+      const again = word?.move === 'again' && !movedFrom(atStep);
+      const moved = movedFrom(atStep);
       // Process only: open held values the step lets a facilitator release, then advance.
       const released: string[] = [];
-      for (const target of host.view.releasable ?? []) {
+      for (const target of again || moved ? [] : (host.view.releasable ?? [])) {
         if (target.stepId !== view.stepId) continue;
         await call(facilitator, 'release', { artifactId: target.artifactId, stepId: target.stepId })
           .then(() => released.push(target.artifactId))
@@ -1011,6 +1258,7 @@ async function main(): Promise<void> {
         gate: host.view.gate,
       };
       appendLine(path.join(out, 'steps.jsonl'), record);
+      if (again || moved) continue;
       const before = host.view;
       await call(facilitator, 'advance_step');
       await waitForMove(host, before);
@@ -1033,7 +1281,11 @@ async function main(): Promise<void> {
         prompt: REVIEW_PROMPT,
       });
       // One retry, only for the seats whose reply held no JSON object.
-      const unparsed = records.filter((record) => record.yielded === undefined);
+      const unparsed = records.filter(
+        (record) =>
+          record.yielded === undefined &&
+          seats.some((seat) => seat.slug === record.seat && seat.desk === undefined),
+      );
       if (unparsed.length > 0 && !aborted) {
         turn += 1;
         const retried = await Promise.all(
@@ -1085,7 +1337,8 @@ async function main(): Promise<void> {
   }
   info.endedAt = new Date().toISOString();
   saveInfo();
-  for (const seat of seats) {
+  desk?.end(info.outcome ?? 'unknown');
+  for (const seat of caller !== null && !callerParticipates ? [...seats, caller] : seats) {
     await seat.http.close();
     await seat.peer.close();
   }
