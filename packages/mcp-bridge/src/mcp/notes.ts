@@ -98,7 +98,9 @@ export function registerNotesTools(ctx: McpContext): void {
         artifactId: commandFields.artifactId,
         text: commandFields.text
           .optional()
-          .describe('the card’s text; on a list artifact, one entry to add'),
+          .describe(
+            'the card’s text; on a list artifact, one entry to add. People see no note ids on their screen: to point at a card, quote its words',
+          ),
         list: commandFields.list
           .optional()
           .describe(
@@ -106,7 +108,11 @@ export function registerNotesTools(ctx: McpContext): void {
           ),
         forOwner: commandFields.forOwner.optional(),
         attachedTo: commandFields.attachedTo.optional(),
-        slot: commandFields.slot.optional(),
+        slot: commandFields.slot
+          .optional()
+          .describe(
+            'the slot of a slotted artifact (libcon://contract lists them) the card fills: a slot is not a `zone`',
+          ),
         due: commandFields.due.optional(),
         review: commandFields.review.optional(),
         driver: commandFields.driver.optional(),
@@ -147,6 +153,17 @@ export function registerNotesTools(ctx: McpContext): void {
       zone,
       onBehalfOf,
     }) => {
+      // A value without a note id (a commitment) is one per person: posting again replaces it.
+      const held = new Set(
+        peer.state.artifacts.flatMap((value) =>
+          value.artifactId === artifactId &&
+          value.stepId === peer.view.stepId &&
+          value.noteId === undefined &&
+          value.text !== ''
+            ? [value.owner]
+            : [],
+        ),
+      );
       const result = await run({
         type: 'postNote',
         artifactId,
@@ -183,6 +200,9 @@ export function registerNotesTools(ctx: McpContext): void {
         posted: artifactId,
         ...(noteId !== undefined ? { noteId } : {}),
         ...(written !== undefined && isList ? { entries: listOf(written) } : {}),
+        ...(written !== undefined && !isList && noteId === undefined && held.has(written.owner)
+          ? { replaced: true }
+          : {}),
         // Stacks are one level deep (ADR 0041): say where an answer to an answer landed.
         ...(written?.replyTo !== undefined ? { replyTo: written.replyTo } : {}),
         ...(written?.replyTo !== undefined && written.replyTo !== replyTo
@@ -551,7 +571,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Cast or relay a dot',
       description:
-        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget. A vote without chips takes at most one dot on a card: leave `allocation` out, and a second call on the same card takes your dot back. The result says how many of your dots stand on the card (`yourDotsOnCard`) and in the whole vote (`yourDotsPlaced`). In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget. A vote without chips takes at most one dot on a card: leave `allocation` out, and a second call on the same card takes your dot back. The result says how many of your dots stand on the card (`yourDotsOnCard`), in the whole vote (`yourDotsPlaced`) and, where each slot has its own allowance, in that slot (`yourDotsInSlot`). In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -616,6 +636,15 @@ export function registerNotesTools(ctx: McpContext): void {
           ballot = event.artifact;
       }
       const dots = ballot === undefined ? [] : votesOf(ballot);
+      // Where the allowance starts again in every slot, the count that matters is the slot's.
+      const perSlot = peer.view.artifacts.some(
+        (entry) => entry.artifactId === artifactId && entry.perSlot === true,
+      );
+      const slotOf = (note: string | undefined): string | undefined =>
+        note === undefined
+          ? undefined
+          : peer.state.artifacts.find((value) => value.noteId === note)?.slot;
+      const slot = slotOf(noteFor);
       return ok({
         voted: artifactId,
         forId: target.forId,
@@ -626,6 +655,9 @@ export function registerNotesTools(ctx: McpContext): void {
             dot.entry === target.forId && dot.for === target.forOwner && dot.note === noteFor,
         ).length,
         yourDotsPlaced: dots.length,
+        ...(perSlot && slot !== undefined
+          ? { slot, yourDotsInSlot: dots.filter((dot) => slotOf(dot.note) === slot).length }
+          : {}),
       });
     },
   );

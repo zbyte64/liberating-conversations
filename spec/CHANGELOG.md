@@ -47,6 +47,12 @@ host's own plan for the artifact declares `sources`.
   released, and gives what members wrote beside the statement as `reasons`. The step contract no
   longer asks for statement cards once their vote is over, and a per-slot vote lists only cards
   that sit in a slot.
+- **Reads and replies that say the whole of it.** `libcon://tally` keeps the votes, choices and
+  consent rows of the structure that just ended while no step runs, and `libcon://artifacts` then
+  carries a `note` saying where the cards are. The state in `libcon://session` has `plannedString`
+  only where the running plan differs from it. `vote` adds `slot` and `yourDotsInSlot` on a
+  per-slot vote, and `post_note` answers `replaced: true` when a commitment took the place of the
+  caller's earlier one. `decisionRuleText` names the consent rule only where a step asks for it.
 - **What agents read.** `libcon://artifacts` and the `priorRungs` of `libcon://step` give a stored
   vote, choice, score, placement, link or grid as `value` (data) in place of JSON in `text`; a
   list keeps `entries` and has no `text`. `priorRungs` lists a card carried unchanged once and

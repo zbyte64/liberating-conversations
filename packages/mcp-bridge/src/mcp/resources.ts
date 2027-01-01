@@ -53,6 +53,13 @@ export interface ArtifactsQuery {
   readonly limit?: number;
 }
 
+/** The plan as first agreed is sent only where the room has since changed it: it is long. */
+function withoutRepeatedPlan(state: SessionState): SessionState {
+  if (JSON.stringify(state.plannedString) !== JSON.stringify(state.string)) return state;
+  const { plannedString: _same, ...rest } = state;
+  return rest;
+}
+
 /** The artifacts a query matches (`total`) and the page it asks for (`page`). */
 export function artifactsPage(
   artifacts: readonly ArtifactView[],
@@ -121,8 +128,12 @@ const TALLY_TEXT_MAX = 160;
  * revealed. Only yes-side dots count as points.
  */
 export function tallyOf(state: SessionState, self?: string): Record<string, unknown> {
-  const structure = currentStructure(state);
-  const entry = state.stringIndex;
+  // Once a structure ends no step is running: its summary still says whose tally this is.
+  const ended = state.summary;
+  const structure =
+    currentStructure(state) ??
+    state.string.structures.find((candidate) => candidate.id === ended?.structureId);
+  const entry = state.current === null && ended ? ended.stringIndex : state.stringIndex;
   if (structure === undefined || entry === null) {
     return {
       structureId: null,
@@ -447,7 +458,7 @@ export function registerResources(ctx: McpContext): void {
         isHost: peer.isHost,
         assembly: peer.state.assembly ?? null,
         cadence: cadenceStatusOf(peer.state),
-        state: servedState(),
+        state: withoutRepeatedPlan(servedState()),
       }),
   );
 
@@ -683,6 +694,12 @@ export function registerResources(ctx: McpContext): void {
     const found = artifactsPage(view.artifacts, query);
     const page = { ...found, page: found.page.map(readableValue) };
     return {
+      // Between structures and after the last one this list is empty: say where the cards are.
+      ...(peer.state.current === null && peer.state.summary !== null
+        ? {
+            note: 'No step is running, so no artifact is open. Every card is in `state.outputs` of libcon://session, and the votes are in libcon://tally.',
+          }
+        : {}),
       total: page.total,
       offset: page.offset,
       returned: page.returned,

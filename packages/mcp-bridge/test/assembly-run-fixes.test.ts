@@ -101,6 +101,35 @@ describe('assembly run fixes over the bridge', () => {
     }
   }, 20_000);
 
+  it('tells a room without a consent step so, and says when a commitment is replaced', async () => {
+    const { peer, client } = await startRoom('replaced', 'next-step');
+    try {
+      const frame = JSON.parse(
+        textOf(await client.callTool({ name: 'frame_status', arguments: {} })),
+      ) as { decisionRuleText: string };
+      expect(frame.decisionRuleText).toContain('No step in this plan asks for consent');
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'next-step');
+      const post = async (text: string): Promise<unknown> =>
+        JSON.parse(
+          textOf(
+            await client.callTool({
+              name: 'post_note',
+              arguments: { artifactId: 'my-next-step', text },
+            }),
+          ),
+        );
+      expect(await post('I write the guide')).toEqual({ posted: 'my-next-step' });
+      expect(await post('I write the short guide')).toEqual({
+        posted: 'my-next-step',
+        replaced: true,
+      });
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
   it('lists what the reader still owes while sealed, then shows a not-yet reason', async () => {
     const { peer, client } = await startRoom('stillowed', 'consent-round');
     try {
@@ -213,6 +242,20 @@ describe('assembly run fixes over the bridge', () => {
           expect.objectContaining({ noteId: street, points: 1, voters: ['ada'] }),
         ]),
       );
+
+      // The votes stay readable once the session is over, and the empty list says where to look.
+      expect((await peer.command({ type: 'finishStructure' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.state.summary !== null);
+      const after = await readJson(client, 'libcon://tally');
+      expect(after).toMatchObject({ structureId: 'statement-builder', stringIndex: 0 });
+      expect(after.votes).toEqual(tally.votes);
+      const closed = await readJson(client, 'libcon://artifacts');
+      expect(closed).toMatchObject({ total: 0 });
+      expect(closed.note).toContain('libcon://tally');
+      // The plan is the one first agreed, so it is not sent a second time.
+      const state = (await readJson(client, 'libcon://session')).state as Record<string, unknown>;
+      expect(state).toHaveProperty('string');
+      expect(state).not.toHaveProperty('plannedString');
     } finally {
       peer.close();
     }
@@ -238,6 +281,8 @@ describe('assembly run fixes over the bridge', () => {
         voted: 'slot-dots',
         forId: 'pieces',
         forOwner: 'ada',
+        slot: 'who',
+        yourDotsInSlot: 1,
       });
       const missing = await client.callTool({
         name: 'vote',
