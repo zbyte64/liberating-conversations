@@ -42,6 +42,7 @@ export function asCard(value: FlowView['artifacts'][number]): BoardCard | null {
     ...(value.reflection === true ? { reflection: true as const } : {}),
     ...(value.ink !== undefined ? { ink: value.ink } : {}),
     ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+    ...(value.answers !== undefined ? { answersName: value.answers.ownerName } : {}),
     ...(value.outcome !== undefined ? { outcome: value.outcome } : {}),
     ...(value.timeBoxMinutes !== undefined ? { timeBoxMinutes: value.timeBoxMinutes } : {}),
   };

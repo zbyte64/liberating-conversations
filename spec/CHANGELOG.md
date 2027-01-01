@@ -35,6 +35,10 @@ host's own plan for the artifact declares `sources`.
   of every group, in solo and group steps too (ADR 0073 §3). Held answers, and cards their
   author kept back, stay hidden from them. Nothing on the wire changes; a client that shows an
   agent "only your group reads this" has to name the people watching.
+- **Whom a reply answers.** A notes `Artifact` gains `answers?: string`: the noteId of the reply a
+  card answers, set by the host when `postNote.replyTo` names a reply, so the card stacks under the
+  thread's first card (`replyTo`) and still says whom it speaks to. It is hidden, withheld and
+  carried as `replyTo` is. Views give `answers: { noteId, ownerName }`.
 - **What agents read.** `libcon://artifacts` and the `priorRungs` of `libcon://step` give a stored
   vote, choice, score, placement, link or grid as `value` (data) in place of JSON in `text`; a
   list keeps `entries` and has no `text`. `priorRungs` lists a card carried unchanged once and

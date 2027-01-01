@@ -118,7 +118,7 @@ export function registerNotesTools(ctx: McpContext): void {
         replyTo: commandFields.replyTo
           .optional()
           .describe(
-            'the note id of the card this one answers. Stacks are one level deep: an answer to a reply joins the stack of the card the thread started from, and the result’s `replyTo` says which',
+            'the note id of the card this one answers. Stacks are one level deep: an answer to a reply joins the stack of the card the thread started from (the result’s `replyTo`), and the card keeps whom it answers in `answers`',
           ),
         zone: commandFields.zone
           .optional()
@@ -187,7 +187,8 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(written?.replyTo !== undefined ? { replyTo: written.replyTo } : {}),
         ...(written?.replyTo !== undefined && written.replyTo !== replyTo
           ? {
-              note: `replies are one level deep: ${replyTo} is itself a reply, so this card stands under the card that thread started from. Name who you are answering in the text.`,
+              ...(written.answers !== undefined ? { answers: written.answers } : {}),
+              note: `${replyTo} is itself a reply, so this card stands in the same stack, under the card the thread started from (${written.replyTo}). It shows that it answers ${replyTo} and its author: you need not say so in the text.`,
             }
           : {}),
       });

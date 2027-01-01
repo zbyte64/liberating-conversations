@@ -95,6 +95,8 @@ export const CARD_FIELDS = {
   ink: rule('notes', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A reply keeps its parent only when the parent is carried to the same target artifact.
   replyTo: rule('notes', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  // Whom a card in a stack answers; views give that card's author with it.
+  answers: rule('notes', 'blank', 'strip', 'own', 'none', 'none', 'none', 'none', 'none'),
   // A topic card's outcome and time box travel with the card (ADR 0053).
   outcome: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   timeBoxMinutes: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),

@@ -120,6 +120,9 @@
     </span>
   {:else}
     <span class="note-author" data-testid="artifact-owner">{artifact.ownerName}</span>
+    {#if artifact.answers !== undefined}
+      <span class="note-author" data-testid="note-answers">to {artifact.answers.ownerName}</span>
+    {/if}
   {/if}
 {/snippet}
 

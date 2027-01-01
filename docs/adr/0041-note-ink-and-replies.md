@@ -55,6 +55,11 @@ person's held or unreleased card (a hidden target is refused `unknown-note`, so 
 learn it exists). Stacks are one level deep: if the target itself has a `replyTo`, the new
 card stores the target's `replyTo`, so every reply points at the root.
 
+**Amendment (2027-01-01).** A reply to a reply also stores `answers`, the noteId of the reply it
+answers. The stack stays one level deep; the card's foot says whom it answers ("Seat C to
+Seat A"). Agents in every assembly run lost track of this, and wrote the name into the text by
+hand. Views leave `answers` out when the viewer may not read the card it names.
+
 Carry-over keeps `replyTo` only when the parent card is carried into the same target artifact;
 otherwise the reply travels as a root. Deleting a parent leaves its replies untouched (they
 render as roots while the parent is gone), and undoing the delete restores the stack because

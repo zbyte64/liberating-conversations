@@ -41,6 +41,7 @@ export interface NoteValue {
   readonly owner: string;
   readonly noteId?: string;
   readonly replyTo?: string;
+  readonly answers?: string;
   readonly attachedTo?: string;
 }
 
@@ -86,7 +87,8 @@ export function replyKeys(values: readonly NoteValue[]): Set<string> {
 
 /**
  * The seats whose own cards gained a reply or an attached card from another seat since `before`:
- * each seat maps to the new cards' note ids. A reply to a reply lands on its root card's owner.
+ * each seat maps to the new cards' note ids. A reply to a reply goes to the seat it answers, not to
+ * the owner of the stack's first card, who may not even be able to read it.
  * Cards on `ignored` artifacts (held ones the author cannot read yet, or a routed round's builds,
  * which the next round carries anyway) never earn a reply turn.
  */
@@ -102,7 +104,7 @@ export function newRepliesBySeat(
   }
   const bySeat = new Map<string, string[]>();
   for (const value of values) {
-    const target = value.replyTo ?? value.attachedTo;
+    const target = value.answers ?? value.replyTo ?? value.attachedTo;
     if (target === undefined || value.noteId === undefined || before.has(value.noteId)) continue;
     if (ignored.has(value.artifactId)) continue;
     const owner = ownerOf.get(target);

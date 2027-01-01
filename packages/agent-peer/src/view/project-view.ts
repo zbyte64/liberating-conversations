@@ -470,6 +470,23 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     return own === undefined ? {} : { myFlag: own.need };
   };
   const cardView = (value: Artifact): NoteCardView => {
+  /** The reply a card in a stack answers, with its author: only while this viewer may read it. */
+  const answersOf = (
+    value: Artifact,
+  ): { readonly answers?: { readonly noteId: string; readonly ownerName: string } } => {
+    if (value.answers === undefined) return {};
+    const target = state.artifacts.find(
+      (candidate) =>
+        candidate.artifactId === value.artifactId &&
+        candidate.stepId === value.stepId &&
+        candidate.noteId === value.answers &&
+        candidate.deleted !== true,
+    );
+    if (target === undefined || !visible(target) || isWithheldPlaceholder(target, ownPeer)) {
+      return {};
+    }
+    return { answers: { noteId: value.answers, ownerName: nameOfOwner(target.owner) } };
+  };
     const bornStructure = bornStructureOf(value);
     const ownFlag = ownFlagOf(value);
     return {
@@ -485,6 +502,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       // Fields shown under their own name, by their `view` rule (ADR 0085).
       ...viewFieldsOf(value),
       ...(value.folded !== undefined
+      ...answersOf(value),
         ? {
             folded: value.folded.map((entry) => ({
               owner: entry.owner,
@@ -765,6 +783,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         // Fields shown under their own name, by their `view` rule (ADR 0085). A withheld
         // placeholder's value is already stripped by `visibleArtifact`.
         ...(value !== undefined ? viewFieldsOf(value) : {}),
+        ...(value !== undefined && !placeholder ? answersOf(value) : {}),
         ...(artifact.zones !== undefined
           ? {
               zones: artifact.zones.map((zone) => ({

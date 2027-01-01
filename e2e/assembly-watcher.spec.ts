@@ -156,6 +156,29 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
     await expect(first.getByRole('heading').first()).toContainText('Ash');
     await expect(page.getByText('Pair card 4')).toBeVisible();
     await expect(page.getByTestId('partner-none')).toHaveCount(0);
+    // An answer to a reply stacks under the first card, and says whom it speaks to.
+    const pair = ((await host.resource('step')) as { groups: { members: string[] }[] }).groups.find(
+      (group) => group.members.includes(host.peer.peerId),
+    );
+    const partner = agents.find(
+      (agent) => agent !== host && pair?.members.includes(agent.peer.peerId),
+    );
+    if (partner === undefined) throw new Error('the host has a partner');
+    const own = (await callOk(host, 'post_note', { artifactId: 'notes', text: 'A question' })) as {
+      noteId: string;
+    };
+    const reply = (await callOk(partner, 'post_note', {
+      artifactId: 'notes',
+      text: 'A reply',
+      replyTo: own.noteId,
+    })) as { noteId: string };
+    await callOk(host, 'post_note', {
+      artifactId: 'notes',
+      text: 'An answer to the reply',
+      replyTo: reply.noteId,
+    });
+    await expect(page.getByTestId('note-answers')).toHaveCount(1);
+    await expect(page.getByTestId('note-answers')).toContainText('to ');
     await expectReadOnly(page);
     await shot('pairs');
     await page.setViewportSize({ width: 1280, height: 800 });

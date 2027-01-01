@@ -404,6 +404,7 @@ export function postNote(
     }
   }
   let replyRoot: string | undefined;
+  let answered: string | undefined;
   if (command.replyTo !== undefined) {
     const parent = liveNotes(state, step.id, declared.id).find(
       (value) => value.noteId === command.replyTo,
@@ -414,8 +415,10 @@ export function postNote(
     ) {
       return reject('unknown-note', `no live card ${command.replyTo} on ${declared.id}`);
     }
-    // Stacks are one level deep: a reply to a reply stacks under the root card.
+    // Stacks are one level deep: a reply to a reply stacks under the root card, and keeps the
+    // card it answers, so a reader still sees whom it speaks to.
     replyRoot = parent.replyTo ?? parent.noteId;
+    if (parent.replyTo !== undefined) answered = parent.noteId;
   }
   const reply = command.replyTo !== undefined;
   if (reply && repliesOffActive(state, step.id)) {
@@ -443,6 +446,7 @@ export function postNote(
     text: value,
     ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
     ...(replyRoot !== undefined ? { replyTo: replyRoot } : {}),
+    ...(answered !== undefined ? { answers: answered } : {}),
     ...(command.ink !== undefined ? { ink: command.ink } : {}),
     ...(command.due !== undefined ? { due: command.due } : {}),
     ...(command.review !== undefined ? { review: command.review } : {}),

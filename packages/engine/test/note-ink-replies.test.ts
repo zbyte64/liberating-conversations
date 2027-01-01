@@ -263,6 +263,9 @@ describe('note replies', () => {
     });
     const second = cardsOf(host, 'cy')[0] as Artifact;
     expect(second.replyTo).toBe(rootId);
+    // It stacks under the root, and keeps whom it answers; an answer to the root needs no more.
+    expect(second.answers).toBe(first.noteId);
+    expect(first.answers).toBeUndefined();
   });
 
   it('refuses a reply to a card of another artifact, a deleted card, or somebody else’s held card', () => {

@@ -178,6 +178,8 @@ export interface NoteCardView {
   readonly ink?: number;
   /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
   readonly replyTo?: string;
+  /** The reply this card answers, and its author, when it answers a reply in the stack. */
+  readonly answers?: { readonly noteId: string; readonly ownerName: string };
   /** A proposal card's review date (`YYYY-MM-DD`, ADR 0049). */
   readonly review?: string;
   /** The peer who set `review` (ADR 0051). */
@@ -290,6 +292,8 @@ export interface ArtifactView {
   readonly ink?: number;
   /** The card (noteId) this card answers on the same notes artifact; absent on a root. */
   readonly replyTo?: string;
+  /** The reply this card answers, and its author, when it answers a reply in the stack. */
+  readonly answers?: { readonly noteId: string; readonly ownerName: string };
   /** A proposal card's review date (`YYYY-MM-DD`, ADR 0049). */
   readonly review?: string;
   /** The peer who set `review` (ADR 0051). */

@@ -608,6 +608,11 @@ export interface Artifact {
    * that stands alone.
    */
   readonly replyTo?: string;
+  /**
+   * The reply (noteId) this card answers, when it answers a reply and so stacks under the
+   * thread's first card instead (ADR 0041). Absent when `replyTo` already names it.
+   */
+  readonly answers?: string;
   /** A topic card's outcome tag (ADR 0053), set by its author. */
   readonly outcome?: TopicOutcome;
   /** A topic card's time box in minutes (ADR 0053), set by its author. */

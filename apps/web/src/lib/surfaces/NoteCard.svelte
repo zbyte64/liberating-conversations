@@ -426,6 +426,9 @@
     {/if}
     <footer class="note-foot">
       <span class="note-author">{card.ownerName}</span>
+      {#if card.answersName !== undefined}
+        <span class="note-author" data-testid="note-answers">to {card.answersName}</span>
+      {/if}
       {#if provenance}
         <span class="note-provenance" data-testid="note-born" title={provenance.title}>
           {provenance.label}

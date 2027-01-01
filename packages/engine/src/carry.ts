@@ -175,7 +175,7 @@ export function carryArtifacts(
   return carried.map((value) => {
     if (value.replyTo === undefined) return value;
     if (carriedNotes.has(`${value.artifactId}\u0000${value.replyTo}`)) return value;
-    const { replyTo: _replyTo, ...rest } = value;
+    const { replyTo: _replyTo, answers: _answers, ...rest } = value;
     return rest;
   });
 }

@@ -41,6 +41,8 @@ export interface BoardCard {
   readonly ink?: number;
   /** The card (noteId) this one answers: it stacks under that card while the card is shown. */
   readonly replyTo?: string;
+  /** The author of the reply this card answers, when it answers a reply in the stack. */
+  readonly answersName?: string;
   /** An agenda topic card's outcome tag (ADR 0053); absent when untagged. */
   readonly outcome?: 'report' | 'explore' | 'decide';
   /** An agenda topic card's time box in minutes (ADR 0053); absent when untagged. */
