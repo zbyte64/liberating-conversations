@@ -390,7 +390,10 @@ describe('host migration over the relay', () => {
       );
       const elected = survivor.bodies.find((body) => body.payload['type'] === 'flow-host-elected');
       expect(elected?.payload['peer']).toBe(deputy.peer);
-      expect(survivor.bodies.some((body) => body.payload['type'] === 'flow-snapshot')).toBe(true);
+      await waitFor(
+        () => survivor.bodies.some((body) => body.payload['type'] === 'flow-snapshot'),
+        'the promoted host’s snapshot to reach the survivor',
+      );
 
       // (b) Its next body is addressed to the promoted host, not to the socket that died.
       await survivor.participant.app('flow', { type: 'flow-snapshot-request', afterSeq: 0 });
