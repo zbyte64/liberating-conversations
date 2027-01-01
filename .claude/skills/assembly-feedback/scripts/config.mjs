@@ -18,7 +18,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const USER_DIR = path.join(
@@ -175,6 +175,15 @@ export function loadConfig({ configFile, overrides = {} } = {}) {
     },
     sources,
   };
+}
+
+/** The checkout's module that runs seats; it knows Claude Code and omp. */
+export async function loadAgents(repo) {
+  const file = path.join(repo, 'swarm/model-assembly/agents.mjs');
+  if (!existsSync(file)) {
+    throw new ConfigError(`this checkout cannot seat Claude models yet: update ${repo}`);
+  }
+  return import(pathToFileURL(file).href);
 }
 
 /** A string by path, or by name in the strings directory (its assembly variant first). */

@@ -4,23 +4,23 @@
  *
  *   node setup.mjs                     check everything a run needs; change nothing
  *   node setup.mjs --install [dir]     copy the skill to ~/.claude/skills (or <dir>/.claude/skills)
- *   node setup.mjs --roster            write a roster of models that answer here and read
- *                                      screenshots to ~/.config/assembly-feedback/roster.json
+ *   node setup.mjs --roster            write a roster of other providers' models (through omp)
+ *                                      that answer here and read screenshots, in place of the
+ *                                      Claude one, to ~/.config/assembly-feedback/roster.json
  *
  * `--install` refuses to replace an existing copy unless `--force` is given; settings live
  * outside the skill's directory, so they survive it.
  */
-import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-import { loadConfig, SKILL, USER_DIR } from './config.mjs';
+import { loadAgents, loadConfig, SKILL, USER_DIR } from './config.mjs';
 
 const args = process.argv.slice(2);
-const omp = process.env['OMP_BIN'] ?? 'omp';
 const say = (line) => process.stdout.write(`${line}\n`);
 
 if (args.includes('--install')) {
@@ -49,36 +49,15 @@ const version = (command) => {
   return result.status === 0 ? result.stdout.trim().split('\n')[0] : undefined;
 };
 
-function answers(model) {
-  return new Promise((resolve) => {
-    const child = spawn(
-      omp,
-      // prettier-ignore
-      ['-p', '--mode', 'json', '--model', model, '--no-lsp', '--no-session', '--tools', '', '--max-time', '30',
-        '--system-prompt', 'Reply with the single word OK.', 'Ready?'],
-      { cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    let text = '';
-    child.stdout.on('data', (chunk) => (text += chunk));
-    child.on('error', () => resolve(false));
-    child.on('close', () => {
-      const ends = text.split('\n').filter((line) => line.includes('"role":"assistant"'));
-      resolve(
-        ends.some((line) => line.includes('"message_end"') && /"type":"text"/.test(line)) &&
-          !text.includes('"errorMessage":"'),
-      );
-    });
-  });
-}
-
 if (args.includes('--roster')) {
-  const listed = spawnSync(omp, ['models', '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  if (listed.status !== 0) {
-    say(`'${omp} models' failed: install omp and log in to a provider first`);
+  const agents = await loadAgents(loadConfig().repo);
+  const listed = agents.ompCatalog();
+  if (listed.length === 0) {
+    say(`no omp models: ${agents.INSTALL.omp}. The default roster needs only Claude Code`);
     process.exit(1);
   }
   // Small general chat models that read images; previews and special-purpose ones left out.
-  const candidates = JSON.parse(listed.stdout).models.filter(
+  const candidates = listed.filter(
     (model) =>
       model.input?.includes('image') &&
       /flash|lite|mini|haiku|sonnet|plus/i.test(model.id.replace(/gemini/i, '')) &&
@@ -98,7 +77,8 @@ if (args.includes('--roster')) {
   await Promise.all(
     Array.from({ length: 5 }, async () => {
       for (let model = queue.shift(); model; model = queue.shift()) {
-        const ok = await answers(model.selector);
+        const answer = await agents.probe(model.selector, { cwd: os.tmpdir(), time: '30s' });
+        const ok = answer.error === undefined;
         say(`  ${ok ? 'answers' : 'fails  '}  ${model.selector}`);
         if (ok) working.push(model);
       }
@@ -147,13 +127,6 @@ check(
 );
 const pnpm = version('pnpm');
 check('pnpm', pnpm !== undefined, pnpm ?? 'not found', 'corepack enable, or install pnpm');
-const ompVersion = version(omp);
-check(
-  'omp',
-  ompVersion !== undefined,
-  ompVersion ?? 'not found',
-  'install the omp coding agent and log in to a model provider, or set OMP_BIN',
-);
 let config;
 try {
   config = loadConfig();
@@ -168,7 +141,20 @@ if (config !== undefined) {
     'node_modules',
     `run pnpm install in ${config.repo}`,
   );
-  check('roster', existsSync(config.roster), config.roster, 'run setup.mjs --roster');
+  check('roster', existsSync(config.roster), config.roster, 'correct `roster` in the settings');
+  if (existsSync(config.roster)) {
+    try {
+      const agents = await loadAgents(config.repo);
+      const { seats } = JSON.parse(readFileSync(config.roster, 'utf8'));
+      for (const agent of new Set(seats.map((seat) => agents.agentFor(seat.model)))) {
+        const command = agents.commandOf(agent);
+        const detail = command ? `${command.bin} (${command.version})` : 'not found';
+        check(agent, command !== undefined, detail, agents.INSTALL[agent]);
+      }
+    } catch (error) {
+      check('roster models', false, error.message, 'see assets/roster.json for the form');
+    }
+  }
   if (config.screenshots.enabled) {
     try {
       const harness = await import(

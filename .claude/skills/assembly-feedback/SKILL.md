@@ -54,9 +54,10 @@ node <skill>/scripts/run.mjs --check --string <id>
 ```
 
 Fix every string PROBLEM. For a roster PROBLEM, check once more (providers time out now and
-then), then build a roster from models that answer on this machine: `setup.mjs --roster`. Keep at
-least three seats. A TEXT ONLY seat works, but reads the screens as accessibility trees and
-cannot judge how they look.
+then), then say which model fails and why (not logged in, usage limit). The seats are Sonnet and
+Haiku on the user's own Claude login unless `roster` says otherwise ([README.md](README.md),
+Models). Keep at least three seats. A TEXT ONLY seat works, but reads the screens as
+accessibility trees and cannot judge how they look.
 
 ## 3. Run
 
@@ -69,8 +70,8 @@ node <skill>/scripts/run.mjs --string <id> --context <stringsDir>/<id>.context.m
 
 For a new string, first rehearse with `--entries 1 --only "<two seat names>"`, and look at two
 or three screenshots. Say roughly how many seat turns the full run makes (seats × steps, from
-the check) before starting it, because turns cost money on priced providers; `--turn-cost` caps
-each one. `--as`, `--no-screenshots`, `--log-level` and the rest are listed at the top of
+the check) before starting it, because they count against the user's Claude
+usage limits (or cost money on an API key); `--turn-cost` caps each one. `--as`, `--no-screenshots`, `--log-level` and the rest are listed at the top of
 `scripts/run.mjs`; unknown options pass to `pnpm assembly` (`swarm/model-assembly/README.md`).
 
 The command uses the app at `http://localhost:4173` when something answers there, otherwise it

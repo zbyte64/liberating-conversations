@@ -13,12 +13,28 @@ git clone https://github.com/zbyte64/liberating-conversations.git
 cd liberating-conversations && pnpm install
 node .claude/skills/assembly-feedback/scripts/setup.mjs --install   # to ~/.claude/skills
 node ~/.claude/skills/assembly-feedback/scripts/setup.mjs           # checks what a run needs
-node ~/.claude/skills/assembly-feedback/scripts/setup.mjs --roster  # picks models that answer here
 ```
 
-It needs Node 22.17+, pnpm, the `omp` CLI logged in to at least one provider, and a checkout whose
-`pnpm assembly` has `--caller`. Outside the checkout, set `repo`. Update with `--install --force`;
+It needs Node 22.17+, pnpm, Claude Code (logged in), and a checkout that has
+`swarm/model-assembly/agents.mjs`. Outside the checkout, set `repo`. Update with `--install --force`;
 settings are stored elsewhere and survive it.
+
+## Models
+
+The seats are Claude models, two Sonnet and two Haiku, run by the same Claude Code as the agent
+that starts the run, on the same login: they count against its usage limits. `sonnet` and `haiku`
+mean the newest models that Claude Code knows; `run.json` records which answered (`answeredBy`).
+Set `CLAUDE_BIN` to use another `claude`. Seats load none of your settings, hooks, skills,
+`CLAUDE.md` or memory.
+
+To change who sits in the room, point `roster` at a file shaped like `assets/roster.json`:
+
+- `sonnet`, `haiku`, `opus` or a full Claude model id runs on Claude Code;
+- `provider/model` runs on the `omp` CLI, for other providers. `setup.mjs --roster` writes a roster
+  of the `omp` models that answer on this machine and uses it from then on.
+
+Seats continue their own conversation to give feedback. Claude Code keeps those in `~/.claude` for
+30 days by default, so `--feedback-only` works for that long, on the machine that made the run.
 
 ## Settings
 

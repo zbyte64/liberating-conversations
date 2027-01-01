@@ -8,14 +8,19 @@
  * Prints the plan step by step, refuses `agents-excluded` steps, then asks every roster model
  * for one word (in parallel) and says which can read screenshots. Exits 1 on any problem.
  */
-import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
 import { planForString } from '@libcon/agent-peer';
 import { parseLsString } from '@libcon/structures';
+
+import type * as AgentsModule from '../../../../swarm/model-assembly/agents.mjs';
+
+/** Loaded from the checkout at run time: the skill may be installed outside it. */
+type Agents = typeof AgentsModule;
 
 const ROOT = process.env['LIBCON_ROOT'] ?? process.cwd();
 const argv = process.argv.slice(2);
@@ -24,7 +29,6 @@ const option = (name: string): string | undefined => {
   return at >= 0 ? argv[at + 1] : undefined;
 };
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
-const omp = process.env['OMP_BIN'] ?? 'omp';
 let problems = 0;
 const problem = (line: string): void => {
   problems += 1;
@@ -64,60 +68,41 @@ if (stringFile !== undefined) {
   }
 }
 
-/** One word from the model, with its error when it gives none. */
-function probe(model: string): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const child = spawn(
-      omp,
-      // prettier-ignore
-      ['-p', '--mode', 'json', '--model', model, '--no-lsp', '--no-session', '--tools', '', '--max-time', '60',
-        '--system-prompt', 'Reply with the single word OK.', 'Ready?'],
-      { cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    let text = '';
-    child.stdout.on('data', (chunk: Buffer) => (text += chunk.toString()));
-    child.stderr.on('data', (chunk: Buffer) => (text += chunk.toString()));
-    child.on('error', (error) => resolve(error.message));
-    child.on('close', () => {
-      // Any words will do; an error arrives as a message too, with `errorMessage` set.
-      let error: string | undefined = 'no answer';
-      for (const line of text.split('\n').filter((entry) => entry.includes('"message_end"'))) {
-        try {
-          const { message } = JSON.parse(line) as {
-            message?: { role?: string; errorMessage?: string; content?: { type?: string }[] };
-          };
-          if (message?.role !== 'assistant') continue;
-          if (message.errorMessage) error = message.errorMessage.slice(0, 160);
-          else if (message.content?.some((item) => item.type === 'text')) error = undefined;
-        } catch {
-          // Not an event line.
-        }
-      }
-      resolve(error);
-    });
-  });
-}
-
 const rosterFile = option('roster');
 if (rosterFile !== undefined) {
   const roster = readJson(rosterFile) as { seats: { name: string; model: string }[] };
-  const listed = spawnSync(omp, ['models', '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
-  const catalog = (
-    JSON.parse(listed.stdout) as { models: { selector: string; input?: string[] }[] }
-  ).models;
+  const agents = (await import(
+    pathToFileURL(path.join(ROOT, 'swarm/model-assembly/agents.mjs')).href
+  )) as Agents;
+  const kinds = new Set(roster.seats.map((seat) => agents.agentFor(seat.model)));
+  for (const kind of kinds) {
+    const command = agents.commandOf(kind);
+    if (command === undefined) problem(`${kind} not found: ${agents.INSTALL[kind]}`);
+    else say(`${kind}: ${command.bin} (${command.version})`);
+  }
+  const catalog = kinds.has('omp') ? agents.ompCatalog() : [];
   const probing = !argv.includes('--no-probe');
-  const errors = !probing
-    ? roster.seats.map(() => undefined)
-    : await Promise.all(roster.seats.map((seat) => probe(seat.model)));
+  // Seats can share a model: ask each once.
+  const models = [...new Set(roster.seats.map((seat) => seat.model))];
+  const answers = new Map(
+    await Promise.all(
+      (probing ? models : []).map(
+        async (model) =>
+          [model, await agents.probe(model, { cwd: os.tmpdir(), time: '60s' })] as const,
+      ),
+    ),
+  );
   say(`roster ${rosterFile}`);
-  for (const [index, seat] of roster.seats.entries()) {
-    const model = catalog.find((candidate) => candidate.selector === seat.model);
-    const sees = model?.input?.includes('image') === true ? 'reads images' : 'TEXT ONLY';
-    say(
-      `  ${seat.name} (${seat.model}): ${!probing ? 'not probed' : errors[index] === undefined ? 'answers' : 'FAILS'}, ${sees}`,
-    );
-    if (model === undefined) problem(`${seat.model} is not in \`omp models\``);
-    else if (errors[index] !== undefined) problem(`${seat.model}: ${errors[index]}`);
+  for (const seat of roster.seats) {
+    const answer = answers.get(seat.model);
+    const listed = catalog.find((candidate) => candidate.selector === seat.model);
+    const claude = agents.agentFor(seat.model) === 'claude';
+    const sees = claude || listed?.input?.includes('image') === true ? 'reads images' : 'TEXT ONLY';
+    const state = answer === undefined ? 'not probed' : answer.error ? 'FAILS' : 'answers';
+    const model = answer?.answeredBy ?? seat.model;
+    say(`  ${seat.name} (${model}): ${state}, ${sees}`);
+    if (!claude && listed === undefined) problem(`${seat.model} is not in \`omp models\``);
+    else if (answer?.error) problem(`${seat.model}: ${answer.error}`);
   }
 }
 

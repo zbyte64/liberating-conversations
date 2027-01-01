@@ -35,7 +35,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL, URL } from 'node:url';
 
-import { ConfigError, findString, loadConfig, SKILL } from './config.mjs';
+import { ConfigError, findString, loadAgents, loadConfig, SKILL } from './config.mjs';
 import { collectFeedback } from './feedback.mjs';
 import { createLog } from './log.mjs';
 import { watchRoom } from './watch.mjs';
@@ -78,6 +78,8 @@ const checkOnly = takeFlag('check');
 let config;
 try {
   config = loadConfig({ configFile, overrides });
+  // Before a long run, not after it: the feedback pass needs this.
+  await loadAgents(config.repo);
 } catch (error) {
   if (!(error instanceof ConfigError)) throw error;
   fail(error.message);
@@ -93,6 +95,7 @@ const pendingFile = (runDir) => path.join(runDir, 'caller/feedback-pending');
 
 async function feedback(runDir, log) {
   const missing = await collectFeedback({
+    repo,
     runDir,
     perSeat: config.screenshots.enabled ? config.screenshots.perSeat : 0,
     focus,
