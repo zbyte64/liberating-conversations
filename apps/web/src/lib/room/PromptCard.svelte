@@ -844,11 +844,6 @@
       -webkit-line-clamp: 2;
       line-clamp: 2;
     }
-    /* Someone who only watches has no composer to keep in view: they read the whole prompt. */
-    .step-prompt[data-whole] {
-      -webkit-line-clamp: none;
-      line-clamp: none;
-    }
     /* Who I am with is a row of overlapping ink dots, so the answers keep their row; the names
        stay as the row's screen-reader text. */
     .company-chip {
@@ -917,5 +912,11 @@
     .prompt-card-step :global(.pictogram-caption) {
       font-size: 0.75rem;
     }
+  }
+
+  /* Someone who only watches has no composer to keep in view: they read the whole prompt. */
+  :global(.stage) .step-prompt[data-whole][data-whole] {
+    -webkit-line-clamp: none;
+    line-clamp: none;
   }
 </style>

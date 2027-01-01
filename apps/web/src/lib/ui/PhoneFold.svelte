@@ -16,11 +16,13 @@
     /** What the block is, for the toggle's name ("the consent loop rule"). */
     readonly label: string;
     readonly testId?: string;
+    /** True when the summary is a whole short message: it takes a second line before it is cut. */
+    readonly wrap?: boolean;
     /** True when the block is what the step is for: it is then shown whole on a phone too. */
     readonly always?: boolean;
   }
 
-  let { summary, children, actions, label, testId, always = false }: Props = $props();
+  let { summary, children, actions, label, testId, wrap = false, always = false }: Props = $props();
 
   const phone = new MediaQuery('(max-width: 47.99rem)');
   let open = $state(false);
@@ -32,7 +34,7 @@
   <div class="phone-fold" data-testid={testId} data-open={open ? 'true' : undefined}>
     <div class="phone-fold-row">
       {#if !open}
-        <div class="phone-fold-summary">{@render summary()}</div>
+        <div class="phone-fold-summary" data-wrap={wrap ? '' : undefined}>{@render summary()}</div>
         {@render actions?.()}
       {/if}
       <button
@@ -75,6 +77,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .phone-fold-summary[data-wrap] > :global(*) {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   /* A 44px target that overhangs the row instead of making it taller. */
   .phone-fold-toggle {

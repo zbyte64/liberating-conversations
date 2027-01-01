@@ -83,6 +83,31 @@ function ui(overrides: Partial<StageLocalUi> = {}): StageLocalUi {
 }
 
 describe('stageModel', () => {
+  it('keeps an arrival off the frame page, which lists it, and announces it on a step', () => {
+    const arrival = {
+      seq: 4,
+      at: 1_000,
+      actor: 'bo',
+      actorName: 'Bo',
+      agent: false,
+      text: 'Bo joined',
+    };
+    const textIn = (status: 'open' | 'agreed', kind: 'admit' | 'kick' = 'admit') => {
+      const view = viewOf(hostOf({ started: true }));
+      if (view.frame === null) throw new Error('the session has a frame');
+      return stageModel({
+        view: { ...view, frame: { ...view.frame, status }, activity: [{ ...arrival, kind }] },
+        room: roomOf(),
+        now: 1_000,
+        wide: true,
+        ui: ui(),
+      });
+    };
+    expect(textIn('open')).toMatchObject({ announcementText: '', announcementSeq: 4 });
+    expect(textIn('agreed').announcementText).toBe('Bo joined');
+    expect(textIn('open', 'kick').announcementText).toBe('Bo joined');
+  });
+
   it('shows the pre-start flags and rail, with the anchor only when wide', () => {
     const view = viewOf(hostOf());
     const room = roomOf();

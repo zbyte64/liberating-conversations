@@ -226,6 +226,17 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
       'meet every Friday so that nobody is left out',
     );
     await shot('statement');
+    // Someone who only watches has no composer to keep in view: a long prompt is whole for them
+    // on a desktop too, with nothing to open.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('step-prompt')).toContainText('the statement stands');
+    await expect
+      .poll(() =>
+        page.getByTestId('step-prompt').evaluate((el) => el.scrollHeight - el.clientHeight),
+      )
+      .toBeLessThanOrEqual(2);
+    await shot('statement-desktop');
+    await page.setViewportSize({ width: 390, height: 844 });
     // The result leads the summary whole; what it was chosen from stays behind it.
     await callOk(host, 'advance_step', {});
     await expect(page.getByTestId('summary-artifact-text').first()).toContainText(

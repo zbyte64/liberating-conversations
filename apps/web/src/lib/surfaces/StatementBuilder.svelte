@@ -483,6 +483,7 @@
       label="the sentence so far"
       testId="statement-fold"
       always={readOnlyPieces && votesDecl === undefined}
+      wrap={sealed !== undefined && !actions.canContribute}
       summary={sealed && !actions.canContribute ? held : votesDecl ? hint : sentence}
     >
       {#if phone.current && sealed}
@@ -495,6 +496,7 @@
         class="statement-assembled"
         data-testid="statement-assembled"
         data-complete={assembled.complete}
+        data-provisional={sealed ? '' : undefined}
         aria-live="polite"
       >
         {#if sealed}
@@ -721,6 +723,11 @@
     font-weight: 600;
     line-height: 1.35;
     overflow-wrap: anywhere;
+  }
+  /* While the dots are held this is a preview, not the room's choice: it reads as one. */
+  .statement-assembled[data-provisional] .statement-sentence {
+    font-size: 1.0625rem;
+    font-weight: 500;
   }
   .sentence-gap.missing {
     display: inline-block;

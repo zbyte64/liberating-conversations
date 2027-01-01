@@ -372,6 +372,10 @@ export function stageModel(input: StageModelInput): StageModel {
     : [];
 
   const announcement = view ? announcementOf(view.activity) : null;
+  // While the frame is open the page lists who has answered and who is waited for, an arrival
+  // included: a notice of it would only cover that list on a phone. Its number still counts as
+  // seen, so it does not turn up late on the first step.
+  const quiet = announcement?.kind === 'admit' && view?.frame?.status === 'open';
 
   const railItems = ((): StageRailItemData[] => {
     const items: StageRailItemData[] = [
@@ -504,7 +508,7 @@ export function stageModel(input: StageModelInput): StageModel {
     unreadMessages,
     unreadAgentReplies,
     boardOpenCount,
-    announcementText: announcement?.text ?? '',
+    announcementText: quiet ? '' : (announcement?.text ?? ''),
     announcementSeq: announcement?.seq ?? null,
     askerLine,
     structure,
