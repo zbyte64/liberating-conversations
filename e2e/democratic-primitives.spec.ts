@@ -702,7 +702,13 @@ test.describe('democratic primitives in the browser', () => {
       await expect(bo.getByTestId('statement-changes')).toContainText('What, before: “');
       await expect(bo.getByTestId('statement-changes').getByRole('listitem')).toHaveCount(1);
       await expect(bo.getByTestId('step-place')).toHaveText('step 3 of 3, again');
+      // On a desktop a long prompt is whole for members too, with nothing to open.
+      expect(
+        await bo.getByTestId('step-prompt').evaluate((el) => el.scrollHeight - el.clientHeight),
+      ).toBeLessThanOrEqual(2);
+      await expect(bo.getByRole('button', { name: 'Read all of it' })).toHaveCount(0);
       await bo.screenshot({ path: test.info().outputPath('second-reading.png') });
+      await room.page.screenshot({ path: test.info().outputPath('second-reading-host.png') });
       await expect(bo.getByText('What: say which day')).toHaveCount(0);
       // The second reading is the last: the press finishes the structure.
       await expect(room.page.getByTestId('loop-notice')).toHaveCount(0);

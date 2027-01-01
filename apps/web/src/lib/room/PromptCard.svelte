@@ -765,6 +765,15 @@
       min-height: 2.25rem;
     }
   }
+  /* A desktop board tall enough to spare two more lines: the prompt takes the question's measure
+     and reads whole. "Read all of it" stays for a prompt longer than that. */
+  @media (min-width: 64rem) and (min-height: 43.75rem) {
+    :global(.stage:not([data-column])) .step-prompt {
+      max-width: 100ch;
+      -webkit-line-clamp: 4;
+      line-clamp: 4;
+    }
+  }
   /* A narrow card on a wide screen (beside the facilitator's card) keeps the answers to glyph
      and count; each button still names its answer. On a phone the words sit under the glyphs. */
   @media (min-width: 48rem) {
