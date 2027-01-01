@@ -444,10 +444,10 @@ describe('catalogue publisher refresh and lifecycle (ADR 0072 §2)', () => {
     publisher3.setToken('token-3');
     await publisher3.flush();
     publisher3.leave();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const leaves = server3.calls.filter((call) => call.url.endsWith('/withdraw'));
-    expect(leaves).toHaveLength(1);
-    expect(leaves[0]?.keepalive).toBe(true);
+    const leaves = () => server3.calls.filter((call) => call.url.endsWith('/withdraw'));
+    // Signing the withdrawal takes as long as the machine's crypto does.
+    await vi.waitFor(() => expect(leaves()).toHaveLength(1));
+    expect(leaves()[0]?.keepalive).toBe(true);
   });
 
   it('an agent or a bridge browser never publishes even if it holds the keypair', async () => {
