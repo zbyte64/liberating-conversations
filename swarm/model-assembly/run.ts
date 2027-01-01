@@ -25,7 +25,8 @@
  *   --only <names>        comma-separated roster names (or seat slugs) to seat
  *   --context <file>      background appended to every member's brief; `none` for nothing;
  *                         default swarm/model-assembly/context/libcon.md
- *   --entries <n>         run only the string's first n entries (cheap rehearsals)
+ *   --entries <n>         run only the string's first n entries (cheap rehearsals); the plan's
+ *                         summary then says so, and its invitation is the first entry's
  *   --base <url>          instance to use; default http://localhost:4173
  *   --port <n>            port to serve a fresh build on when --base is not answering; 4176
  *   --out <dir>           run directory; default .cache/model-assembly/<timestamp>
@@ -179,7 +180,16 @@ function loadString(file: string): LsString {
   if (entriesLimit === undefined) return parsed;
   if (!Number.isInteger(entriesLimit) || entriesLimit < 1)
     fail('--entries needs a positive integer');
-  return parseLsString({ ...parsed, steps: parsed.steps.slice(0, entriesLimit) });
+  const total = parsed.steps.length;
+  if (entriesLimit >= total) return parsed;
+  // The string's own invitation and summary promise what the cut steps would have done, and
+  // careful members refuse a frame whose plan does not keep its promise.
+  return parseLsString({
+    ...parsed,
+    summary: `A rehearsal: ${entriesLimit} of the ${total} structures in this string, from the start. The session ends there, and nothing that comes later in the full string is asked of this room.`,
+    invitation: parsed.steps[0]?.invitation ?? parsed.invitation,
+    steps: parsed.steps.slice(0, entriesLimit),
+  });
 }
 
 const string = loadString(stringFile);
