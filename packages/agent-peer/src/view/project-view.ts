@@ -33,6 +33,7 @@ import {
   lazyConsentOfferOf,
   loopPassCountOf,
   ownerLabel,
+  valueOwnerLabel,
   parsePromptTarget,
   processChangeAnswerNames,
   processChangeCost,
@@ -751,7 +752,12 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         owner: placeholder ? '' : owner,
         text: placeholder ? '' : (value?.text ?? ''),
         entries: kindIsList(artifact.kind) ? (placeholder ? [] : listOf(value)) : [],
-        ownerName: placeholder || owner === '' ? '' : nameOfOwner(owner),
+        ownerName:
+          placeholder || owner === ''
+            ? ''
+            : value === undefined
+              ? nameOfOwner(owner)
+              : valueOwnerLabel(state, value),
         stepId: value?.stepId ?? step?.id ?? '',
         ...(value?.noteId !== undefined ? { noteId: value.noteId } : {}),
         ...(value !== undefined ? { bornStepId: value.bornStepId ?? value.stepId } : {}),
@@ -1170,7 +1176,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
             const placeholder = value.withheld !== undefined && value.owner !== ownPeer;
             return {
               owner: placeholder ? '' : value.owner,
-              ownerName: placeholder ? '' : nameOfOwner(value.owner),
+              ownerName: placeholder ? '' : valueOwnerLabel(state, value),
               text,
               ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
               ...(dots !== undefined ? { dots } : {}),

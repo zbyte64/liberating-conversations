@@ -760,8 +760,13 @@ describe('carry-over defaults and transition screens', () => {
     p1.saveNote('notes', 'heard in the rounds');
     advanceTo(sessions, 'harvest');
     host.saveNote('harvest', 'What the room said');
+    // The whole room's list is everybody's: never a cut list of names, or "Group 1" afterwards.
+    expect(
+      p1.view().artifacts.find((artifact) => artifact.artifactId === 'harvest')?.ownerName,
+    ).toBe('Everyone');
     host.command(build.finishStructure());
     const summary = host.view().summary;
+    expect(summary?.artifacts[0]?.ownerName).toBe('Everyone');
     expect(summary).not.toBeNull();
     expect(summary?.artifacts.flatMap((artifact) => artifact.items)).toEqual([
       'What the room said',
