@@ -6,6 +6,7 @@
  * ledger and turns it into the plan and artifacts a `start` seeds with. The engine keeps no
  * server storage of its own; a ledger travels as an interchange file.
  */
+import { recordedHelpersOf } from './state/index.js';
 import { charterSchema, roomRuleSchema } from '@libcon/protocol';
 
 import {
@@ -785,15 +786,11 @@ function declaredOf(state: SessionState, artifact: Artifact): ArtifactPlan | und
 
 function helperNames(
   state: SessionState,
-  stepId: string,
-  artifactId: string,
-  owner: string,
+  card: Pick<Artifact, 'stepId' | 'artifactId' | 'owner' | 'entry'>,
 ): string[] {
-  const join = state.joins.find(
-    (entry) => entry.stepId === stepId && entry.artifactId === artifactId && entry.owner === owner,
+  return recordedHelpersOf(state, card).map(
+    (helper) => rosterName(state, helper) ?? 'Someone (removed)',
   );
-  if (join === undefined) return [];
-  return join.helpers.map((helper) => rosterName(state, helper) ?? 'Someone (removed)');
 }
 
 /** Whether a commitment carries a closed mark (done or dropped). */
@@ -922,7 +919,7 @@ export function ledgerOf(
       text: card.text,
       by: personOf(state, card.owner),
       ...commitmentFieldsOf(card),
-      helpers: helperNames(state, card.stepId, card.artifactId, card.owner),
+      helpers: helperNames(state, card),
       at: atOf(card),
     });
   }

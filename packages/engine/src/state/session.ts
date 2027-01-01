@@ -185,6 +185,27 @@ export function helpersOf(
   );
 }
 
+/**
+ * The helpers of a commitment as the record holds it. A card is recorded where it was last
+ * written, and people join it in a later step of the same structure: the newest step's joins count.
+ */
+export function recordedHelpersOf(
+  state: SessionState,
+  card: Pick<Artifact, 'stepId' | 'artifactId' | 'owner' | 'entry'>,
+): readonly string[] {
+  const structureId = state.string.steps[card.entry ?? state.stringIndex ?? -1]?.structureId;
+  const steps =
+    state.string.structures
+      .find((structure) => structure.id === structureId)
+      ?.steps.map((step) => step.id) ?? [];
+  const written = steps.indexOf(card.stepId);
+  for (const stepId of written < 0 ? [] : steps.slice(written + 1).reverse()) {
+    const helpers = helpersOf(state, stepId, card.artifactId, card.owner);
+    if (helpers.length > 0) return helpers;
+  }
+  return helpersOf(state, card.stepId, card.artifactId, card.owner);
+}
+
 /** The part each helper of one commitment said they will carry, by helper peer id. */
 export function helperPartsOf(
   state: SessionState,

@@ -23,7 +23,7 @@ import {
   summarizeScores,
   type ScoreValue,
 } from './score.js';
-import { helpersOf } from './state/index.js';
+import { recordedHelpersOf } from './state/index.js';
 
 /** The structure a recorded value was written in, or undefined when the string has none. */
 export function structureOf(state: SessionState, artifact: Artifact): StructurePlan | undefined {
@@ -594,17 +594,23 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   return `${who}${mark}: ${note.text}${presence}`;
 }
 
+/** What a commitment says: its text, then its by-when date when it has one. */
+export function commitmentText(artifact: Pick<Artifact, 'text' | 'due'>): string {
+  return artifact.due !== undefined && artifact.due !== ''
+    ? `${artifact.text} — by ${artifact.due}`
+    : artifact.text;
+}
+
 /**
  * One commitment as a line: its text, then its by-when date when it has one, then the
  * helpers who joined it, named.
  */
 export function commitmentLine(
   state: SessionState,
-  artifact: Pick<Artifact, 'text' | 'due' | 'stepId' | 'artifactId' | 'owner'>,
+  artifact: Pick<Artifact, 'text' | 'due' | 'stepId' | 'artifactId' | 'owner' | 'entry'>,
 ): string {
-  let line = artifact.text;
-  if (artifact.due !== undefined && artifact.due !== '') line += ` — by ${artifact.due}`;
-  const helpers = helpersOf(state, artifact.stepId, artifact.artifactId, artifact.owner);
+  let line = commitmentText(artifact);
+  const helpers = recordedHelpersOf(state, artifact);
   if (helpers.length > 0) {
     line += ` · helpers: ${helpers.map((helper) => ownerLabel(state, helper)).join(', ')}`;
   }

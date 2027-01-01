@@ -290,10 +290,18 @@ function reduceCommitmentJoined(
   const { [event.helper]: _dropped, ...otherParts } = existing?.parts ?? {};
   const kept = event.joined ? (event.part ?? existing?.parts?.[event.helper]) : undefined;
   const parts = kept !== undefined ? { ...otherParts, [event.helper]: kept } : otherParts;
+  // Steps carry a commitment's helpers forward as copies: when the last one leaves, the earlier
+  // copies go too, or the record would still name somebody who left.
+  const structureSteps = new Set(
+    next.string.structures
+      .find((structure) => structure.id === next.current?.structureId)
+      ?.steps.map((step) => step.id),
+  );
   const others = next.joins.filter(
     (entry) =>
       !(
-        entry.stepId === event.stepId &&
+        (entry.stepId === event.stepId ||
+          (nextHelpers.length === 0 && structureSteps.has(entry.stepId))) &&
         entry.artifactId === event.artifactId &&
         entry.owner === event.owner
       ),

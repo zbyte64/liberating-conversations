@@ -4,6 +4,7 @@
  */
 import {
   chainGroups,
+  commitmentText,
   consentStateOf,
   isVisibleTo,
   linesOf,
@@ -11,6 +12,7 @@ import {
   placementsOf,
   proposalVersionOf,
   ratingOf,
+  recordedHelpersOf,
   valueOwnerLabel,
   votesOf,
   type Artifact,
@@ -251,8 +253,6 @@ export function projectSummaryOutputs(
     (info) => info.last.sentence !== undefined && (info.last.slots?.length ?? 0) > 0,
   );
 
-  const curated: SummaryArtifactView[] = [];
-  const raw: SummaryArtifactView[] = [];
   /** True for free notes a step asks for beside an assembled sentence. */
   const besideSentence = (id: string): boolean =>
     declarations.get(id)?.last.kind === 'notes' &&
@@ -263,6 +263,8 @@ export function projectSummaryOutputs(
         step.artifacts.some((artifact) => artifact.sentence !== undefined),
     );
 
+  const curated: SummaryArtifactView[] = [];
+  const raw: SummaryArtifactView[] = [];
   for (const info of declarations.values()) {
     // A facilitator's framing statement (purpose, worst result, challenge) is pinned
     // above the board, not a harvest output.
@@ -383,12 +385,16 @@ export function projectSummaryOutputs(
             }
             continue;
           }
-          const items = linesFor([value]);
+          // Who joined a commitment is said on the card's own line, not at the end of its words.
+          const commitment = info.last.kind === 'commitment';
+          const joined = commitment ? recordedHelpersOf(state, value).map(nameOfOwner) : [];
+          const items = commitment ? [commitmentText(value)] : linesFor([value]);
           if (items.length === 0) continue;
           target.push({
             label,
             ownerName,
             items,
+            ...(joined.length > 0 ? { badge: `joined by ${joined.join(', ')}` } : {}),
             ...fieldsOf(value),
             ...(onlyYou ? { onlyYou: true } : {}),
           });

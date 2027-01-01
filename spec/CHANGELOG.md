@@ -47,6 +47,10 @@ host's own plan for the artifact declares `sources`.
   released, and gives what members wrote beside the statement as `reasons`. The step contract no
   longer asks for statement cards once their vote is over, and a per-slot vote lists only cards
   that sit in a slot.
+- **Who joined a commitment.** The record of a commitment (summary, exports, `libcon.ledger`)
+  names the helpers of the newest step of its structure, so a join made in a later step than the
+  card was written in is no longer lost. When the last helper leaves, `commitmentJoined` with
+  `joined: false` also drops the copies earlier steps of the structure carried forward.
 - **Reads and replies that say the whole of it.** `libcon://tally` keeps the votes, choices and
   consent rows of the structure that just ended while no step runs, and `libcon://artifacts` then
   carries a `note` saying where the cards are. The state in `libcon://session` has `plannedString`

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { build } from '@libcon/engine';
+import { build, ledgerOf } from '@libcon/engine';
 
 import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
 import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
@@ -254,6 +254,32 @@ describe('flow session: facilitator console', () => {
     // The second reading starts with no answers: the first were about the old cards.
     expect(participant.view().stepId).toBe('assemble');
     expect(red()).toBeUndefined();
+  });
+
+  it('says on a summary card who joined a commitment in a later step, apart from its words', () => {
+    const ended = (leave: boolean) => {
+      const { host, participant } = room();
+      const join = (joining: boolean) =>
+        host.command(
+          build.joinCommitment({ owner: 'p1', artifactId: 'my-next-step', join: joining }),
+        );
+      host.start('next-step');
+      agreeFrame(host);
+      participant.saveNote('my-next-step', 'I write the guide');
+      // Joined at once, the record is carried into the next step; left there, nobody helps.
+      if (leave) join(true);
+      host.command(build.advance());
+      join(!leave);
+      expect(host.view().refusal).toBe('');
+      host.command(build.finishStructure());
+      const card = host.view().summary?.artifacts.find((entry) => entry.owner === 'p1');
+      expect(card?.items).toEqual(['I write the guide']);
+      return { badge: card?.badge, helpers: ledgerOf(host.state).commitments[0]?.helpers };
+    };
+    const joined = ended(false);
+    expect(joined.helpers).toHaveLength(1);
+    expect(joined.badge).toBe(`joined by ${joined.helpers?.[0]}`);
+    expect(ended(true)).toEqual({ badge: undefined, helpers: [] });
   });
 
   it('sums up a statement with its tie, and keeps talk about it behind its parts', () => {
