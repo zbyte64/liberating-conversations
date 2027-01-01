@@ -34,6 +34,7 @@ import type {
 } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 
+import { frameNext, readableFrame, readableRungs, readableValue } from './readable.js';
 import { processStatusOf, type McpContext } from './shared.js';
 
 /** `read_resource` text past this many characters is paged down, never cut mid-value. */
@@ -89,6 +90,8 @@ interface VoteRow extends CardFacts {
   readonly owner: string;
   readonly points: number;
   readonly voters: readonly string[];
+  /** True when a later vote in the same slots replaced this one: it no longer decides. */
+  readonly replaced?: true;
 }
 
 interface ChoiceRow extends CardFacts {
@@ -317,6 +320,21 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
       undefined,
     )?.facts;
   };
+  // A rework round's vote in each slot replaces the first one: only the newest step with such a
+  // vote decides, and the older rows say they were replaced.
+  const deciding = structure.steps.findLast((step) =>
+    step.artifacts.some(
+      (declared) =>
+        declared.kind === 'votes' &&
+        declared.perSlot === true &&
+        revealed.some(
+          (value) =>
+            value.stepId === step.id &&
+            value.artifactId === declared.id &&
+            votePointsOf(value, declared.step).some((dot) => dot.side === 'yes'),
+        ),
+    ),
+  )?.id;
   const votes: VoteRow[] = [];
   const choices: ChoiceRow[] = [];
   for (const step of structure.steps) {
@@ -357,6 +375,9 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
             owner: card.owner,
             points: card.points,
             voters: [...card.voters],
+            ...(declared.perSlot === true && deciding !== undefined && deciding !== step.id
+              ? { replaced: true as const }
+              : {}),
           });
         }
       } else if (
@@ -442,6 +463,10 @@ export function registerResources(ctx: McpContext): void {
       const view = peer.view;
       // A step that reads the room's sentence gives the sentence, its ties and the fit answers.
       const statement = statementReading(servedState());
+      const steps =
+        peer.state.string.structures.find((candidate) => candidate.id === view.structureId)
+          ?.steps ?? [];
+      const frameStep = view.frame === null ? undefined : frameNext(view.frame);
       return json(uri.href, {
         // Review and due dates must be today or later (UTC): authors need the date to write one.
         today: new Date().toISOString().slice(0, 10),
@@ -475,7 +500,13 @@ export function registerResources(ctx: McpContext): void {
         heldArtifacts: view.heldArtifacts,
         heldCounts: view.heldCounts,
         trail: view.trail,
-        priorRungs: view.priorRungs,
+        priorRungs: readableRungs(
+          view.priorRungs,
+          (rung) =>
+            steps
+              .find((candidate) => candidate.id === rung.stepId)
+              ?.artifacts.find((candidate) => candidate.id === rung.artifactId)?.kind,
+        ),
         // ADR 0035: side boards and open seats are always readable; a ballot's values appear
         // only after its reveal, while the sealed view counts casts without showing them.
         boards: view.boards,
@@ -493,7 +524,9 @@ export function registerResources(ctx: McpContext): void {
         roleHolders: view.roleHolders,
         promptAnswers: view.promptAnswers,
         ...(view.selection !== undefined ? { selection: view.selection } : {}),
-        frame: view.frame,
+        frame: view.frame === null ? null : readableFrame(peer.state, view.frame),
+        // While the frame is open there is no step to read yet: say what the room waits for.
+        ...(frameStep !== undefined ? { next: frameStep } : {}),
         processChanges: view.processChanges,
         heat: view.heat,
         scores: view.scores,
@@ -647,7 +680,8 @@ export function registerResources(ctx: McpContext): void {
   /** The artifacts view: the query's page beside the step's shared views. */
   const artifactsReport = (query: ArtifactsQuery, compact: boolean): Record<string, unknown> => {
     const view = peer.view;
-    const page = artifactsPage(view.artifacts, query);
+    const found = artifactsPage(view.artifacts, query);
+    const page = { ...found, page: found.page.map(readableValue) };
     return {
       total: page.total,
       offset: page.offset,

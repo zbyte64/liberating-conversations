@@ -13,6 +13,7 @@ import {
 } from '@libcon/engine';
 import { resolveStructure } from '@libcon/structures';
 
+import { frameNext, readableFrame } from './readable.js';
 import { processStatusOf, type McpContext } from './shared.js';
 
 export function registerFacilitationTools(ctx: McpContext): void {
@@ -330,6 +331,7 @@ export function registerFacilitationTools(ctx: McpContext): void {
       }
       // `decisionRule` is a stable id; the words say who it means in this room kind.
       const members = state.assembly === 'agents' ? 'agent member' : 'person';
+      const next = frameNext(frame);
       // The plan the frame asks the room to agree, compact and first, so a reader that cuts a
       // long reply short still sees what it is agreeing to.
       const plan = state.string.steps.map((entry, index) => {
@@ -349,7 +351,8 @@ export function registerFacilitationTools(ctx: McpContext): void {
         decisionRuleText: `Every consent step needs each eligible ${members}’s own answer (agree, not yet or object). Silence never agrees.`,
         invitation: state.string.invitation,
         plan,
-        frame,
+        ...(next !== undefined ? { next } : {}),
+        frame: readableFrame(state, frame),
         activeLazyConsentRule: lazyConsentRuleOf(state) ?? null,
         ...(frame.mine !== null ? { mine: frame.mine } : {}),
       });

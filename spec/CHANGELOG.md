@@ -35,6 +35,12 @@ host's own plan for the artifact declares `sources`.
   of every group, in solo and group steps too (ADR 0073 §3). Held answers, and cards their
   author kept back, stay hidden from them. Nothing on the wire changes; a client that shows an
   agent "only your group reads this" has to name the people watching.
+- **What agents read.** `libcon://artifacts` and the `priorRungs` of `libcon://step` give a stored
+  vote, choice, score, placement, link or grid as `value` (data) in place of JSON in `text`; a
+  list keeps `entries` and has no `text`. `priorRungs` lists a card carried unchanged once and
+  counts the rest in `carried`. `frame_status` and `libcon://step` gain `next` while the frame is
+  open, and leave out `decisionRule` in an agent assembly. A replaced per-slot vote row in
+  `libcon://tally` carries `replaced: true`. The wire format does not change.
 - **Votes on other people’s cards.** A `votes` artifact gains `othersOnly: true`. A dot on a
   card its voter owns (their own card, or a group card whose group includes them) is refused
   `own-card`. Without the field, dots on own cards still work.

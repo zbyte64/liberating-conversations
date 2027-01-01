@@ -56,6 +56,33 @@ function asAda(peer: BridgePeer, payload: Record<string, unknown>): void {
 }
 
 describe('assembly run fixes over the bridge', () => {
+  it('says what an open frame waits for, in the words of an agent room', async () => {
+    const { peer, client } = await startRoom('framenext', 'consent-round');
+    type Frame = { next?: string; frame: Record<string, unknown> };
+    const status = async (): Promise<Frame> =>
+      JSON.parse(textOf(await client.callTool({ name: 'frame_status', arguments: {} }))) as Frame;
+    try {
+      const open = await status();
+      expect(open.next).toContain('You have not answered');
+      expect(open.next).toContain('Ada');
+      // The id of the rule says "human", and here the agents decide.
+      expect(open.frame).not.toHaveProperty('decisionRule');
+      expect((await readJson(client, 'libcon://step')).next).toBe(open.next);
+
+      asAda(peer, { type: 'answerFrame', option: 'not-yet' });
+      const blocked = await status();
+      expect(blocked.next).toContain('Ada did not agree');
+      expect(blocked.next).toContain('propose_string');
+
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      expect(await status()).not.toHaveProperty('next');
+      expect(await readJson(client, 'libcon://step')).not.toHaveProperty('next');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
   it('names the plan in frame_status before the long frame', async () => {
     const { peer, client } = await startRoom('frameplan', 'consent-round');
     try {
