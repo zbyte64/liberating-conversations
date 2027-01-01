@@ -240,7 +240,15 @@ function render(runDir, data) {
 }
 
 /** Ask every seat; returns how many gave no feedback. */
-export async function collectFeedback({ repo, runDir, perSeat, focus, callerMinutes, log }) {
+export async function collectFeedback({
+  repo,
+  runDir,
+  perSeat,
+  focus,
+  callerMinutes,
+  log,
+  onSpawn,
+}) {
   const agents = await loadAgents(repo);
   const run = readJson(path.join(runDir, 'run.json'));
   const dir = path.join(runDir, 'app/feedback');
@@ -306,6 +314,7 @@ export async function collectFeedback({ repo, runDir, perSeat, focus, callerMinu
         cwd,
         sessionDir,
         time: '8m',
+        onSpawn,
       };
       const first = await agents.runAgent({
         ...turn,

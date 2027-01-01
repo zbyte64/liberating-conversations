@@ -93,6 +93,13 @@ const show = (file) => {
 /** Hold back the end of the run from `room.mjs wait` while the caller still owes feedback. */
 const pendingFile = (runDir) => path.join(runDir, 'caller/feedback-pending');
 
+/** The seats' processes while they give feedback. */
+const asking = new Set();
+function stopAsking() {
+  for (const child of asking) child.kill('SIGTERM');
+  process.exit(130);
+}
+
 async function feedback(runDir, log) {
   const missing = await collectFeedback({
     repo,
@@ -101,6 +108,10 @@ async function feedback(runDir, log) {
     focus,
     callerMinutes: config.caller.turnMinutes,
     log,
+    onSpawn: (child) => {
+      asking.add(child);
+      child.on('close', () => asking.delete(child));
+    },
   });
   rmSync(pendingFile(runDir), { force: true });
   log.result(`report: ${show(path.join(runDir, 'app/feedback.md'))}`);
@@ -112,6 +123,7 @@ if (feedbackOnly !== undefined) {
     existsSync(path.join(dir, 'run.json')),
   );
   if (runDir === undefined) fail(`${feedbackOnly} holds no run.json`);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stopAsking);
   process.exit((await feedback(runDir, createLog(config.logging, runDir))) === 0 ? 0 : 1);
 }
 
@@ -201,8 +213,11 @@ const finished = new Promise((resolve) => {
     resolve();
   });
 });
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => assembly.kill(signal));
 const stopped = () => exitCode !== undefined;
+// The first signal ends the room in good order; one during the feedback ends that too.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.on(signal, () => (stopped() ? stopAsking() : assembly.kill(signal)));
+}
 
 // run.json appears once every seat is in the room, just before the string starts.
 let invite;
