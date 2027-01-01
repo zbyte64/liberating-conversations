@@ -831,10 +831,14 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   }
   const votes = declared.find((artifact) => artifact.kind === 'votes');
   const votesStep = votes?.step ?? 1;
+  // A held vote opens for everybody at once: until then the counts hold this person's own dots.
   const dots: DotCount[] = votes
     ? countDots(
         state.artifacts.filter(
-          (value) => value.artifactId === votes.id && value.stepId === step?.id,
+          (value) =>
+            value.artifactId === votes.id &&
+            value.stepId === step?.id &&
+            (value.held !== true || value.owner === ownPeer),
         ),
         votesStep,
       )
@@ -1125,7 +1129,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           : countDots(
               state.outputs.filter(
                 (value) =>
-                  inEntry(value) && value.stepId === prior.id && value.artifactId === priorVotes.id,
+                  inEntry(value) &&
+                  value.stepId === prior.id &&
+                  value.artifactId === priorVotes.id &&
+                  (value.held !== true || value.owner === ownPeer),
               ),
               priorVotes.step ?? 1,
             );

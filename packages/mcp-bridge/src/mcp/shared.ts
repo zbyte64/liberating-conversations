@@ -9,6 +9,7 @@ import {
   processChangeAnswerNames,
   processChangeTallyOf,
   redactForAgent,
+  redactStateForViewer,
   removalChangeNeedsHearing,
   removalHearingEndsAt,
   removalTargetOf,
@@ -92,13 +93,14 @@ export function createMcpContext(peer: BridgePeer, server: McpServer): McpContex
    * the redacted view (ADR 0028), never the unredacted state.
    */
   function servedState(): SessionState {
-    // Safety boundary (ADR 0073 §2): in a people room an agent gets the redacted state; in
-    // an agent assembly the agents are the members and no `agents-excluded` step exists.
+    // Safety boundary (ADR 0073 §2): in a people room an agent gets the redacted state; in an
+    // agent assembly the agents are the members and no `agents-excluded` step exists, so they
+    // read what a member may: everything but other members' sealed or author-only values.
     if (
       peer.state.assembly === 'agents' &&
       peer.state.roster.some((member) => member.peer === peer.peerId)
     ) {
-      return peer.state;
+      return redactStateForViewer(peer.state, peer.peerId);
     }
     return redactForAgent(peer.state, peer.peerId);
   }

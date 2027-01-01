@@ -57,7 +57,7 @@ function session(sessions: Map<string, FlowSession>, peer: string): FlowSession 
 }
 
 describe('dot counts and prior rungs in the agent-peer view', () => {
-  it('names each voter, and a prior rung carries what-group cards with their what-all dots', () => {
+  it('names a voter to themselves while sealed, and a prior rung carries what-group cards with their what-all dots', () => {
     const sessions = roomOf(7);
     const host = session(sessions, 'host');
     host.start('what-so-what-now-what');
@@ -79,9 +79,11 @@ describe('dot counts and prior rungs in the agent-peer view', () => {
         side: 'yes',
       }),
     );
-    expect(host.view().dots).toContainEqual(
+    // The ballot is sealed until the step ends: only the voter reads their own dot.
+    expect(session(sessions, 'p1').view().dots).toContainEqual(
       expect.objectContaining({ forOwner: 'p2', forNote: gap, dots: 1, voters: ['p1'] }),
     );
+    expect(host.view().dots).toEqual([]);
     host.command(build.advance());
     const rung = host
       .view()

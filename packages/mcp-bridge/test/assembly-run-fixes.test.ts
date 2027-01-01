@@ -134,6 +134,63 @@ describe('assembly run fixes over the bridge', () => {
     }
   }, 20_000);
 
+  it('keeps other members’ held votes out of every read until the step ends', async () => {
+    const { peer, client } = await startRoom('heldvotes', 'statement-builder');
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'draft');
+      asAda(peer, { type: 'postNote', artifactId: 'pieces', slot: 'who', text: 'our crew' });
+      await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'pieces', slot: 'who', text: 'the whole street' },
+      });
+      await peer.waitFor(() => peer.state.artifacts.length === 2);
+      const noteOf = (text: string): string =>
+        peer.state.artifacts.find((value) => value.text === text)?.noteId ?? '';
+      const crew = noteOf('our crew');
+      const street = noteOf('the whole street');
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'choose');
+      asAda(peer, {
+        type: 'vote',
+        artifactId: 'slot-dots',
+        forId: 'pieces',
+        forOwner: peer.peerId,
+        noteFor: street,
+        side: 'yes',
+      });
+      await client.callTool({
+        name: 'vote',
+        arguments: { artifactId: 'slot-dots', forId: 'pieces', forOwner: 'ada', noteFor: crew },
+      });
+      await peer.waitFor(
+        () => peer.state.artifacts.filter((v) => v.artifactId === 'slot-dots').length === 2,
+      );
+      const during = await readJson(client, 'libcon://artifacts');
+      expect(during.dots).toEqual([expect.objectContaining({ forNote: crew, dots: 1 })]);
+      const session = JSON.stringify(await readJson(client, 'libcon://session'));
+      // Ada's sealed ballot names the card she chose; no read of the room carries it.
+      const ballot = peer.state.artifacts.find(
+        (v) => v.artifactId === 'slot-dots' && v.owner === 'ada',
+      );
+      expect(ballot?.held).toBe(true);
+      expect(session).not.toContain(JSON.stringify(ballot?.text));
+
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'assemble');
+      const tally = await readJson(client, 'libcon://tally');
+      expect(tally.votes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ noteId: crew, points: 1 }),
+          expect.objectContaining({ noteId: street, points: 1, voters: ['ada'] }),
+        ]),
+      );
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
   it('places a dot from the note id alone, whatever owner the caller guessed', async () => {
     const { peer, client } = await startRoom('dotbynote', 'statement-builder');
     try {
