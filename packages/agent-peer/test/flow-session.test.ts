@@ -236,6 +236,18 @@ describe('flow session: facilitator console', () => {
     expect(reasons.map((card) => [card.text, card.readOnly])).toEqual([
       ['What: say how often', true],
     ]);
+    expect(statementReading(participant.state)?.reasons).toEqual([
+      { ownerName: 'Ada', text: 'What: say how often' },
+    ]);
+    // The vote is over the cards in the slots, never over the reasons beside them.
+    const ballot = stepContractOf(participant.state, participant.view()).inputs.find(
+      (input) => input.kind === 'vote',
+    );
+    expect(ballot?.kind === 'vote' ? ballot.over.map((card) => card.text) : []).toEqual([
+      'the who',
+      'the what',
+      'the why',
+    ]);
     expect(participant.view().nextDetour).toBeUndefined();
     host.command(build.advance());
 

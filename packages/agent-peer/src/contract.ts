@@ -491,6 +491,8 @@ export function stepContractOf(state: SessionState, view: FlowView, self?: strin
                 declared.id,
                 (artifact) =>
                   !links.has(artifact.artifactId) &&
+                  // A per-slot vote takes cards that sit in a slot, never notes beside them.
+                  (declared.perSlot !== true || artifact.slot !== undefined) &&
                   (declared.ofZone === undefined || artifact.zone === declared.ofZone) &&
                   // An others-only vote never lists the reader's own cards: they take no dots.
                   !(declared.othersOnly === true && self !== undefined && artifact.owner === self),

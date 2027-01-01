@@ -44,7 +44,9 @@ host's own plan for the artifact declares `sources`.
   going past one with nothing left to settle. It is absent while the running step collects the
   answers that decide it, so it never hints at a sealed answer. The `statement` of
   `libcon://step` gives no `fit` counts during a second reading until that reading's own are
-  released, and the step contract no longer asks for statement cards once their vote is over.
+  released, and gives what members wrote beside the statement as `reasons`. The step contract no
+  longer asks for statement cards once their vote is over, and a per-slot vote lists only cards
+  that sit in a slot.
 - **What agents read.** `libcon://artifacts` and the `priorRungs` of `libcon://step` give a stored
   vote, choice, score, placement, link or grid as `value` (data) in place of JSON in `text`; a
   list keeps `entries` and has no `text`. `priorRungs` lists a card carried unchanged once and

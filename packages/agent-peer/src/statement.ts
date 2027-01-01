@@ -226,6 +226,20 @@ function slotLabel(pick: SlotPick): string {
 }
 
 /**
+ * A card's text without the words the template has just said: a writer who starts a Why card with
+ * "so that" would otherwise read "so that so that". Only whole words right before the slot count.
+ */
+function withoutRepeat(before: string, text: string): string {
+  const said = before.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = text.split(/\s+/);
+  for (let count = Math.min(said.length, words.length - 1); count > 0; count -= 1) {
+    const opening = words.slice(0, count).join(' ').toLowerCase();
+    if (said.slice(-count).join(' ') === opening) return words.slice(count).join(' ');
+  }
+  return text;
+}
+
+/**
  * The assembled sentence split into pieces: template text and each slot's winner, or a visible
  * `[Label]` gap for an empty slot. Never emits a raw `{id}` placeholder for people to see.
  */
@@ -252,14 +266,15 @@ export function sentenceParts(
   let last = 0;
   for (const match of template.matchAll(/\{([^{}]*)\}/g)) {
     const at = match.index ?? 0;
-    if (at > last) parts.push({ kind: 'text', text: template.slice(last, at) });
+    const before = template.slice(last, at);
+    if (before !== '') parts.push({ kind: 'text', text: before });
     const id = match[1] ?? '';
     const pick = bySlot.get(id);
     const label = pick === undefined ? id : slotLabel(pick);
     const text = pick?.winner?.text.trim();
     parts.push(
       text !== undefined && text !== ''
-        ? { kind: 'slot', slot: id, label, text, missing: false }
+        ? { kind: 'slot', slot: id, label, text: withoutRepeat(before, text), missing: false }
         : { kind: 'slot', slot: id, label, text: `[${label}]`, missing: true },
     );
     last = at + match[0].length;
@@ -357,6 +372,8 @@ export interface StatementReading {
     readonly amber: number;
     readonly red: number;
   }[];
+  /** What members wrote beside the statement: what would make a slot fit. */
+  readonly reasons?: readonly { readonly ownerName: string; readonly text: string }[];
 }
 
 /**
@@ -416,6 +433,23 @@ export function statementReading(state: SessionState): StatementReading | undefi
       ? open
       : state.artifacts.filter((value) => value.held !== true && value.deleted !== true),
   );
+  const beside = new Set(
+    step.artifacts.flatMap((artifact) =>
+      artifact.kind === 'notes' && artifact.slots === undefined && artifact.writer === undefined
+        ? [artifact.id]
+        : [],
+    ),
+  );
+  const reasons = state.artifacts.flatMap((value) =>
+    value.stepId === step.id &&
+    beside.has(value.artifactId) &&
+    value.text !== '' &&
+    value.deleted !== true &&
+    value.held !== true &&
+    value.withheld === undefined
+      ? [{ ownerName: nameOf(value.owner), text: value.text }]
+      : [],
+  );
   return {
     artifactId: declared.id,
     sentence: assembled.sentence,
@@ -437,6 +471,7 @@ export function statementReading(state: SessionState): StatementReading | undefi
         : {}),
     })),
     ...(fit !== undefined ? { fit } : {}),
+    ...(reasons.length > 0 ? { reasons } : {}),
   };
 }
 

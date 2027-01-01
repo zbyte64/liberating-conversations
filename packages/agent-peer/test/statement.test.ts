@@ -194,6 +194,20 @@ describe('assembling the sentence', () => {
     expect(who?.tied.map((entry) => entry.noteId)).toEqual(['first', 'second']);
   });
 
+  it('says a connecting word once when a card repeats it', () => {
+    const template = '{who} do {what} so that all';
+    const said = (text: string) =>
+      assembleStatement(`We so that {who}`, SLOTS, [card('a', 'who', text)]).sentence;
+    expect(said('So that more are heard')).toBe('We so that more are heard');
+    expect(said('that day comes')).toBe('We so that day comes');
+    expect(said('so much is heard')).toBe('We so that so much is heard');
+    // A card that says nothing else keeps its words, and words elsewhere in it are left alone.
+    expect(said('so that')).toBe('We so that so that');
+    expect(assembleStatement(template, SLOTS, [card('b', 'what', 'we do so')]).sentence).toBe(
+      '[Who] do we do so so that all',
+    );
+  });
+
   it('settles a tie with no votes yet by write order too', () => {
     const cards = [card('first', 'who', 'Ada'), card('second', 'who', 'Bo')];
     const result = assembleStatement('{who} do {what}', SLOTS, cards);
