@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyEvent,
   fixedClock,
+  listOf,
   SessionHost,
   HOST_CAPABILITIES,
   DEFAULT_MEMBER_CAPABILITIES,
@@ -22,6 +23,7 @@ import {
   GROUPED_ZONES_FIXTURE,
   HELD_ZONES_FIXTURE,
   ONE_TWO_FOUR_ALL,
+  oneStep,
   ZONED_FIXTURE,
   startOf,
   startTwoOf,
@@ -77,6 +79,83 @@ function cardsOf(host: SessionHost, owner: string, stepId?: string): Artifact[] 
       (stepId === undefined || value.stepId === stepId),
   );
 }
+
+describe('a list artifact is shared by everybody who writes it', () => {
+  function listHost(): SessionHost {
+    const { host } = newHost();
+    const plan = oneStep({
+      id: 'shared-list',
+      steps: [
+        {
+          id: 'harvest',
+          title: 'Harvest',
+          prompt: 'Add what you heard.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'heard',
+              kind: { kind: 'list' },
+              label: 'What the room said',
+              scope: 'group',
+              carry: 'none',
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    });
+    host.run('host', {
+      type: 'start',
+      structureId: plan.id,
+      string: {
+        id: plan.id,
+        title: plan.title,
+        summary: plan.summary,
+        invitation: plan.invitation,
+        steps: [{ structureId: plan.id, run: 'full', carryOver: [] }],
+        structures: [plan],
+      },
+    });
+    agreeFrame(host);
+    return host;
+  }
+  const entriesOf = (host: SessionHost): string[] =>
+    host.state.artifacts
+      .filter((value) => value.artifactId === 'heard')
+      .flatMap((value) => listOf(value));
+
+  it('adds entries sent as a list and keeps what other people wrote', () => {
+    const host = listHost();
+    host.run('ada', { type: 'postNote', artifactId: 'heard', text: 'from Ada' });
+    host.run('bo', { type: 'postNote', artifactId: 'heard', list: ['from Bo', 'also Bo'] });
+    const again = host.run('cy', {
+      type: 'postNote',
+      artifactId: 'heard',
+      list: ['from Cy', 'from Ada'],
+    });
+    expect(again.accepted).toBe(true);
+    expect(entriesOf(host)).toEqual(['from Ada', 'from Bo', 'also Bo', 'from Cy']);
+  });
+
+  it('still rewrites the one entry the caller names', () => {
+    const host = listHost();
+    host.run('ada', { type: 'postNote', artifactId: 'heard', list: ['one', 'two'] });
+    host.run('ada', { type: 'postNote', artifactId: 'heard', entry: 'one', text: 'uno' });
+    expect(entriesOf(host)).toEqual(['uno', 'two']);
+  });
+
+  it('refuses an entry longer than a note may be, and writes nothing', () => {
+    const host = listHost();
+    const long = host.run('ada', {
+      type: 'postNote',
+      artifactId: 'heard',
+      list: ['fine', 'x'.repeat(2001)],
+    });
+    expect(long).toMatchObject({ accepted: false, reason: 'invalid' });
+    expect(entriesOf(host)).toEqual([]);
+  });
+});
 
 describe('a notes artifact is a board of cards', () => {
   it('appends: three writes are three cards, none overwritten', () => {

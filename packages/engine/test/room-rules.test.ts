@@ -386,6 +386,42 @@ describe('content rules: refuse versus withhold (ADR 0063 §1, §3)', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('checks each entry sent as a list, as it checks a single one', () => {
+    const plan = oneStep({
+      id: 'rules-list',
+      steps: [
+        {
+          id: 'write',
+          title: 'Write',
+          prompt: 'Add to the list.',
+          grouping: { kind: 'all' },
+          durationMs: 60_000,
+          artifacts: [
+            {
+              id: 'heard',
+              kind: { kind: 'list' },
+              label: 'Heard',
+              scope: 'group',
+              carry: 'none',
+            },
+          ],
+          visibility: 'all',
+        },
+      ],
+    });
+    const rule = { kind: 'words', match: 'word', text: 'Not that word.' } as const;
+    for (const action of ['refuse', 'withhold'] as const) {
+      const { host } = makeHost({
+        plan,
+        rules: [{ ...rule, id: 'avoid', list: ['blah'], action }],
+      });
+      expect(
+        refuse(host, 'ada', { type: 'postNote', artifactId: 'heard', list: ['fine', 'so blah'] }),
+      ).toMatchObject({ reason: 'room-rule', detail: 'Not that word.' });
+      accept(host, 'ada', { type: 'postNote', artifactId: 'heard', list: ['fine', 'also fine'] });
+    }
+  });
+
   it('repeats only within the author’s own recent window, trimmed and case-folded', () => {
     const { host } = makeHost({
       rules: [

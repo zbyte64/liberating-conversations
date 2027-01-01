@@ -27,6 +27,10 @@ host's own plan for the artifact declares `sources`.
   link whose end was torn off is left out of readable lines, for every relation.
 - **Surface.** `StepSurface.component` gains `bundle-board`, valid only in a step whose surface
   reads a links artifact with `wholes`.
+- **`postNote.list` adds.** The entries of `list` join the ones the owner's list already holds
+  (duplicates are dropped); they no longer replace it, so one member of a group cannot erase
+  the others' entries. `entry` with `text` still rewrites one entry. Every added entry is at
+  most 2000 characters and meets the room's content rules.
 - **Votes on other people’s cards.** A `votes` artifact gains `othersOnly: true`. A dot on a
   card its voter owns (their own card, or a group card whose group includes them) is refused
   `own-card`. Without the field, dots on own cards still work.

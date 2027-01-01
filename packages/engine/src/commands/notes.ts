@@ -26,8 +26,21 @@ import type {
   StepPlan,
 } from '../model.js';
 import { charterIssue } from '../charter.js';
-import { activeRepliesMode, contentRuleVerdict, repliesOffActive } from '../room-rules.js';
+import {
+  activeRepliesMode,
+  contentRuleVerdict,
+  repliesOffActive,
+  type ActiveRoomRule,
+} from '../room-rules.js';
 import { groupOf, memberOf } from '../state/index.js';
+
+/** The entries a list already holds for `owner`, in the running step. */
+function heldEntries(state: SessionState, artifactId: string, owner: string): readonly string[] {
+  const current = state.artifacts.find(
+    (artifact) => artifact.artifactId === artifactId && artifact.owner === owner,
+  );
+  return current ? listOf(current) : [];
+}
 
 /**
  * Write into the step's artifact. One rule per kind:
@@ -35,7 +48,8 @@ import { groupOf, memberOf } from '../state/index.js';
  * - `notes` **appends a card**: every write is a new note with its own identity, never an
  *   overwrite of the last one (the board is many notes, catalog §2.1);
  * - `commitment` replaces the owner's value (the current promise);
- * - `list` adds an entry, or replaces `entry` when the caller names the entry it is changing;
+ * - `list` adds its entries (one as `text`, several as `list`) and never removes what is there;
+ *   with `entry`, `text` replaces that one entry;
  * - `votes` is never written by a note: the count changes only through `vote`.
  */
 /** Validate a proposal card's declared retires list (`{ boardId?, noteId }[]`, ADR 0049/0051). */
@@ -230,19 +244,24 @@ export function postNote(
     return reject('invalid', 'a note is at most 2000 characters');
   }
   let value: string;
+  // What this command itself wrote, for the room's content rules: never the entries already there.
+  let written: readonly string[];
   if (entries !== undefined) {
     if (declared.kind !== 'list') {
       return reject('invalid', `the artifact ${declared.id} is not a list`);
     }
     if (entries.length === 0) return reject('empty-note', 'a list needs at least one entry');
-    value = JSON.stringify(entries);
+    if (entries.some((entry) => entry.length > 2000)) {
+      return reject('invalid', 'a list entry is at most 2000 characters');
+    }
+    // `list` adds: a group's list has several writers, and a member who sends their own entries
+    // must not wipe everybody else's.
+    value = JSON.stringify([...new Set([...heldEntries(state, declared.id, owner), ...entries])]);
+    written = entries;
   } else {
     if (text === undefined || text === '') return reject('empty-note', 'a note needs some text');
     if (declared.kind === 'list') {
-      const current = state.artifacts.find(
-        (artifact) => artifact.artifactId === declared.id && artifact.owner === owner,
-      );
-      const held = current ? listOf(current) : [];
+      const held = heldEntries(state, declared.id, owner);
       const replacing = command.entry === undefined ? -1 : held.indexOf(command.entry);
       value = JSON.stringify(
         replacing >= 0 ? held.with(replacing, text) : held.includes(text) ? held : [...held, text],
@@ -250,6 +269,7 @@ export function postNote(
     } else {
       value = text;
     }
+    written = [text];
   }
   if (declared.slots !== undefined) {
     const slotIds = declared.slots.map((slot) => slot.id).join(', ');
@@ -401,17 +421,19 @@ export function postNote(
   if (reply && repliesOffActive(state, step.id)) {
     return reject('room-rule', 'The room agreed to turn replies off for this step.');
   }
-  const ruleText = declared.kind === 'list' ? (text ?? '') : value;
-  const verdict = contentRuleVerdict(state, {
-    text: ruleText,
-    author: owner,
-    ...(reply ? { reply: true } : {}),
-  });
-  if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
-  if (verdict.verdict === 'withhold' && declared.kind !== 'notes') {
-    return reject('room-rule', verdict.rule.text);
+  let withheldBy: ActiveRoomRule | undefined;
+  for (const ruleText of written) {
+    const verdict = contentRuleVerdict(state, {
+      text: ruleText,
+      author: owner,
+      ...(reply ? { reply: true } : {}),
+    });
+    if (verdict.verdict === 'refuse') return reject('room-rule', verdict.rule.text);
+    if (verdict.verdict === 'withhold') {
+      if (declared.kind !== 'notes') return reject('room-rule', verdict.rule.text);
+      withheldBy = verdict.rule;
+    }
   }
-  const withheldBy = verdict.verdict === 'withhold' ? verdict.rule : undefined;
   const reflection = reply && activeRepliesMode(state) === 'reflect';
   const artifact: Artifact = {
     stepId: step.id,

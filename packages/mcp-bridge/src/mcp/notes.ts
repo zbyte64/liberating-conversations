@@ -3,6 +3,7 @@
  */
 import { z } from 'zod';
 
+import { listOf, type Artifact } from '@libcon/engine';
 import { commandFields } from '@libcon/protocol';
 
 import { RELAY_RULE, type McpContext } from './shared.js';
@@ -91,12 +92,18 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Write into the current step’s artifact (contribute). With onBehalfOf (a member peer id) this relays that member’s own note (`relay`), stored owned by them with relayedBy. ' +
         RELAY_RULE +
-        ' The result carries the `noteId` of the card this call wrote (the new card, or the one an edit in place rewrote; absent for a list). `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
+        ' The result carries the `noteId` of the card this call wrote (the new card, or the one an edit in place rewrote); a list has no note ids, so its result carries the `entries` the list now holds. `zone` lands the card in a zone the artifact declares (libcon://board lists them).' +
         ' Mutually exclusive with forOwner; refused on agents-excluded steps for an agent. Notes may take an `ink` (0–5) and answer another live card on the same notes artifact with `replyTo` (ADR 0041). A proposal card may also take a `review` date (YYYY-MM-DD), a `driver` line, a `followUp` (who carries the decision forward: a name, or `none yet`; one line of 1–120 characters; required where the artifact declares `followUp: required`, ADR 0079), a `rule` tag (`lazy-consent`) and an early-board `retires` list (`[{ boardId?, noteId }]`, versioned with the card) when its artifact declares them (ADR 0049, ADR 0051). A notes artifact declaring `sources` takes a `source` naming where the claim comes from (ADR 0074): an `https` link only (no credentials, at most 500 characters), a one-line plain-text citation (at most 120 characters), or both; a `sources: required` board refuses a card without one. A source belongs to the card’s author: an agent never adds or changes a source on someone else’s card — use onBehalfOf only to relay the author’s own words and their own source verbatim.',
       inputSchema: {
         artifactId: commandFields.artifactId,
-        text: commandFields.text.optional(),
-        list: commandFields.list.optional(),
+        text: commandFields.text
+          .optional()
+          .describe('the card’s text; on a list artifact, one entry to add'),
+        list: commandFields.list
+          .optional()
+          .describe(
+            'only for a list artifact: several entries to add at once. They join the entries already there, yours and other people’s; nothing is replaced',
+          ),
         forOwner: commandFields.forOwner.optional(),
         attachedTo: commandFields.attachedTo.optional(),
         slot: commandFields.slot.optional(),
@@ -158,13 +165,21 @@ export function registerNotesTools(ctx: McpContext): void {
       });
       if (!result.ok) return result.result;
       // The card this very command wrote: its own event, never a card someone posted meanwhile.
-      let noteId: string | undefined;
+      let written: Artifact | undefined;
       for (const { event } of result.events) {
         if (event.type === 'artifactPosted' && event.artifact.artifactId === artifactId) {
-          noteId = event.artifact.noteId ?? noteId;
+          written = event.artifact;
         }
       }
-      return ok({ posted: artifactId, ...(noteId !== undefined ? { noteId } : {}) });
+      const noteId = written?.noteId;
+      const isList = peer.view.artifacts.some(
+        (entry) => entry.artifactId === artifactId && entry.kind === 'list',
+      );
+      return ok({
+        posted: artifactId,
+        ...(noteId !== undefined ? { noteId } : {}),
+        ...(written !== undefined && isList ? { entries: listOf(written) } : {}),
+      });
     },
   );
 

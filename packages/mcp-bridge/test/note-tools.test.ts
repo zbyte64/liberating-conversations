@@ -304,6 +304,46 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('adds to a shared list and returns the entries it holds', async () => {
+    const peer = await BridgePeer.start({
+      headless: true,
+      invite: inviteOf('notetools-list'),
+      name: 'Host',
+      scope: [],
+    });
+    peer.session.admitPeer('ada', 'Ada', ['observe', 'contribute']);
+    const client = await connectInProcess(peer, 'list-client');
+    try {
+      const started = await client.callTool({
+        name: 'start_session',
+        arguments: { structureId: 'impromptu-networking' },
+      });
+      expect(started.isError ?? false, textOf(started)).toBe(false);
+      peer.session.receive('ada', {
+        type: 'flow-command',
+        payload: { type: 'answerFrame', option: 'agree' },
+      });
+      await peer.waitFor(() => peer.view.stepId === 'solo');
+      for (let turn = 0; turn < 6 && peer.view.stepId !== 'harvest'; turn += 1) {
+        expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      }
+      await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'harvest', text: 'heard first' },
+      });
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'harvest', list: ['heard second', 'heard third'] },
+      });
+      expect(JSON.parse(textOf(posted))).toEqual({
+        posted: 'harvest',
+        entries: ['heard first', 'heard second', 'heard third'],
+      });
+    } finally {
+      peer.close();
+    }
+  });
+
   it('refuses score and choose_many for an agent in a people room', async () => {
     const peer = await BridgePeer.start({
       headless: true,
