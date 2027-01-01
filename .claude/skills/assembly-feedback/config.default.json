@@ -1,0 +1,11 @@
+{
+  "repo": null,
+  "stringsDir": "research/strings",
+  "runsDir": ".cache/model-assembly",
+  "roster": null,
+  "prompt": "Choose Liberating Structures from the shipped library: packages/structures/src/library.ts lists them, and .omp/skills/libcon-design/SKILL.md §3 finds where the group is stuck. Start the string at the first question of that ladder the group cannot answer yes to. Use two to five structures, prefer shipped ones over new definitions, and end on a decision and a commitment.",
+  "promptFile": null,
+  "screenshots": { "enabled": true, "viewports": ["desktop", "phone"], "perSeat": 12 },
+  "logging": { "level": "info", "file": "run.log" },
+  "caller": { "roles": [], "turnMinutes": 10, "checkpoint": "step" }
+}

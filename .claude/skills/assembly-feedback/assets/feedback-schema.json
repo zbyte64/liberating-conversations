@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ease", "clarity", "wouldReturn", "summary", "findings", "oneChange"],
+  "properties": {
+    "ease": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "How easy the application was to use (1 = a struggle, 5 = effortless)."
+    },
+    "clarity": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "How clear it was, on each screen, what was going on and what to do next."
+    },
+    "wouldReturn": { "type": "string", "enum": ["yes", "maybe", "no"] },
+    "summary": {
+      "type": "string",
+      "description": "Two to four sentences, first person: what using the application was like."
+    },
+    "findings": {
+      "type": "array",
+      "description": "One entry per observation, good or bad.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "kind", "severity", "basis", "where", "detail"],
+        "properties": {
+          "title": { "type": "string", "description": "One line." },
+          "kind": {
+            "type": "string",
+            "enum": ["bug", "friction", "copy", "visual", "a11y", "missing", "praise"]
+          },
+          "severity": { "type": "string", "enum": ["blocker", "major", "minor", "cosmetic"] },
+          "basis": {
+            "type": "string",
+            "enum": ["used", "saw"],
+            "description": "used = it happened to you in the room; saw = you see it in a screenshot."
+          },
+          "where": {
+            "type": "string",
+            "description": "The step as structureId/stepId, or 'frame', 'summary', 'everywhere'."
+          },
+          "screenshot": {
+            "type": "string",
+            "description": "The id of the screenshot that shows it. Required when basis is saw."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What happened or what you see, literally; quote on-screen text."
+          },
+          "suggestion": { "type": "string" }
+        }
+      }
+    },
+    "oneChange": {
+      "type": "string",
+      "description": "The single change that would most improve the application for you."
+    }
+  }
+}
