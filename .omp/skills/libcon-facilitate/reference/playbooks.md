@@ -77,7 +77,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 ## Impromptu Networking · `impromptu-networking` · ~9 min
 
 **Promise:** Everyone meets several new people in quick rounds, so the room warms up and hears many answers.
-**Summary:** Meet several people quickly, in short rounds that keep changing partners. Everyone answers the same question, and every round is a fresh pair, so the room gets to know each other and hears many small answers before settling on one.
+**Summary:** Meet several people quickly, in short rounds that keep changing partners. Everyone answers the same question, and every round brings new partners, so the room gets to know each other and hears many small answers before settling on one.
 **Origin:** Henri Lipmanowicz and Keith McCandless — <https://www.liberatingstructures.com/impromptu-networking>
 **Visibility:** `agents-excluded`: `solo`, `rounds`; `all`: `harvest`.
 
@@ -92,7 +92,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Before you talk to anyone, take a minute to write your answer to the question and one thing you hope to hear from someone else.
   - **Note:** Keep this very short. It exists so that nobody has to invent an answer on the spot.
 - `rounds` · **Meet, in rounds** · rotating pairs · 2 min × 3 rounds · `agents-excluded`
-  - **Prompt:** Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. When the round ends you meet somebody new — no repeated partners.
+  - **Prompt:** Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. An odd number of people makes one group of three: everyone there gets a turn. When the round ends you meet somebody new.
   - **Say:** Find a partner you have not spoken to yet. Take one minute each: say your answer, then ask theirs and listen. When the round ends, find someone new.
   - **Note:** Three rounds by default. Call the change of round loudly; people lose track when they are talking.
 - `harvest` · **What the room said** · all · 2 min · `all`

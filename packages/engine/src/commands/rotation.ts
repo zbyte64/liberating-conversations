@@ -64,10 +64,14 @@ export function seatRotation(people: readonly string[], options: RotationOptions
  * {@link pairingsOfCircle}), so nobody sits out.
  *
  * After a change of roster the natural turn can repeat a partnership `seen` already holds.
- * Then — and only then — the next few turns and the mirrored seat orders are tried and the
- * one repeating least wins (ties keep the earliest, so the choice is deterministic). This is a
- * small bounded scan, never a search: at most `turns + alternatives` candidates, each scored
- * in one pass.
+ * Then — and only then — the next few turns are tried and the one repeating least wins (ties
+ * keep the earliest, so the choice is deterministic).
+ *
+ * An odd roster needs more care: the circle keeps its pivot in every trio and, in a small room,
+ * repeats partners it could have avoided. So its later rounds weigh other groupings too
+ * ({@link oddRounds}): fewest repeats first, then the trio that has met the fewest people so
+ * far, so the same person is not put in a three every time. A room of five has ten partnerships
+ * and needs four a round, so no seating keeps three rounds free of repeats.
  */
 export function rotationRound(
   seats: readonly string[],
@@ -78,6 +82,13 @@ export function rotationRound(
   if (roster.length === 0) return [];
   if (roster.length <= 2) return [roster];
   const met = new Set(seen.map(([first, second]) => pair(first, second)));
+  if (roster.length % 2 === 1 && met.size > 0) {
+    return fairestRound(
+      [pairingsOfCircle(turnSeats(roster, turn)), ...oddRounds(roster)],
+      met,
+      seen,
+    );
+  }
   let best: string[][] = [];
   let bestRepeats = Number.POSITIVE_INFINITY;
   for (let offset = 0; offset < roster.length; offset += 1) {
@@ -88,6 +99,73 @@ export function rotationRound(
       bestRepeats = repeats;
     }
     if (repeats === 0) return round;
+  }
+  return best;
+}
+
+/** Above this size an odd roster weighs the circle's turns around every pivot, not every trio. */
+const EVERY_TRIO_MAX = 9;
+
+/**
+ * The groupings an odd roster's round may take, one trio each: every one of them in a small room
+ * (at most 1,260, for nine people), every turn of the circle around every pivot in a larger one.
+ */
+function* oddRounds(roster: readonly string[]): Generator<string[][]> {
+  if (roster.length > EVERY_TRIO_MAX) {
+    for (const pivot of roster) {
+      const circle = [pivot, ...roster.filter((peer) => peer !== pivot)];
+      for (let turn = 0; turn < roster.length - 1; turn += 1) {
+        yield pairingsOfCircle(turnSeats(circle, turn));
+      }
+    }
+    return;
+  }
+  for (const [a, first] of roster.entries()) {
+    for (const [b, second] of roster.entries()) {
+      if (b <= a) continue;
+      for (const third of roster.slice(b + 1)) {
+        const trio = [first, second, third];
+        for (const rest of pairingsOf(roster.filter((peer) => !trio.includes(peer)))) {
+          yield [...rest, trio];
+        }
+      }
+    }
+  }
+}
+
+/** Every way to pair up an even list of people. */
+function* pairingsOf(people: readonly string[]): Generator<string[][]> {
+  const [first, ...others] = people;
+  if (first === undefined) {
+    yield [];
+    return;
+  }
+  for (const partner of others) {
+    for (const rest of pairingsOf(others.filter((peer) => peer !== partner))) {
+      yield [[first, partner], ...rest];
+    }
+  }
+}
+
+/** The round with the fewest repeats, then the trio that has met the fewest people so far. */
+function fairestRound(
+  rounds: Iterable<string[][]>,
+  met: ReadonlySet<string>,
+  seen: readonly (readonly [string, string])[],
+): string[][] {
+  const meetings = new Map<string, number>();
+  for (const peer of seen.flat()) meetings.set(peer, (meetings.get(peer) ?? 0) + 1);
+  let best: string[][] = [];
+  let bestScore: readonly [number, number] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  for (const round of rounds) {
+    const repeats = countRepeats(round, met);
+    if (repeats > bestScore[0]) continue;
+    const trio = round.find((group) => group.length === 3) ?? [];
+    const load = trio.reduce((sum, peer) => sum + (meetings.get(peer) ?? 0), 0);
+    if (repeats < bestScore[0] || load < bestScore[1]) {
+      best = round;
+      bestScore = [repeats, load];
+    }
   }
   return best;
 }

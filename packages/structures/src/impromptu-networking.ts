@@ -28,7 +28,7 @@ export const IMPROMPTU_NETWORKING_ROUNDS = 3;
  * Impromptu Networking.
  *
  * Steps: a short solo step (what do I want to say, and what do I want to hear), then three
- * rounds of pairs that never repeat a partner, then the whole room hears a few of the things
+ * rounds of pairs that repeat a partner only when the room has no new one left, then the whole room hears a few of the things
  * people found. The rounds share the step's `rounds: 3` and its `rotatePairs` grouping, so
  * the engine — not the definition — decides who meets whom, and the history that keeps the
  * pairs fresh lives in the session state.
@@ -37,7 +37,7 @@ export const impromptuNetworking: StructureInput = {
   id: IMPROMPTU_NETWORKING_ID,
   title: 'Impromptu Networking',
   summary:
-    'Meet several people quickly, in short rounds that keep changing partners. Everyone answers the same question, and every round is a fresh pair, so the room gets to know each other and hears many small answers before settling on one.',
+    'Meet several people quickly, in short rounds that keep changing partners. Everyone answers the same question, and every round brings new partners, so the room gets to know each other and hears many small answers before settling on one.',
   promise:
     'Everyone meets several new people in quick rounds, so the room warms up and hears many answers.',
   tips: [
@@ -88,9 +88,9 @@ export const impromptuNetworking: StructureInput = {
       id: 'rounds',
       title: 'Meet, in rounds',
       prompt:
-        'Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. When the round ends you meet somebody new — no repeated partners.',
+        'Take turns, one minute each. Say your answer, then ask your partner theirs and actually listen. An odd number of people makes one group of three: everyone there gets a turn. When the round ends you meet somebody new.',
       assemblyPrompt:
-        'Write a card that replies to your partner’s answer and asks them one question. Read their reply to yours. When the round ends, reply to someone new: no repeated partners.',
+        'Reply to your partner’s answer with one card that asks them one question; in a group of three, write one card to each of the other two. Everyone writes at once, so replies to you may arrive after you have written: read them before the next round. Each round brings someone new, or a second meeting once you have met everyone.',
       facilitatorNote:
         'Three rounds by default. Call the change of round loudly; people lose track when they are talking.',
       say: 'Find a partner you have not spoken to yet. Take one minute each: say your answer, then ask theirs and listen. When the round ends, find someone new.',
