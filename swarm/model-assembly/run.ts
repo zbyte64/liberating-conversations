@@ -492,9 +492,10 @@ async function seatMembers(
 }
 
 /**
- * Seat the caller (`--caller`). Every agent is admitted with the member defaults, so the host
- * then adds `facilitate` for a co-facilitator, and takes the member scopes from one who does not
- * take part: without `contribute` it is never eligible for the frame, a consent or a gate.
+ * Seat the caller (`--caller`). A participant joins as one more member, and the host adds
+ * `facilitate` when it co-facilitates too. A caller who only co-facilitates shares the scripted
+ * facilitator's seat instead: every agent admitted to an assembly may `contribute`, and the host
+ * cannot revoke a right it does not hold, so a seat of its own would count in every decision.
  */
 async function seatCaller(
   invite: string,
@@ -506,28 +507,25 @@ async function seatCaller(
   const slug = callerParticipates ? `seat-${letter.toLowerCase()}` : 'co-facilitator';
   const display = !callerParticipates ? 'Co-facilitator' : blind ? `Seat ${letter}` : 'Caller';
   const declaredModel = blind && callerParticipates ? `blind:${slug}` : callerModel;
-  const peer = await BridgePeer.start({
-    invite: parseBridgeInvite(invite),
-    name: display,
-    scope: ['observe', 'contribute', 'organize', 'design'],
-    relay: true,
-    assemblyMember: true,
-    model: declaredModel,
-    operator,
-  });
-  const member = (): readonly string[] =>
-    host.state.roster.find((entry) => entry.peer === peer.peerId)?.capabilities ?? [];
-  await host.waitFor(() => member().length > 0, 30_000);
-  if (callerFacilitates) {
-    await call(facilitator, 'grant', { peer: peer.peerId, capabilities: ['facilitate'] });
-    await host.waitFor(() => member().includes('facilitate'), 10_000);
-  }
-  if (!callerParticipates) {
-    await call(facilitator, 'revoke', {
-      peer: peer.peerId,
-      capabilities: ['contribute', 'organize', 'design'],
+  let peer = host;
+  if (callerParticipates) {
+    const joined = await BridgePeer.start({
+      invite: parseBridgeInvite(invite),
+      name: display,
+      scope: ['observe', 'contribute', 'organize', 'design'],
+      relay: true,
+      assemblyMember: true,
+      model: declaredModel,
+      operator,
     });
-    await host.waitFor(() => !member().includes('contribute'), 10_000);
+    peer = joined;
+    const member = (): readonly string[] =>
+      host.state.roster.find((entry) => entry.peer === joined.peerId)?.capabilities ?? [];
+    await host.waitFor(() => member().length > 0, 30_000);
+    if (callerFacilitates) {
+      await call(facilitator, 'grant', { peer: joined.peerId, capabilities: ['facilitate'] });
+      await host.waitFor(() => member().includes('facilitate'), 10_000);
+    }
   }
   const http = await serveHttp(0, peer);
   mkdirSync(path.join(out, 'transcripts', slug), { recursive: true });
@@ -1338,7 +1336,9 @@ async function main(): Promise<void> {
   info.endedAt = new Date().toISOString();
   saveInfo();
   desk?.end(info.outcome ?? 'unknown');
-  for (const seat of caller !== null && !callerParticipates ? [...seats, caller] : seats) {
+  // A caller sharing the facilitator's seat has only its HTTP surface to close here.
+  if (caller !== null && !callerParticipates) await caller.http.close();
+  for (const seat of seats) {
     await seat.http.close();
     await seat.peer.close();
   }
