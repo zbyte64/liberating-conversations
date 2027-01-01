@@ -71,6 +71,8 @@ async function rateRound(
   await advanceTo(room, `Round ${round} of 5`);
   const shown = new Map<string, string>();
   for (const seat of seats) {
+    // The room moved on for the host: this seat's page may still show the last round's card.
+    await expect(seat.page.getByTestId('step-title')).toHaveText(`Round ${round} of 5`);
     await expect(seat.page.getByTestId('mill-card-text')).toHaveCount(1);
     shown.set(seat.name, (await seat.page.getByTestId('mill-card-text').textContent()) ?? '');
     const score = ((seat.index + round) % 5) + 1;
