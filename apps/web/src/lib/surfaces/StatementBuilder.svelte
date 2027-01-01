@@ -67,7 +67,8 @@
   const slots = $derived<readonly SlotLike[]>(notesDecl?.slots ?? []);
   const slotIds = $derived(new Set(slots.map((slot) => slot.id)));
   /** After the slot vote the pieces are settled: read-only for everyone (ADR 0035 §8). */
-  const readOnly = $derived(notesDecl?.readOnly === true);
+  const readOnlyPieces = $derived(notesDecl?.readOnly === true);
+  const readOnly = $derived(readOnlyPieces || !actions.canContribute);
   const votesDecl = $derived(
     view.artifacts.find((artifact) => artifact.kind === 'votes' && artifact.perSlot === true) ??
       view.artifacts.find((artifact) => artifact.kind === 'votes'),
@@ -136,6 +137,16 @@
     return deciding?.entries.find((entry) => entry.noteId === noteId)?.dots ?? 0;
   }
 
+  /**
+   * What stands in for a hidden vote while the dots are held: this person's own dots first, then
+   * the order of the room's last open vote (a rework round keeps the sentence it is reworking).
+   */
+  function previewDots(card: StatementCardInput): number {
+    const mine = myCardDots(card, view.myDots);
+    return mine > 0 ? OWN_DOT_FIRST + mine : priorDotsOf(card.artifactId, card.noteId);
+  }
+  const OWN_DOT_FIRST = 1000;
+
   /** The cards with the dot count this person may see now. */
   const statementCards = $derived.by(
     (): (StatementCardInput & {
@@ -149,7 +160,7 @@
           ? votesDecl === undefined
             ? priorDotsOf(card.artifactId, card.noteId)
             : cardDotCount(card, view.dots)
-          : myCardDots(card, view.myDots),
+          : previewDots(card),
       })),
   );
   const assembled = $derived(assembleStatement(notesDecl?.sentence, slots, statementCards));
@@ -270,20 +281,38 @@
   }
 
   function sealedText(cast: number, reveal: SealedView['reveal'] | undefined): string {
+    const agents = view.assembly === 'agents';
+    const one = agents ? 'agent has' : 'person has';
+    const many = agents ? 'agents have' : 'people have';
     const who =
-      cast === 0
-        ? 'No one has voted yet.'
-        : `${cast} ${cast === 1 ? 'person has' : 'people have'} voted so far.`;
-    return `${who} The dot totals open ${revealOpenPhrase(reveal, 'them')}; until then, only your own dots show.`;
+      cast === 0 ? 'No one has voted yet.' : `${cast} ${cast === 1 ? one : many} voted so far.`;
+    const opens = `The dot totals open ${revealOpenPhrase(reveal, 'them')}`;
+    return actions.canContribute
+      ? `${who} ${opens}; until then, only your own dots show.`
+      : `${who} ${opens}.`;
   }
 
+  /** True when an earlier, open vote already put this sentence together. */
+  const votedBefore = $derived(cards.some((card) => priorDotsOf(card.artifactId, card.noteId) > 0));
+  /** What the sentence above the slots is made of while the dots are held. */
+  const previewLine = $derived(
+    `Not the room’s choice yet. Until the dots open, each part shows ${
+      actions.canContribute ? 'the card you dotted, or else ' : ''
+    }${votedBefore ? 'the one the last vote chose' : 'the first card written'}.`,
+  );
+
   function leaderLine(pick: SlotPick): string {
-    if (pick.winner === null) return '';
-    if (pick.winner.dots === 0) return 'No votes yet — showing the first card written.';
+    // A held ballot has no leader to name: the line above the slots says when the dots open.
+    if (pick.winner === null || sealed !== undefined) return '';
+    if (pick.winner.dots === 0) {
+      return readOnlyPieces
+        ? 'Nobody voted in this part, so the first card written stands.'
+        : 'No votes yet — showing the first card written.';
+    }
     const lead = pick.tied.length > 0 ? 'Tied for lead' : 'Leading';
     return `${lead}: “${pick.winner.text}” (${pick.winner.dots} ${
       pick.winner.dots === 1 ? 'dot' : 'dots'
-    })`;
+    }).`;
   }
 
   function tieLine(pick: SlotPick): string {
@@ -433,12 +462,20 @@
         {/if}
       </p>
     {/snippet}
+    {#snippet held()}
+      {#if sealed}
+        {@render sealedLine(sealed)}
+      {/if}
+    {/snippet}
     <!-- On a phone the status, the dots hint and the assembled sentence fold to one line above
-         the slots: the hint when there are dots to spend, else the sentence. -->
+         the slots: the hint when there are dots to spend, when they open for someone who only
+         reads, else the sentence. Once the pieces are settled the sentence is what the step is
+         for, so it is never cut. -->
     <PhoneFold
       label="the sentence so far"
       testId="statement-fold"
-      summary={votesDecl ? hint : sentence}
+      always={readOnlyPieces && votesDecl === undefined}
+      summary={sealed && !actions.canContribute ? held : votesDecl ? hint : sentence}
     >
       {#if phone.current && sealed}
         {@render sealedLine(sealed)}
@@ -452,15 +489,15 @@
         data-complete={assembled.complete}
         aria-live="polite"
       >
+        {#if sealed}
+          <p class="text-sm text-base-content/75" data-testid="statement-preview-note">
+            {previewLine}
+          </p>
+        {/if}
         {@render sentence()}
         {#if !assembled.complete}
           <p class="text-sm opacity-75" data-testid="statement-missing">
             Still missing: {missingLabels.join(', ')}.
-          </p>
-        {/if}
-        {#if sealed}
-          <p class="text-xs text-base-content/70" data-testid="statement-preview-note">
-            Until the dots open, this preview counts only your own dots.
           </p>
         {/if}
       </div>
@@ -508,7 +545,7 @@
               count={pick?.cards.length ?? 0}
               level={3}
             />
-            {#if tally !== undefined}
+            {#if tally !== undefined && (revealed || actions.canContribute)}
               <p class="text-xs opacity-75" data-testid="slot-tally" data-slot={slot.id}>
                 {#if revealed}
                   {tally.dots}
@@ -520,7 +557,7 @@
                 {/if}
               </p>
             {/if}
-            {#if pick !== undefined && pick.winner !== null}
+            {#if pick !== undefined && pick.winner !== null && revealed}
               <p
                 class="text-xs opacity-75"
                 data-testid="slot-leader"
@@ -549,6 +586,8 @@
                   {@const myDot = myOnCard > 0}
                   {@const total = revealed ? cardDotCount(card, view.dots) : myOnCard}
                   {@const cardSource = sourceByNote.get(card.noteId)}
+                  {@const leads =
+                    revealed && pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0}
                   <li
                     class="statement-card note-unit"
                     data-testid="slot-card"
@@ -592,14 +631,21 @@
                           onTear={() => deleteCard(card)}
                         />
                       {/if}
-                      {#if (pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0) || votesDecl !== undefined}
+                      {#if leads || (votesDecl !== undefined && (revealed || actions.canContribute))}
                         <div class="note-strip">
-                          {#if pick.winner?.noteId === card.noteId && (pick.winner?.dots ?? 0) > 0}
+                          {#if leads}
                             <span class="note-tag" data-testid="slot-leading">
                               {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
                             </span>
                           {/if}
-                          {#if votesDecl !== undefined}
+                          {#if votesDecl !== undefined && !actions.canContribute}
+                            {#if revealed}
+                              <span class="note-fact" data-testid="slot-dots">
+                                {total}
+                                {total === 1 ? 'dot' : 'dots'}
+                              </span>
+                            {/if}
+                          {:else if votesDecl !== undefined}
                             <button
                               type="button"
                               class="note-choice"

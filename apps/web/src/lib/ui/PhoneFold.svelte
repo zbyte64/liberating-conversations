@@ -16,15 +16,17 @@
     /** What the block is, for the toggle's name ("the consent loop rule"). */
     readonly label: string;
     readonly testId?: string;
+    /** True when the block is what the step is for: it is then shown whole on a phone too. */
+    readonly always?: boolean;
   }
 
-  let { summary, children, actions, label, testId }: Props = $props();
+  let { summary, children, actions, label, testId, always = false }: Props = $props();
 
   const phone = new MediaQuery('(max-width: 47.99rem)');
   let open = $state(false);
 </script>
 
-{#if !phone.current}
+{#if !phone.current || always}
   {@render children()}
 {:else}
   <div class="phone-fold" data-testid={testId} data-open={open ? 'true' : undefined}>
