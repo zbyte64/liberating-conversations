@@ -38,7 +38,8 @@ host's own plan for the artifact declares `sources`.
 - **Whom a reply answers.** A notes `Artifact` gains `answers?: string`: the noteId of the reply a
   card answers, set by the host when `postNote.replyTo` names a reply, so the card stacks under the
   thread's first card (`replyTo`) and still says whom it speaks to. It is hidden, withheld and
-  carried as `replyTo` is. Views give `answers: { noteId, ownerName }`.
+  carried as `replyTo` is. Views give `answers: { noteId, ownerName }`. `answer_frame` returns
+  `agreed` and the `tally`.
 - **The step that really follows.** `FlowView.nextDetour` names the step an advance reaches by
   going past one with nothing left to settle. It is absent while the running step collects the
   answers that decide it, so it never hints at a sealed answer. The `statement` of

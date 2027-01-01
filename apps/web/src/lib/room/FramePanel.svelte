@@ -387,8 +387,9 @@
           <ul class="flex flex-wrap gap-x-3 gap-y-0.5">
             {#each frame.members as member (member.peer)}
               <li data-testid="frame-member-activity" data-peer={member.peer}>
-                {member.name}{#if member.watcher}
-                  (watcher){/if}: {activityLabel(member.lastActiveAt)}
+                {member.watcher ? `${member.name} (watcher)` : member.name}: {activityLabel(
+                  member.lastActiveAt,
+                )}
               </li>
             {/each}
           </ul>

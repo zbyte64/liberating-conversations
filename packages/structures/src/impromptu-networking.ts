@@ -114,7 +114,7 @@ export const impromptuNetworking: StructureInput = {
       id: 'harvest',
       title: 'What the room said',
       prompt:
-        'Whoever wants to: offer one thing you heard from somebody else that captured something for you. Add it to the shared note so the room can see it.',
+        'Whoever wants to: offer one thing you heard from somebody else that captured something for you. Add it to the shared list so the room can see it.',
       facilitatorNote:
         'Ask for what people heard from *others*, not from themselves; it is the quickest way to make the whole room feel included.',
       say: 'Whoever wants to: tell us one thing you heard from someone else that stayed with you.',

@@ -96,7 +96,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Find a partner you have not spoken to yet. Take one minute each: say your answer, then ask theirs and listen. When the round ends, find someone new.
   - **Note:** Three rounds by default. Call the change of round loudly; people lose track when they are talking.
 - `harvest` · **What the room said** · all · 2 min · `all`
-  - **Prompt:** Whoever wants to: offer one thing you heard from somebody else that captured something for you. Add it to the shared note so the room can see it.
+  - **Prompt:** Whoever wants to: offer one thing you heard from somebody else that captured something for you. Add it to the shared list so the room can see it.
   - **Say:** Whoever wants to: tell us one thing you heard from someone else that stayed with you.
   - **Note:** Ask for what people heard from *others*, not from themselves; it is the quickest way to make the whole room feel included.
 

@@ -453,7 +453,14 @@
       <p class="step-question" data-testid="step-question">{view.question}</p>
     {/if}
     {#if view.prompt}
-      <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
+      <p
+        class="step-prompt"
+        data-whole={watching ? '' : undefined}
+        data-testid="step-prompt"
+        bind:this={promptEl}
+      >
+        {view.prompt}
+      </p>
     {/if}
     {#if skippedHere !== ''}
       <p class="skipped" data-testid="skipped-note">{skippedHere}</p>
@@ -836,6 +843,11 @@
       line-height: 1.38;
       -webkit-line-clamp: 2;
       line-clamp: 2;
+    }
+    /* Someone who only watches has no composer to keep in view: they read the whole prompt. */
+    .step-prompt[data-whole] {
+      -webkit-line-clamp: none;
+      line-clamp: none;
     }
     /* Who I am with is a row of overlapping ink dots, so the answers keep their row; the names
        stay as the row's screen-reader text. */

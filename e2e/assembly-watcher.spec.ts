@@ -233,9 +233,7 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
     );
     await expect(page.getByTestId('summary-artifact-text')).toHaveCount(1);
     await expect(page.getByTestId('summary-screen')).not.toContainText('Slot votes');
-    await expect(page.getByTestId('summary-answer-where')).toHaveText(
-      'The agents answer this in the chat.',
-    );
+    await expect(page.getByTestId('summary-answer-where')).toHaveCount(0);
     await shot('summary-statement');
   } finally {
     for (const agent of agents) await agent.close();

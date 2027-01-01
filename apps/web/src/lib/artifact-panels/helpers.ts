@@ -116,9 +116,11 @@ export interface ArtifactGroup {
  * The label of a head over several people's stickies. Labels are written from the author's
  * side ("My answer", "Our plan"), so the head drops the first person, the same rule the view
  * applies to somebody else's value: "My answer" heads everybody's stickies as "Answer". A label
- * with no first person ("Check-in", "What the room said") is already neutral.
+ * with no first person ("Check-in", "What the room said") is already neutral, and "What
+ * partners told me" is what they told each other.
  */
 export function groupLabelOf(label: string): string {
+  if (label.endsWith(' told me')) return `${label.slice(0, -3)} each other`;
   const rest = label.startsWith('My ')
     ? label.slice(3)
     : label.startsWith('Our ')

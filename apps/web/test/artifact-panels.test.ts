@@ -162,6 +162,8 @@ describe('one-answer notes written on the own sticky', () => {
     expect(group?.label).toBe('My answer');
     expect(groupLabelOf('Our plan')).toBe('Plan');
     expect(groupLabelOf('What the room said')).toBe('What the room said');
+    expect(groupLabelOf('What partners told me')).toBe('What partners told each other');
+    expect(groupLabelOf('What it means to me')).toBe('What it means to me');
   });
 
   it('keeps a carried answer read-only and starts a fresh sticky beside it', () => {

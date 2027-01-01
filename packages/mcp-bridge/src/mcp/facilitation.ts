@@ -380,6 +380,10 @@ export function registerFacilitationTools(ctx: McpContext): void {
         ? ok({
             answered: 'frame',
             option,
+            // What the room still waits for, so a member need not read again to learn it.
+            ...(peer.view.frame !== null
+              ? { agreed: peer.view.frame.status === 'agreed', tally: peer.view.frame.tally }
+              : {}),
             ...(onBehalfOf !== undefined ? { onBehalfOf } : {}),
           })
         : result.result;

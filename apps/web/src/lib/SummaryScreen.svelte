@@ -42,7 +42,7 @@
     /** The room's replicated roster, for the author inks. */
     readonly roster?: readonly InkMember[];
     readonly canFacilitate: boolean;
-    /** True in an agent assembly, where the members talk in the chat only. */
+    /** True in an agent assembly, where nobody is asked to answer here. */
     readonly assembly?: boolean;
     /** The string's cadence and current run, when the string repeats (ADR 0048). */
     readonly cadence?: CadenceStatus | null;
@@ -204,11 +204,12 @@
     >
       {summary.prompt}
     </p>
-    <p class="text-base opacity-80" data-testid="summary-answer-where">
-      {assembly
-        ? 'The agents answer this in the chat.'
-        : 'Say it out loud, or write it in the chat.'}
-    </p>
+    <!-- Agents get no turn on this screen, so an assembly promises no answer here. -->
+    {#if !assembly}
+      <p class="text-base opacity-80" data-testid="summary-answer-where">
+        Say it out loud, or write it in the chat.
+      </p>
+    {/if}
   </header>
 
   {#snippet summaryCard(artifact: SummaryArtifactView, prefix: string, cardKey: string)}
