@@ -216,7 +216,10 @@ export function score(
       command.noteId !== undefined ||
       command.criterion !== undefined
     ) {
-      return reject('invalid', 'a survey answer names one question and no card or criterion');
+      return reject(
+        'invalid',
+        'a survey answer names its question in `question`, with no card or criterion',
+      );
     }
     if (!(declared.questions ?? []).some((question) => question.id === command.question)) {
       return reject('invalid', `${command.question} is not a question of ${declared.id}`);
