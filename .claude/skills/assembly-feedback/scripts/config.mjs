@@ -200,7 +200,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
       );
       const files = [...new Set(Object.values(sources))];
       process.stdout.write(
-        `${lines.join('\n')}\nset by: ${files.join(', ')}\n\n--- prompt: how to choose and build the string ---\n${prompt}\n`,
+        `${lines.join('\n')}\nset by: ${files.join(', ')}\n\n--- prompt: how to choose and build the string (its relative paths start at ${config.repo}) ---\n${prompt}\n`,
       );
     }
   } catch (error) {

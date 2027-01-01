@@ -29,7 +29,8 @@ what the seats said about **the application** (`app/feedback.md`). The second is
 ## 1. Build the string
 
 Follow the **prompt** from the settings: it says where the techniques come from and how to choose
-them. Tell the user the chosen sequence in a few lines (technique, why, what it leaves for the
+them. Relative paths in it start at the checkout (`repo`), not at your working directory. Tell the
+user the chosen sequence in a few lines (technique, why, what it leaves for the
 next one), then go on without waiting.
 
 Write `<stringsDir>/<id>.assembly.json` as `{ "string": { … } }`. Never overwrite an existing
