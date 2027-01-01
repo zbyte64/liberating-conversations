@@ -85,7 +85,17 @@
     summaryUp ? (view.summary?.structureTitle ?? '') : view.structureTitle,
   );
   const structures = $derived(Array.from({ length: view.structureCount }, (_, index) => index));
-  const steps = $derived(Array.from({ length: view.stepCount }, (_, index) => index));
+  /** A step that only runs when asked for (a rework round) joins the line once the room is sent there. */
+  const steps = $derived(
+    Array.from({ length: view.stepCount }, (_, index) => index).filter(
+      (step) =>
+        view.structureSteps[step]?.onRequest !== true ||
+        (step === view.stepIndex && !summaryUp) ||
+        (step < view.stepIndex && !isSkipped(step)),
+    ),
+  );
+  /** The step that comes next on the line. */
+  const nextStep = $derived(steps.find((step) => step > view.stepIndex));
   const categories = $derived(structures.map((index) => categoryOf(structureIds[index] ?? '')));
   const titleCategory = $derived(
     categoryOf(summaryUp ? (view.summary?.structureId ?? view.structureId) : view.structureId),
@@ -131,7 +141,7 @@
     // Re-measure when the string, its steps, or the running position changes.
     void view.structureIndex;
     void view.stepIndex;
-    void view.stepCount;
+    void steps.length;
     void view.structureCount;
     void view.stepId;
     void view.summary;
@@ -206,7 +216,7 @@
           {@const category = categories[structure] ?? categoryOf('')}
           <li
             class="flex min-w-0 flex-col gap-1"
-            style:flex-grow={active && !summaryUp ? Math.max(2, view.stepCount) : 1}
+            style:flex-grow={active && !summaryUp ? Math.max(2, steps.length) : 1}
             aria-current={current ? 'step' : undefined}
             {title}
           >
@@ -251,7 +261,7 @@
                     {@const stepTitle = view.structureSteps[step]?.title ?? ''}
                     {@const near = summaryUp
                       ? step === view.stepIndex
-                      : step === view.stepIndex || step === view.stepIndex + 1}
+                      : step === view.stepIndex || step === nextStep}
                     <span
                       class="step-label"
                       data-step-label

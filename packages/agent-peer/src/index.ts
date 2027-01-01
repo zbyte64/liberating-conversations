@@ -27,6 +27,7 @@ export {
   type AgentReply,
 } from './agent-channel.js';
 export { decisionRuleText, planAsksConsent } from './decision-rule.js';
+export { stepPlaceOf, stepPlaceText, type StepPlace } from './step-place.js';
 export {
   exposeDiagnostics,
   onTrace,
@@ -121,6 +122,7 @@ export {
   slotPicks,
   slotPrefix,
   sentenceParts,
+  statementChanges,
   statementReading,
   slotTail,
   type AssembledStatement,
@@ -132,6 +134,7 @@ export {
   type SlotAllocation,
   type SlotLike,
   type SlotPick,
+  type StatementChange,
   type StatementCardInput,
   type StatementReading,
 } from './statement.js';

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { FlowView } from '@libcon/agent-peer';
+  import { stepPlaceText, type FlowView } from '@libcon/agent-peer';
   import { isCustomStructureId } from '@libcon/structures';
   import { ChevronDown, ChevronRight, ChevronUp } from '@lucide/svelte';
 
@@ -328,9 +328,14 @@
   <p class="sr-only" data-testid="flow-step">
     <span data-testid="flow-structure">{view.structureTitle}</span>, structure
     <span data-testid="structure-index">{view.structureIndex + 1}</span> of
-    <span data-testid="structure-count">{view.structureCount}</span>, step
-    <span data-testid="step-index">{view.stepIndex + 1}</span> of
-    <span data-testid="step-count">{view.stepCount}</span>{#if view.rounds > 1}, round
+    <span data-testid="structure-count">{view.structureCount}</span>,
+    <span
+      data-testid="step-place"
+      data-step-index={view.stepIndex}
+      data-step-count={view.stepCount}
+    >
+      {stepPlaceText(view)}
+    </span>{#if view.rounds > 1}, round
       <span data-testid="round-index">{view.round}</span> of
       <span data-testid="round-count">{view.rounds}</span>{/if}
   </p>

@@ -1,4 +1,4 @@
-import type { FlowView } from '@libcon/agent-peer';
+import { stepPlaceText, type FlowView } from '@libcon/agent-peer';
 import { build as buildCommand } from '@libcon/engine';
 
 import type { AgentPeer, AgentThreadEntry } from '#lib/room/AgentDesk.svelte';
@@ -171,10 +171,11 @@ export function heardKnocks(current: readonly KnockEntry[]): Set<string> {
 
 /** The polite status line for the step on screen. */
 export function stepStatusNote(
-  view: Pick<FlowView, 'round' | 'rounds' | 'stepIndex' | 'stepCount' | 'stepTitle'>,
+  view: Parameters<typeof stepPlaceText>[0] & Pick<FlowView, 'round' | 'rounds' | 'stepTitle'>,
 ): string {
   const round = view.rounds > 1 ? `, round ${view.round} of ${view.rounds}` : '';
-  return `Step ${view.stepIndex + 1} of ${view.stepCount}: ${view.stepTitle}${round}`;
+  const place = stepPlaceText(view);
+  return `${place[0]?.toUpperCase()}${place.slice(1)}: ${view.stepTitle}${round}`;
 }
 
 /** The step title a restored session offers back, when its saved state names one. */

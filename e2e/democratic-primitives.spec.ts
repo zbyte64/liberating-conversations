@@ -698,6 +698,11 @@ test.describe('democratic primitives in the browser', () => {
       await expect(room.page.getByTestId('statement-assembled')).toContainText(
         'every team will share one lesson every Friday so that [Why]',
       );
+      // The second reading says what the rework changed, and is the same step again.
+      await expect(bo.getByTestId('statement-changes')).toContainText('What was “');
+      await expect(bo.getByTestId('statement-changes').getByRole('listitem')).toHaveCount(1);
+      await expect(bo.getByTestId('step-place')).toHaveText('step 3 of 3, again');
+      await bo.screenshot({ path: test.info().outputPath('second-reading.png') });
       await expect(bo.getByText('What: say which day')).toHaveCount(0);
       // The second reading is the last: the press finishes the structure.
       await expect(room.page.getByTestId('loop-notice')).toHaveCount(0);

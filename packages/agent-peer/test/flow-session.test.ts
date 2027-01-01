@@ -7,6 +7,7 @@ import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@l
 import { stepContractOf } from '../src/contract.js';
 import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
 import { statementReading } from '../src/statement.js';
+import { stepPlaceText } from '../src/step-place.js';
 import { agreeFrame } from './frame.js';
 
 /**
@@ -214,6 +215,9 @@ describe('flow session: facilitator console', () => {
     expect(participant.view().nextDetour).toBe('assemble');
     host.command(build.advance());
     expect(participant.view().stepId).toBe('assemble');
+    // The rework round nobody has asked for is not counted, so the numbers never run backwards.
+    expect(stepPlaceText(participant.view())).toBe('step 3 of 3');
+    expect(participant.view().statementChanges).toBeUndefined();
 
     // The settled pieces are not asked for again; the fit answers and the reasons are.
     const contract = stepContractOf(participant.state, participant.view());
@@ -249,11 +253,41 @@ describe('flow session: facilitator console', () => {
       'the why',
     ]);
     expect(participant.view().nextDetour).toBeUndefined();
+    expect(participant.view().statementChanges).toBeUndefined();
+    const place = () => stepPlaceText(participant.view());
+    expect(place()).toBe('extra step before step 3 of 3');
+    // One slot keeps its card in better words, and another gets a card the room votes for.
+    const what = participant.view().artifacts.find((card) => card.text === 'the what');
+    participant.command(build.editNote('pieces', what?.noteId ?? '', 'the what, weekly'));
+    participant.saveNote('pieces', 'a better why', undefined, undefined, { slot: 'why' });
+    for (const card of participant.view().artifacts) {
+      if (!['the who', 'the what, weekly', 'a better why'].includes(card.text)) continue;
+      participant.command(
+        build.vote({
+          artifactId: 'rework-dots',
+          forOwner: 'p1',
+          forId: 'pieces',
+          noteFor: card.noteId ?? '',
+        }),
+      );
+    }
+    expect(participant.view().refusal).toBe('');
     host.command(build.advance());
 
     // The second reading starts with no answers: the first were about the old cards.
     expect(participant.view().stepId).toBe('assemble');
     expect(red()).toBeUndefined();
+    // It is the same step again, and says which parts read differently now.
+    expect(place()).toBe('step 3 of 3, again');
+    expect(participant.view().statementChanges).toEqual([
+      { slot: 'what', label: 'What', was: 'the what' },
+      { slot: 'why', label: 'Why', was: 'the why' },
+    ]);
+    expect(statementReading(participant.state)?.slots.map((slot) => slot.was)).toEqual([
+      undefined,
+      'the what',
+      'the why',
+    ]);
   });
 
   it('says on a summary card who joined a commitment in a later step, apart from its words', () => {

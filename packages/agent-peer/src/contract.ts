@@ -26,6 +26,7 @@ import {
 } from '@libcon/engine';
 import { GRID_TEXT_MAX } from '@libcon/structures';
 
+import { stepPlaceText } from './step-place.js';
 import type { FlowView, GateView } from './view/types.js';
 
 /** One visible card a choice, vote or placement input is cast over. */
@@ -250,7 +251,7 @@ function reentryOf(state: SessionState, view: FlowView): string[] {
   if (view.stepTitle !== '') {
     lines.push(
       `Structure ${view.structureIndex + 1} of ${view.structureCount} (${view.structureTitle}), ` +
-        `step ${view.stepIndex + 1} of ${view.stepCount}: ${view.stepTitle}.`,
+        `${stepPlaceText(view)}: ${view.stepTitle}.`,
     );
   } else {
     lines.push('No step is running yet.');

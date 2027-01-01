@@ -190,6 +190,7 @@ describe('room stage wording', () => {
         rounds: 3,
         stepIndex: 0,
         stepCount: 4,
+        structureSteps: [],
         stepTitle: 'Think alone',
       }),
     ).toBe('Step 1 of 4: Think alone, round 2 of 3');
@@ -199,9 +200,31 @@ describe('room stage wording', () => {
         rounds: 1,
         stepIndex: 2,
         stepCount: 4,
+        structureSteps: [],
         stepTitle: 'All together',
       }),
     ).toBe('Step 3 of 4: All together');
+  });
+
+  it('calls a rework round an extra step, and a return the same step again', () => {
+    const steps = [{}, {}, { onRequest: true as const }, {}];
+    const at = (stepIndex: number, revisit?: number): string =>
+      stepStatusNote({
+        round: 1,
+        rounds: 1,
+        stepIndex,
+        stepCount: 4,
+        structureSteps: steps,
+        stepTitle: 'T',
+        ...(revisit !== undefined ? { revisit } : {}),
+      });
+    expect([at(0), at(1), at(3), at(2), at(3, 2)]).toEqual([
+      'Step 1 of 3: T',
+      'Step 2 of 3: T',
+      'Step 3 of 3: T',
+      'Extra step before step 3 of 3: T',
+      'Step 3 of 3, again: T',
+    ]);
   });
 
   it('titles a restored session only when its state names a step', () => {

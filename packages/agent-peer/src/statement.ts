@@ -359,6 +359,8 @@ export interface StatementReading {
     readonly noteId?: string;
     readonly text?: string;
     readonly dots: number;
+    /** On a second reading, what this slot said on the first one, when it says something else now. */
+    readonly was?: string;
     /** The other cards with as many dots, when the lead is tied. */
     readonly tiedWith?: readonly { readonly noteId: string; readonly text: string }[];
     /** How a tie was settled: the card written first stands. */
@@ -374,6 +376,98 @@ export interface StatementReading {
   }[];
   /** What members wrote beside the statement: what would make a slot fit. */
   readonly reasons?: readonly { readonly ownerName: string; readonly text: string }[];
+}
+
+/** One slot a rework changed: its words on the first reading ('' when it was empty). */
+export interface StatementChange {
+  readonly slot: string;
+  readonly label: string;
+  readonly was: string;
+}
+
+/**
+ * What a rework changed in the statement, for the step that reads it again: every slot whose words
+ * differ from the first reading's, whether another card was chosen or the same card was reworded.
+ * Undefined on a first reading and in every other step; empty when the rework changed nothing.
+ */
+export function statementChanges(state: SessionState): readonly StatementChange[] | undefined {
+  const entry = state.stringIndex;
+  const structure = state.string.structures.find(
+    (candidate) => candidate.id === state.current?.structureId,
+  );
+  const step = structure?.steps[state.current?.stepIndex ?? -1];
+  const back = step?.reworkLoop?.back;
+  if (structure === undefined || step === undefined || back === undefined) return undefined;
+  const returned = (state.stepVisits ?? []).some(
+    (visit) =>
+      visit.stringIndex === entry &&
+      visit.structureId === structure.id &&
+      visit.stepId === step.id &&
+      visit.count > 1,
+  );
+  const declared = step.artifacts.find(
+    (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
+  );
+  if (!returned || declared?.slots === undefined) return undefined;
+  const open = state.outputs.filter(
+    (value) =>
+      value.held !== true &&
+      value.withheld === undefined &&
+      (value.entry === undefined || value.entry === entry),
+  );
+  // The cards as they stood when the rework began: each at its newest copy from an earlier step.
+  const backAt = structure.steps.findIndex((candidate) => candidate.id === back);
+  const earlier = structure.steps.slice(0, Math.max(0, backAt));
+  const cards = new Map<string, Artifact>();
+  for (const prior of earlier) {
+    for (const value of open) {
+      if (value.stepId !== prior.id || value.artifactId !== declared.id) continue;
+      if (value.noteId !== undefined) cards.set(value.noteId, value);
+    }
+  }
+  const dots = slotDotCounts(earlier, declared.id, open);
+  const before = slotPicks(
+    declared.slots,
+    [...cards.values()].flatMap((value) => statementCard(value, dots, value.owner)),
+  );
+  const dotsNow = slotDotCounts(structure.steps, declared.id, open);
+  const now = slotPicks(
+    declared.slots,
+    state.artifacts.flatMap((value) =>
+      value.stepId !== step.id ||
+      value.artifactId !== declared.id ||
+      value.held === true ||
+      value.withheld !== undefined
+        ? []
+        : statementCard(value, dotsNow, value.owner),
+    ),
+  );
+  return before.flatMap((pick, index) => {
+    const was = pick.winner?.text ?? '';
+    return was === (now[index]?.winner?.text ?? '')
+      ? []
+      : [{ slot: pick.slot, label: pick.label, was }];
+  });
+}
+
+/** One card of a slot as the statement reads it, or nothing for a card torn off or in no slot. */
+function statementCard(
+  value: Artifact,
+  dots: ReadonlyMap<string, number>,
+  ownerName: string,
+): StatementCardInput[] {
+  if (value.noteId === undefined || value.slot === undefined || value.deleted === true) return [];
+  return [
+    {
+      artifactId: value.artifactId,
+      noteId: value.noteId,
+      owner: value.owner,
+      ownerName,
+      text: value.text,
+      slot: value.slot,
+      dots: dots.get(value.noteId) ?? 0,
+    },
+  ];
 }
 
 /**
@@ -403,27 +497,15 @@ export function statementReading(state: SessionState): StatementReading | undefi
   if (dots.size === 0) return undefined;
   const nameOf = (peer: string): string =>
     state.roster.find((member) => member.peer === peer)?.name ?? peer;
-  const cards = state.artifacts.flatMap((value): StatementCardInput[] =>
+  const cards = state.artifacts.flatMap((value) =>
     value.stepId !== step.id ||
     value.artifactId !== declared.id ||
-    value.noteId === undefined ||
-    value.slot === undefined ||
-    value.deleted === true ||
     value.held === true ||
     value.withheld !== undefined
       ? []
-      : [
-          {
-            artifactId: value.artifactId,
-            noteId: value.noteId,
-            owner: value.owner,
-            ownerName: nameOf(value.owner),
-            text: value.text,
-            slot: value.slot,
-            dots: dots.get(value.noteId) ?? 0,
-          },
-        ],
+      : statementCard(value, dots, nameOf(value.owner)),
   );
+  const changes = new Map(statementChanges(state)?.map((change) => [change.slot, change.was]));
   const assembled = assembleStatement(declared.sentence, declared.slots, cards);
   // While the fit step runs, its answers are sealed, and an earlier reading's were about cards
   // the room has reworked since: count only what this reading has released.
@@ -458,6 +540,7 @@ export function statementReading(state: SessionState): StatementReading | undefi
       label: pick.label,
       ...(pick.winner !== null ? { noteId: pick.winner.noteId, text: pick.winner.text } : {}),
       dots: pick.winner?.dots ?? 0,
+      ...(changes.has(pick.slot) ? { was: changes.get(pick.slot) ?? '' } : {}),
       ...(pick.winner !== null && pick.winner.dots === 0
         ? { tieRule: 'no votes in this slot: the card written first stands until the room votes' }
         : {}),

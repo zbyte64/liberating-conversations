@@ -11,7 +11,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { type FlowView } from '@libcon/agent-peer';
+import { stepPlaceText, type FlowView } from '@libcon/agent-peer';
 
 import type { BridgePeer } from '../peer.js';
 import { registerAgendaTools, registerSessionTools } from './agenda.js';
@@ -126,7 +126,7 @@ export function createMcpServer(peer: BridgePeer): McpServer {
       .sendLoggingMessage({
         level: 'info',
         logger: 'libcon',
-        data: `Step changed: ${view.structureTitle} / ${view.stepTitle} (step ${view.stepIndex + 1} of ${view.stepCount})`,
+        data: `Step changed: ${view.structureTitle} / ${view.stepTitle} (${stepPlaceText(view)})`,
       })
       .catch(() => undefined);
     void server.server.sendResourceUpdated({ uri: 'libcon://step' }).catch(() => undefined);

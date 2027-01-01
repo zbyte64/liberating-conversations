@@ -54,7 +54,7 @@ import { get as httpsGet } from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 
-import { planForString } from '@libcon/agent-peer';
+import { planForString, stepPlaceText } from '@libcon/agent-peer';
 import { consentStateOf } from '@libcon/engine';
 import {
   BridgePeer,
@@ -658,7 +658,7 @@ function stepPrompt(host: BridgePeer, visit: number, note?: ProcessNote): string
       ? 'This step is async: when you have finished (or have nothing to add), call markDone with done: true.'
       : 'This step is sync: act now; the room moves on when every seat has ended its turn.';
   return [
-    `The room is at structure ${view.structureIndex + 1} of ${view.structureCount}, "${view.structureTitle}", step ${view.stepIndex + 1} of ${view.stepCount}, "${view.stepTitle}"${roundText}.${back}`,
+    `The room is at structure ${view.structureIndex + 1} of ${view.structureCount}, "${view.structureTitle}", ${stepPlaceText(view)}, "${view.stepTitle}"${roundText}.${back}`,
     ...(note?.text !== undefined
       ? [`Process note from the co-facilitator, ${note.from}: "${note.text}"`]
       : []),

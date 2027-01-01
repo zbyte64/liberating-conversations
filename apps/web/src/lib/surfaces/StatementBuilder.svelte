@@ -505,6 +505,23 @@
           </p>
         {/if}
         {@render sentence()}
+        {#if view.statementChanges !== undefined}
+          <div class="text-sm" data-testid="statement-changes">
+            {#if view.statementChanges.length === 0}
+              <p>The words are the same as on the first reading.</p>
+            {:else}
+              <p class="font-semibold">Changed since the first reading:</p>
+              <ul class="statement-changes">
+                {#each view.statementChanges as change (change.slot)}
+                  <li data-slot={change.slot}>
+                    {change.label}
+                    {change.was === '' ? 'was empty' : `was “${change.was}”`}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
         {#if !assembled.complete}
           <p class="text-sm opacity-75" data-testid="statement-missing">
             Still missing: {missingLabels.join(', ')}.
@@ -718,6 +735,12 @@
     padding: 0.9rem 1rem;
     border-radius: var(--radius-box);
     background: var(--color-base-200);
+  }
+  .statement-changes {
+    margin: 0;
+    padding-left: 1.25rem;
+    list-style: disc;
+    overflow-wrap: anywhere;
   }
   .statement-sentence {
     margin: 0;

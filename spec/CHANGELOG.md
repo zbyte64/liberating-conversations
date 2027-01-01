@@ -48,6 +48,13 @@ host's own plan for the artifact declares `sources`.
   released, and gives what members wrote beside the statement as `reasons`. The step contract no
   longer asks for statement cards once their vote is over, and a per-slot vote lists only cards
   that sit in a slot.
+- **A rework reads as one.** A step that only runs when a later one asks for it (`reworkLoop.back`
+  with `skipWhenSettled`) is `onRequest` in `FlowView.structureSteps` and is not one of the
+  numbered steps: the step contract and the bridge's log say "step 3 of 3", "extra step before step
+  3 of 3", then "step 3 of 3, again". `stepIndex` and `stepCount` still count every step of the
+  plan. `FlowView.revisit` gives the visit number from the second on. On a second reading
+  `FlowView.statementChanges` lists the slots the rework changed with what each said before, and
+  the `statement` of `libcon://step` gives it as `was` on the slot.
 - **Who joined a commitment.** The record of a commitment (summary, exports, `libcon.ledger`)
   names the helpers of the newest step of its structure, so a join made in a later step than the
   card was written in is no longer lost. When the last helper leaves, `commitmentJoined` with

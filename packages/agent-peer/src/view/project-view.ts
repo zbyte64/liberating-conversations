@@ -67,6 +67,7 @@ import {
 } from '@libcon/engine';
 
 import { activityOf } from '../activity.js';
+import { statementChanges } from '../statement.js';
 import { openBecauseOf } from '../verdict.js';
 import {
   boardViews,
@@ -969,6 +970,22 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const choices = primitiveContext === null ? [] : choiceViews(primitiveContext);
   const grids = primitiveContext === null ? [] : gridViews(primitiveContext);
   const scores = primitiveContext === null ? [] : scoreViews(primitiveContext);
+  /** A step that only runs because a later one sent the room back to it. */
+  const onRequest = (stepId: string): boolean => {
+    const at = structure?.steps.findIndex((candidate) => candidate.id === stepId) ?? -1;
+    return (
+      structure?.steps[at]?.skipWhenSettled !== undefined &&
+      structure.steps.some((later, index) => index > at && later.reworkLoop?.back === stepId)
+    );
+  };
+  const changes = statementChanges(state);
+  const revisit =
+    (state.stepVisits ?? []).find(
+      (visit) =>
+        visit.stringIndex === structureIndex &&
+        visit.structureId === structure?.id &&
+        visit.stepId === step?.id,
+    )?.count ?? 1;
   const writingAlone =
     watching && !canOversee && step?.grouping.kind === 'solo' && step.visibility === 'group'
       ? writingAloneOf(state, step.id)
@@ -1378,6 +1395,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     ...(entry?.prompt !== undefined ? { entryPrompt: entry.prompt } : {}),
     stepIndex: viewStepIndex,
     stepCount: structure?.steps.length ?? 0,
+    ...(revisit > 1 ? { revisit } : {}),
     structureId: structure?.id ?? '',
     structureTitle: structure?.title ?? '',
     structureIndex,
@@ -1463,6 +1481,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     structureSteps: (structure?.steps ?? []).map((candidate) => ({
       id: candidate.id,
       title: candidate.title,
+      ...(onRequest(candidate.id) ? { onRequest: true as const } : {}),
       ...(ratedIdsOf(candidate).length > 0 ? { rated: ratedIdsOf(candidate) } : {}),
       ...(candidate.surface?.activeZone !== undefined
         ? { activeZone: candidate.surface.activeZone }
@@ -1479,6 +1498,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     grids: overview ? [] : grids,
     scores: overview ? [] : scores,
     sealed: overview ? [] : sealed,
+    ...(changes !== undefined && !overview ? { statementChanges: changes } : {}),
     ...(writingAlone !== undefined ? { writingAlone } : {}),
     slotTallies: overview ? [] : slotTallyViews,
     boards,

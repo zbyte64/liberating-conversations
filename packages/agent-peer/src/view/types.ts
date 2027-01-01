@@ -29,6 +29,7 @@ import type {
 
 import type { ActivityEntry } from '../activity.js';
 import type { RatingView } from '../ratings.js';
+import type { StatementChange } from '../statement.js';
 import type {
   BoardView,
   ChoiceView,
@@ -708,6 +709,8 @@ export interface FlowView {
   readonly entryPrompt?: string;
   readonly stepIndex: number;
   readonly stepCount: number;
+  /** Which visit this is, from the second on: a loop brought the room back to this step. */
+  readonly revisit?: number;
   /** The structure running, and its place in the string. */
   readonly structureId: string;
   readonly structureTitle: string;
@@ -771,6 +774,8 @@ export interface FlowView {
   readonly structureSteps: readonly {
     readonly id: string;
     readonly title: string;
+    /** Set on a step that only runs when a later one asks for it (`reworkLoop.back`). */
+    readonly onRequest?: true;
     /** The template zone this step's new cards land in (`template-board` with an active zone). */
     readonly activeZone?: string;
     /** The rating artifacts this step declares (25/10 Crowdsourcing): a facilitator releases them. */
@@ -814,6 +819,11 @@ export interface FlowView {
   readonly scores: readonly ScoreView[];
   /** Held ballots of the current step, with cast counts only (ADR 0035 §3). */
   readonly sealed: readonly SealedView[];
+  /**
+   * On a second reading of an assembled statement, the slots a rework changed and what each said
+   * before (empty when it changed none). Absent on a first reading and in every other step.
+   */
+  readonly statementChanges?: readonly StatementChange[];
   /**
    * Given to a watcher of an agent assembly while each agent writes alone: how many have written,
    * never what. The cards open to the watcher when a later step shares them (ADR 0073 §3).
