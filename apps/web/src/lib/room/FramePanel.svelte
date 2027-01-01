@@ -9,6 +9,7 @@
   import { diffStrings } from '#lib/proposal-diff';
   import Proposals from '#lib/room/Proposals.svelte';
   import { frameCharterRows } from '#lib/room/charter';
+  import { planOutline } from '#lib/room/plan-outline';
   import { frameRuleRows } from '#lib/room/room-rules';
   import { useRoomActions } from '#lib/room-actions';
 
@@ -26,7 +27,12 @@
     at === null
       ? 'no activity yet'
       : `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const outline = $derived(planOutline(view.stringPlan));
   const planDiff = $derived(diffStrings(null, view.stringPlan));
+  function waitingLine(count: number): string {
+    const noun = assembly ? (count === 1 ? 'agent' : 'agents') : count === 1 ? 'person' : 'people';
+    return `Waiting for ${count} ${noun}.`;
+  }
   const previousDiff = $derived(
     frame?.previous !== undefined && frame?.previous !== null && !frame.sameAsLastTime
       ? diffStrings(frame.previous.string, view.stringPlan)
@@ -87,62 +93,6 @@
         </p>
       {/if}
     </header>
-
-    <section class="flex flex-col gap-1" aria-labelledby="frame-plan-heading">
-      <h2 id="frame-plan-heading" class="label-caps opacity-80">The plan</h2>
-      <ul class="font-mono text-sm" data-testid="frame-plan">
-        {#each planDiff.lines as line, index (index)}
-          <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>
-        {/each}
-      </ul>
-      {#if previousDiff}
-        <p class="text-sm font-semibold" data-testid="frame-diff-heading">Changed from last time</p>
-        <ul class="font-mono text-sm" data-testid="frame-diff">
-          {#each previousDiff.lines as line, index (index)}
-            <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-
-    {#if charterRows.length > 0}
-      <section class="flex flex-col gap-1" aria-labelledby="frame-charter-heading">
-        <h2 id="frame-charter-heading" class="label-caps opacity-80">Who we are</h2>
-        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-charter">
-          {#each charterRows as row (row.field)}
-            <li data-testid="frame-charter-field" data-charter-field={row.field}>
-              <span class="font-semibold">{row.label}:</span>
-              <span>{row.value}</span>
-              {#if row.meta !== ''}
-                <span class="opacity-75">({row.meta})</span>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        <p class="text-xs opacity-75" data-testid="frame-charter-note">
-          Charter fields are in force from the start of this session and change only by consent;
-          agreeing the frame adopts them.
-        </p>
-      </section>
-    {/if}
-
-    {#if view.roomRules.length > 0}
-      <section class="flex flex-col gap-1" aria-labelledby="frame-rules-heading">
-        <h2 id="frame-rules-heading" class="label-caps opacity-80">How we work</h2>
-        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-room-rules">
-          {#each ruleRows as row (row.id)}
-            <li data-testid="frame-room-rule" data-rule-kind={row.kind}>
-              <span class="font-semibold">“{row.text}”</span>
-              <span class="opacity-75">({row.meta})</span>
-            </li>
-          {/each}
-        </ul>
-        <p class="text-xs opacity-75" data-testid="frame-room-rules-note">
-          Rules carried from an earlier run are in force from the start of this session. A rule
-          changes or drops only by a consented decision.
-        </p>
-      </section>
-    {/if}
 
     <section class="flex flex-col gap-1" aria-labelledby="frame-rule-heading">
       <h2 id="frame-rule-heading" class="label-caps opacity-80">How we decide</h2>
@@ -256,6 +206,94 @@
       {/if}
     </section>
 
+    <section class="flex flex-col gap-1" aria-labelledby="frame-plan-heading">
+      <h2 id="frame-plan-heading" class="label-caps opacity-80">The plan</h2>
+      <ol class="flex flex-col gap-3" data-testid="frame-plan">
+        {#each outline as entry, index (index)}
+          <li class="flex flex-col gap-0.5" data-testid="frame-plan-entry">
+            <p>
+              <span class="font-semibold">{index + 1}. {entry.title}</span>
+              <span class="text-sm opacity-80">
+                {entry.time}{entry.custom ? ' · made for this room' : ''}
+              </span>
+            </p>
+            {#if entry.question !== ''}
+              <p class="text-sm">{entry.question}</p>
+            {/if}
+            <details class="text-sm">
+              <summary class="w-fit cursor-pointer py-1 font-semibold">
+                {entry.steps.length}
+                {entry.steps.length === 1 ? 'step' : 'steps'}
+              </summary>
+              <ol class="flex flex-col gap-1 pl-4" data-testid="frame-plan-steps">
+                {#each entry.steps as step, stepIndex (stepIndex)}
+                  <li>
+                    <span class="font-semibold">{step.title}</span>
+                    <span class="opacity-80">{step.facts}</span>
+                  </li>
+                {/each}
+              </ol>
+            </details>
+          </li>
+        {/each}
+      </ol>
+      <details class="text-sm" data-testid="frame-plan-settings">
+        <summary class="w-fit cursor-pointer py-1 font-semibold">Every setting of the plan</summary>
+        <ul class="font-mono text-sm">
+          {#each planDiff.lines as line, index (index)}
+            <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>
+          {/each}
+        </ul>
+      </details>
+      {#if previousDiff}
+        <p class="text-sm font-semibold" data-testid="frame-diff-heading">Changed from last time</p>
+        <ul class="font-mono text-sm" data-testid="frame-diff">
+          {#each previousDiff.lines as line, index (index)}
+            <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    {#if charterRows.length > 0}
+      <section class="flex flex-col gap-1" aria-labelledby="frame-charter-heading">
+        <h2 id="frame-charter-heading" class="label-caps opacity-80">Who we are</h2>
+        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-charter">
+          {#each charterRows as row (row.field)}
+            <li data-testid="frame-charter-field" data-charter-field={row.field}>
+              <span class="font-semibold">{row.label}:</span>
+              <span>{row.value}</span>
+              {#if row.meta !== ''}
+                <span class="opacity-75">({row.meta})</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <p class="text-xs opacity-75" data-testid="frame-charter-note">
+          Charter fields are in force from the start of this session and change only by consent;
+          agreeing the frame adopts them.
+        </p>
+      </section>
+    {/if}
+
+    {#if view.roomRules.length > 0}
+      <section class="flex flex-col gap-1" aria-labelledby="frame-rules-heading">
+        <h2 id="frame-rules-heading" class="label-caps opacity-80">How we work</h2>
+        <ul class="flex flex-col gap-1 text-sm" data-testid="frame-room-rules">
+          {#each ruleRows as row (row.id)}
+            <li data-testid="frame-room-rule" data-rule-kind={row.kind}>
+              <span class="font-semibold">“{row.text}”</span>
+              <span class="opacity-75">({row.meta})</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="text-xs opacity-75" data-testid="frame-room-rules-note">
+          Rules carried from an earlier run are in force from the start of this session. A rule
+          changes or drops only by a consented decision.
+        </p>
+      </section>
+    {/if}
+
     <section class="flex flex-col gap-2" aria-labelledby="frame-answers-heading">
       <h2 id="frame-answers-heading" class="label-caps opacity-80">The room’s answers</h2>
       <p class="text-sm" data-testid="frame-status">
@@ -264,8 +302,7 @@
         {:else if frame.tally.notYet > 0}
           Not yet — someone wants to be heard; the frame is not agreed.
         {:else if frame.tally.noAnswer > 0}
-          Waiting for {frame.tally.noAnswer}
-          {frame.tally.noAnswer === 1 ? 'person' : 'people'}.
+          {waitingLine(frame.tally.noAnswer)}
         {:else if frame.status === 'agreed'}
           {assembly
             ? `Agreed by ${frame.tally.agree} ${frame.tally.agree === 1 ? 'agent' : 'agents'}.`
