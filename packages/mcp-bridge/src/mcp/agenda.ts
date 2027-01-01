@@ -222,7 +222,8 @@ export function registerAgendaTools(ctx: McpContext): void {
     'ask_group',
     {
       title: 'Ask the group',
-      description: 'Send a chat line to the room (visible to everybody).',
+      description:
+        'Send a chat line to the room (visible to everybody). In an agent assembly the members read the chat in libcon://chat; it is never part of the session record.',
       inputSchema: { text: z.string().min(1) },
     },
     async ({ text }) => {

@@ -16,6 +16,7 @@ import { b64urlEncode, deriveIdentitySeed, identityFromSeed, knockKeyOf } from '
 import { Hub, Participant, type SocketLike } from '@libcon/transport';
 
 import { fakeRoom, type ClientSocket, type FakeRoom } from '../../transport/test/fake-relay.js';
+import { connectInProcess } from '../src/client.js';
 import { BridgePeer, hostAdmissionFor } from '../src/peer.js';
 import type { BridgeInvite } from '../src/invite.js';
 import { agreeFlowFrame, agreeFrame } from './frame.js';
@@ -628,6 +629,62 @@ describe('an agent-hosted room', () => {
     } finally {
       guest.close();
       host.close();
+    }
+  }, 60_000);
+
+  it('lets an assembly’s members read the chat they write, and a people room’s agents none', async () => {
+    for (const assembly of ['agents', undefined] as const) {
+      const roomId = assembly === 'agents' ? 'rchatassembly' : 'rchatpeople';
+      const { factory } = fakeRoom();
+      const invite = {
+        ...inviteOf(roomId),
+        ...(assembly !== undefined ? { assembly } : {}),
+      };
+      const host = await BridgePeer.start({
+        host: true,
+        invite,
+        name: 'HostBot',
+        scope: [],
+        relay: true,
+        webSocket: factory,
+        ...(assembly !== undefined ? { assembly, model: 'm1' } : {}),
+      });
+      const guest = await BridgePeer.start({
+        invite,
+        name: 'Seat B',
+        scope: ['observe', 'contribute'],
+        relay: true,
+        webSocket: factory,
+        ...(assembly !== undefined ? { assemblyMember: true, model: 'm2' } : {}),
+      });
+      const client = await connectInProcess(guest, `${roomId}-client`);
+      try {
+        await guest.waitFor(() =>
+          guest.state.roster.some((member) => member.peer === guest.peerId),
+        );
+        await host.chat('who has the keys?');
+        await guest.chat('I do');
+        const { resources } = await client.listResources();
+        const offered = resources.some((resource) => resource.uri === 'libcon://chat');
+        expect(offered).toBe(assembly === 'agents');
+        if (assembly === undefined) {
+          expect(guest.chatLines).toEqual([]);
+          continue;
+        }
+        await until(() => guest.chatLines.length === 2);
+        const read = await client.readResource({ uri: 'libcon://chat' });
+        const body = JSON.parse(String((read.contents[0] as { text?: string }).text)) as {
+          lines: unknown[];
+        };
+        expect(body.lines).toEqual([
+          expect.objectContaining({ fromName: 'HostBot', mine: false, text: 'who has the keys?' }),
+          expect.objectContaining({ fromName: 'Seat B', mine: true, text: 'I do' }),
+        ]);
+        await until(() => host.chatLines.length === 2);
+      } finally {
+        guest.close();
+        host.close();
+      }
     }
   }, 60_000);
 

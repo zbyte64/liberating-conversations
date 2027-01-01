@@ -78,6 +78,32 @@ export type CommandOutcome =
       readonly detail?: string;
     };
 
+/** One room-wide chat line, as this peer heard (or said) it. */
+export interface ChatLine {
+  readonly at: number;
+  readonly from: string;
+  readonly text: string;
+}
+
+/** How many chat lines a bridge keeps: enough to follow a discussion, never an archive. */
+const CHAT_LOG_MAX = 100;
+
+/**
+ * The chat this bridge has heard since it connected, in memory only: chat is transport-level, so
+ * no session state holds it and nothing is saved.
+ */
+class ChatLog {
+  #lines: ChatLine[] = [];
+
+  add(from: string, text: string): void {
+    this.#lines = [...this.#lines, { at: Date.now(), from, text }].slice(-CHAT_LOG_MAX);
+  }
+
+  get lines(): readonly ChatLine[] {
+    return this.#lines;
+  }
+}
+
 /** The bridge's own traffic and lifecycle counters (`libcon://usage`). */
 export interface BridgeUsage {
   readonly since: number;
@@ -362,6 +388,7 @@ export class BridgePeer {
   readonly #model: string | undefined;
   readonly #operator: string | undefined;
   readonly #inbox: InstructionQueue;
+  readonly #chatLog: ChatLog;
   readonly #ping?: ReturnType<typeof setInterval>;
   readonly #metrics: BridgeMetrics;
   readonly #persistence: BridgePersistence | undefined;
@@ -390,6 +417,7 @@ export class BridgePeer {
     readonly model?: string;
     readonly operator?: string;
     readonly inbox: InstructionQueue;
+    readonly chatLog: ChatLog;
     readonly ping?: ReturnType<typeof setInterval>;
     readonly metrics: BridgeMetrics;
     readonly persistence?: BridgePersistence;
@@ -405,6 +433,7 @@ export class BridgePeer {
     this.#model = options.model;
     this.#operator = options.operator;
     this.#inbox = options.inbox;
+    this.#chatLog = options.chatLog;
     this.#ping = options.ping;
     this.#metrics = options.metrics;
     this.#persistence = options.persistence;
@@ -724,6 +753,16 @@ export class BridgePeer {
     if (this.removed) throw new Error(REMOVED_MESSAGE);
     if (this.#hub) await this.#hub.chat(text);
     else await this.#participant?.chat(text);
+    this.#chatLog.add(this.peerId, text);
+  }
+
+  /**
+   * The chat lines heard since this bridge connected, oldest first, its own included. Only an
+   * agent assembly's members read them: in a people room the chat is between people, and the
+   * page never says an agent reads it.
+   */
+  get chatLines(): readonly ChatLine[] {
+    return this.state.assembly === 'agents' ? this.#chatLog.lines : [];
   }
 
   /**
@@ -945,6 +984,7 @@ function bridgeKnock(
 /** The guest path: relay in, knock, replica, and a rebind on reconnect. */
 async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
   const inbox = new InstructionQueue();
+  const chatLog = new ChatLog();
   let presence: readonly string[] = [];
   let currentPeerId = '';
   let session: FlowSession | null = null;
@@ -1005,6 +1045,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
         if (session !== null)
           bridgeKnock(session, options.name, options.scope, options.model, options.operator);
       },
+      onChat: (from, text) => chatLog.add(from, text),
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
           receiveAgentBody(inbox, session, from, payload);
@@ -1119,6 +1160,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
+    chatLog,
     ping,
     metrics,
   });
@@ -1144,6 +1186,7 @@ async function joinRoom(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
 /** The host path: open the Hub, admit the invited people, carry the state. */
 async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Promise<BridgePeer> {
   const inbox = new InstructionQueue();
+  const chatLog = new ChatLog();
   let ownPeerId = '';
   let session: FlowSession | null = null;
   const webSocket = countingSocketFactory(options.webSocket ?? nodeSocketFactory(), metrics);
@@ -1202,6 +1245,7 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
           session.dropKnock(knock.peerId);
         }
       },
+      onChat: (from, text) => chatLog.add(from, text),
       onApp: (from, topic, payload) => {
         if (topic === AGENT_TOPIC) {
           receiveAgentBody(inbox, session, from, payload);
@@ -1360,6 +1404,7 @@ async function openHost(options: BridgePeerOptions, metrics: BridgeMetrics): Pro
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
+    chatLog,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
     ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),
@@ -1376,6 +1421,7 @@ async function openHeadless(
   metrics: BridgeMetrics,
 ): Promise<BridgePeer> {
   const inbox = new InstructionQueue();
+  const chatLog = new ChatLog();
   const ownPeerId = 'bridge';
   const saved = options.persistence?.saved;
   const groupIdentity = await groupIdentityOf(options);
@@ -1429,6 +1475,7 @@ async function openHeadless(
     ...(options.model !== undefined ? { model: options.model } : {}),
     ...(options.operator !== undefined ? { operator: options.operator } : {}),
     inbox,
+    chatLog,
     metrics,
     ...(options.persistence !== undefined ? { persistence: options.persistence } : {}),
     ...(options.ledger !== undefined ? { ledger: options.ledger } : {}),

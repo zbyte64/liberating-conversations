@@ -56,6 +56,7 @@ const SERVER_INSTRUCTIONS = [
   'members: answer the frame, process changes, choices and confirmations for yourself with no',
   'onBehalfOf (answer_frame, answer_process_change, choose, confirm_proposal); take_seat /',
   'leave_seat are available, note and choice steps default to held answers, and relay is refused.',
+  'libcon://chat holds the chat the members have written.',
   'People are watchers: their prompt answers are advisory and never count in a tally.',
   'Every session opens with the frame step (ADR 0058): the room agrees the plan and decision',
   'rule before entry 0 starts. Read it with frame_status. In a people room only eligible people',

@@ -764,6 +764,32 @@ export function registerResources(ctx: McpContext): void {
     async (uri) => json(uri.href, activityOf(servedState(), peer.log as never, ACTIVITY_LIMIT)),
   );
 
+  // Chat reaches every member, so an assembly's members can read it, not only write to it. A
+  // people room's chat stays between people.
+  if (peer.state.assembly === 'agents') {
+    server.registerResource(
+      'chat',
+      'libcon://chat',
+      {
+        title: 'Room chat',
+        description:
+          'The chat lines this member has heard since it connected, oldest first (the last 100). Chat is not part of the session record: what should count goes on a card.',
+        mimeType: 'application/json',
+      },
+      async (uri) =>
+        json(uri.href, {
+          lines: peer.chatLines.map((line) => ({
+            at: line.at,
+            from: line.from,
+            fromName:
+              peer.state.roster.find((member) => member.peer === line.from)?.name ?? 'someone',
+            mine: line.from === peer.peerId,
+            text: line.text,
+          })),
+        }),
+    );
+  }
+
   server.registerResource(
     'trace',
     'libcon://trace',
