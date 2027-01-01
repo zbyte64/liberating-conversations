@@ -253,6 +253,16 @@ export function projectSummaryOutputs(
 
   const curated: SummaryArtifactView[] = [];
   const raw: SummaryArtifactView[] = [];
+  /** True for free notes a step asks for beside an assembled sentence. */
+  const besideSentence = (id: string): boolean =>
+    declarations.get(id)?.last.kind === 'notes' &&
+    declarations.get(id)?.last.slots === undefined &&
+    reachedSteps.some(
+      (step) =>
+        step.artifacts.some((artifact) => artifact.id === id) &&
+        step.artifacts.some((artifact) => artifact.sentence !== undefined),
+    );
+
   for (const info of declarations.values()) {
     // A facilitator's framing statement (purpose, worst result, challenge) is pinned
     // above the board, not a harvest output.
@@ -701,7 +711,11 @@ export function projectSummaryOutputs(
               ownerName: nameOfOwner(card.owner),
               items: [card.text],
               badge: `${card.dots} ${card.dots === 1 ? 'dot' : 'dots'}${
-                pick.winner?.noteId === card.noteId ? ' · in the statement' : ''
+                pick.winner?.noteId !== card.noteId
+                  ? ''
+                  : pick.tied.length > 1
+                    ? ' · in the statement (tied, written first)'
+                    : ' · in the statement'
               }`,
               ...fieldsOf(value),
               ...(onlyYou ? { onlyYou: true } : {}),
@@ -711,7 +725,15 @@ export function projectSummaryOutputs(
         return;
       }
       let isCurated: boolean;
-      if (kind === 'commitment' || kind === 'position' || kind === 'links' || kind === 'grid') {
+      if (besideSentence(info.id)) {
+        // What would make a slot fit is talk about the sentence: it follows the sentence's parts.
+        isCurated = false;
+      } else if (
+        kind === 'commitment' ||
+        kind === 'position' ||
+        kind === 'links' ||
+        kind === 'grid'
+      ) {
         isCurated = true;
       } else if (kind === 'list') {
         isCurated = info.lastIndex === finalIndex || info.last.carry === 'none';

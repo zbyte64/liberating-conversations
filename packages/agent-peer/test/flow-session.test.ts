@@ -255,6 +255,46 @@ describe('flow session: facilitator console', () => {
     expect(participant.view().stepId).toBe('assemble');
     expect(red()).toBeUndefined();
   });
+
+  it('sums up a statement with its tie, and keeps talk about it behind its parts', () => {
+    const { host, participant } = room();
+    host.start('statement-builder');
+    agreeFrame(host);
+    host.saveNote('pieces', 'our crew', undefined, undefined, { slot: 'who' });
+    for (const [slot, text] of [
+      ['who', 'the whole street'],
+      ['what', 'meet weekly'],
+      ['why', 'we stay close'],
+    ] as const) {
+      participant.saveNote('pieces', text, undefined, undefined, { slot });
+    }
+    host.command(build.advance());
+    for (const card of participant.view().artifacts) {
+      if (card.artifactId !== 'pieces' || card.noteId === undefined) continue;
+      participant.command(
+        build.vote({
+          artifactId: 'slot-dots',
+          forOwner: card.owner,
+          forId: 'pieces',
+          noteFor: card.noteId,
+        }),
+      );
+    }
+    host.command(build.advance());
+    participant.saveNote('fixes', 'Who: say which street');
+    host.command(build.finishStructure());
+    const summary = host.view().summary;
+    expect(summary?.artifacts.map((card) => card.items[0])).toEqual([
+      'our crew will meet weekly so that we stay close',
+    ]);
+    expect(summary?.notes.map((card) => [card.items[0], card.badge])).toEqual([
+      ['our crew', '1 dot · in the statement (tied, written first)'],
+      ['the whole street', '1 dot'],
+      ['meet weekly', '1 dot · in the statement'],
+      ['we stay close', '1 dot · in the statement'],
+      ['Who: say which street', undefined],
+    ]);
+  });
 });
 
 describe('flow session: participant view', () => {
