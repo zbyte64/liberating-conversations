@@ -139,6 +139,8 @@ export interface StageModel {
   readonly unreadAgentReplies: number;
   readonly boardOpenCount: number;
   readonly announcementText: string;
+  /** Which decision that is, so the same words said twice are announced twice; null for none. */
+  readonly announcementSeq: number | null;
   readonly askerLine: string;
   readonly structure: StructurePlan | undefined;
   readonly currentPlanStep: StepPlan | undefined;
@@ -369,6 +371,8 @@ export function stageModel(input: StageModelInput): StageModel {
       }))
     : [];
 
+  const announcement = view ? announcementOf(view.activity) : null;
+
   const railItems = ((): StageRailItemData[] => {
     const items: StageRailItemData[] = [
       {
@@ -494,7 +498,8 @@ export function stageModel(input: StageModelInput): StageModel {
     unreadMessages,
     unreadAgentReplies,
     boardOpenCount,
-    announcementText: view ? (announcementOf(view.activity)?.text ?? '') : '',
+    announcementText: announcement?.text ?? '',
+    announcementSeq: announcement?.seq ?? null,
     askerLine,
     structure,
     currentPlanStep,

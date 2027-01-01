@@ -13,15 +13,20 @@ import type { KnockEntry } from '#lib/room-session';
 import type { RoomEnvironment } from './environment.js';
 import { freshKnockEntries, heardKnocks, knockNoteFor, stepStatusNote } from './room-chrome.js';
 
-/** A boolean that turns on while `active()` holds and off after `ms`. */
+/**
+ * A boolean that turns on when `subject()` names something new and off after `ms`. `null` and
+ * `false` name nothing. The subject is compared by value, so a screen that rebuilds its state
+ * while the notice is up (a running countdown does, every second) never starts the time again.
+ */
 export function useTimedFlag(
-  active: () => boolean,
+  subject: () => number | string | boolean | null,
   ms: number,
   resetWhenInactive = true,
 ): { readonly shown: boolean } {
   let shown = $state(false);
+  const current = $derived(subject());
   $effect(() => {
-    if (!active()) {
+    if (current === null || current === false) {
       if (resetWhenInactive) shown = false;
       return;
     }
@@ -39,8 +44,9 @@ export function useTimedFlag(
 /** A boolean that turns on `ms` after `active()` starts holding, and off when it stops. */
 export function usePatienceFlag(active: () => boolean, ms: number): { readonly shown: boolean } {
   let shown = $state(false);
+  const waiting = $derived(active());
   $effect(() => {
-    if (!active()) {
+    if (!waiting) {
       shown = false;
       return;
     }

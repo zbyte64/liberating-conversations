@@ -178,7 +178,7 @@
   });
 
   /** The transient notices: the newest decision, lobby patience and a claimed rejoin. */
-  const announcement = useTimedFlag(() => stage.announcementText !== '', ANNOUNCEMENT_MS, false);
+  const announcement = useTimedFlag(() => stage.announcementSeq, ANNOUNCEMENT_MS, false);
   const lobbyPatience = usePatienceFlag(() => room.phase === 'lobby', LOBBY_PATIENCE_MS);
   const rejoinToast = useTimedFlag(() => rejoinClaimed, ANNOUNCEMENT_MS);
 
