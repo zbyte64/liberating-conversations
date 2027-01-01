@@ -207,7 +207,11 @@ describe('assembly run fixes over the bridge', () => {
         arguments: { artifactId: 'slot-dots', noteFor: card?.noteId, forOwner: peer.peerId },
       });
       expect(voted.isError ?? false, textOf(voted)).toBe(false);
-      expect(JSON.parse(textOf(voted))).toMatchObject({ voted: 'pieces', forOwner: 'ada' });
+      expect(JSON.parse(textOf(voted))).toMatchObject({
+        voted: 'slot-dots',
+        forId: 'pieces',
+        forOwner: 'ada',
+      });
       const missing = await client.callTool({
         name: 'vote',
         arguments: { artifactId: 'slot-dots', noteFor: 'n9999' },

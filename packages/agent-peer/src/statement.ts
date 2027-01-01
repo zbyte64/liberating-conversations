@@ -2,10 +2,17 @@
  * The pure rules of the statement builder (`StatementBuilder.svelte`, ADR 0035 §8): the
  * slot prefixes a composer shows, the per-slot dot allocation, and the sentence assembled from
  * each slot's most-voted card. A tie for the lead goes to the card written first, so every peer
- * assembles the same sentence; the result names the tie so the room can see it.
+ * assembles the same sentence; the result names the tie so the room can see it. `statementReading`
+ * says all of it in one value for a reader without the surface.
  */
 
-import { votesOf, type Artifact, type StepPlan } from '@libcon/engine';
+import {
+  parseScoreText,
+  votesOf,
+  type Artifact,
+  type SessionState,
+  type StepPlan,
+} from '@libcon/engine';
 
 /** One column of a slotted notes artifact. */
 export interface SlotLike {
@@ -324,4 +331,129 @@ export function assembleStatement(
     missing,
     tiedSlots,
   };
+}
+
+/** What the room has put together so far, slot by slot, for a reader without the surface. */
+export interface StatementReading {
+  readonly artifactId: string;
+  /** The sentence as it stands, each slot filled by its leading card. */
+  readonly sentence: string;
+  readonly slots: readonly {
+    readonly slot: string;
+    readonly label: string;
+    readonly noteId?: string;
+    readonly text?: string;
+    readonly dots: number;
+    /** The other cards with as many dots, when the lead is tied. */
+    readonly tiedWith?: readonly { readonly noteId: string; readonly text: string }[];
+    /** How a tie was settled: the card written first stands. */
+    readonly tieRule?: string;
+  }[];
+  /** The latest fit answers by question, once anybody gave one. */
+  readonly fit?: readonly {
+    readonly question: string;
+    readonly label: string;
+    readonly green: number;
+    readonly amber: number;
+    readonly red: number;
+  }[];
+}
+
+/**
+ * The assembled statement of the running step: the leading card of each slot by the newest open
+ * per-slot vote, every tie and its rule, and the answers of the survey that can send the room to
+ * rework. Undefined while no such vote has opened, so a sealed ballot is never read early.
+ */
+export function statementReading(state: SessionState): StatementReading | undefined {
+  const entry = state.stringIndex;
+  const structure = state.string.structures.find(
+    (candidate) => candidate.id === state.current?.structureId,
+  );
+  const step = structure?.steps[state.current?.stepIndex ?? -1];
+  const declared = step?.artifacts.find(
+    (artifact) => artifact.kind === 'notes' && (artifact.slots?.length ?? 0) > 0,
+  );
+  if (structure === undefined || step === undefined || declared?.slots === undefined) {
+    return undefined;
+  }
+  const open = state.outputs.filter(
+    (value) =>
+      value.held !== true &&
+      value.deleted !== true &&
+      (value.entry === undefined || value.entry === entry),
+  );
+  const dots = slotDotCounts(structure.steps, declared.id, open);
+  if (dots.size === 0) return undefined;
+  const nameOf = (peer: string): string =>
+    state.roster.find((member) => member.peer === peer)?.name ?? peer;
+  const cards = state.artifacts.flatMap((value): StatementCardInput[] =>
+    value.stepId !== step.id ||
+    value.artifactId !== declared.id ||
+    value.noteId === undefined ||
+    value.slot === undefined ||
+    value.deleted === true ||
+    value.held === true ||
+    value.withheld !== undefined
+      ? []
+      : [
+          {
+            artifactId: value.artifactId,
+            noteId: value.noteId,
+            owner: value.owner,
+            ownerName: nameOf(value.owner),
+            text: value.text,
+            slot: value.slot,
+            dots: dots.get(value.noteId) ?? 0,
+          },
+        ],
+  );
+  const assembled = assembleStatement(declared.sentence, declared.slots, cards);
+  const fit = fitAnswers(structure.steps, open);
+  return {
+    artifactId: declared.id,
+    sentence: assembled.sentence,
+    slots: assembled.slots.map((pick) => ({
+      slot: pick.slot,
+      label: pick.label,
+      ...(pick.winner !== null ? { noteId: pick.winner.noteId, text: pick.winner.text } : {}),
+      dots: pick.winner?.dots ?? 0,
+      ...(pick.winner !== null && pick.winner.dots === 0
+        ? { tieRule: 'no votes in this slot: the card written first stands until the room votes' }
+        : {}),
+      ...(pick.tied.length > 0 && (pick.winner?.dots ?? 0) > 0
+        ? {
+            tiedWith: pick.tied
+              .filter((card) => card.noteId !== pick.winner?.noteId)
+              .map((card) => ({ noteId: card.noteId, text: card.text })),
+            tieRule: 'the card written first stands until the room votes again',
+          }
+        : {}),
+    })),
+    ...(fit !== undefined ? { fit } : {}),
+  };
+}
+
+/** The red / amber / green counts of the survey a `reworkLoop` reads, or undefined before any. */
+function fitAnswers(
+  steps: readonly StepPlan[],
+  values: readonly Artifact[],
+): StatementReading['fit'] {
+  const asking = steps.find((step) => step.reworkLoop !== undefined);
+  const survey = asking?.artifacts.find((artifact) => artifact.id === asking.reworkLoop?.survey);
+  if (asking === undefined || survey?.questions === undefined) return undefined;
+  const answers = values.flatMap((value) =>
+    value.stepId === asking.id && value.artifactId === survey.id
+      ? [parseScoreText(value.text)?.answers ?? {}]
+      : [],
+  );
+  if (!answers.some((answer) => Object.keys(answer).length > 0)) return undefined;
+  const count = (question: string, colour: string): number =>
+    answers.filter((answer) => answer[question] === colour).length;
+  return survey.questions.map((question) => ({
+    question: question.id,
+    label: question.label,
+    green: count(question.id, 'green'),
+    amber: count(question.id, 'amber'),
+    red: count(question.id, 'red'),
+  }));
 }

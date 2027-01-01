@@ -6,6 +6,7 @@ import {
   type ArtifactView,
   activityOf,
   progressOf,
+  statementReading,
   stepContractOf,
   traceTail,
 } from '@libcon/agent-peer';
@@ -289,16 +290,33 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
       value.held !== true &&
       (value.entry === entry || (value.entry === undefined && entry === state.stringIndex)),
   );
-  const cardOf = new Map<string, CardFacts>();
-  for (const value of revealed) {
-    if (value.noteId === undefined) continue;
+  const factsOf = (value: (typeof revealed)[number]): CardFacts => {
     const text = typeof value.text === 'string' ? value.text.slice(0, TALLY_TEXT_MAX) : undefined;
-    cardOf.set(`${value.artifactId}\n${value.noteId}`, {
+    return {
       owner: value.owner,
       ...(text !== undefined && text !== '' ? { text } : {}),
       ...(value.slot !== undefined ? { slot: value.slot } : {}),
-    });
+    };
+  };
+  // A row names the card as its own step voted on it: a later step's rewording (a rework round)
+  // never puts new words under dots cast on the old ones. A card is recorded where it was
+  // written or edited, so the words voted on are its newest copy as of the voting step.
+  const order = new Map(structure.steps.map((step, index) => [step.id, index]));
+  const copies = new Map<string, { readonly at: number; readonly facts: CardFacts }[]>();
+  for (const value of revealed) {
+    if (value.noteId === undefined) continue;
+    const key = `${value.artifactId}\n${value.noteId}`;
+    const copy = { at: order.get(value.stepId) ?? -1, facts: factsOf(value) };
+    copies.set(key, [...(copies.get(key) ?? []), copy]);
   }
+  const cardAt = (stepId: string, artifactId: string, noteId: string): CardFacts | undefined => {
+    const known = copies.get(`${artifactId}\n${noteId}`) ?? [];
+    const until = known.filter((copy) => copy.at <= (order.get(stepId) ?? -1));
+    return (until.length > 0 ? until : known).reduce<(typeof known)[number] | undefined>(
+      (best, copy) => (best === undefined || copy.at >= best.at ? copy : best),
+      undefined,
+    )?.facts;
+  };
   const votes: VoteRow[] = [];
   const choices: ChoiceRow[] = [];
   for (const step of structure.steps) {
@@ -328,7 +346,7 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
           }
         }
         for (const card of cards.values()) {
-          const facts = cardOf.get(`${card.artifactId}\n${card.noteId}`);
+          const facts = cardAt(step.id, card.artifactId, card.noteId);
           votes.push({
             stepId: step.id,
             votesArtifactId: declared.id,
@@ -355,7 +373,7 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
           }
         }
         for (const [noteId, counts] of cards) {
-          const facts = cardOf.get(`${declared.of}\n${noteId}`);
+          const facts = cardAt(step.id, declared.of, noteId);
           choices.push({
             stepId: step.id,
             choiceArtifactId: declared.id,
@@ -422,6 +440,8 @@ export function registerResources(ctx: McpContext): void {
     },
     async (uri) => {
       const view = peer.view;
+      // A step that reads the room's sentence gives the sentence, its ties and the fit answers.
+      const statement = statementReading(servedState());
       return json(uri.href, {
         // Review and due dates must be today or later (UTC): authors need the date to write one.
         today: new Date().toISOString().slice(0, 10),
@@ -478,6 +498,7 @@ export function registerResources(ctx: McpContext): void {
         heat: view.heat,
         scores: view.scores,
         slotTallies: view.slotTallies,
+        ...(statement !== undefined ? { statement } : {}),
         ...(view.openSeats !== undefined ? { openSeats: view.openSeats } : {}),
       });
     },

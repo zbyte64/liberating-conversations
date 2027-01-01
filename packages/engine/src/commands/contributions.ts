@@ -609,7 +609,10 @@ export function vote(
   }
   const placing = spend / pointsPerDot;
   if (placing > 1 && !budget && declared.maxPerEntry === undefined) {
-    return reject('invalid', 'this vote takes one dot per card: call once per card');
+    return reject(
+      'invalid',
+      'this vote takes at most one dot on a card: leave allocation out, and place your other dots on other cards, one call each',
+    );
   }
   let next: VoteDot[];
   if (budget && command.remove === true) {

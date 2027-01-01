@@ -951,7 +951,7 @@ describe('a vote’s allocation spends points in one call, never the budget', ()
       }),
     ).toMatchObject({
       accepted: false,
-      detail: 'this vote takes one dot per card: call once per card',
+      detail: expect.stringContaining('at most one dot on a card: leave allocation out'),
     });
   });
 });

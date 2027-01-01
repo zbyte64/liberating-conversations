@@ -211,6 +211,38 @@ export interface StepContract {
 /** The engine's text ceiling for a note (characters). */
 const NOTE_MAX_CHARS = 2000;
 
+/**
+ * The step the room came from: the one whose loop returned here, or else the nearest earlier
+ * step that ran. A step the room passed over (a rework round nobody asked for) is never named.
+ */
+function stepBefore(
+  state: SessionState,
+  view: FlowView,
+): { readonly title: string; readonly returned: boolean } | undefined {
+  const entry = state.stringIndex;
+  const steps =
+    state.string.structures.find((structure) => structure.id === view.structureId)?.steps ?? [];
+  const ran = (stepId: string): boolean =>
+    (state.stepVisits ?? []).some(
+      (visit) =>
+        visit.stringIndex === entry &&
+        visit.structureId === view.structureId &&
+        visit.stepId === stepId,
+    );
+  const looped = steps.find(
+    (step, index) =>
+      index > view.stepIndex && step.reworkLoop?.back === view.stepId && ran(step.id),
+  );
+  if (looped !== undefined) return { title: looped.title, returned: true };
+  const skipped = new Set(state.skipped.map((skip) => skip.stepIndex));
+  for (let index = view.stepIndex - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (step === undefined || (skipped.has(index) && !ran(step.id))) continue;
+    return { title: step.title, returned: false };
+  }
+  return undefined;
+}
+
 /** Two or three lines: where we are, what came before. */
 function reentryOf(state: SessionState, view: FlowView): string[] {
   const lines: string[] = [];
@@ -222,9 +254,13 @@ function reentryOf(state: SessionState, view: FlowView): string[] {
   } else {
     lines.push('No step is running yet.');
   }
-  const previousStep = view.structureSteps[view.stepIndex - 1];
-  if (previousStep !== undefined) {
-    lines.push(`Before this: ${previousStep.title}.`);
+  const before = stepBefore(state, view);
+  if (before !== undefined) {
+    lines.push(
+      before.returned
+        ? `Before this: ${before.title}, whose answers brought the room back here.`
+        : `Before this: ${before.title}.`,
+    );
   } else if (view.structureIndex > 0) {
     const previousEntry = state.string.steps[view.structureIndex - 1];
     const previousStructure = state.string.structures.find(
@@ -246,16 +282,37 @@ function reentryOf(state: SessionState, view: FlowView): string[] {
   return lines.slice(0, 3);
 }
 
+/** What a vote lets one member spend, in words: how much, how it may be split, and on whose cards. */
+function voteAsk(input: ContractVoteInput): string {
+  // Points exist only where a chip is worth more than one: otherwise a member places dots.
+  const unit = input.chip === undefined ? 'dot' : 'point';
+  const amount = `${input.budget} ${unit}${input.budget === 1 ? '' : 's'}`;
+  const split = [
+    ...(input.chip !== undefined
+      ? [`in chips of ${input.chip}, so each allocation is a multiple of ${input.chip}`]
+      : []),
+    input.maxPerEntry !== undefined
+      ? `at most ${input.maxPerEntry} on one card`
+      : input.chip === undefined
+        ? 'at most one on a card'
+        : 'as many as you like on one card',
+    input.othersOnly === true ? 'on other members’ cards only' : 'your own cards count too',
+  ];
+  return `up to ${amount} ${input.perSlot === true ? 'in each slot' : 'in all'} for “${input.label}” (${split.join('; ')})`;
+}
+
 /** One readable phrase for an input in the cost line. */
 function askOf(input: ContractInput): string {
-  const label = input.label.toLowerCase();
+  const label = `“${input.label}”`;
   switch (input.kind) {
     case 'text':
-      return `one ${label}`;
+      return input.slots !== undefined
+        ? `a card for each of ${input.slots.map((slot) => slot.label).join(', ')} in ${label}`
+        : `something to write for ${label}`;
     case 'choose':
-      return `one ${label} choice per card`;
+      return `one choice per card for ${label}`;
     case 'vote':
-      return `${input.perSlot === true ? `${input.budget} points in each slot` : `a budget of ${input.budget} points`} for ${label}${input.chip !== undefined ? ` in chips of ${input.chip} (each allocation a multiple of ${input.chip})` : ''}${input.maxPerEntry !== undefined ? `, at most ${input.maxPerEntry} on one card` : ''}${input.othersOnly === true ? ', on other members’ cards only' : ''}`;
+      return voteAsk(input);
     case 'place':
       return `one placement per card for ${label}, each axis a fraction from 0 to 1`;
     case 'grid':

@@ -237,4 +237,88 @@ describe('libcon://tally (ADR 0073 agent reads)', () => {
       peer.close();
     }
   }, 20_000);
+
+  it('carries a statement through a tie, an amber answer and a rework round', async () => {
+    const { peer, client } = await startAssembly('readsstatement', 'statement-builder', 'draft');
+    const readNow = async (name: string) => JSON.parse(await read(client, { name }));
+    const post = async (slot: string, text: string): Promise<string> => {
+      const posted = await client.callTool({
+        name: 'post_note',
+        arguments: { artifactId: 'pieces', slot, text },
+      });
+      return (JSON.parse(textOf(posted)) as { noteId: string }).noteId;
+    };
+    const vote = async (artifactId: string, noteFor: string) =>
+      JSON.parse(
+        textOf(await client.callTool({ name: 'vote', arguments: { artifactId, noteFor } })),
+      );
+    const advanceTo = async (stepId: string): Promise<void> => {
+      await client.callTool({ name: 'advance_step', arguments: {} });
+      await peer.waitFor(() => peer.view.stepId === stepId);
+    };
+    try {
+      const who = await post('who', 'the crew');
+      const what = await post('what', 'meet on Fridays');
+      const other = await post('what', 'meet on Mondays');
+      const why = await post('why', 'nobody waits');
+      await advanceTo('choose');
+      expect((await readNow('step')).statement).toBeUndefined();
+
+      // The result names the vote and what stands: a second call on a card takes the dot back.
+      expect(await vote('slot-dots', who)).toMatchObject({
+        voted: 'slot-dots',
+        yourDotsOnCard: 1,
+        yourDotsPlaced: 1,
+      });
+      expect(await vote('slot-dots', who)).toMatchObject({ yourDotsOnCard: 0, yourDotsPlaced: 0 });
+      for (const noteId of [who, what, other]) await vote('slot-dots', noteId);
+
+      await advanceTo('assemble');
+      const assembled = await readNow('step');
+      expect(assembled.statement).toMatchObject({
+        sentence: 'the crew will meet on Fridays so that nobody waits',
+        slots: [
+          { slot: 'who', noteId: who, dots: 1 },
+          {
+            slot: 'what',
+            noteId: what,
+            dots: 1,
+            tiedWith: [{ noteId: other, text: 'meet on Mondays' }],
+            tieRule: expect.stringContaining('written first'),
+          },
+          { slot: 'why', noteId: why, dots: 0, tieRule: expect.stringContaining('no votes') },
+        ],
+      });
+      // The rework step was passed over, so it is not what came before.
+      expect((await readNow('contract')).reentry).toContain('Before this: Vote in each slot.');
+
+      await client.callTool({
+        name: 'score',
+        arguments: { artifactId: 'fit', question: 'what', value: 'amber' },
+      });
+      await advanceTo('rework');
+      expect((await readNow('step')).statement.fit).toEqual([
+        expect.objectContaining({ question: 'who', amber: 0, red: 0 }),
+        expect.objectContaining({ question: 'what', amber: 1, red: 0 }),
+        expect.objectContaining({ question: 'why', amber: 0, red: 0 }),
+      ]);
+      expect((await readNow('contract')).reentry).toContain(
+        'Before this: Read the statement, whose answers brought the room back here.',
+      );
+
+      await client.callTool({
+        name: 'edit_note',
+        arguments: { artifactId: 'pieces', noteId: what, text: 'meet every other Friday' },
+      });
+      const rows = (await readNow('tally')).votes as { noteId: string; text: string }[];
+      expect(rows.find((row) => row.noteId === what)?.text).toBe('meet on Fridays');
+
+      await advanceTo('assemble');
+      expect((await readNow('contract')).reentry).toContain(
+        'Before this: Rework the slots that did not fit.',
+      );
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
 });

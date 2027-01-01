@@ -482,7 +482,7 @@ describe('stepContractOf on declared artifact options', () => {
       othersOnly: true,
     });
     expect(contract.cost).toContain(
-      'a budget of 5 points for budget, at most 2 on one card, on other members’ cards only',
+      'up to 5 dots in all for “Budget” (at most 2 on one card; on other members’ cards only)',
     );
   });
 
@@ -512,7 +512,7 @@ describe('stepContractOf on declared artifact options', () => {
       'ada idea',
     ]);
     expect(stepContractOf(host.state, host.view(), 'host').cost).toContain(
-      'a budget of 100 points for budget in chips of 10 (each allocation a multiple of 10)',
+      'up to 100 points in all for “Budget” (in chips of 10, so each allocation is a multiple of 10; at most 50 on one card; on other members’ cards only)',
     );
   });
 
@@ -582,7 +582,9 @@ describe('stepContractOf on declared artifact options', () => {
       budget: 3,
       perSlot: true,
     });
-    expect(contract.cost).toContain('3 points in each slot for slot dots');
+    expect(contract.cost).toContain(
+      'up to 3 dots in each slot for “Slot dots” (at most one on a card; your own cards count too)',
+    );
   });
 
   it('states links between the cards of an artifact, over those cards', () => {

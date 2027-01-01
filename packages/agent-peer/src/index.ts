@@ -120,6 +120,7 @@ export {
   slotPicks,
   slotPrefix,
   sentenceParts,
+  statementReading,
   slotTail,
   type AssembledStatement,
   type CardTarget,
@@ -131,6 +132,7 @@ export {
   type SlotLike,
   type SlotPick,
   type StatementCardInput,
+  type StatementReading,
 } from './statement.js';
 export { attachTargetsOf, composerPlaceholder } from './composer.js';
 export {

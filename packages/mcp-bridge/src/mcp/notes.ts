@@ -3,7 +3,7 @@
  */
 import { z } from 'zod';
 
-import { listOf, type Artifact } from '@libcon/engine';
+import { listOf, votesOf, type Artifact } from '@libcon/engine';
 import { commandFields } from '@libcon/protocol';
 
 import { RELAY_RULE, type McpContext } from './shared.js';
@@ -539,7 +539,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Cast or relay a dot',
       description:
-        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget, and a vote without chips takes one dot per card. In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget. A vote without chips takes at most one dot on a card: leave `allocation` out, and a second call on the same card takes your dot back. The result says how many of your dots stand on the card (`yourDotsOnCard`) and in the whole vote (`yourDotsPlaced`). In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -595,9 +595,26 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(remove !== undefined ? { remove } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok
-        ? ok({ voted: target.forId, forOwner: target.forOwner, ...(noteFor ? { noteFor } : {}) })
-        : result.result;
+      if (!result.ok) return result.result;
+      // The ballot this command wrote: what stands on the card now, so a second call that took
+      // a dot back never reads as another dot placed.
+      let ballot: Artifact | undefined;
+      for (const { event } of result.events) {
+        if ('artifact' in event && event.artifact.artifactId === artifactId)
+          ballot = event.artifact;
+      }
+      const dots = ballot === undefined ? [] : votesOf(ballot);
+      return ok({
+        voted: artifactId,
+        forId: target.forId,
+        forOwner: target.forOwner,
+        ...(noteFor !== undefined ? { noteFor } : {}),
+        yourDotsOnCard: dots.filter(
+          (dot) =>
+            dot.entry === target.forId && dot.for === target.forOwner && dot.note === noteFor,
+        ).length,
+        yourDotsPlaced: dots.length,
+      });
     },
   );
 
@@ -782,14 +799,26 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Score a card or answer a survey',
       description:
-        'Score one card on one criterion of a `score` artifact, or answer one survey question on its scale (ADR 0042). One call per object/criterion (or per question); a second call replaces the earlier value. With onBehalfOf (a member peer id) this relays that member’s own score (`relay`). ' +
+        'Score one card on one criterion of a `score` artifact (`noteId` and `criterion`), or answer one survey question on its scale (`question` alone; ADR 0042). The score input in libcon://contract says which form it takes and lists the ids. One call per object/criterion (or per question); a second call replaces the earlier value. With onBehalfOf (a member peer id) this relays that member’s own score (`relay`). ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
         noteId: commandFields.noteId.optional(),
-        criterion: commandFields.text.optional(),
-        question: commandFields.text.optional(),
-        value: z.union([commandFields.scoreValue, z.string()]),
+        criterion: commandFields.text
+          .optional()
+          .describe(
+            'with noteId, when the contract input’s form is `cards`: the id of one of its criteria',
+          ),
+        question: commandFields.text
+          .optional()
+          .describe(
+            'without noteId, when the contract input’s form is `questions`: the id of one of its questions',
+          ),
+        value: z
+          .union([commandFields.scoreValue, z.string()])
+          .describe(
+            'a number on a number scale, or `red`, `amber` or `green` on a rag scale (the contract input’s scale)',
+          ),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
