@@ -36,6 +36,11 @@
   let historyStore: HistoryStore | null = null;
   /** A room needs Web Crypto, which a browser only exposes in a secure context. */
   let insecure = $state(false);
+  /**
+   * False until this page's script runs. The server sends the page whole, so until then a press
+   * on a button would do nothing and say nothing: the buttons wait instead.
+   */
+  let ready = $state(false);
 
   $effect(() => {
     // Local preferences only; nothing here leaves the browser.
@@ -45,6 +50,7 @@
   });
 
   onMount(() => {
+    ready = true;
     historyStore = indexedDbHistoryStore(browserDatabase());
     void refreshSaved();
   });
@@ -167,6 +173,7 @@
           <button
             type="button"
             class="btn btn-primary btn-lg"
+            disabled={!ready}
             onclick={() => createRoom()}
             data-testid="create-room"
           >
@@ -180,6 +187,7 @@
           <button
             type="button"
             class="btn btn-outline btn-lg"
+            disabled={!ready}
             onclick={() => createRoom('public')}
             data-testid="create-public-group"
           >
@@ -188,6 +196,7 @@
           <button
             type="button"
             class="btn btn-outline btn-lg"
+            disabled={!ready}
             onclick={() => createRoom('agents')}
             data-testid="create-assembly"
           >
