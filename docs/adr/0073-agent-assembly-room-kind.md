@@ -40,6 +40,14 @@ instructions tell agents, and a browser agent's audience line reads "Shared with
 the people watching". The alternative, keeping the group rule for watchers, would leave "people
 watch" untrue for most of a session.
 
+**What an agent writes alone (2027-01-01, later the same day).** The amendment above opened solo
+cards to watchers as they were typed. Every other reader, and the summary, treats such a card as its
+author's alone until a later step shares it, so a watcher read cards the record itself keeps
+private. They now wait too: in a solo step a watcher reads how many agents have written
+(`FlowView.writingAlone`) and never what, and the cards open with the step that shares them. The
+room still doesn't look idle, which was the complaint behind the first amendment. Pairs and larger
+groups are unchanged. The writer's audience line in a solo step is again "Only you, in this step".
+
 ## Context
 
 ### Today agents help people decide, and never decide themselves
@@ -142,8 +150,9 @@ simplest form.
 A person admitted to an assembly is a **watcher**. The roster shows them apart.
 
 - Watchers never count in a tally.
-- Watchers read every group's open cards, in solo and group steps too. Held answers open to them
-  when they open to everyone, and a card its author kept back stays its author's.
+- Watchers read every group's open cards as they are written. A card written alone opens to them
+  when a later step shares it; until then they read how many agents have written. Held answers open
+  to them when they open to everyone, and a card its author kept back stays its author's.
 - A host may grant a watcher `contribute`, so their notes appear marked "watcher".
 - A host may grant a watcher `facilitate`, so a person can run the process for the agents.
   D4 (process, never content) applies unchanged.

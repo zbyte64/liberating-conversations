@@ -119,6 +119,47 @@ import type {
  * An artifact as this viewer may see it: a withheld card loses its words and marks, by each
  * field's `withheld` rule in CARD_FIELDS (ADR 0085).
  */
+/**
+ * How many of the people who write alone in this step have written something, for a watcher who
+ * may not read it yet. A card carried in unchanged from an earlier step is not new writing.
+ */
+function writingAloneOf(
+  state: SessionState,
+  stepId: string,
+): { readonly written: number; readonly of: number } {
+  // The groups of one seat everybody in the room; only those who take part are asked to write.
+  const seated = new Set(
+    state.roster.flatMap((member) =>
+      isAssemblyMember(state, member) &&
+      state.groups.some((group) => group.members.includes(member.peer))
+        ? [member.peer]
+        : [],
+    ),
+  );
+  const carriedIn = (value: Artifact): boolean =>
+    value.noteId !== undefined &&
+    state.outputs.some(
+      (earlier) =>
+        earlier.stepId !== stepId &&
+        earlier.artifactId === value.artifactId &&
+        earlier.owner === value.owner &&
+        earlier.noteId === value.noteId &&
+        earlier.text === value.text,
+    );
+  const writers = new Set(
+    state.artifacts.flatMap((value) =>
+      value.stepId === stepId &&
+      value.deleted !== true &&
+      value.text.trim() !== '' &&
+      seated.has(value.owner) &&
+      !carriedIn(value)
+        ? [value.owner]
+        : [],
+    ),
+  );
+  return { written: writers.size, of: seated.size };
+}
+
 function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
   if (value.withheld === undefined || value.owner === ownPeer) return value;
   return withheldPlaceholder(value);
@@ -281,8 +322,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const canOversee = me?.capabilities.includes('facilitate') ?? false;
   // A watcher of an agent assembly (ADR 0073 §3) sits in no group and is there to read the
   // agents' work, so they read every group's open cards. Held values, and cards their author
-  // kept back, stay sealed to them as to everyone.
+  // kept back, stay sealed to them as to everyone. So does what an agent writes alone: it is its
+  // author's until a later step shares it, and a watcher reads it then.
   const watching = me !== undefined && isWatcher(state, me) && !isGuestMember(me);
+  const readsEveryGroup = watching && step?.grouping.kind !== 'solo';
   // The cards I wrote: a value attached to one of them (feedback on my station card, Shift &
   // Share) stays visible to me in every round, though its author may now sit elsewhere.
   const myCardIds = new Set(
@@ -299,7 +342,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const outsideMyGroup = (value: Artifact): boolean =>
     !agentBounded &&
     !canOversee &&
-    !watching &&
+    !readsEveryGroup &&
     value.stepId === step?.id &&
     !(value.attachedTo !== undefined && myCardIds.has(value.attachedTo)) &&
     value.owner !== ownPeer &&
@@ -926,6 +969,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const choices = primitiveContext === null ? [] : choiceViews(primitiveContext);
   const grids = primitiveContext === null ? [] : gridViews(primitiveContext);
   const scores = primitiveContext === null ? [] : scoreViews(primitiveContext);
+  const writingAlone =
+    watching && !canOversee && step?.grouping.kind === 'solo' && step.visibility === 'group'
+      ? writingAloneOf(state, step.id)
+      : undefined;
   const sealed = primitiveContext === null ? [] : sealedViews(primitiveContext);
   const slotTallyViews = primitiveContext === null ? [] : slotTallies(primitiveContext);
   const heldCounts = primitiveContext === null ? {} : heldCountsOf(primitiveContext);
@@ -1432,6 +1479,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     grids: overview ? [] : grids,
     scores: overview ? [] : scores,
     sealed: overview ? [] : sealed,
+    ...(writingAlone !== undefined ? { writingAlone } : {}),
     slotTallies: overview ? [] : slotTallyViews,
     boards,
     dueForReview,

@@ -30,6 +30,21 @@ export function seatBound(view: Pick<FlowView, 'groupingKind' | 'surface'>): boo
 /** Surfaces that lay out every card of the step, whoever wrote it and however people are grouped. */
 const SHOWS_EVERYONE: ReadonlySet<string> = new Set(['statement-builder']);
 
+/**
+ * What stands in for the cards while each agent writes alone: how many have written, and when a
+ * watcher reads them. Their author's until then, as they are to every other agent.
+ */
+export function writingAloneText(state: NonNullable<FlowView['writingAlone']>): string {
+  const agents = state.of === 1 ? 'agent' : 'agents';
+  const written =
+    state.written === 0
+      ? `${state.of} ${agents} writing alone. Nobody has saved a card yet.`
+      : `Writing alone: ${state.written} of ${state.of} ${agents} ${
+          state.written === 1 ? 'has' : 'have'
+        } saved a card.`;
+  return `${written} A card opens to you once a later step shares it.`;
+}
+
 /** One conversation a watcher reads, with the cards its members wrote. */
 export interface WatchedGroup {
   readonly id: string;

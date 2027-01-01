@@ -814,6 +814,11 @@ export interface FlowView {
   readonly scores: readonly ScoreView[];
   /** Held ballots of the current step, with cast counts only (ADR 0035 §3). */
   readonly sealed: readonly SealedView[];
+  /**
+   * Given to a watcher of an agent assembly while each agent writes alone: how many have written,
+   * never what. The cards open to the watcher when a later step shares them (ADR 0073 §3).
+   */
+  readonly writingAlone?: { readonly written: number; readonly of: number };
   /** Per-slot dot and point tallies for per-slot votes (ADR 0035 §8). */
   readonly slotTallies: readonly SlotTally[];
   /** The string's side boards and their live notes, visible to everyone (ADR 0035 §5). */

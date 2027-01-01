@@ -63,15 +63,12 @@ export function stepAudience(
 ): AudienceCue {
   // A solo step whose material stays with the group is the engine's private-to-author case:
   // each person is their own group this step, so nobody else can see the card yet.
-  const watched = step.assembly === 'agents';
+  // The people watching an assembly wait for it too (ADR 0073 §3).
   if (step.groupingKind === 'solo' && step.visibility === 'group') {
-    if (watched) {
-      return { audience: 'you', label: 'Only you and the people watching, in this step.' };
-    }
     return { audience: 'you', label: 'Only you, in this step.' };
   }
   if (step.visibility === 'group') {
-    if (watched) {
+    if (step.assembly === 'agents') {
       return { audience: 'group', label: 'Shared with your group and the people watching.' };
     }
     return { audience: 'group', label: 'Shared with your group.' };

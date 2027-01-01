@@ -10,7 +10,13 @@
   import FramePanel from '#lib/room/FramePanel.svelte';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
-  import { canContribute, isWatching, seatBound, watchedGroups } from '#lib/room/watching';
+  import {
+    canContribute,
+    isWatching,
+    seatBound,
+    watchedGroups,
+    writingAloneText,
+  } from '#lib/room/watching';
   import { refusalSentence } from '#lib/room/refusal';
   import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -572,6 +578,13 @@
             {/if}
           </div>
         {/if}
+        {#if view.writingAlone !== undefined}
+          <!-- What agents write alone opens to a watcher when a later step shares it: until then
+             the board says how many have written, so it does not read as an idle room. -->
+          <p class="writing-alone" role="status" data-testid="writing-alone">
+            {writingAloneText(view.writingAlone)}
+          </p>
+        {/if}
         {#if surface}
           {@const Surface = surface}
           <!-- The companion panels above take vertical space; on a narrow stage the surface keeps a
@@ -706,7 +719,7 @@
                   {/each}
                 </div>
               {/if}
-              {#if !panelShown && composerGroup === undefined && watched.length === 0}
+              {#if !panelShown && composerGroup === undefined && watched.length === 0 && view.writingAlone === undefined}
                 <p class="board-empty" data-testid="board-empty">No cards here yet.</p>
               {/if}
             </div>
@@ -772,6 +785,12 @@
 {/if}
 
 <style>
+  .writing-alone {
+    flex: none;
+    margin: 0;
+    padding: 0.5rem 0.25rem;
+    font-weight: 600;
+  }
   .watched-group {
     display: flex;
     flex-direction: column;

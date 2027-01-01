@@ -111,7 +111,7 @@ describe('agent assembly view (ADR 0073)', () => {
     expect(tally?.watcherCounts?.agree).toBe(1);
   });
 
-  it('lets a watcher read every group’s open cards, and no agent read another group’s', () => {
+  it('opens what agents write alone to a watcher when a later step shares it', () => {
     const clock = clockOf();
     const sessions = room(clock);
     const host = sessions.get('host') as FlowSession;
@@ -131,9 +131,50 @@ describe('agent assembly view (ADR 0073)', () => {
         .filter((text) => text !== '')
         .sort();
     expect(host.view().groupingKind).toBe('solo');
-    expect(read(w1)).toEqual(['A1 writes', 'A2 writes']);
+    expect(read(w1)).toEqual([]);
     expect(read(a1)).toEqual(['A1 writes']);
     expect(read(a2)).toEqual(['A2 writes']);
+    // The watcher is told how many have written, and nobody else is.
+    const writers = w1.view().writingAlone;
+    expect(writers).toEqual({ written: 2, of: 2 });
+    expect(a1.view().writingAlone).toBeUndefined();
+    host.command({ type: 'advanceStep' });
+    expect(read(w1)).toEqual(['A1 writes', 'A2 writes']);
+    expect(w1.view().writingAlone).toBeUndefined();
+  });
+
+  it('lets a watcher read every pair’s cards as they are written, and no other agent', () => {
+    const clock = clockOf();
+    const sessions = room(clock);
+    const host = sessions.get('host') as FlowSession;
+    const a1 = sessions.get('a1') as FlowSession;
+    const a2 = sessions.get('a2') as FlowSession;
+    const w1 = sessions.get('w1') as FlowSession;
+    // The same step written in pairs instead of alone.
+    const plan = planForStructure('statement-builder');
+    const structure = plan.structures[0];
+    if (structure === undefined) throw new Error('the plan has a structure');
+    host.command(
+      build.startString({
+        ...plan,
+        steps: plan.steps.map((entry) => ({ ...entry, structureId: 'x-in-pairs' })),
+        structures: [
+          {
+            ...structure,
+            id: 'x-in-pairs',
+            steps: structure.steps.map((step, index) =>
+              index === 0 ? { ...step, grouping: { kind: 'pairs', across: 'adjacent' } } : step,
+            ),
+          },
+        ],
+      }),
+    );
+    a1.command(build.answerFrame('agree'));
+    a2.command(build.answerFrame('agree'));
+    expect(w1.view().groupingKind).toBe('pairs');
+    expect(w1.view().writingAlone).toBeUndefined();
+    a1.saveNote('pieces', 'Said in our pair', undefined, undefined, { slot: 'who' });
+    expect(w1.view().artifacts.map((artifact) => artifact.text)).toContain('Said in our pair');
   });
 
   it('keeps a held answer from a watcher until it opens for everyone', () => {

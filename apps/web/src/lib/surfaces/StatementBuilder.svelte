@@ -556,7 +556,7 @@
               structureId={view.structureId}
               groupId={slot.id}
               label={slot.label}
-              count={pick?.cards.length ?? 0}
+              count={view.writingAlone === undefined ? (pick?.cards.length ?? 0) : undefined}
               level={3}
             />
             {#if tally !== undefined && (revealed || actions.canContribute)}
@@ -591,7 +591,9 @@
             {/if}
             {#if pick === undefined || pick.cards.length === 0}
               <p class="text-sm text-base-content/70" data-testid="slot-empty">
-                No cards in this column yet.
+                {view.writingAlone === undefined
+                  ? 'No cards in this column yet.'
+                  : 'Closed until the agents have finished writing.'}
               </p>
             {:else}
               <ol class="statement-cards" data-testid="slot-cards">

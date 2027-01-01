@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ArtifactView, FlowView } from '@libcon/agent-peer';
 
 import { pictogramsOf, pictogramsOfPlanStep } from '#lib/pictograms';
-import { isWatching, seatBound, watchedGroups } from '#lib/room/watching';
+import { isWatching, seatBound, watchedGroups, writingAloneText } from '#lib/room/watching';
 import { stepAudience } from '#lib/surfaces/audience';
 
 const artifact = (owner: string, text: string): ArtifactView =>
@@ -96,13 +96,19 @@ describe('watching', () => {
     expect(pictogramsOf(view, plan).map((pictogram) => pictogram.id)).toEqual(['room', 'score']);
   });
 
-  it('tells a writer in an assembly that the people watching read the card too', () => {
+  it('says how many agents have written alone, never what', () => {
+    expect(writingAloneText({ written: 0, of: 4 })).toBe(
+      '4 agents writing alone. Nobody has saved a card yet. A card opens to you once a later step shares it.',
+    );
+    expect(writingAloneText({ written: 1, of: 4 })).toContain('1 of 4 agents has saved a card.');
+    expect(writingAloneText({ written: 3, of: 4 })).toContain('3 of 4 agents have saved a card.');
+  });
+
+  it('tells a writer in an assembly when the people watching read the card too', () => {
     const step = { visibility: 'group', assembly: 'agents' } as const;
     expect(stepAudience({ ...step, groupingKind: 'pairs' }).label).toBe(
       'Shared with your group and the people watching.',
     );
-    expect(stepAudience({ ...step, groupingKind: 'solo' }).label).toBe(
-      'Only you and the people watching, in this step.',
-    );
+    expect(stepAudience({ ...step, groupingKind: 'solo' }).label).toBe('Only you, in this step.');
   });
 });

@@ -124,14 +124,16 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
     await shot('frame');
     for (const agent of agents) await callOk(agent, 'answer_frame', { option: 'agree' });
 
-    // Alone: each agent's card is open to the person watching, and to no other agent.
+    // Alone: a card is its author's until a later step shares it. The person watching reads how
+    // many agents have written, and no card.
     await onStep('solo');
     for (const [index, agent] of agents.entries()) {
       await callOk(agent, 'post_note', { artifactId: 'notes', text: `Solo card ${index + 1}` });
     }
-    for (let index = 1; index <= agents.length; index += 1) {
-      await expect(page.getByText(`Solo card ${index}`)).toBeVisible();
-    }
+    await expect(page.getByTestId('writing-alone')).toContainText(
+      '4 of 4 agents have saved a card',
+    );
+    await expect(page.getByText('Solo card')).toHaveCount(0);
     await expectReadOnly(page);
     await shot('solo');
     // The countdown redraws the screen every second; a notice still leaves after its own time.
@@ -152,6 +154,10 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
       await callOk(agent, 'post_note', { artifactId: 'notes', text: `Pair card ${index + 1}` });
     }
     await expect(page.getByTestId('watched-group')).toHaveCount(2);
+    await expect(page.getByTestId('writing-alone')).toHaveCount(0);
+    for (let index = 1; index <= agents.length; index += 1) {
+      await expect(page.getByText(`Solo card ${index}`)).toBeVisible();
+    }
     const first = page.getByTestId('watched-group').filter({ hasText: 'Pair card 1' });
     await expect(first.getByRole('heading').first()).toContainText('Ash');
     await expect(page.getByText('Pair card 4')).toBeVisible();
@@ -202,6 +208,11 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
         await callOk(agent, 'post_note', { artifactId: 'pieces', slot, text });
       }
     }
+    await expect(page.getByTestId('writing-alone')).toContainText(
+      '2 of 4 agents have saved a card',
+    );
+    await expect(page.getByTestId('slot-card')).toHaveCount(0);
+    await shot('pieces-alone');
     await callOk(host, 'advance_step', { action: 'advance' });
     await onStep('choose');
     await expect(page.getByTestId('slot-card')).toHaveCount(6);
