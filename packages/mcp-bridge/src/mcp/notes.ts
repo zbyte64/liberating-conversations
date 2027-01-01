@@ -115,7 +115,11 @@ export function registerNotesTools(ctx: McpContext): void {
         rule: commandFields.rule.optional(),
         retires: commandFields.retires.optional(),
         ink: commandFields.ink.optional(),
-        replyTo: commandFields.replyTo.optional(),
+        replyTo: commandFields.replyTo
+          .optional()
+          .describe(
+            'the note id of the card this one answers. Stacks are one level deep: an answer to a reply joins the stack of the card the thread started from, and the result’s `replyTo` says which',
+          ),
         zone: commandFields.zone
           .optional()
           .describe(
@@ -179,6 +183,13 @@ export function registerNotesTools(ctx: McpContext): void {
         posted: artifactId,
         ...(noteId !== undefined ? { noteId } : {}),
         ...(written !== undefined && isList ? { entries: listOf(written) } : {}),
+        // Stacks are one level deep (ADR 0041): say where an answer to an answer landed.
+        ...(written?.replyTo !== undefined ? { replyTo: written.replyTo } : {}),
+        ...(written?.replyTo !== undefined && written.replyTo !== replyTo
+          ? {
+              note: `replies are one level deep: ${replyTo} is itself a reply, so this card stands under the card that thread started from. Name who you are answering in the text.`,
+            }
+          : {}),
       });
     },
   );

@@ -304,6 +304,35 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('says where an answer to a reply landed', async () => {
+    const { peer, client } = await assemblyAt('statement-builder', 'notetools-replies', 'draft');
+    const post = async (text: string, replyTo?: string) =>
+      JSON.parse(
+        textOf(
+          await client.callTool({
+            name: 'post_note',
+            arguments: {
+              artifactId: 'pieces',
+              slot: 'who',
+              text,
+              ...(replyTo !== undefined ? { replyTo } : {}),
+            },
+          }),
+        ),
+      ) as { noteId: string; replyTo?: string; note?: string };
+    try {
+      const root = await post('the crew');
+      const reply = await post('which crew?', root.noteId);
+      expect(reply).toMatchObject({ replyTo: root.noteId });
+      expect(reply.note).toBeUndefined();
+      const answer = await post('the night crew', reply.noteId);
+      expect(answer.replyTo).toBe(root.noteId);
+      expect(answer.note).toContain(`${reply.noteId} is itself a reply`);
+    } finally {
+      peer.close();
+    }
+  });
+
   it('adds to a shared list and returns the entries it holds', async () => {
     const peer = await BridgePeer.start({
       headless: true,
