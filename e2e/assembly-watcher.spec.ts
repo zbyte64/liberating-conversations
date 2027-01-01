@@ -165,6 +165,10 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
     // Everyone together: the structure's own surface, without its composer or its dots.
     await callOk(host, 'advance_step', {});
     await expect(page.getByTestId('summary-screen')).toBeVisible();
+    // A card keeps the label of the step it was written in.
+    const solo = page.locator('[data-testid="summary-artifacts"] > li', { hasText: 'Solo card 1' });
+    await expect(solo).toContainText('Answer');
+    await expect(solo).not.toContainText('What partners told me');
     await shot('summary');
     await callOk(host, 'advance_step', {});
     await expect(page.getByTestId('statement-builder')).toBeVisible({ timeout: 20_000 });
@@ -199,6 +203,17 @@ test('a watcher reads every group’s cards and is offered nothing to write', as
       'meet every Friday so that nobody is left out',
     );
     await shot('statement');
+    // The result leads the summary whole; what it was chosen from stays behind it.
+    await callOk(host, 'advance_step', {});
+    await expect(page.getByTestId('summary-artifact-text').first()).toContainText(
+      'meet every Friday so that nobody is left out',
+    );
+    await expect(page.getByTestId('summary-artifact-text')).toHaveCount(1);
+    await expect(page.getByTestId('summary-screen')).not.toContainText('Slot votes');
+    await expect(page.getByTestId('summary-answer-where')).toHaveText(
+      'The agents answer this in the chat.',
+    );
+    await shot('summary-statement');
   } finally {
     for (const agent of agents) await agent.close();
   }

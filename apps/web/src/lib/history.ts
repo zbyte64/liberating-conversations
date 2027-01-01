@@ -12,6 +12,7 @@ import {
   isVisibleTo,
   linesOf,
   ownerLabel,
+  valueOwnerLabel,
   stepArtifacts,
   structureOf,
   valuesAt,
@@ -314,7 +315,7 @@ function resultEntries(
       (line) => line.trim() !== '',
     );
     if (lines.length === 0) continue;
-    entries.push({ who: ownerLabel(state, value.owner), lines });
+    entries.push({ who: valueOwnerLabel(state, value), lines });
   }
   return entries;
 }

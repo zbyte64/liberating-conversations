@@ -749,7 +749,7 @@ describe('carry-over defaults and transition screens', () => {
     expect(statements).toEqual([['statement-2', 'SECOND STATEMENT']]);
   });
 
-  it('labels an Impromptu Networking note from the artifact’s last declaration, and shows the harvest first', () => {
+  it('labels an Impromptu Networking note by the step it was written in, and shows the harvest first', () => {
     const sessions = roomOf(2);
     const host = session(sessions, 'host');
     const p1 = session(sessions, 'p1');
@@ -768,7 +768,7 @@ describe('carry-over defaults and transition screens', () => {
     ]);
     const raw = summary?.notes ?? [];
     const solo = raw.find((artifact) => artifact.items.includes('solo answer'));
-    expect(solo?.label).toBe('What partners told me');
+    expect(solo?.label).toBe('Answer');
     const heard = raw.find((artifact) => artifact.items.includes('heard in the rounds'));
     expect(heard?.label).toBe('What partners told me');
   });
@@ -1476,6 +1476,18 @@ describe('democratic primitives in the agent-peer view', () => {
     expect(items).toContain('“First idea” — impact: range 10%–90% across 3 people');
     expect(items).toContain('“First idea” — effort: range 20%–80% across 3 people');
     expect(items).toContain('We will Ada do the meeting');
+    // The sentence leads; the parts it was chosen from stay behind it with the dots that decided.
+    const sentence = summary.artifacts.find((artifact) => artifact.headline === true);
+    expect(sentence?.items).toEqual(['We will Ada do the meeting']);
+    expect(summary.artifacts.some((artifact) => artifact.label.startsWith('Slot votes'))).toBe(
+      false,
+    );
+    const parts = summary.notes.filter((artifact) => artifact.badge?.includes('dot') === true);
+    expect(parts.map((artifact) => [artifact.items[0], artifact.badge])).toEqual([
+      ['Ada', '2 dots · in the statement'],
+      ['run', '1 dot'],
+      ['the meeting', '1 dot · in the statement'],
+    ]);
     const chains = summary.notes.filter((artifact) => artifact.label === 'Why');
     expect(chains).toHaveLength(4);
     expect(chains.map((artifact) => artifact.items)).toEqual(

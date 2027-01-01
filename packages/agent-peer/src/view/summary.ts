@@ -11,6 +11,7 @@ import {
   placementsOf,
   proposalVersionOf,
   ratingOf,
+  valueOwnerLabel,
   votesOf,
   type Artifact,
   type ArtifactPlan,
@@ -245,6 +246,11 @@ export function projectSummaryOutputs(
         round: stepOrder.get(value.stepId) ?? 0,
       }));
 
+  /** True when this structure assembles a sentence from slotted cards. */
+  const sentenceParts = [...declarations.values()].some(
+    (info) => info.last.sentence !== undefined && (info.last.slots?.length ?? 0) > 0,
+  );
+
   const curated: SummaryArtifactView[] = [];
   const raw: SummaryArtifactView[] = [];
   for (const info of declarations.values()) {
@@ -318,6 +324,13 @@ export function projectSummaryOutputs(
         if (value.stepId !== info.lastStepId && excluded) {
           return declarationAt(value.stepId, info.id)?.label ?? declarationLabelOf(info);
         }
+        // A card is what the step it was written in asked for: a later step that carries it under
+        // another label ("What partners told me") does not rename it. A step that keeps cards by
+        // their status does: what it kept is the outcome it names.
+        if (last.kind === 'notes' && last.carryStatus === undefined) {
+          const born = value.bornStepId ?? value.stepId;
+          return declarationAt(born, info.id)?.label ?? declarationLabelOf(info);
+        }
         return declarationLabelOf(info);
       };
       const addCards = (
@@ -335,7 +348,7 @@ export function projectSummaryOutputs(
               const parent = value.attachedTo;
               target.push({
                 label: labelFor(summaryLabel(value), value.owner),
-                ownerName: nameOfOwner(value.owner),
+                ownerName: valueOwnerLabel(state, value),
                 items,
                 ...fieldsOf(value),
                 ...(parent !== undefined ? { replyTo: parent } : {}),
@@ -347,7 +360,7 @@ export function projectSummaryOutputs(
         }
         for (const value of declaredValues) {
           const label = labelFor(summaryLabel(value), value.owner);
-          const ownerName = nameOfOwner(value.owner);
+          const ownerName = valueOwnerLabel(state, value);
           if (info.last.kind === 'list') {
             for (const line of linesFor([value])) {
               target.push({
@@ -507,6 +520,9 @@ export function projectSummaryOutputs(
         return;
       }
       if (kind === 'votes') {
+        // A ballot over the parts of a sentence is already told by the sentence and by the dots on
+        // each part: its own cards would set the losing parts beside the result.
+        if (info.last.perSlot === true && sentenceParts) return;
         const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
         const pointsPerDot = declared.step ?? 1;
         const candidates = new Map<
@@ -658,6 +674,7 @@ export function projectSummaryOutputs(
             label: 'Assembled statement',
             ownerName: '',
             items: [assembled.sentence],
+            headline: true,
             ...(onlyYou ? { onlyYou: true } : {}),
           });
         } else {
@@ -672,7 +689,25 @@ export function projectSummaryOutputs(
             ...(onlyYou ? { onlyYou: true } : {}),
           });
         }
-        addCards(raw, artifactValues);
+        // Every part that was written stays readable behind the result, under its slot and with
+        // the dots that decided it, the chosen one of each slot first.
+        const valueByNote = new Map(artifactValues.map((value) => [value.noteId, value]));
+        for (const pick of assembled.slots) {
+          for (const card of pick.cards) {
+            const value = valueByNote.get(card.noteId);
+            if (value === undefined) continue;
+            raw.push({
+              label: pick.label,
+              ownerName: nameOfOwner(card.owner),
+              items: [card.text],
+              badge: `${card.dots} ${card.dots === 1 ? 'dot' : 'dots'}${
+                pick.winner?.noteId === card.noteId ? ' · in the statement' : ''
+              }`,
+              ...fieldsOf(value),
+              ...(onlyYou ? { onlyYou: true } : {}),
+            });
+          }
+        }
         return;
       }
       let isCurated: boolean;

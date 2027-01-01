@@ -578,6 +578,7 @@ export {
   commitmentLine,
   linesOf,
   ownerLabel,
+  valueOwnerLabel,
   boardNoteLine,
   stepArtifacts,
   structureOf,

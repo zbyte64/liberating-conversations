@@ -412,6 +412,7 @@
     summary={view.summary}
     roster={view.roster}
     canFacilitate={view.canFacilitate}
+    assembly={view.assembly === 'agents'}
     cadence={view.cadence}
     proposals={view.proposals}
     canDecideProposal={view.capabilities.includes('design')}

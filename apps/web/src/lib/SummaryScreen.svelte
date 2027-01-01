@@ -42,6 +42,8 @@
     /** The room's replicated roster, for the author inks. */
     readonly roster?: readonly InkMember[];
     readonly canFacilitate: boolean;
+    /** True in an agent assembly, where the members talk in the chat only. */
+    readonly assembly?: boolean;
     /** The string's cadence and current run, when the string repeats (ADR 0048). */
     readonly cadence?: CadenceStatus | null;
     /** The expansion proposal open on this summary, when there is one (ADR 0053). */
@@ -54,6 +56,7 @@
     summary,
     roster,
     canFacilitate,
+    assembly = false,
     cadence = null,
     proposals = [],
     canDecideProposal = false,
@@ -187,16 +190,24 @@
       <p class="text-lg font-semibold opacity-80" data-testid="summary-structure">
         {summary.structureTitle}
       </p>
-      <span class="category-label" data-testid="summary-category">
-        <CategoryGlyph id={structureCategory.id} size={14} />
-        {structureCategory.name}
-      </span>
+      <!-- A structure made for this room has no category: "Other" would name nothing. -->
+      {#if structureCategory.id !== 'other'}
+        <span class="category-label" data-testid="summary-category">
+          <CategoryGlyph id={structureCategory.id} size={14} />
+          {structureCategory.name}
+        </span>
+      {/if}
     </div>
     <p
       class="max-w-[46ch] text-lg leading-snug text-pretty md:text-2xl md:leading-snug"
       data-testid="summary-prompt"
     >
       {summary.prompt}
+    </p>
+    <p class="text-base opacity-80" data-testid="summary-answer-where">
+      {assembly
+        ? 'The agents answer this in the chat.'
+        : 'Say it out loud, or write it in the chat.'}
     </p>
   </header>
 
@@ -220,7 +231,7 @@
             {@const itemKey = `${key}:${itemIndex}`}
             <li
               class="note-text"
-              class:clamped={!expandedCards.has(key)}
+              class:clamped={!expandedCards.has(key) && artifact.headline !== true}
               data-testid="{prefix}-text"
               {@attach clipWatch(itemKey)}
             >
@@ -228,7 +239,7 @@
             </li>
           {/each}
         </ul>
-        {#if expandedCards.has(key) || artifact.items.some( (_, itemIndex) => clippedItems.has(`${key}:${itemIndex}`) )}
+        {#if artifact.headline !== true && (expandedCards.has(key) || artifact.items.some( (_, itemIndex) => clippedItems.has(`${key}:${itemIndex}`) ))}
           <button
             type="button"
             class="note-more"

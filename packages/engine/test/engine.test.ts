@@ -12,6 +12,7 @@ import {
   formatRemaining,
   isRunning,
   ownerLabel,
+  valueOwnerLabel,
   remainingForClient,
   remainingOnHostClock,
   seatHash,
@@ -597,6 +598,15 @@ describe('session outputs and settings', () => {
     expect(ownerLabel(host.state, 'p179794')).toBe('Someone (removed)');
     expect(ownerLabel(host.state, 'p179794')).not.toMatch(/Group \d+/);
     expect(ownerLabel(host.state, 'g2-1')).toBe('Group 1');
+    // A whole-room step's group is everybody, by name while it runs and after it is over.
+    const steps = host.state.string.structures[0]?.steps ?? [];
+    const step = steps.find((candidate) => candidate.grouping.kind === 'all');
+    const pairs = steps.find((candidate) => candidate.grouping.kind === 'pairs');
+    const owned = (stepId: string | undefined, scope: 'group' | 'participant') =>
+      valueOwnerLabel(host.state, { owner: 'g3-1', scope, stepId: stepId ?? '', entry: 0 });
+    expect(owned(step?.id, 'group')).toBe('Everyone');
+    expect(owned(pairs?.id, 'group')).toBe('Group 1');
+    expect(owned(step?.id, 'participant')).toBe('Group 1');
   });
 });
 

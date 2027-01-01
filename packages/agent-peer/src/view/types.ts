@@ -508,6 +508,8 @@ export interface SummaryArtifactView {
   readonly replyTo?: string;
   /** A short meta line (e.g. "4 dots", "Agreed"); absent when the item line carries it. */
   readonly badge?: string;
+  /** True for what the structure set out to make: shown whole and first, never cut. */
+  readonly headline?: true;
   /** True for the viewer's own unshared cards: shown to them, marked "Only you see this". */
   readonly onlyYou?: boolean;
 }

@@ -86,6 +86,29 @@ export function ownerLabel(state: SessionState, owner: string): string {
   return 'Someone (removed)';
 }
 
+/** The name of the group everybody in the room is in. */
+export const WHOLE_ROOM_LABEL = 'Everyone';
+
+/**
+ * The name a reader sees for one value's owner. A group-owned value of a whole-room step is
+ * everyone's: a list of the whole roster says less than the word, and once the step is over its
+ * group would read "Group 1" although there was never a second. Every other owner is
+ * {@link ownerLabel}.
+ */
+export function valueOwnerLabel(
+  state: SessionState,
+  value: Pick<Artifact, 'owner' | 'scope' | 'stepId' | 'entry'>,
+): string {
+  if (value.scope === 'group') {
+    const entry = state.string.steps[value.entry ?? state.stringIndex ?? -1];
+    const step = state.string.structures
+      .find((structure) => structure.id === entry?.structureId)
+      ?.steps.find((candidate) => candidate.id === value.stepId);
+    if (step?.grouping.kind === 'all') return WHOLE_ROOM_LABEL;
+  }
+  return ownerLabel(state, value.owner);
+}
+
 function nameOf(state: SessionState, peer: string): string {
   const name = state.roster.find((member) => member.peer === peer)?.name;
   if (name !== undefined) return name;
