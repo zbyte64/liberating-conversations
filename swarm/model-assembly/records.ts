@@ -10,11 +10,19 @@
  *   state.json          the state host's final SessionState (every value, with its owner)
  *   events.json         the state host's numbered event log
  *   resources/*.json    final libcon:// resources read by the facilitator (session, activity…)
- *   transcripts/<seat>/<NNN>-<label>.jsonl   the seat's omp --mode json stream for that turn
+ *   transcripts/<seat>/<NNN>-<label>.jsonl   the seat's own JSON stream for that turn
  *   reviews/<seat>.json the seat's end-of-run design review (review-schema.json)
  *   caller/             the caller's desk, when `--caller` seated one (see caller.ts)
  *   report.md, metrics.json                 written by audit.ts
  */
+
+/** A conversation that can be continued, with what it had cost and written so far. */
+export interface AgentSession {
+  /** Claude Code's session id; empty for omp, which goes by directory. */
+  readonly id: string;
+  readonly usd: number;
+  readonly output: number;
+}
 
 /** One seat of the assembly: who it is in the room and which model answered for it. */
 export interface SeatInfo {
@@ -24,8 +32,12 @@ export interface SeatInfo {
   readonly display: string;
   /** The roster's own name for the seat, e.g. `Opus`. */
   readonly name: string;
-  /** The omp model selector that answered, e.g. `anthropic/claude-opus-5-5`. */
+  /** The roster's model: `sonnet` (Claude Code) or `provider/model` (omp); see `agents.mjs`. */
   readonly model: string;
+  /** The full id behind a Claude alias at the time of the run, e.g. `claude-sonnet-5-6`. */
+  readonly answeredBy?: string;
+  /** The seat's Claude Code conversation, to continue it after the run. */
+  readonly session?: AgentSession;
   /** The model id the seat declared to the room (a blind label when the roster is blind). */
   readonly declaredModel: string;
   readonly thinking?: string;
@@ -58,7 +70,7 @@ export interface RunInfo {
     readonly model: string;
     readonly error: string;
   }[];
-  readonly seats: readonly SeatInfo[];
+  seats: readonly SeatInfo[];
   /** Who the caller was, when `--caller` seated one; it is in `seats` only as a participant. */
   readonly caller?: {
     readonly slug: string;
@@ -68,9 +80,9 @@ export interface RunInfo {
   readonly options: Readonly<Record<string, unknown>>;
 }
 
-/** One MCP tool call a seat made in a turn, as the omp transcript recorded it. */
+/** One MCP tool call a seat made in a turn, as its transcript recorded it. */
 export interface ToolCallRecord {
-  /** The bridge tool name without omp's `mcp__libcon_` prefix. */
+  /** The bridge tool name, without the agent's MCP prefix. */
   readonly name: string;
   readonly args: unknown;
   readonly isError: boolean;
@@ -112,7 +124,8 @@ export interface TurnRecord {
   readonly timedOut: boolean;
   readonly requests: number;
   readonly tokens: TokenUsage;
-  /** Provider-reported cost in USD; 0 for plans whose pricing omp does not know. */
+  /** Provider-reported cost in USD; 0 when the agent knows no price. On a Claude
+   * subscription it is what the tokens would cost on the API. */
   readonly costUsd: number;
   readonly toolCalls: readonly ToolCallRecord[];
   /** The provider's error when a request failed (quota, missing model…). */

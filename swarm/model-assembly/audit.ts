@@ -9,7 +9,7 @@
  * - **who did what**: the state host's numbered events (`events.json`), each naming its sender;
  * - **what others made of it**: the final state (`state.json`): dots, choices, marks, bundles
  *   and slot wins on a seat's cards **from other seats** (self-votes are counted apart);
- * - **how it worked the room**: every MCP tool call and refusal in the seat's omp transcripts
+ * - **how it worked the room**: every MCP tool call and refusal in the seat's transcripts
  *   (`turns.jsonl`), with tokens, cost and time;
  * - **what it thought of the design**: its structured review (`reviews/<seat>.json`), reported
  *   beside the measured numbers and never mixed into them.

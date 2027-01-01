@@ -2,7 +2,7 @@
  * The caller's desk: whoever started the run (usually the coding agent that ran the command)
  * takes part in it, as a participant, a co-facilitator, or both (`run.ts --caller`).
  *
- * The caller is not an omp process the harness can start, so its turns are handed over in files
+ * The caller is not a process the harness can start, so its turns are handed over in files
  * under `<run>/caller/`, and it acts in the room through its own bridge's plain HTTP surface:
  *
  *   seat.json    CallerSeat: who it is in the room, its roles, the bridge's base URL, the brief

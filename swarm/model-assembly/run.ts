@@ -7,9 +7,10 @@
  * 2. Hosts an agent assembly in this process with a **facilitator-only** bridge (host duties,
  *    never `contribute`), so the facilitator runs the process and never counts in a tally.
  * 3. Seats one bridge member per roster entry (in this process, each with its own HTTP MCP
- *    endpoint) and gives each seat its own omp agent on the roster's model.
+ *    endpoint) and gives each seat its own agent on the roster's model: Claude Code for a
+ *    plain model name, omp for `provider/model` (`agents.mjs`).
  * 4. Starts the string, then runs the room turn by turn: every time the room reaches a new
- *    step, every seat gets one `omp -p` turn (in parallel, continuing its own session) to read
+ *    step, every seat gets one agent turn (in parallel, continuing its own session) to read
  *    the step and act through the MCP tools. When all turns end, the facilitator releases any
  *    held artifact the step allows and advances. Loops (a consent round going back) are just
  *    more step visits.
@@ -28,8 +29,8 @@
  *   --base <url>          instance to use; default http://localhost:4173
  *   --port <n>            port to serve a fresh build on when --base is not answering; 4176
  *   --out <dir>           run directory; default .cache/model-assembly/<timestamp>
- *   --turn-time <dur>     omp --max-time per seat turn; default 10m
- *   --turn-cost <usd>     omp --max-cost per seat turn (providers with known pricing only)
+ *   --turn-time <dur>     time limit per seat turn (`90s`, `10m`); default 10m
+ *   --turn-cost <usd>     cost limit per seat turn (providers with known pricing only)
  *   --thinking <level>    default thinking level for seats that set none
  *   --frame-rounds <n>    frame turns before giving up; default 3
  *   --max-steps <n>       step visits before giving up; default 80
@@ -64,6 +65,15 @@ import {
 } from '@libcon/mcp-bridge';
 import { parseLsString, type LsString } from '@libcon/structures';
 
+import {
+  agentFor,
+  commandOf,
+  INSTALL,
+  jsonReply,
+  parseDuration,
+  probe,
+  runAgent,
+} from './agents.mjs';
 import { auditRun } from './audit.ts';
 import { CallerDesk, parseCallerRoles, type CallerReply } from './caller.ts';
 import {
@@ -74,18 +84,17 @@ import {
   type OpenBallot,
 } from './followups.ts';
 import type {
+  AgentSession,
   RunInfo,
   SeatInfo,
   StepRecord,
   TokenUsage,
-  ToolCallRecord,
   TurnPhase,
   TurnRecord,
 } from './records.ts';
 
 const ROOT = path.resolve(process.env['LIBCON_ROOT'] ?? process.cwd());
 const HERE = path.join(ROOT, 'swarm/model-assembly');
-const MCP_PREFIX = 'mcp__libcon_';
 
 // ------------------------------------------------------------------ options
 
@@ -122,7 +131,6 @@ const callerOption = option('caller');
 const callerModel = option('caller-model') ?? 'caller';
 const callerMinutes = Number(option('caller-time') ?? 10);
 const callerCheckpoint = option('caller-checkpoint') ?? 'step';
-const omp = process.env['OMP_BIN'] ?? 'omp';
 
 const log = (...parts: unknown[]): void => {
   process.stdout.write(`assembly: ${parts.map(String).join(' ')}\n`);
@@ -191,12 +199,15 @@ if (chosen.length === 0) fail(`--only matched no seat in ${rosterFile}`);
 const context =
   contextOption === 'none' ? '' : readFileSync(resolveFromRoot(contextOption), 'utf8').trim();
 const brief = readFileSync(path.join(HERE, 'member-brief.md'), 'utf8');
-// Sent in the review prompt rather than through omp's yield tool: not every provider exposes it.
+// Sent in the review prompt rather than through an agent's own schema option: not every one has it.
 const reviewSchema = JSON.stringify(readJson(path.join(HERE, 'review-schema.json')));
 
-if (spawnSync(omp, ['--version'], { encoding: 'utf8' }).status !== 0) {
-  fail(`'${omp}' not found: seats run on the omp coding agent (set OMP_BIN to its path)`);
+for (const agent of new Set(chosen.map((seat) => agentFor(seat.model)))) {
+  const command = commandOf(agent);
+  if (command === undefined) fail(`${agent} not found: ${INSTALL[agent]}`);
+  log(`${agent} seats run on ${command.bin} (${command.version})`);
 }
+if (parseDuration(turnTime) === undefined) fail('--turn-time is a duration such as 90s or 10m');
 
 // ------------------------------------------------------------------ instance
 
@@ -353,86 +364,40 @@ interface Seat extends SeatInfo {
   readonly sessionDir: string;
   readonly systemPrompt: string;
   turns: number;
-  /** Set on the caller's own seat: its turns go to the desk, not to an omp process. */
+  /** The conversation so far; the next turn continues it. */
+  session?: AgentSession;
+  /** Set on the caller's own seat: its turns go to the desk, not to an agent process. */
   readonly desk?: CallerDesk;
 }
 
-const overlay = [
-  '# Written by swarm/model-assembly/run.ts: keep every seat on the same footing.',
-  'memory:',
-  '  backend: off',
-  'mnemopi:',
-  '  autoRecall: false',
-  '  autoRetain: false',
-  'hindsight:',
-  '  autoRecall: false',
-  '  autoRetain: false',
-  'advisor:',
-  '  enabled: false',
-  'mcp:',
-  // One tool per bridge tool, never one namespace command: every model sees the same list.
-  '  namespaceThreshold: 0',
-  '',
-].join('\n');
+/** What `run.json` keeps of a seat. */
+const seatInfo = (seat: Seat): SeatInfo => ({
+  slug: seat.slug,
+  display: seat.display,
+  name: seat.name,
+  model: seat.model,
+  ...(seat.answeredBy !== undefined ? { answeredBy: seat.answeredBy } : {}),
+  declaredModel: seat.declaredModel,
+  ...(seat.thinking !== undefined ? { thinking: seat.thinking } : {}),
+  ...(seat.caller === true ? { caller: true } : {}),
+  peerId: seat.peerId,
+  ...(seat.session !== undefined && seat.session.id !== '' ? { session: seat.session } : {}),
+});
 
-/**
- * Ask a model for one word with the seats' own flags: a catalogued model can still be missing
- * from the account (`404 model not found`, no credits). Returns the provider's error, or
- * undefined when the model answered.
- */
-function probe(entry: RosterSeat): Promise<string | undefined> {
-  const { promise, resolve } = Promise.withResolvers<string | undefined>();
-  const child = spawn(
-    omp,
-    [
-      '-p',
-      '--mode',
-      'json',
-      '--model',
-      entry.model,
-      '--no-lsp',
-      '--tools',
-      '',
-      '--max-time',
-      '2m',
-      '--system-prompt',
-      'Reply with the single word OK.',
-      'Ready?',
-    ],
-    { cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'ignore'] },
-  );
+/** Count an agent's process among those to stop with the run. */
+function track(child: ChildProcess): void {
   children.add(child);
-  const chunks: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
-  child.on('close', (code) => {
-    children.delete(child);
-    let answered = false;
-    let error: string | undefined;
-    for (const line of Buffer.concat(chunks).toString('utf8').split('\n')) {
-      if (!line.includes('"message_end"')) continue;
-      try {
-        const event = JSON.parse(line) as { message?: StreamMessage };
-        if (event.message?.role !== 'assistant') continue;
-        if (typeof event.message.errorMessage === 'string') error = event.message.errorMessage;
-        else if ((event.message.content ?? []).some((item) => item.type === 'text'))
-          answered = true;
-      } catch {
-        // Not an event line.
-      }
-    }
-    resolve(answered ? undefined : (error ?? `no answer (exit ${code})`));
-  });
-  return promise;
+  child.on('close', () => children.delete(child));
 }
 
 async function seatMembers(
-  seated: readonly RosterSeat[],
+  seated: readonly { readonly entry: RosterSeat; readonly answeredBy?: string | undefined }[],
   invite: string,
   host: BridgePeer,
   runId: string,
 ): Promise<Seat[]> {
   const seats: Seat[] = [];
-  for (const entry of seated) {
+  for (const { entry, answeredBy } of seated) {
     const letter = String.fromCharCode(65 + roster.seats.indexOf(entry));
     const slug = `seat-${letter.toLowerCase()}`;
     const display = blind ? `Seat ${letter}` : entry.name;
@@ -452,20 +417,7 @@ async function seatMembers(
     );
     const http = await serveHttp(0, peer);
     const cwd = path.join(os.tmpdir(), 'libcon-model-assembly', runId, slug);
-    mkdirSync(path.join(cwd, '.omp'), { recursive: true });
-    writeFileSync(
-      path.join(cwd, '.omp/mcp.json'),
-      JSON.stringify(
-        {
-          mcpServers: {
-            libcon: { type: 'http', url: `http://127.0.0.1:${http.port}/mcp`, timeout: 120_000 },
-          },
-        },
-        null,
-        2,
-      ),
-    );
-    writeFileSync(path.join(cwd, 'overlay.yml'), overlay);
+    mkdirSync(cwd, { recursive: true });
     const sessionDir = path.join(out, 'sessions', slug);
     mkdirSync(sessionDir, { recursive: true });
     mkdirSync(path.join(out, 'transcripts', slug), { recursive: true });
@@ -476,6 +428,7 @@ async function seatMembers(
       display,
       name: entry.name,
       model: entry.model,
+      ...(answeredBy !== undefined && answeredBy !== entry.model ? { answeredBy } : {}),
       declaredModel,
       ...(thinking !== undefined ? { thinking } : {}),
       peerId: peer.peerId,
@@ -486,7 +439,7 @@ async function seatMembers(
       systemPrompt,
       turns: 0,
     });
-    log(`seated ${display} (${entry.name}, ${entry.model}) as ${peer.peerId}`);
+    log(`seated ${display} (${entry.name}, ${answeredBy ?? entry.model}) as ${peer.peerId}`);
   }
   return seats;
 }
@@ -576,116 +529,6 @@ function emptyTokens(): TokenUsage {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0 };
 }
 
-interface ContentItem {
-  readonly type?: string;
-  readonly text?: string;
-  readonly name?: string;
-  readonly id?: string;
-  readonly arguments?: unknown;
-}
-interface StreamMessage {
-  readonly role?: string;
-  readonly content?: readonly ContentItem[];
-  readonly toolCallId?: string;
-  readonly toolName?: string;
-  readonly isError?: boolean;
-  readonly errorMessage?: string | null;
-  readonly usage?: {
-    readonly input?: number;
-    readonly output?: number;
-    readonly cacheRead?: number;
-    readonly cacheWrite?: number;
-    readonly reasoningTokens?: number;
-    readonly cost?: { readonly total?: number };
-  };
-}
-
-/** Read one omp --mode json stream into the turn's tool calls, usage and final text. */
-function digest(
-  stream: string,
-  expectJson: boolean,
-): Pick<
-  TurnRecord,
-  'requests' | 'tokens' | 'costUsd' | 'toolCalls' | 'finalText' | 'yielded' | 'providerError'
-> {
-  const tokens = emptyTokens();
-  let requests = 0;
-  let costUsd = 0;
-  let finalText = '';
-  let providerError: string | undefined;
-  const calls = new Map<string, { name: string; args: unknown }>();
-  const toolCalls: ToolCallRecord[] = [];
-  for (const line of stream.split('\n')) {
-    if (line.trim() === '') continue;
-    let event: { type?: string; message?: StreamMessage };
-    try {
-      event = JSON.parse(line) as { type?: string; message?: StreamMessage };
-    } catch {
-      continue;
-    }
-    if (event.type !== 'message_end' || event.message === undefined) continue;
-    const message = event.message;
-    if (message.role === 'assistant') {
-      requests += 1;
-      if (message.errorMessage !== undefined && message.errorMessage !== null) {
-        providerError = message.errorMessage.slice(0, 300);
-      }
-      const usage = message.usage;
-      tokens.input += usage?.input ?? 0;
-      tokens.output += usage?.output ?? 0;
-      tokens.cacheRead += usage?.cacheRead ?? 0;
-      tokens.cacheWrite += usage?.cacheWrite ?? 0;
-      tokens.reasoning += usage?.reasoningTokens ?? 0;
-      costUsd += usage?.cost?.total ?? 0;
-      for (const item of message.content ?? []) {
-        if (item.type === 'text' && (item.text ?? '').trim() !== '') finalText = item.text ?? '';
-        if (item.type === 'toolCall' && item.id !== undefined && item.name !== undefined) {
-          calls.set(item.id, { name: item.name, args: item.arguments });
-        }
-      }
-    } else if (message.role === 'toolResult') {
-      const called = message.toolCallId !== undefined ? calls.get(message.toolCallId) : undefined;
-      const name = called?.name ?? message.toolName ?? '?';
-      if (!name.startsWith(MCP_PREFIX)) continue;
-      toolCalls.push({
-        name: name.slice(MCP_PREFIX.length),
-        args: called?.args,
-        isError: message.isError === true,
-        result: (message.content ?? [])
-          .map((item) => item.text ?? '')
-          .join('\n')
-          .slice(0, 400),
-      });
-    }
-  }
-  const yielded = expectJson ? jsonReply(finalText) : undefined;
-  return {
-    requests,
-    tokens,
-    costUsd,
-    toolCalls,
-    finalText: finalText.trim().slice(0, 500),
-    ...(yielded !== undefined ? { yielded } : {}),
-    ...(providerError !== undefined ? { providerError } : {}),
-  };
-}
-
-/** The JSON object a reply carries: a fenced ```json block, or the outermost braces. */
-function jsonReply(text: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text)?.[1];
-  const candidates = [fenced, text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)];
-  for (const candidate of candidates) {
-    if (candidate === undefined || candidate.trim() === '') continue;
-    try {
-      const parsed: unknown = JSON.parse(candidate);
-      if (typeof parsed === 'object' && parsed !== null) return parsed;
-    } catch {
-      // Try the next form.
-    }
-  }
-  return undefined;
-}
-
 /** The caller's turn: handed over on its desk, answered when it says so (or never). */
 async function callerTurn(
   seat: Seat,
@@ -735,84 +578,60 @@ async function callerTurn(
   return { record, reply };
 }
 
-function runTurn(seat: Seat, context: TurnContext): Promise<TurnRecord> {
-  if (seat.desk !== undefined) {
-    return callerTurn(seat, seat.desk, context).then(({ record }) => record);
-  }
-  const first = seat.turns === 0;
+async function runTurn(seat: Seat, context: TurnContext): Promise<TurnRecord> {
+  if (seat.desk !== undefined) return (await callerTurn(seat, seat.desk, context)).record;
   seat.turns += 1;
   const transcript = path.join(
     'transcripts',
     seat.slug,
     `${String(context.turn).padStart(3, '0')}-${safe(context.label)}.jsonl`,
   );
-  const args = [
-    '-p',
-    '--mode',
-    'json',
-    '--model',
-    seat.model,
-    ...(seat.thinking !== undefined ? ['--thinking', seat.thinking] : []),
-    '--no-lsp',
-    '--config',
-    path.join(seat.cwd, 'overlay.yml'),
-    '--only-mcp',
-    'libcon',
-    // No built-in tools at all: the room's MCP tools are the whole interface.
-    '--tools',
-    '',
-    '--auto-approve',
-    '--session-dir',
-    seat.sessionDir,
-    ...(first ? [] : ['--continue']),
-    '--max-time',
-    turnTime,
-    ...(turnCost !== undefined ? ['--max-cost', turnCost] : []),
-    '--system-prompt',
-    seat.systemPrompt,
-    context.prompt,
-  ];
   const startedAt = new Date();
-  const { promise, resolve } = Promise.withResolvers<TurnRecord>();
-  const child = spawn(omp, args, {
+  const answer = await runAgent({
+    model: seat.model,
+    thinking: seat.thinking,
+    systemPrompt: seat.systemPrompt,
+    prompt: context.prompt,
     cwd: seat.cwd,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, OMP_MCP_REQUIRE_READY: '1' },
+    mcpUrl: `http://127.0.0.1:${seat.http.port}/mcp`,
+    sessionDir: seat.sessionDir,
+    resume: seat.session,
+    time: turnTime,
+    maxCost: turnCost,
+    onSpawn: track,
   });
-  children.add(child);
-  const stdout: Buffer[] = [];
-  const stderr: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
-  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
-  child.on('close', (code, signal) => {
-    children.delete(child);
-    const stream = Buffer.concat(stdout).toString('utf8');
-    writeFileSync(path.join(out, transcript), stream);
-    const errors = Buffer.concat(stderr).toString('utf8');
-    if (errors.trim() !== '') {
-      writeFileSync(path.join(out, transcript.replace(/\.jsonl$/, '.stderr.txt')), errors);
-    }
-    const ms = Date.now() - startedAt.getTime();
-    const record: TurnRecord = {
-      turn: context.turn,
-      phase: context.phase,
-      seat: seat.slug,
-      entry: context.entry,
-      structureId: context.structureId,
-      stepId: context.stepId,
-      round: context.round,
-      visit: context.visit,
-      startedAt: startedAt.toISOString(),
-      ms,
-      exitCode: code,
-      timedOut: signal !== null || /max-time|timed out/i.test(errors),
-      ...digest(stream, context.expectJson === true),
-      transcript,
-    };
-    appendLine(path.join(out, 'turns.jsonl'), record);
-    resolve(record);
-  });
-  return promise;
+  if (answer.session !== undefined) seat.session = answer.session;
+  writeFileSync(path.join(out, transcript), answer.stream);
+  if (answer.stderr.trim() !== '') {
+    writeFileSync(path.join(out, transcript.replace(/\.jsonl$/, '.stderr.txt')), answer.stderr);
+  }
+  const yielded = context.expectJson === true ? jsonReply(answer.finalText) : undefined;
+  const record: TurnRecord = {
+    turn: context.turn,
+    phase: context.phase,
+    seat: seat.slug,
+    entry: context.entry,
+    structureId: context.structureId,
+    stepId: context.stepId,
+    round: context.round,
+    visit: context.visit,
+    startedAt: startedAt.toISOString(),
+    ms: answer.ms,
+    exitCode: answer.code,
+    timedOut: answer.timedOut,
+    requests: answer.requests,
+    tokens: answer.tokens,
+    costUsd: answer.costUsd,
+    toolCalls: answer.toolCalls,
+    finalText: answer.finalText.trim().slice(0, 500),
+    ...(yielded !== undefined ? { yielded } : {}),
+    ...(answer.providerError !== undefined
+      ? { providerError: answer.providerError.slice(0, 300) }
+      : {}),
+    transcript,
+  };
+  appendLine(path.join(out, 'turns.jsonl'), record);
+  return record;
 }
 
 function stepPrompt(host: BridgePeer, visit: number, note?: ProcessNote): string {
@@ -943,14 +762,15 @@ async function main(): Promise<void> {
 
   // Preflight: only models that answer get a seat (an unanswered seat blocks every consent).
   const probes = await Promise.all(
-    chosen.map(async (entry) => ({ entry, error: await probe(entry) })),
+    chosen.map(async (entry) => ({
+      entry,
+      ...(await probe(entry.model, { cwd: os.tmpdir(), onSpawn: track })),
+    })),
   );
   const skipped = probes.filter((result) => result.error !== undefined);
   for (const { entry, error } of skipped) log(`skipping ${entry.name} (${entry.model}): ${error}`);
   if (skipped.length > 0 && strict) fail('a roster model did not answer the preflight (--strict)');
-  const seated = probes
-    .filter((result) => result.error === undefined)
-    .map((result) => result.entry);
+  const seated = probes.filter((result) => result.error === undefined);
   if (seated.length === 0) fail('no roster model answered the preflight');
   const seats = await seatMembers(seated, hosted.url, host, runId);
   const desk = callerRoles.roles.length > 0 ? new CallerDesk(out, callerMinutes * 60_000) : null;
@@ -974,18 +794,7 @@ async function main(): Promise<void> {
       model: entry.model,
       error: error ?? '',
     })),
-    seats: seats.map(
-      ({ slug, display, name, model, declaredModel, thinking, caller: isCaller, peerId }) => ({
-        slug,
-        display,
-        name,
-        model,
-        declaredModel,
-        ...(thinking !== undefined ? { thinking } : {}),
-        ...(isCaller === true ? { caller: true as const } : {}),
-        peerId,
-      }),
-    ),
+    seats: seats.map(seatInfo),
     ...(caller !== null
       ? { caller: { slug: caller.slug, display: caller.display, roles: callerRoles.roles } }
       : {}),
@@ -1334,6 +1143,7 @@ async function main(): Promise<void> {
     }
   }
   info.endedAt = new Date().toISOString();
+  info.seats = seats.map(seatInfo);
   saveInfo();
   desk?.end(info.outcome ?? 'unknown');
   // A caller sharing the facilitator's seat has only its HTTP surface to close here.

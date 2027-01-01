@@ -13,8 +13,8 @@ pnpm assembly --entries 2                       # only the first two structures 
 pnpm assembly:audit .cache/model-assembly/<run> # re-run the audit on an existing run
 ```
 
-Requirements: `pnpm install`, the `omp` CLI logged in to the providers the roster names
-(`omp models` lists what is available), and either a running instance at
+Requirements: `pnpm install`, the agent each roster model runs on (Claude Code for a plain model
+name such as `sonnet`; the `omp` CLI, logged in to the provider, for `provider/model`), and either a running instance at
 `http://localhost:4173` (`pnpm e2e:serve`) or nothing there, in which case the harness builds
 the app and serves it on `--port` (default 4176). Runs are written to
 `.cache/model-assembly/<timestamp>/` (gitignored); nothing tracked changes.
@@ -26,7 +26,7 @@ sequenceDiagram
   participant H as run.ts (facilitator-only host)
   participant R as Room (engine + relay)
   participant S as Seat bridge (one per model)
-  participant A as omp agent (seat's model)
+  participant A as agent (seat's model)
   H->>R: create assembly, start_session(string)
   loop frame, then every step visit
     H->>A: one turn per seat, in parallel ("the room is at step …")
@@ -60,11 +60,11 @@ sequenceDiagram
   turn to each seat when a process change is still open and has members who have not answered,
   because an open process change lapses when the step moves on. A batch gives each owed seat one
   turn, and its transcript label ends in `-reply`, `-answer` or `-process`.
-- **Every seat is on the same footing.** Each seat is a separate omp session with the same system
+- **Every seat is on the same footing.** Each seat is a separate session with the same system
   prompt (`member-brief.md` plus the background in `context/`), no built-in tools (`--tools ""`),
-  no memory, one MCP server (its own bridge over HTTP), and MCP tools listed one by one
-  (`mcp.namespaceThreshold: 0`). Turns run in parallel and each seat continues its own session
-  between steps (`--continue`), so it remembers what it did.
+  no memory or user settings, one MCP server (its own bridge over HTTP), and MCP tools listed one
+  by one. `agents.mjs` holds the flags for both agents. Turns run in parallel and each seat
+  continues its own session between steps, so it remembers what it did.
 - **Blind seats.** With `"blind": true` (the default) seats are called `Seat A`, `Seat B`… and
   declare `blind:seat-a` as their model, so no member defers to a model name. `run.json` keeps
   the mapping; the report shows both.
@@ -95,7 +95,7 @@ numbers, never mixed into them.
 | Dots, marks, choices, slot wins, bundled                     | final `state.json`                          | What **other** seats did to the seat's cards: dots spent on them, statuses set on them, choice options picked for them (e.g. "fact" in a fact check), slots they won, bundles they joined. Self-dots are counted apart. |
 | Consent given, frame answers                                 | final choice values, `frameAnswered` events | How the seat decided.                                                                                                                                                                                                   |
 | Near-duplicates                                              | card text                                   | Cards that repeat an earlier card by another seat (word Jaccard ≥ 0.6).                                                                                                                                                 |
-| Tool calls, refusals, passes, timeouts, tokens, cost         | `turns.jsonl` (from the omp transcripts)    | How well the seat worked the interface, and what it cost. Plans whose price omp does not know report tokens only.                                                                                                       |
+| Tool calls, refusals, passes, timeouts, tokens, cost         | `turns.jsonl` (from the transcripts)        | How well the seat worked the interface, and what it cost. A seat whose price is unknown reports tokens only; Claude seats report API prices, also on a subscription.                                                    |
 | Influence                                                    | other seats' reviews                        | Average 1–5 rating the other seats gave this seat.                                                                                                                                                                      |
 | Design issues                                                | every seat's review, plus refusals by step  | The design-review half: where the string, a prompt or a tool got in the way.                                                                                                                                            |
 
@@ -108,18 +108,21 @@ comparing runs.
 
 `records.ts` documents every file. In short: `run.json` (seats, models, options, outcome),
 `string.json`, `turns.jsonl`, `steps.jsonl`, `state.json`, `events.json`, `resources/`,
-`transcripts/<seat>/` (each turn's full omp JSON stream, with stderr when there was any),
+`transcripts/<seat>/` (each turn's full JSON stream from the agent, with stderr when there was any),
 `sessions/` (omp's session files, so a seat's whole conversation can be reopened with
-`omp --session-dir …/sessions/<seat> --continue`), `reviews/`, and the audit's `report.md`,
+`omp --session-dir …/sessions/<seat> --continue`; a Claude seat's conversation is in `~/.claude`,
+under the `session` id in `run.json`), `reviews/`, and the audit's `report.md`,
 `cards.md` and `metrics.json`.
 
 ## Changing the experiment
 
-- **Models.** Edit `roster.json` or pass `--roster other.json`. Any selector `omp models` lists
-  works (`provider/model`); `thinking` sets a seat's level. Rooms hold up to 40 members. The
-  default roster holds the five requested models plus the available models that advertise or
-  rank well at creative writing (each entry's `note` says why). Fable and Mythos are left out on
-  cost. Kimi K2.5 and MiniMax M2.5 would qualify, but on 29 Dec 2026 the `alibaba-coding-plan`
+- **Models.** Edit `roster.json` or pass `--roster other.json`. `sonnet`, `haiku` or a full Claude
+  model id runs on Claude Code (the one that started the run, else `claude`; or set `CLAUDE_BIN`);
+  any selector `omp models` lists (`provider/model`) runs on omp. `thinking` sets a seat's level.
+  Rooms hold up to 40 members. The default roster holds the five requested models plus the
+  available models that advertise or rank well at creative writing (each entry's `note` says why);
+  `.claude/skills/assembly-feedback/assets/roster.json` needs Claude alone. Fable and Mythos are
+  left out on cost. Kimi K2.5 and MiniMax M2.5 would qualify, but on 29 Dec 2026 the `alibaba-coding-plan`
   provider answered `404 model not found` or a budget-limit error and OpenRouter had no credits; add
   them back when a provider serves them.
 - **Preflight.** Before seating, every roster model is asked for one word. A model that does not
