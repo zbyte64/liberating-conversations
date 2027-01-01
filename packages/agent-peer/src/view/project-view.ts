@@ -50,6 +50,7 @@ import {
   runningRound,
   SELECTION_RULE,
   reworkOnAdvance,
+  detourOnAdvance,
   skippedOnAdvance,
   spotlightOfStep,
   statementReadOnly,
@@ -469,7 +470,6 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     );
     return own === undefined ? {} : { myFlag: own.need };
   };
-  const cardView = (value: Artifact): NoteCardView => {
   /** The reply a card in a stack answers, with its author: only while this viewer may read it. */
   const answersOf = (
     value: Artifact,
@@ -487,6 +487,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     }
     return { answers: { noteId: value.answers, ownerName: nameOfOwner(target.owner) } };
   };
+  const cardView = (value: Artifact): NoteCardView => {
     const bornStructure = bornStructureOf(value);
     const ownFlag = ownFlagOf(value);
     return {
@@ -501,8 +502,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       held: value.held === true,
       // Fields shown under their own name, by their `view` rule (ADR 0085).
       ...viewFieldsOf(value),
-      ...(value.folded !== undefined
       ...answersOf(value),
+      ...(value.folded !== undefined
         ? {
             folded: value.folded.map((entry) => ({
               owner: entry.owner,
@@ -782,8 +783,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(bornStructure !== undefined ? { bornStructure } : {}),
         // Fields shown under their own name, by their `view` rule (ADR 0085). A withheld
         // placeholder's value is already stripped by `visibleArtifact`.
-        ...(value !== undefined ? viewFieldsOf(value) : {}),
         ...(value !== undefined && !placeholder ? answersOf(value) : {}),
+        ...(value !== undefined ? viewFieldsOf(value) : {}),
         ...(artifact.zones !== undefined
           ? {
               zones: artifact.zones.map((zone) => ({
@@ -1230,6 +1231,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     }
   }
   const hold = advanceHold(state);
+  const detour = detourOnAdvance(state);
   const warning = advanceWarning(state);
   const frameView: FrameView | null = (() => {
     if (frameState === null) return null;
@@ -1337,6 +1339,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     rounds: state.timer?.rounds ?? step?.rounds ?? 1,
     skippedSteps: skipViews(state.skipped.filter((skip) => !ranSince(skip))),
     nextSkips: skipViews(skippedOnAdvance(state)),
+    ...(detour !== undefined ? { nextDetour: detour } : {}),
     ...(() => {
       const back = reworkOnAdvance(state);
       const target = back === undefined ? undefined : runStructure?.steps[back];

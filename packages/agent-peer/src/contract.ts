@@ -15,6 +15,7 @@ import {
   currentStep,
   isAssemblyMember,
   isGuestMember,
+  statementReadOnly,
   type CadenceStatus,
   type ScoreCriterion,
   type ScoreQuestion,
@@ -401,7 +402,12 @@ export function stepContractOf(state: SessionState, view: FlowView, self?: strin
   const inputs: ContractInput[] = [];
   const unsupported: string[] = [];
   for (const declared of step.artifacts) {
-    if (declared.kind === 'none' || declared.writer !== undefined || declared.readOnly === true) {
+    if (
+      declared.kind === 'none' ||
+      declared.writer !== undefined ||
+      declared.readOnly === true ||
+      statementReadOnly(state, declared, structure?.steps.indexOf(step))
+    ) {
       continue;
     }
     const label = declared.label ?? declared.id;

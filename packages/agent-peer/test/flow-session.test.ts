@@ -4,7 +4,9 @@ import { build } from '@libcon/engine';
 import type { FlowTransport, Gate, LsStringPlan } from '@libcon/engine';
 import { parseLsString, structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 
+import { stepContractOf } from '../src/contract.js';
 import { FlowSession, planForString, planForStructure } from '../src/flow-session.js';
+import { statementReading } from '../src/statement.js';
 import { agreeFrame } from './frame.js';
 
 /**
@@ -186,6 +188,60 @@ describe('flow session: facilitator console', () => {
     if (pieces?.noteId === undefined) throw new Error('the carried piece is on the board');
     participant.command(build.editNote('pieces', pieces.noteId, 'only senior engineers'));
     expect(participant.view().refusal).toBe('invalid');
+  });
+
+  it('names the step that follows a fit check, and reads each fit check afresh', () => {
+    const { host, participant } = room();
+    host.start('statement-builder');
+    agreeFrame(host);
+    for (const slot of ['who', 'what', 'why']) {
+      participant.saveNote('pieces', `the ${slot}`, undefined, undefined, { slot });
+    }
+    host.command(build.advance());
+    for (const card of participant.view().artifacts) {
+      if (card.artifactId !== 'pieces' || card.noteId === undefined) continue;
+      participant.command(
+        build.vote({
+          artifactId: 'slot-dots',
+          forOwner: 'p1',
+          forId: 'pieces',
+          noteFor: card.noteId,
+        }),
+      );
+    }
+    expect(participant.view().refusal).toBe('');
+    // Rework is next in the plan, but runs only when a fit answer asks for it.
+    expect(participant.view().nextDetour).toBe('assemble');
+    host.command(build.advance());
+    expect(participant.view().stepId).toBe('assemble');
+
+    // The settled pieces are not asked for again; the fit answers and the reasons are.
+    const contract = stepContractOf(participant.state, participant.view());
+    const asked = contract.inputs.map((input) => input.artifactId);
+    expect(asked).not.toContain('pieces');
+    expect(asked).toEqual(expect.arrayContaining(['fit', 'fixes']));
+
+    participant.command(build.score({ artifactId: 'fit', question: 'what', value: 'red' }));
+    participant.saveNote('fixes', 'What: say how often');
+    const red = () => statementReading(participant.state)?.fit?.map((answer) => answer.red);
+    // Fit answers stay sealed until the step ends, and nothing hints at them before that.
+    expect(red()).toBeUndefined();
+    expect(participant.view().nextDetour).toBeUndefined();
+    host.command(build.advance());
+
+    // The rework shows why the slot did not fit, and what was answered.
+    expect(participant.view().stepId).toBe('rework');
+    expect(red()).toEqual([0, 1, 0]);
+    const reasons = participant.view().artifacts.filter((card) => card.artifactId === 'fixes');
+    expect(reasons.map((card) => [card.text, card.readOnly])).toEqual([
+      ['What: say how often', true],
+    ]);
+    expect(participant.view().nextDetour).toBeUndefined();
+    host.command(build.advance());
+
+    // The second reading starts with no answers: the first were about the old cards.
+    expect(participant.view().stepId).toBe('assemble');
+    expect(red()).toBeUndefined();
   });
 });
 

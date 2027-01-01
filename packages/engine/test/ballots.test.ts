@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   choicesOf,
+  detourOnAdvance,
   fixedClock,
   placementsOf,
   redactForAgent,
@@ -824,19 +825,33 @@ describe('Statement Builder’s rework round (skipWhenSettled, reworkLoop)', () 
       dot(host, peer, 'slot-dots', note, 'bob');
     }
     // Nobody has answered the fit check yet, so there is nothing to rework.
+    expect(detourOnAdvance(host.state)).toBe('assemble');
     accept(host, 'alice', { type: 'advanceStep' });
     expect(stepId(host)).toBe('assemble');
     expect(host.state.skipped.map((skip) => skip.settled)).toEqual(['fit']);
     fit(host, 'carol', 'amber');
     fit(host, 'bob', 'green');
     // An amber answer sends the room back to rework, where pieces open again.
+    // The coming rework turns on sealed answers, so this preview does not give it away.
+    expect(detourOnAdvance(host.state)).toBeUndefined();
+    accept(host, 'carol', { type: 'postNote', artifactId: 'fixes', text: 'What: say how often' });
     accept(host, 'alice', { type: 'advanceStep' });
     expect(stepId(host)).toBe('rework');
+    // What was missing is there to read while the room rewords, and is not written here.
+    const fixes = () => host.state.artifacts.filter((value) => value.artifactId === 'fixes');
+    expect(fixes().map((value) => [value.owner, value.text])).toEqual([
+      ['carol', 'What: say how often'],
+    ]);
+    expect(host.run('bob', { type: 'postNote', artifactId: 'fixes', text: 'late' })).toMatchObject({
+      accepted: false,
+    });
     const better = post(host, 'carol', 'pieces', 'meet every Friday', 'what');
     dot(host, 'carol', 'rework-dots', better, 'carol');
     dot(host, 'bob', 'rework-dots', better, 'carol');
     accept(host, 'alice', { type: 'advanceStep' });
     expect(stepId(host)).toBe('assemble');
+    // The second reading starts with no reasons of its own.
+    expect(fixes()).toEqual([]);
     // The second reading is the last: even an amber answer no longer loops.
     fit(host, 'carol', 'amber');
     const last = host.run('alice', { type: 'advanceStep' });

@@ -408,7 +408,14 @@ export function statementReading(state: SessionState): StatementReading | undefi
         ],
   );
   const assembled = assembleStatement(declared.sentence, declared.slots, cards);
-  const fit = fitAnswers(structure.steps, open);
+  // While the fit step runs, its answers are sealed, and an earlier reading's were about cards
+  // the room has reworked since: count only what this reading has released.
+  const fit = fitAnswers(
+    structure.steps,
+    step.reworkLoop === undefined
+      ? open
+      : state.artifacts.filter((value) => value.held !== true && value.deleted !== true),
+  );
   return {
     artifactId: declared.id,
     sentence: assembled.sentence,

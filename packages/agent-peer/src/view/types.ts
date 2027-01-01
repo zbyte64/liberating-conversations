@@ -721,6 +721,11 @@ export interface FlowView {
   /** Widening steps the next advance would skip: the facilitator is told before it happens. */
   readonly nextSkips: readonly SkippedStepView[];
   /**
+   * The step an advance reaches by going past one with nothing left to settle; absent while the
+   * running step still collects the answers that decide it, so it never hints at a sealed one.
+   */
+  readonly nextDetour?: string;
+  /**
    * The earlier step the next advance returns to under the step's rework rule (a red or amber
    * answer on its survey); absent when the advance goes forward or, on the last step, finishes.
    */

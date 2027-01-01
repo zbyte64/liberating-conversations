@@ -10,6 +10,7 @@
 
   import PurposeBanner from './PurposeBanner.svelte';
   import ScorePanel from './ScorePanel.svelte';
+  import StatementReasons from './StatementReasons.svelte';
   import RelayedBy from '#lib/RelayedBy.svelte';
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import CardSource from '#lib/notes/CardSource.svelte';
@@ -298,8 +299,15 @@
   const previewLine = $derived(
     `Not the room’s choice yet. Until the dots open, each part shows ${
       actions.canContribute ? 'the card you dotted, or else ' : ''
-    }${votedBefore ? 'the one the last vote chose' : 'the first card written'}.`,
+    }${votedBefore ? 'the card the last vote chose, as it reads now' : 'the first card written'}.`,
   );
+
+  /** What a slot's first card is: leading while the room votes, chosen once the vote is over. */
+  function leadWord(pick: SlotPick): string {
+    if (pick.tied.length > 0)
+      return votesDecl === undefined ? 'Tied, written first' : 'Tied for lead';
+    return votesDecl === undefined ? 'Chosen' : 'Leading';
+  }
 
   function leaderLine(pick: SlotPick): string {
     // A held ballot has no leader to name: the line above the slots says when the dots open.
@@ -309,7 +317,7 @@
         ? 'Nobody voted in this part, so the first card written stands.'
         : 'No votes yet — showing the first card written.';
     }
-    const lead = pick.tied.length > 0 ? 'Tied for lead' : 'Leading';
+    const lead = leadWord(pick);
     return `${lead}: “${pick.winner.text}” (${pick.winner.dots} ${
       pick.winner.dots === 1 ? 'dot' : 'dots'
     }).`;
@@ -503,6 +511,10 @@
       </div>
     </PhoneFold>
 
+    <!-- While the pieces are open again, what people said would fit comes before them. -->
+    {#if !readOnlyPieces}
+      <StatementReasons {view} {ownPeerId} />
+    {/if}
     <div class="statement-columns zone-columns">
       {#each slots as slot (slot.id)}
         {@const pick = assembled.slots.find((candidate) => candidate.slot === slot.id)}
@@ -635,7 +647,7 @@
                         <div class="note-strip">
                           {#if leads}
                             <span class="note-tag" data-testid="slot-leading">
-                              {pick.tied.length > 0 ? 'Tied for lead' : 'Leading'}
+                              {leadWord(pick)}
                             </span>
                           {/if}
                           {#if votesDecl !== undefined && !actions.canContribute}
@@ -688,6 +700,9 @@
         readOnly={view.surface?.readOnly === true}
       />
     {/each}
+    {#if readOnlyPieces}
+      <StatementReasons {view} {ownPeerId} />
+    {/if}
   {/if}
 </section>
 

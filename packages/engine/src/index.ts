@@ -258,6 +258,7 @@ export {
   placementsOf,
   runningRound,
   reworkOnAdvance,
+  detourOnAdvance,
   skippedOnAdvance,
   seatRotation,
   statementReadOnly,

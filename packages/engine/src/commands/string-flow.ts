@@ -420,6 +420,28 @@ export function reworkOnAdvance(state: SessionState): number | undefined {
 }
 
 /**
+ * The step an advance reaches by going past one with nothing left to settle (a rework before
+ * anybody answered the fit check), named only when no sealed answer can change it: never while
+ * the running step is collecting the answers that decide it. Undefined otherwise.
+ */
+export function detourOnAdvance(state: SessionState): string | undefined {
+  const structure = currentStructure(state);
+  const step = currentStep(state);
+  const entry = state.string.steps[state.stringIndex ?? 0];
+  if (!structure || !step || !entry || state.cohorts || state.summary) return undefined;
+  if (entry.run === 'next-step' || runningRound(state) < step.rounds) return undefined;
+  const following = (state.current?.stepIndex ?? 0) + 1;
+  if (following >= structure.steps.length) return undefined;
+  const landing = landingFrom(state, structure, following);
+  const settled = landing.skipped.flatMap((skip) => skip.settled ?? []);
+  if (settled.length === 0) return undefined;
+  const collecting = (id: string): boolean =>
+    step.artifacts.some((artifact) => artifact.id === id) ||
+    state.artifacts.some((value) => value.artifactId === id && value.held === true);
+  return settled.some(collecting) ? undefined : structure.steps[landing.index]?.id;
+}
+
+/**
  * Why the advance the room would make next must wait: the stations step it lands on cannot seat
  * its stations yet (see {@link stationsHold}). Undefined when the advance goes ahead, or when it
  * is a round repeat or cannot advance at all.

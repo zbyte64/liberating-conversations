@@ -104,7 +104,8 @@
   // board's lower edge it paints its band (`data-docked`), so the phone composer looks the same on
   // every step: one floating bar, whether or not notes run under it. A composer inside a nested
   // scroller (a template column, a diagram scroller) would stick to that box instead of the
-  // board, so it stays in flow.
+  // board, so it stays in flow. So does one a surface marks `data-composer-in-flow`: a side field
+  // beside the step's main answer, which would cover that answer from the edge.
   //
   // Every one of those choices is decided from layout alone, never from the current scroll
   // position, so the attributes are stable across programmatic scroll resets and the band can
@@ -292,6 +293,7 @@
     function dockNoteComposer(): number {
       const shown = (element: HTMLElement): boolean => {
         if (element.getClientRects().length === 0) return false;
+        if (element.closest('[data-composer-in-flow]') !== null) return false;
         const style = getComputedStyle(element);
         return style.display !== 'none' && style.visibility !== 'hidden';
       };
@@ -574,6 +576,11 @@
     position: sticky;
     bottom: 0;
     z-index: 6;
+  }
+  .stage[data-dock]
+    .stage-board
+    :global([data-composer-in-flow] .board-composer:not(.note-composer)) {
+    position: static;
   }
   .stage-dock {
     grid-area: dock;

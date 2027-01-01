@@ -1267,13 +1267,13 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Note:** Each slot gets its own allocation of votes; the tally opens at step end.
   - **Held:** `slot-dots` (step-end)
 - `rework` · **Rework the slots that did not fit** · all · 5 min · `all`
-  - **Prompt:** Some slots came back amber or red. Start from what people said would make them fit. In a slot that did not fit, write a better card; you may also fix your own cards. Then vote in each slot again: keep the card that is there or choose a new one. This vote replaces the first, and votes stay hidden until the step ends.
+  - **Prompt:** Some slots came back amber or red. Start from the cards that say what would fit. In a slot that did not fit, write a better card; you may also fix your own cards. Then vote in each slot again: keep the card that is there or choose a new one. This vote replaces the first, and votes stay hidden until the step ends.
   - **Say:** Some slots do not fit yet. Write a better card where one is needed, then vote in each slot again. This vote replaces the first.
   - **Note:** This step runs only after an amber or red fit answer, and the fit check comes again after it. Never pick the wording yourself: the new vote decides each slot.
   - **Held:** `rework-dots` (step-end)
 - `assemble` · **Read the statement** · all · 3 min · `all`
-  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. For amber or red, say or write in the chat what would fit. An amber or red answer sends the room to rework once, then back here. A slot you leave unanswered is no answer, never a yes.
-  - **Say:** Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework. If it does not fit yet, say what would make it fit.
+  - **Prompt:** The assembled statement is ready: every slot shows its most-voted card. Read it together, then answer for each slot whether it fits: green, it fits; amber, it needs a small change; red, rework it. For amber or red, write a card that says what would fit. An amber or red answer sends the room to rework once, then back here. A slot you leave unanswered is no answer, never a yes.
+  - **Say:** Here is our statement: every slot shows its most-voted card. Read it together, then say for each slot whether it fits, needs a small change, or needs rework. If it does not fit yet, write what would make it fit.
   - **Note:** The fit answers show where the room is not yet behind the sentence. Any amber or red answer sends the room to one rework round by rule; after the second reading the statement stands as voted. If a slot ties, read both and let the room talk it through; never pick one yourself.
   - **Held:** `fit` (step-end)
 

@@ -456,6 +456,7 @@ export {
   runningRound,
   reworkOnAdvance,
   sameAsSeatLeaveRefusal,
+  detourOnAdvance,
   skippedOnAdvance,
   stringFor,
   wholeRoom,

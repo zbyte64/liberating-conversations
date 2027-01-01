@@ -279,7 +279,7 @@ export function stageModel(input: StageModelInput): StageModel {
     const active = view;
     const steps = active.structureSteps;
     const at = steps.findIndex((step) => step.id === active.stepId);
-    const skippedTo = active.nextSkips.at(-1)?.landedOn;
+    const skippedTo = active.nextDetour ?? active.nextSkips.at(-1)?.landedOn;
     const nextId = skippedTo ?? (at >= 0 ? steps[at + 1]?.id : undefined);
     if (nextId !== undefined) {
       const nextPlan = structure?.steps.find((step) => step.id === nextId);
@@ -321,7 +321,7 @@ export function stageModel(input: StageModelInput): StageModel {
 
     const steps = active.structureSteps;
     const at = steps.findIndex((step) => step.id === active.stepId);
-    const skippedTo = active.nextSkips.at(-1)?.landedOn;
+    const skippedTo = active.nextDetour ?? active.nextSkips.at(-1)?.landedOn;
     const nextId = skippedTo ?? (at >= 0 ? steps[at + 1]?.id : undefined);
     if (nextId !== undefined) {
       const nextPlan = structure?.steps.find((step) => step.id === nextId);

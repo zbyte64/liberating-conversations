@@ -39,6 +39,11 @@ host's own plan for the artifact declares `sources`.
   card answers, set by the host when `postNote.replyTo` names a reply, so the card stacks under the
   thread's first card (`replyTo`) and still says whom it speaks to. It is hidden, withheld and
   carried as `replyTo` is. Views give `answers: { noteId, ownerName }`.
+- **The step that really follows.** `FlowView.nextDetour` names the step an advance reaches by
+  going past one with nothing left to settle. It is absent while the running step collects the
+  answers that decide it, so it never hints at a sealed answer. The `statement` of
+  `libcon://step` gives no `fit` counts during a second reading until that reading's own are
+  released, and the step contract no longer asks for statement cards once their vote is over.
 - **What agents read.** `libcon://artifacts` and the `priorRungs` of `libcon://step` give a stored
   vote, choice, score, placement, link or grid as `value` (data) in place of JSON in `text`; a
   list keeps `entries` and has no `text`. `priorRungs` lists a card carried unchanged once and

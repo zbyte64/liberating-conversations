@@ -667,6 +667,10 @@ test.describe('democratic primitives in the browser', () => {
         fitWho.locator('[data-testid="score-level"][data-level="green"]'),
       ).toHaveAttribute('aria-pressed', 'true');
 
+      // Beside the colour, a card says what would fit.
+      await ada.getByTestId('note-input').fill('What: say which day');
+      await ada.getByTestId('note-input').press('Enter');
+      await expect(ada.getByTestId('answer-saved')).toBeVisible();
       // An amber answer sends the room to one rework round: the last step's press is "Next".
       await ada
         .locator('[data-testid="score-question"][data-question="what"]')
@@ -677,6 +681,9 @@ test.describe('democratic primitives in the browser', () => {
       );
       await expect(room.page.getByTestId('finish-structure')).toHaveCount(0);
       await advanceTo(room, 'Rework the slots that did not fit');
+      // What would fit is there to read while the room rewords, with nowhere to write more.
+      await expect(bo.getByText('What: say which day')).toBeVisible();
+      await expect(bo.getByTestId('note-input')).toHaveCount(0);
       // The pieces open again for a better card, and the second vote replaces the first.
       await slot(ada, 'what').getByTestId('slot-input').fill('share one lesson every Friday');
       await slot(ada, 'what').getByTestId('slot-input').press('Enter');
@@ -691,6 +698,7 @@ test.describe('democratic primitives in the browser', () => {
       await expect(room.page.getByTestId('statement-assembled')).toContainText(
         'every team will share one lesson every Friday so that [Why]',
       );
+      await expect(bo.getByText('What: say which day')).toHaveCount(0);
       // The second reading is the last: the press finishes the structure.
       await expect(room.page.getByTestId('loop-notice')).toHaveCount(0);
       await expect(room.page.getByTestId('finish-structure')).toBeVisible();
