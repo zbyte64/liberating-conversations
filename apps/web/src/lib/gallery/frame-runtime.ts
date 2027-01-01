@@ -264,6 +264,12 @@ export function createGalleryRuntime(options: GalleryRuntimeOptions): GalleryRun
     get canFacilitate() {
       return screenView().canFacilitate === true;
     },
+    get canContribute() {
+      return screenView().capabilities.includes('contribute');
+    },
+    get assembly() {
+      return screenView().assembly;
+    },
     get replyMode() {
       return screenView().replyMode ?? null;
     },

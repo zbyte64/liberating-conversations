@@ -10,6 +10,7 @@
 import type { FlowView } from '@libcon/agent-peer';
 
 import type { IconRole } from './icon-roles';
+import { isWatching } from './room/watching';
 import { stepIsPrivate } from './surfaces/audience';
 
 export type PictogramId =
@@ -41,6 +42,7 @@ export interface Pictogram {
 
 /** One artifact declaration, as far as the pictograms read it. */
 export interface PictogramArtifact {
+  readonly id?: string;
   readonly kind: string;
   readonly readOnly?: boolean;
   readonly writer?: string;
@@ -279,10 +281,20 @@ function build(facts: Facts): Pictogram[] {
 /** The pictograms for the running step (optionally with its plan step for duration and grouping). */
 export function pictogramsOf(view: FlowView, planStep?: PictogramPlanStep): Pictogram[] {
   const groupingKind = view.groupingKind ?? planStep?.grouping?.kind;
-  const groupSize = view.myGroup?.members.length;
+  const watching = isWatching(view);
+  const groupSize = watching ? undefined : view.myGroup?.members.length;
+  // What the room has settled by now (the pieces after the vote) asks nothing more of anyone,
+  // whatever the plan said when it was written.
+  const settled = new Set(
+    view.artifacts.flatMap((artifact) => (artifact.readOnly === true ? [artifact.artifactId] : [])),
+  );
   const artifacts =
     planStep?.artifacts !== undefined && planStep.artifacts.length > 0
-      ? planStep.artifacts
+      ? planStep.artifacts.map((artifact) =>
+          artifact.id !== undefined && settled.has(artifact.id)
+            ? { ...artifact, readOnly: true }
+            : artifact,
+        )
       : view.artifacts;
   const surface = planStep?.surface?.component ?? view.surface?.component;
   const readOnlySurface = planStep?.surface?.readOnly === true || view.surface?.readOnly === true;
@@ -291,7 +303,7 @@ export function pictogramsOf(view: FlowView, planStep?: PictogramPlanStep): Pict
     (view.timerRunning || view.timerPaused) && view.remainingMs > 0 ? view.remainingMs : undefined;
   const listening =
     view.role === 'observer' || (view.openSeats !== undefined && !view.openSeats.mine);
-  return build({
+  const pictograms = build({
     groupingKind,
     grouping: planStep?.grouping,
     groupSize,
@@ -302,12 +314,36 @@ export function pictogramsOf(view: FlowView, planStep?: PictogramPlanStep): Pict
     listening,
     durationMs: planStep?.durationMs ?? timerDuration,
   });
+  return watching ? asWatched(pictograms) : pictograms;
+}
+
+/** Who works with whom, said about the agents rather than to the person watching them. */
+const WATCHED_LABELS: Partial<Record<PictogramId, string>> = {
+  alone: 'Each alone',
+  pair: 'In pairs',
+  group: 'In groups',
+};
+
+/**
+ * The same facts for a watcher of an agent assembly. They are in none of the groups, and a step
+ * is never "only you" to somebody who takes no part in it.
+ */
+function asWatched(pictograms: readonly Pictogram[]): Pictogram[] {
+  return pictograms
+    .filter((pictogram) => pictogram.id !== 'private')
+    .map((pictogram) => {
+      const label = WATCHED_LABELS[pictogram.id];
+      return label === undefined ? pictogram : { ...pictogram, label };
+    });
 }
 
 /** The pictograms for a planned step (the prompt card's "Next:" line). */
-export function pictogramsOfPlanStep(planStep: PictogramPlanStep | undefined): Pictogram[] {
+export function pictogramsOfPlanStep(
+  planStep: PictogramPlanStep | undefined,
+  watching = false,
+): Pictogram[] {
   if (planStep === undefined) return [];
-  return build({
+  const pictograms = build({
     groupingKind: planStep.grouping?.kind,
     grouping: planStep.grouping,
     groupSize: undefined,
@@ -318,4 +354,5 @@ export function pictogramsOfPlanStep(planStep: PictogramPlanStep | undefined): P
     listening: false,
     durationMs: planStep.durationMs,
   });
+  return watching ? asWatched(pictograms) : pictograms;
 }

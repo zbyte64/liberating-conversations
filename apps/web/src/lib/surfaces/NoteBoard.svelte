@@ -145,7 +145,7 @@
     cardStrip,
     backdrop,
     trayHint = 'Drag each card onto the board.',
-    readOnly = false,
+    readOnly: readOnlyBoard = false,
     ranked = false,
     testId = 'note-board',
     emptyText = 'Nothing here yet.',
@@ -153,6 +153,8 @@
 
   const undoStack = getUndoContext();
   const noteActions = getRoomActions();
+  /** A person who may not contribute reads every board, whatever the step lets others do. */
+  const readOnly = $derived(readOnlyBoard || noteActions?.canContribute === false);
   const canReply = $derived(noteActions !== undefined && onAdd !== undefined && !readOnly);
 
   /** A carried card's birthplace ("From 1"), shown in its foot; none for a card born here. */

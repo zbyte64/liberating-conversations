@@ -161,7 +161,9 @@
                       type="button"
                       class="note-choice choice-option"
                       aria-pressed={card.mine === option.id}
-                      disabled={choice.readOnly === true || choice.hidden === true}
+                      disabled={choice.readOnly === true ||
+                        choice.hidden === true ||
+                        !actions.canContribute}
                       data-testid="choice-option"
                       data-option={option.id}
                       onclick={() =>

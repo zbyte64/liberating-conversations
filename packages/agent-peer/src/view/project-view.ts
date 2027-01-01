@@ -27,7 +27,9 @@ import {
   helperPartsOf,
   holds,
   isAssemblyMember,
+  isGuestMember,
   isProtectedRecordCard,
+  isWatcher,
   lazyConsentOfferOf,
   loopPassCountOf,
   ownerLabel,
@@ -275,6 +277,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   // and what only a facilitator may write (`writer: 'facilitator'`, a pinned purpose) is
   // addressed to everyone, not group material.
   const canOversee = me?.capabilities.includes('facilitate') ?? false;
+  // A watcher of an agent assembly (ADR 0073 §3) sits in no group and is there to read the
+  // agents' work, so they read every group's open cards. Held values, and cards their author
+  // kept back, stay sealed to them as to everyone.
+  const watching = me !== undefined && isWatcher(state, me) && !isGuestMember(me);
   // The cards I wrote: a value attached to one of them (feedback on my station card, Shift &
   // Share) stays visible to me in every round, though its author may now sit elsewhere.
   const myCardIds = new Set(
@@ -291,6 +297,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const outsideMyGroup = (value: Artifact): boolean =>
     !agentBounded &&
     !canOversee &&
+    !watching &&
     value.stepId === step?.id &&
     !(value.attachedTo !== undefined && myCardIds.has(value.attachedTo)) &&
     value.owner !== ownPeer &&

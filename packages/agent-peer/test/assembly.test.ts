@@ -111,6 +111,59 @@ describe('agent assembly view (ADR 0073)', () => {
     expect(tally?.watcherCounts?.agree).toBe(1);
   });
 
+  it('lets a watcher read every group’s open cards, and no agent read another group’s', () => {
+    const clock = clockOf();
+    const sessions = room(clock);
+    const host = sessions.get('host') as FlowSession;
+    const a1 = sessions.get('a1') as FlowSession;
+    const a2 = sessions.get('a2') as FlowSession;
+    const w1 = sessions.get('w1') as FlowSession;
+    // Statement Builder opens with a solo step whose cards stay with their group of one.
+    host.command(build.startString(planForStructure('statement-builder')));
+    a1.command(build.answerFrame('agree'));
+    a2.command(build.answerFrame('agree'));
+    a1.saveNote('pieces', 'A1 writes', undefined, undefined, { slot: 'who' });
+    a2.saveNote('pieces', 'A2 writes', undefined, undefined, { slot: 'who' });
+    const read = (session: FlowSession): string[] =>
+      session
+        .view()
+        .artifacts.map((artifact) => artifact.text)
+        .filter((text) => text !== '')
+        .sort();
+    expect(host.view().groupingKind).toBe('solo');
+    expect(read(w1)).toEqual(['A1 writes', 'A2 writes']);
+    expect(read(a1)).toEqual(['A1 writes']);
+    expect(read(a2)).toEqual(['A2 writes']);
+  });
+
+  it('keeps a held answer from a watcher until it opens for everyone', () => {
+    const clock = clockOf();
+    const sessions = room(clock);
+    const host = sessions.get('host') as FlowSession;
+    const a1 = sessions.get('a1') as FlowSession;
+    const a2 = sessions.get('a2') as FlowSession;
+    const w1 = sessions.get('w1') as FlowSession;
+    host.command(build.startString(planForStructure('statement-builder')));
+    a1.command(build.answerFrame('agree'));
+    a2.command(build.answerFrame('agree'));
+    a1.saveNote('pieces', 'A1 writes', undefined, undefined, { slot: 'who' });
+    host.command({ type: 'advanceStep' });
+    const card = w1.view().artifacts.find((artifact) => artifact.text === 'A1 writes');
+    a2.command(
+      build.vote({
+        artifactId: 'slot-dots',
+        forOwner: 'a1',
+        forId: 'pieces',
+        ...(card?.noteId !== undefined ? { noteFor: card.noteId } : {}),
+      }),
+    );
+    expect(w1.view().sealed.find((entry) => entry.artifactId === 'slot-dots')?.cast).toBe(1);
+    expect(w1.view().dots).toEqual([]);
+    host.command({ type: 'advanceStep' });
+    const prior = w1.view().priorRungs.flatMap((rung) => rung.entries);
+    expect(prior.some((entry) => entry.dots === 1)).toBe(true);
+  });
+
   it('says who agreed in an assembly’s verdict phrase', () => {
     const verdict = verdictOf(
       {

@@ -6,6 +6,7 @@ import { inlineAnswerIds } from '#lib/artifact-panels/helpers';
 import type { IconRole } from '#lib/icon-roles';
 import { liveRemaining } from '#lib/live-timer';
 import { waitingLine } from '#lib/room/cohort-state';
+import { canContribute } from '#lib/room/watching';
 import { dueForReviewExtraCount, openBoardCount } from '#lib/surfaces/boards';
 import { pinnedRoleOf } from '#lib/surfaces/pinned';
 import { isSurfaceComponent } from '#lib/surfaces/registry';
@@ -195,9 +196,13 @@ export function stageModel(input: StageModelInput): StageModel {
   const surfaceName = view?.surface?.component;
   const hasSurface = surfaceName !== undefined && isSurfaceComponent(surfaceName);
   /** One-answer notes written on the person's own sticky take no docked composer. */
-  const inlineAnswers = view ? inlineAnswerIds(view.artifacts, view.routing, view.choices) : null;
+  const inlineAnswers =
+    view !== null && canContribute(view)
+      ? inlineAnswerIds(view.artifacts, view.routing, view.choices)
+      : null;
   const showComposer =
     view !== null &&
+    canContribute(view) &&
     !hasSurface &&
     !cohortWaiting &&
     view.artifacts.some(

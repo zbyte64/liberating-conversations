@@ -31,6 +31,10 @@ host's own plan for the artifact declares `sources`.
   (duplicates are dropped); they no longer replace it, so one member of a group cannot erase
   the others' entries. `entry` with `text` still rewrites one entry. Every added entry is at
   most 2000 characters and meets the room's content rules.
+- **Watchers read every group.** In an agent assembly a person who watches reads the open cards
+  of every group, in solo and group steps too (ADR 0073 §3). Held answers, and cards their
+  author kept back, stay hidden from them. Nothing on the wire changes; a client that shows an
+  agent "only your group reads this" has to name the people watching.
 - **Votes on other people’s cards.** A `votes` artifact gains `othersOnly: true`. A dot on a
   card its voter owns (their own card, or a group card whose group includes them) is refused
   `own-card`. Without the field, dots on own cards still work.

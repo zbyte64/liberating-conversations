@@ -7,6 +7,7 @@
   import FlowPanels from '#lib/FlowPanels.svelte';
   import SessionExport from '#lib/SessionExport.svelte';
   import { useRoomControls } from '#lib/room-controls';
+  import { canContribute } from '#lib/room/watching';
   import { useLayoutMotion } from '#lib/surfaces/layout-motion.svelte';
   import { kindOf } from '#lib/surfaces/motion-kind';
 
@@ -73,6 +74,7 @@
   <div
     class={stage.flags.exportInBoard ? 'flex-none' : 'min-h-0 flex-1'}
     class:cohort-read-only={stage.flags.cohortWaiting}
+    class:reads-only={!canContribute(view)}
     inert={stage.flags.cohortWaiting}
   >
     <FlowPanels
@@ -114,6 +116,17 @@
   /* A waiting member sees their closed node's step read-only: no add/edit composers. */
   .cohort-read-only :global(.board-composer),
   .cohort-read-only :global(.tear-strip) {
+    display: none;
+  }
+
+  /* Someone without `contribute` reads the step: the engine would refuse every one of these, so
+     none of them is drawn, whichever surface the step uses. */
+  .reads-only :global(.board-composer),
+  .reads-only :global(.tear-strip),
+  .reads-only :global(:is(button, input, textarea, select)[data-participate]),
+  .reads-only :global(.score-levels[data-participate]),
+  .reads-only :global(.spot-invites[data-participate]),
+  .reads-only :global(.topic-poll-options[data-participate]) {
     display: none;
   }
 </style>

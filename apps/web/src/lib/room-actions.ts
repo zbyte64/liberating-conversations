@@ -57,6 +57,13 @@ export interface RoomActions {
   readonly ownPeerId: string;
   /** True when this person holds `facilitate`. */
   readonly canFacilitate: boolean;
+  /**
+   * True when this person holds `contribute`. Without it the engine refuses every card, dot and
+   * answer, so the room draws no control that writes one.
+   */
+  readonly canContribute: boolean;
+  /** The room kind (ADR 0073 §1), for the lines that say who reads what someone writes. */
+  readonly assembly: 'agents' | null;
   /** The active replies room rule’s mode, or null when no replies rule is in force. */
   readonly replyMode: 'on' | 'reflect' | 'off' | null;
   /** Send one command through the room's flow session. */

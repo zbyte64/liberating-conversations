@@ -215,6 +215,12 @@ export class RoomController implements RoomControls {
       get canFacilitate() {
         return viewOf()?.canFacilitate === true;
       },
+      get canContribute() {
+        return viewOf()?.capabilities.includes('contribute') === true;
+      },
+      get assembly() {
+        return viewOf()?.assembly ?? null;
+      },
       get replyMode() {
         return viewOf()?.replyMode ?? null;
       },

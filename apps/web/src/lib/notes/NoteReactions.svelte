@@ -33,7 +33,7 @@
   const actions = getRoomActions();
   const tally = $derived(actions?.tally(target) ?? EMPTY_TALLY);
   const given = $derived(PROMPT_ANSWERS.filter((answer) => tally.counts[answer] > 0));
-  const interactive = $derived(actions !== undefined && !readonly);
+  const interactive = $derived(actions?.canContribute === true && !readonly);
 
   let open = $state(false);
   let menuEl = $state<HTMLDivElement | null>(null);

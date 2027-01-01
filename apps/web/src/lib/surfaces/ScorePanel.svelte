@@ -95,7 +95,8 @@
   const levels = $derived(scoreLevels(score.scale));
   const anonymous = $derived(score.anonymous);
   // An anonymous survey reads as totals only once revealed; a read-only review shows none.
-  const showInputs = $derived(!readOnly && (!score.revealed || !anonymous));
+  const canScore = $derived(onScore !== undefined || actions?.canContribute !== false);
+  const showInputs = $derived(!readOnly && canScore && (!score.revealed || !anonymous));
   const showSpreads = $derived(score.revealed);
   /** The id of a criterion's legend entry, which every row scoring it is described by. */
   const legendId = (criterionId: string): string =>

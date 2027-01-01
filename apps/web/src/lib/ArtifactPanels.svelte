@@ -15,6 +15,7 @@
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
   import { budgetState, type BudgetDot } from '#lib/surfaces/budget';
   import type { InkMember } from '#lib/surfaces/board';
+  import { getRoomActions } from '#lib/room-actions';
 
   import ArtifactPanel from './artifact-panels/ArtifactPanel.svelte';
   import ChoicePanel from './artifact-panels/ChoicePanel.svelte';
@@ -105,6 +106,9 @@
     composerTarget,
   }: Props = $props();
 
+  /** A person who may not contribute has no answer of their own to write here. */
+  const canContribute = $derived(getRoomActions()?.canContribute !== false);
+
   /** The shared clamp state of every card in the strip. */
   const expansion = new NoteExpansion();
 
@@ -128,7 +132,7 @@
     artifactGroups(
       artifacts,
       choiceTargets,
-      inlineAnswerIds(artifacts, routing, choices),
+      canContribute ? inlineAnswerIds(artifacts, routing, choices) : new Set<string>(),
       {
         peer: ownPeerId,
         name:

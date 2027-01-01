@@ -70,6 +70,7 @@
       ...(declaration.reveal !== undefined ? { reveal: declaration.reveal } : {}),
       held: card?.held === true,
       visibility,
+      assembly: actions.assembly,
       ...(groupingKind !== undefined ? { groupingKind } : {}),
     }),
   );

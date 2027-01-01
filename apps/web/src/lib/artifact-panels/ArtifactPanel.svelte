@@ -73,6 +73,7 @@
   }: Props = $props();
 
   const actions = useRoomActions();
+  const canContribute = $derived(actions.canContribute);
 
   /** The votes artifact of this step, when it declares one. */
   const votesArtifact = $derived(votes.artifact);
@@ -89,7 +90,7 @@
   /** Whether this card has anything to put in its answer row (the strip is hidden when empty). */
   const hasAnswerRow = $derived.by(() => {
     if (artifact.kind === 'notes') {
-      return artifact.slot !== undefined || votesArtifact !== undefined;
+      return artifact.slot !== undefined || (votesArtifact !== undefined && canContribute);
     }
     if (artifact.kind === 'commitment') {
       if (artifact.text === '') return false;
@@ -98,8 +99,8 @@
         artifact.owner === ownPeerId ||
         artifact.joined === true ||
         (artifact.helpers?.length ?? 0) > 0 ||
-        (artifact.joinable === true && artifact.owner !== ownPeerId) ||
-        votesArtifact !== undefined
+        (artifact.joinable === true && artifact.owner !== ownPeerId && canContribute) ||
+        (votesArtifact !== undefined && canContribute)
       );
     }
     return false;
@@ -238,7 +239,7 @@
           </button>
         </form>
       {/if}
-      {#if artifact.joinable === true && artifact.owner !== ownPeerId}
+      {#if artifact.joinable === true && artifact.owner !== ownPeerId && canContribute}
         <button
           type="button"
           class="note-choice"
@@ -303,7 +304,7 @@
       {/if}
     {/if}
   {/if}
-  {#if votesArtifact && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact, ownPeerId)}
+  {#if votesArtifact && canContribute && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact, ownPeerId)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}
@@ -505,7 +506,7 @@
     {/if}
   {/if}
 
-  {#if votesArtifact && artifact.kind === 'list' && takesDot(votesArtifact, artifact, ownPeerId)}
+  {#if votesArtifact && canContribute && artifact.kind === 'list' && takesDot(votesArtifact, artifact, ownPeerId)}
     {@const target = voteTargetOf(artifact)}
     {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
     {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}

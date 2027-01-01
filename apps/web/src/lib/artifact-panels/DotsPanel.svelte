@@ -3,6 +3,7 @@
 
   import { formatPoints } from '#lib/surfaces/budget';
   import { sealedSentence } from '#lib/surfaces/sealed';
+  import { getRoomActions } from '#lib/room-actions';
 
   import {
     dotEntriesOf,
@@ -30,7 +31,7 @@
 {#if votes.artifact}
   <section class="flex flex-col gap-3" aria-labelledby="dots-heading" data-testid="dots-panel">
     <h3 id="dots-heading" class="text-base font-semibold">Dots so far</h3>
-    {#if votes.budget.budget}
+    {#if votes.budget.budget && getRoomActions()?.canContribute !== false}
       <p class="flex flex-wrap gap-x-3 text-sm" data-testid="budget-summary">
         <span data-testid="budget-spent">{votes.budget.spentLabel}</span>
         <span data-testid="budget-remaining">{votes.budget.remainingLabel}</span>

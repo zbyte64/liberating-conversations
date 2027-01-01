@@ -4,6 +4,7 @@
 
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { composerAudience } from '#lib/surfaces/audience';
+  import { getRoomActions } from '#lib/room-actions';
 
   import { answerSavedOf } from './step-composer-model.js';
 
@@ -28,6 +29,7 @@
       ...(artifact.reveal !== undefined ? { reveal: artifact.reveal } : {}),
       held: mine?.held === true,
       visibility,
+      assembly: getRoomActions()?.assembly,
       ...(groupingKind !== undefined ? { groupingKind } : {}),
     }),
   );

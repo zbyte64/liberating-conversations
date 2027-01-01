@@ -11,6 +11,7 @@
   import { pictogramsOf, pictogramsOfPlanStep, type PictogramPlanStep } from '#lib/pictograms';
   import { STEP_TARGET } from '#lib/prompt-answers';
   import { skipNotice } from '#lib/room/skip-notice';
+  import { canContribute, isWatching } from '#lib/room/watching';
   import StructureGlyph from '#lib/StructureGlyph.svelte';
   import { colorIndexOf, NOTE_COLORS } from '#lib/surfaces/board';
   import { budgetState, formatPoints } from '#lib/surfaces/budget';
@@ -79,13 +80,15 @@
   const pictograms = $derived(pictogramsOf(view, planStep));
   /** The next step's pictograms, as words for its tooltip and screen reader ("In pairs · 2 min"). */
   const nextFacts = $derived(
-    (next?.planStep !== undefined ? pictogramsOfPlanStep(next.planStep) : [])
+    (next?.planStep !== undefined ? pictogramsOfPlanStep(next.planStep, isWatching(view)) : [])
       .map((pictogram) => (pictogram.detail !== undefined ? pictogram.detail : pictogram.label))
       .join(' · '),
   );
   const nextTip = $derived(
     next === undefined ? '' : `Next: ${next.title}${nextFacts !== '' ? ` (${nextFacts})` : ''}`,
   );
+
+  const watching = $derived(isWatching(view));
 
   /** The people this person is with, themselves excluded, each with their ink. */
   const company = $derived(
@@ -158,6 +161,7 @@
    * keeps one unit throughout: "$40 of $100 placed", with one pip per chip of the budget.
    */
   const targetProgress = $derived.by<TargetProgress | undefined>(() => {
+    if (!canContribute(view)) return undefined;
     const vote = view.artifacts.find((artifact) => artifact.kind === 'votes');
     if (vote?.jar !== undefined && vote.jar > 0) {
       const budget = budgetState(vote, view.myDots);
@@ -169,15 +173,22 @@
           ...pipsOf(chips, Math.round(spent / budget.step)),
         };
       }
-      const spent = Math.min(budget.allocation, budget.spent);
+      // A per-slot ballot gives the allocation again in every slot: count all of them.
+      const slotCount =
+        vote.perSlot === true
+          ? Math.max(1, view.artifacts.find((artifact) => artifact.slots)?.slots?.length ?? 1)
+          : 1;
+      const total = budget.allocation * slotCount;
+      const spent = Math.min(total, budget.spent);
       return {
-        caption: `${spent} of ${budget.allocation} ${budget.allocation === 1 ? 'dot' : 'dots'} placed`,
-        ...pipsOf(budget.allocation, spent),
+        caption: `${spent} of ${total} ${total === 1 ? 'dot' : 'dots'} placed`,
+        ...pipsOf(total, spent),
       };
     }
     const notes = view.artifacts.find(
       (artifact) =>
         artifact.kind === 'notes' &&
+        artifact.readOnly !== true &&
         (artifact.zones?.some((zone) => zone.capacity !== undefined) === true ||
           (artifact.slots?.length ?? 0) > 0),
     );
@@ -269,7 +280,7 @@
     return () => resize.disconnect();
   });
 
-  /** True while the title is cut to its one line (a phone), so its tip carries the whole name. */
+  /** True while the title is cut (past two lines on a phone), so its tip carries the whole name. */
   let titleEl = $state<HTMLElement | null>(null);
   let titleCut = $state(false);
 
@@ -278,7 +289,8 @@
     if (el === null) return;
     void view.stepTitle;
     const measure = (): void => {
-      titleCut = el.scrollWidth > el.clientWidth + 1;
+      // The display face paints a little past its line: only a whole hidden line counts as cut.
+      titleCut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 8;
     };
     const resize = new ResizeObserver(measure);
     resize.observe(el);
@@ -338,7 +350,7 @@
           <CategoryGlyph id={category.id} size={22} />
           <span class="sr-only">{category.name}</span>
         </span>
-        <!-- On a phone the title keeps to one line; cut, it carries its whole name as a tip (on
+        <!-- On a phone the title keeps to two lines; cut, it carries its whole name as a tip (on
              a wrapper, so the focus a step change gives the heading never opens it). -->
         <span
           class="title-tip"
@@ -455,7 +467,11 @@
           Read all of it
         </button>
       {/if}
-      {#if company.length > 0}
+      {#if watching}
+        <p class="text-sm opacity-80" data-testid="watching-note">
+          You are watching. The agents write and decide.
+        </p>
+      {:else if company.length > 0}
         <p class="company" data-testid="my-group">
           <span class="sr-only">With {companyLabel}</span>
           {#each shownCompany as member (member.peer)}
@@ -783,10 +799,11 @@
     .next-up {
       order: 2;
     }
-    /* What comes next shares the pictograms' line when a few words of its name fit, cut to fit
-       (the tooltip has it whole); otherwise it takes the next line. */
+    /* What comes next shares the pictograms' line when its whole name fits there; otherwise it
+       takes the next line (a phone has no hover to read a cut name by). */
     .next-up {
-      flex: 1 0 7.5rem;
+      flex: 1 0 auto;
+      max-width: 100%;
     }
     .title-tip {
       display: flex;
@@ -797,10 +814,11 @@
       font-size: 1.5rem;
     }
     .step-title-text {
-      display: block;
+      display: -webkit-box;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      -webkit-box-orient: vertical;
+      line-clamp: 2;
+      -webkit-line-clamp: 2;
     }
     .fold-toggle {
       width: 2.75rem;

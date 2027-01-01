@@ -10,6 +10,7 @@
   import FramePanel from '#lib/room/FramePanel.svelte';
   import ProcessChangePanel from '#lib/room/ProcessChangePanel.svelte';
   import { waitingLine } from '#lib/room/cohort-state';
+  import { canContribute, isWatching, seatBound, watchedGroups } from '#lib/room/watching';
   import { refusalSentence } from '#lib/room/refusal';
   import PhoneFold from '#lib/ui/PhoneFold.svelte';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
@@ -138,8 +139,15 @@
   /** The line a member sees while their cohort node is closed and the next has not opened. */
   const cohortWait = $derived(waitingLine(view.cohort ?? null));
 
-  /** The purpose-built surface this step declares, when this build can draw it. */
-  const surface = $derived(surfaceFor(view.surface?.component));
+  /** A person watching an assembly reads the step; they have no seat in it. */
+  const watching = $derived(isWatching(view));
+  /**
+   * The purpose-built surface this step declares, when this build can draw it. A surface drawn
+   * from a seat (my pair, my card) has nothing to show a watcher: they get the plain board.
+   */
+  const surface = $derived(
+    watching && seatBound(view) ? undefined : surfaceFor(view.surface?.component),
+  );
 
   /** The open-seat panel for any step whose roles are filled by taking a seat. */
   const seatState = $derived.by(() => {
@@ -279,6 +287,7 @@
    */
   const composerGroup = $derived.by((): string | undefined => {
     if (foot === undefined || column) return undefined;
+    if (!canContribute(view)) return undefined;
     const inline = inlineAnswerIds(view.artifacts, view.routing, view.choices);
     const exclude = [...(pinnedRole !== undefined ? [pinnedRole.artifactId] : []), ...inline];
     const declared = declaredArtifacts(view.artifacts, view.routing, exclude);
@@ -334,6 +343,9 @@
       view.choices.length > 0 ||
       view.clusters.length > 0,
   );
+
+  /** A watcher's board: each conversation's cards under the names of the people in it. */
+  const watched = $derived(watching ? watchedGroups(view, panelArtifacts) : []);
 
   /** The display name of a peer in the roster. */
   function nameOf(peer: string): string {
@@ -480,7 +492,7 @@
           >
             Leave the seat
           </button>
-        {:else if canSit}
+        {:else if canSit && !watching}
           <button
             type="button"
             class="btn btn-sm btn-primary min-h-[2.75rem]"
@@ -516,7 +528,7 @@
               {seatState.reservedText}
             </p>
           {/if}
-          {#if seats.mine || canSit}
+          {#if seats.mine || (canSit && !watching)}
             <p>{@render seatButton()}</p>
           {/if}
         </section>
@@ -592,8 +604,40 @@
                 : `grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(24rem,var(--zone-note-min))),1fr))] content-start gap-x-10 gap-y-10 p-1 md:p-3 ${earlierNotes.length > 0 ? 'flex-none' : 'min-h-[16rem] flex-1 overflow-y-auto'}`}
               data-column={column ? '' : undefined}
             >
+              {#each watched as group (group.id)}
+                <section
+                  class="watched-group"
+                  aria-labelledby={`watched-${group.id}`}
+                  data-testid="watched-group"
+                >
+                  <h2 id={`watched-${group.id}`} class="text-base font-semibold">{group.label}</h2>
+                  {#if group.artifacts.some((artifact) => artifact.text.trim() !== '' || artifact.entries.length > 0)}
+                    <ArtifactPanels
+                      artifacts={group.artifacts}
+                      structureId={view.structureId}
+                      dots={view.dots}
+                      placements={[]}
+                      choices={[]}
+                      sealed={view.sealed}
+                      slotTallies={[]}
+                      clusters={[]}
+                      roster={view.roster}
+                      visibility={view.visibility}
+                      groupingKind={view.groupingKind}
+                      routing={view.routing}
+                      stepKey={`${view.structureIndex}:${view.stepId}:${view.round}:${group.id}`}
+                      {ownPeerId}
+                      {nameOf}
+                    />
+                  {:else}
+                    <p class="text-sm opacity-75">No cards yet.</p>
+                  {/if}
+                </section>
+              {/each}
               <ArtifactPanels
-                artifacts={panelArtifacts}
+                artifacts={watched.length > 0
+                  ? panelArtifacts.filter((artifact) => artifact.kind === 'votes')
+                  : panelArtifacts}
                 composer={composerGroup !== undefined ? foot : undefined}
                 composerTarget={composerGroup}
                 structureId={view.structureId}
@@ -661,7 +705,7 @@
                   {/each}
                 </div>
               {/if}
-              {#if !panelShown && composerGroup === undefined}
+              {#if !panelShown && composerGroup === undefined && watched.length === 0}
                 <p class="board-empty" data-testid="board-empty">No cards here yet.</p>
               {/if}
             </div>
@@ -727,6 +771,12 @@
 {/if}
 
 <style>
+  .watched-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
   /* The step's writing on a wide stage: in flow at the foot of the poster's board region, under
      the cards it adds to; a short board leaves it at the poster's lower edge. */
   .poster-composer {

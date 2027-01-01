@@ -20,6 +20,7 @@
 
   const answers = getRoomActions();
   const tally = $derived(answers?.tally(target));
+  const given = $derived(PROMPT_ANSWERS.filter((answer) => (tally?.counts[answer] ?? 0) > 0));
   const watching = $derived.by(() => {
     const counts = tally?.watcherCounts;
     if (counts === undefined) return '';
@@ -30,7 +31,36 @@
   });
 </script>
 
-{#if answers && tally}
+{#if answers && tally && !answers.canContribute}
+  <!-- Someone who only reads sees what the others answered, and nothing to press. -->
+  {#if given.length > 0 || watching !== ''}
+    <div
+      class="prompt-answers"
+      role="group"
+      aria-label={`Answers to: ${about}`}
+      data-testid="prompt-answers"
+      data-target={target}
+      data-read-only
+    >
+      {#each given as answer (answer)}
+        {@const Icon = PROMPT_ANSWER_ICONS[answer]}
+        <span class="prompt-answer-given" data-testid={`prompt-answer-${answer}`}>
+          <Icon
+            size={18}
+            strokeWidth={1.75}
+            class={iconClass(PROMPT_ANSWER_ROLES[answer])}
+            aria-hidden="true"
+          />
+          <span>{PROMPT_ANSWER_LABELS[answer]}</span>
+          <span class="tabular-nums">{tally.counts[answer]}</span>
+        </span>
+      {/each}
+      {#if watching !== ''}
+        <p class="prompt-watchers" data-testid="prompt-watchers">{watching}</p>
+      {/if}
+    </div>
+  {/if}
+{:else if answers && tally}
   <div
     class="prompt-answers"
     role="group"

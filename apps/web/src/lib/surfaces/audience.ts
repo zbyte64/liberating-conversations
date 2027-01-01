@@ -18,6 +18,8 @@ export interface AudienceArtifact {
 /** The facts a step gives about who sees what it writes. */
 export interface AudienceStepFacts {
   readonly visibility: FlowView['visibility'];
+  /** The room kind: people watching an agent assembly read every group's open cards. */
+  readonly assembly?: FlowView['assembly'] | undefined;
   readonly groupingKind?: string | undefined;
   readonly artifacts?: readonly AudienceArtifact[];
 }
@@ -57,14 +59,21 @@ function heldLabel(
  * room-visible step is shared with everyone (agents excluded for `agents-excluded`).
  */
 export function stepAudience(
-  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind'>,
+  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind' | 'assembly'>,
 ): AudienceCue {
   // A solo step whose material stays with the group is the engine's private-to-author case:
   // each person is their own group this step, so nobody else can see the card yet.
+  const watched = step.assembly === 'agents';
   if (step.groupingKind === 'solo' && step.visibility === 'group') {
+    if (watched) {
+      return { audience: 'you', label: 'Only you and the people watching, in this step.' };
+    }
     return { audience: 'you', label: 'Only you, in this step.' };
   }
   if (step.visibility === 'group') {
+    if (watched) {
+      return { audience: 'group', label: 'Shared with your group and the people watching.' };
+    }
     return { audience: 'group', label: 'Shared with your group.' };
   }
   if (step.visibility === 'agents-excluded') {
@@ -80,7 +89,7 @@ export function stepAudience(
  * disagree.
  */
 export function artifactAudience(
-  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind'>,
+  step: Pick<AudienceStepFacts, 'visibility' | 'groupingKind' | 'assembly'>,
   artifact: Pick<AudienceArtifact, 'held' | 'reveal'> = {},
 ): AudienceCue {
   if (artifact.reveal !== undefined) {
@@ -110,7 +119,8 @@ export function stepIsPrivate(facts: AudienceStepFacts): boolean {
 
 /** The cue for a board posting into one artifact of this step. */
 export function audienceCue(
-  view: Pick<FlowView, 'visibility' | 'heldArtifacts' | 'artifacts' | 'groupingKind'>,
+  view: Pick<FlowView, 'visibility' | 'heldArtifacts' | 'artifacts' | 'groupingKind'> &
+    Partial<Pick<FlowView, 'assembly'>>,
   artifactId: string,
 ): AudienceCue {
   const artifact = view.artifacts.find((candidate) => candidate.artifactId === artifactId);
@@ -127,6 +137,7 @@ export function composerAudience(input: {
   readonly held: boolean;
   readonly visibility: FlowView['visibility'];
   readonly groupingKind?: FlowView['groupingKind'];
+  readonly assembly?: FlowView['assembly'] | undefined;
 }): AudienceCue {
   return artifactAudience(input, {
     ...(input.reveal !== undefined ? { reveal: input.reveal } : {}),
@@ -137,7 +148,7 @@ export function composerAudience(input: {
 /** The cue for a board whose held state is known directly (Chatterfall's wall). */
 export function heldCue(
   held: boolean,
-  view: Pick<FlowView, 'visibility' | 'groupingKind'>,
+  view: Pick<FlowView, 'visibility' | 'groupingKind'> & Partial<Pick<FlowView, 'assembly'>>,
 ): AudienceCue {
   return artifactAudience(view, held ? { held: true } : {});
 }
