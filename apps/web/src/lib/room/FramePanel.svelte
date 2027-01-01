@@ -4,7 +4,7 @@
   // agents in an assembly, people otherwise); silence never agrees. A design holder can amend
   // the plan or add/remove the lazy-consent clause; a new version clears every answer. A rule
   // carried from an earlier run (or across room kinds) is only an offer until included.
-  import type { FlowView } from '@libcon/agent-peer';
+  import { decisionRuleText, type FlowView } from '@libcon/agent-peer';
   import { build } from '@libcon/engine';
   import { diffStrings } from '#lib/proposal-diff';
   import Proposals from '#lib/room/Proposals.svelte';
@@ -97,13 +97,7 @@
     <section class="flex flex-col gap-1" aria-labelledby="frame-rule-heading">
       <h2 id="frame-rule-heading" class="label-caps opacity-80">How we decide</h2>
       <p class="text-sm" data-testid="frame-decision-rule">
-        {#if assembly}
-          Every consent step needs each eligible agent’s answer. Silence never agrees, and there is
-          no countdown.
-        {:else}
-          Every consent step needs each eligible person’s answer. Silence never agrees, and there is
-          no countdown.
-        {/if}
+        {decisionRuleText(view.stringPlan, assembly ? 'agent' : 'person')}
       </p>
       {#if frame.lazyConsent}
         <p class="text-sm" data-testid="frame-clause">
@@ -238,7 +232,7 @@
         {/each}
       </ol>
       <details class="text-sm" data-testid="frame-plan-settings">
-        <summary class="w-fit cursor-pointer py-1 font-semibold">Every setting of the plan</summary>
+        <summary class="w-fit cursor-pointer py-1 font-semibold">Full plan, line by line</summary>
         <ul class="font-mono text-sm">
           {#each planDiff.lines as line, index (index)}
             <li data-kind={line.kind} class:opacity-75={line.kind === 'detail'}>{line.text}</li>

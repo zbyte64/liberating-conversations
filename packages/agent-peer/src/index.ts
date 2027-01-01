@@ -26,6 +26,7 @@ export {
   type AgentRead,
   type AgentReply,
 } from './agent-channel.js';
+export { decisionRuleText, planAsksConsent } from './decision-rule.js';
 export {
   exposeDiagnostics,
   onTrace,

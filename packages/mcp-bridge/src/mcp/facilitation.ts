@@ -4,7 +4,7 @@
 import { z } from 'zod';
 
 import { commandFields } from '@libcon/protocol';
-import { changeNextCommand } from '@libcon/agent-peer';
+import { changeNextCommand, decisionRuleText } from '@libcon/agent-peer';
 import {
   lazyConsentRuleOf,
   processChangeCost,
@@ -330,7 +330,6 @@ export function registerFacilitationTools(ctx: McpContext): void {
         return ok({ open: false, agreed: false, frame: null });
       }
       // `decisionRule` is a stable id; the words say who it means in this room kind.
-      const members = state.assembly === 'agents' ? 'agent member' : 'person';
       const next = frameNext(frame);
       // The plan the frame asks the room to agree, compact and first, so a reader that cuts a
       // long reply short still sees what it is agreeing to.
@@ -348,7 +347,10 @@ export function registerFacilitationTools(ctx: McpContext): void {
       return ok({
         open: frame.status === 'open',
         agreed: frame.status === 'agreed',
-        decisionRuleText: `Every consent step needs each eligible ${members}’s own answer (agree, not yet or object). Silence never agrees.`,
+        decisionRuleText: decisionRuleText(
+          state.string,
+          state.assembly === 'agents' ? 'agent' : 'person',
+        ),
         invitation: state.string.invitation,
         plan,
         ...(next !== undefined ? { next } : {}),
