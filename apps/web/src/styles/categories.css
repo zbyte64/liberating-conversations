@@ -300,15 +300,33 @@
   font-size: 0.875rem;
   font-weight: 600;
 }
-/* On a phone the four words do not fit one row; the glyphs keep one row and the words stay as
- * each button's name (and on the wide card, where they were first learned). */
+/* On a phone the four words do not fit one row beside their glyphs: each word goes under its
+ * glyph and count, small, in the same 44px, so nobody has to guess what a glyph means. */
 @media (max-width: 47.99rem) {
-  .prompt-answer-label {
-    display: none;
+  .prompt-answers {
+    gap: 0.25rem;
   }
   .prompt-answer {
-    gap: 0.3rem;
-    padding: 0 0.7rem;
+    display: inline-grid;
+    grid-template-columns: auto auto;
+    align-content: center;
+    justify-content: center;
+    gap: 0 0.3rem;
+    min-width: 2.75rem;
+    padding: 0 0.3rem;
+    border-radius: 0.875rem;
+  }
+  .prompt-answer svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .prompt-answer-label {
+    order: 1;
+    grid-column: 1 / -1;
+    font-size: 0.6875rem;
+    line-height: 1.1;
+    text-align: center;
+    white-space: nowrap;
   }
 }
 .prompt-answer-count {

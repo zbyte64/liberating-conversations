@@ -70,6 +70,7 @@
           <span
             class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-xs leading-none font-bold text-accent-content tabular"
             aria-label="{item.badge} new"
+            role="img"
           >
             {item.badge}
           </span>

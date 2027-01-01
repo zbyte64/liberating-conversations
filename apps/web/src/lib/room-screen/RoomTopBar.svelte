@@ -62,7 +62,7 @@
     {@const own = ownPeerId || room.ownPeerId || ''}
     <button
       type="button"
-      class="flex min-w-0 max-w-[7rem] shrink items-center gap-1.5 rounded-full border border-base-content/25 py-1 pr-2.5 pl-1.5 text-sm font-semibold text-base-content"
+      class="flex min-w-0 max-w-[7rem] md:max-w-[16rem] shrink items-center gap-1.5 rounded-full border border-base-content/25 py-1 pr-2.5 pl-1.5 text-sm font-semibold text-base-content"
       aria-label="You: {room.name}. Your details and theme"
       aria-haspopup="dialog"
       aria-expanded={sheets.open === 'you'}

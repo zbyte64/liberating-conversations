@@ -753,14 +753,18 @@
       min-height: 2.25rem;
     }
   }
-  /* A narrow card (beside the facilitator's card) keeps the answers to glyph and count; each
-     button still names its answer. */
-  @container prompt (max-width: 40rem) {
-    .step-foot :global(.prompt-answer-label) {
+  /* A narrow card on a wide screen (beside the facilitator's card) keeps the answers to glyph
+     and count; each button still names its answer. On a phone the words sit under the glyphs. */
+  @media (min-width: 48rem) {
+    @container prompt (max-width: 40rem) {
+      .step-foot :global(.prompt-answer-label) {
+        display: none;
+      }
+    }
+    .step-foot[data-crowded] :global(.prompt-answer-label) {
       display: none;
     }
   }
-  .step-foot[data-crowded] :global(.prompt-answer-label),
   .step-foot[data-crowded] .pips {
     display: none;
   }

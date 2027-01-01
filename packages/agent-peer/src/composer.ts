@@ -26,11 +26,12 @@ export function attachTargetsOf(
 
 /**
  * The placeholder for a step composer's writing field. A commitment names the artifact's own
- * label ("My challenge…", never a hard-coded "My next step"). On a coarse pointer or the
+ * label ("My challenge…", never a hard-coded "My next step"), as the step declares it: the value
+ * at hand may be another member's, whose label has lost its "My". On a coarse pointer or the
  * column view `bare` drops the Enter suffix, which phones never use and which wraps.
  */
 export function composerPlaceholder(
-  artifact: Pick<ArtifactView, 'kind' | 'label'>,
+  artifact: Pick<ArtifactView, 'kind' | 'label'> & Partial<Pick<ArtifactView, 'declarationLabel'>>,
   options: {
     readonly buildCard?: boolean;
     readonly multiple?: boolean;
@@ -42,7 +43,7 @@ export function composerPlaceholder(
   if (options.buildCard === true) return `Build on the card above…${suffix}`;
   if (artifact.kind === 'list') return `Add to the list…${suffix}`;
   if (artifact.kind === 'commitment') {
-    const label = artifact.label.trim();
+    const label = (artifact.declarationLabel ?? artifact.label).trim();
     return `${label !== '' ? label : 'My next step'}…${suffix}`;
   }
   return options.multiple === true ? `Add a card…${suffix}` : `Write it…${suffix}`;

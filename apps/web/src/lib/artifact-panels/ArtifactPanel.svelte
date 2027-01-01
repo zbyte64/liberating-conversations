@@ -244,7 +244,7 @@
           type="button"
           class="note-choice"
           aria-pressed={artifact.joined ?? false}
-          aria-label={artifact.joined ? 'Leave this commitment' : 'Join this commitment'}
+          aria-label={artifact.joined ? 'Joined: leave this commitment' : 'Join this commitment'}
           data-testid="commitment-join"
           onclick={() =>
             actions.dispatch(
@@ -256,7 +256,7 @@
             )}
         >
           <Users size={14} class={iconClass('people')} aria-hidden="true" />
-          Join
+          {artifact.joined ? 'Joined' : 'Join'}
         </button>
       {/if}
     {/if}

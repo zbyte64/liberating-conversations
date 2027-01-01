@@ -12,7 +12,7 @@ import { agreeFrame, newRoom, openSheet, closeSheet, writeNote } from './helpers
 test.describe('the accessible stage', () => {
   test('a one-tap answer on the prompt card is counted for the room, and taken back', async ({
     browser,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(120_000);
     const room = await newRoom(browser, '1-2-4-all', ['Ada']);
     const ada = room.guests[0]?.page;
@@ -23,6 +23,23 @@ test.describe('the accessible stage', () => {
       await expect(ada.getByTestId('step-title')).toBeVisible();
 
       const adaAgree = ada.getByTestId('prompt-card').getByTestId('prompt-answer-agree');
+      // On a phone each answer still says its word, in one row of touch targets.
+      const wide = ada.viewportSize();
+      await ada.setViewportSize({ width: 390, height: 844 });
+      const answers = ada.getByTestId('prompt-card').getByTestId('prompt-answers');
+      for (const word of ['Agree', 'Not sure', 'Disagree', 'Love it']) {
+        await expect(answers.getByText(word, { exact: true })).toBeVisible();
+      }
+      const boxes = await answers.getByRole('button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const box = button.getBoundingClientRect();
+          return { top: Math.round(box.top), height: box.height };
+        }),
+      );
+      expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+      expect(Math.min(...boxes.map((box) => box.height))).toBeGreaterThanOrEqual(44);
+      await ada.screenshot({ path: testInfo.outputPath('phone-answers.png') });
+      if (wide !== null) await ada.setViewportSize(wide);
       const hostAgree = room.page.getByTestId('prompt-card').getByTestId('prompt-answer-agree');
       await expect(hostAgree).toHaveAttribute('aria-label', 'Agree, 0 people');
 

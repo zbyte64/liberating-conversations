@@ -36,12 +36,23 @@ describe('attach targets', () => {
 
 describe('composer placeholders', () => {
   it('names the artifact a commitment asks for instead of a hard-coded next step', () => {
-    const challenge = view({ kind: 'commitment', label: 'My challenge' });
+    const challenge = view({
+      kind: 'commitment',
+      label: 'My challenge',
+      declarationLabel: 'My challenge',
+    });
     expect(composerPlaceholder(challenge)).toBe('My challenge… Enter to save');
     expect(composerPlaceholder(challenge, { bare: true })).toBe('My challenge…');
-    expect(composerPlaceholder(view({ kind: 'commitment', label: 'My first step' }))).toBe(
-      'My first step… Enter to save',
-    );
+    // Another member's value is at hand, and what I write is still mine.
+    expect(
+      composerPlaceholder(
+        { kind: 'commitment', label: 'Next step', declarationLabel: 'My next step' },
+        { bare: true },
+      ),
+    ).toBe('My next step…');
+    expect(
+      composerPlaceholder(view({ kind: 'commitment', declarationLabel: 'My first step' })),
+    ).toBe('My first step… Enter to save');
   });
 
   it('drops the Enter suffix on coarse pointers and keeps it on fine pointers', () => {

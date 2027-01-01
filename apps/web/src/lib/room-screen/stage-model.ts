@@ -392,7 +392,13 @@ export function stageModel(input: StageModelInput): StageModel {
         action: { kind: 'sheet', sheet: 'chat' },
         active: ui.sheet === 'chat',
         disabled: !admitted,
-        ...(admitted ? {} : { hint: 'Chat opens once you are in the room' }),
+        ...(!admitted
+          ? { hint: 'Chat opens once you are in the room' }
+          : unreadMessages > 0 && ui.sheet !== 'chat'
+            ? {
+                hint: `${unreadMessages} ${unreadMessages === 1 ? 'message' : 'messages'} you have not read`,
+              }
+            : {}),
         controls: 'sheet-chat',
         badge: ui.sheet === 'chat' ? 0 : unreadMessages,
         testid: 'rail-chat',
