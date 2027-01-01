@@ -83,7 +83,7 @@ and max for numeric scales. The derived total is calculated from those spreads o
 values are open. `linesOf` (shared by summary screens, MCP views and exports) emits, in order:
 
 1. one spread line per criterion (scoring form) or per question (survey), e.g.
-   `“Ship it” — Impact: range 2–5 (n=3; 2×1, 4×1, 5×1)` or `Direction: Amber 1, Green 1`;
+   `“Ship it” — Impact: range 2–5 (3 answers: 2×1, 4×1, 5×1)` or `Direction: Amber 1, Green 1`;
 2. the total as an explicit **sort key** line, only when declared and open;
 3. per-person lines only when the artifact is not anonymous and its values are open.
 

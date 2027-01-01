@@ -19,6 +19,7 @@ import {
   type SequencedEvent,
   type SessionMember,
   type StructurePlan,
+  questionLine,
 } from '../src/index.js';
 import { agreeFrame, oneStep, type StepInputLike } from './fixtures.js';
 
@@ -381,8 +382,8 @@ describe('score spread, total sort key and hold (ADR 0042)', () => {
     const lines = linesOf(host.state, declared, all, host.state.outputs, [], host.state.outputs);
     const impactLine = lines.find((line) => line.includes('“Ship it” — Impact:'));
     const effortLine = lines.find((line) => line.includes('“Ship it” — Effort:'));
-    expect(impactLine).toContain('range 2–5 (n=3; 2×1, 4×1, 5×1)');
-    expect(effortLine).toContain('range 2–4 (n=3; 2×2, 4×1)');
+    expect(impactLine).toContain('range 2–5 (3 answers: 2×1, 4×1, 5×1)');
+    expect(effortLine).toContain('range 2–4 (3 answers: 2×2, 4×1)');
     const totalLine = lines.find((line) => line.includes('total (sort key)'));
     expect(totalLine).toContain('3');
     // Spreads come before the total, and per-person lines only after the release and when named.
@@ -448,9 +449,13 @@ describe('anonymous survey reveal (ADR 0042)', () => {
     const all = host.state.outputs.filter((artifact) => artifact.artifactId === 'pulse');
     const lines = linesOf(host.state, declared, all, host.state.outputs, [], host.state.outputs);
     expect(lines).toEqual([
-      'The team shares a clear direction: Amber×1, Green×2 (n=3)',
-      'People can ask for help when they need it: Red×2, Amber×1 (n=3)',
+      'The team shares a clear direction: Amber×1, Green×2 (3 answers)',
+      'People can ask for help when they need it: Red×2, Amber×1 (3 answers)',
     ]);
+    // A question that ends in its own mark takes no colon after it.
+    expect(questionLine('Does it fit?', 'Green×1 (1 answer)')).toBe(
+      'Does it fit? Green×1 (1 answer)',
+    );
     for (const line of lines) {
       expect(line).not.toMatch(/Alice|Bob|Carol|bob|carol|alice/);
     }
@@ -606,7 +611,7 @@ describe('anonymous survey reveal (ADR 0042)', () => {
     if (!declared) throw new Error('no survey declaration');
     const all = host.state.outputs.filter((artifact) => artifact.artifactId === 'pulse');
     const lines = linesOf(host.state, declared, all, host.state.outputs, [], host.state.outputs);
-    expect(lines).toEqual(['The team shares a clear direction: Green×1 (n=1)']);
+    expect(lines).toEqual(['The team shares a clear direction: Green×1 (1 answer)']);
   });
 });
 

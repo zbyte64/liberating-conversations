@@ -160,6 +160,18 @@ describe('one-answer notes written on the own sticky', () => {
       me,
     );
     expect(group?.label).toBe('My answer');
+    // Over somebody else's card, and for a person who only watches, it is never "my" answer: a
+    // watcher reads one name for it from the step that writes it to the step that shares it.
+    const headOf = (owner: string, writes: boolean) =>
+      artifactGroups(
+        [artifact({ owner, label: 'My next step', declarationLabel: 'My next step' })],
+        new Set(),
+        new Set(),
+        { ...me, writes },
+      )[0]?.label;
+    expect(headOf('ada', true)).toBe('My next step');
+    expect(headOf('bo', true)).toBe('Next step');
+    expect(headOf('bo', false)).toBe('Next step');
     expect(groupLabelOf('Our plan')).toBe('Plan');
     expect(groupLabelOf('What the room said')).toBe('What the room said');
     expect(groupLabelOf('What partners told me')).toBe('What partners told each other');

@@ -93,7 +93,7 @@ test.describe('democratic primitives in the browser', () => {
 
       await advanceTo(room, 'Dot vote');
       for (const page of [room.page, ada, bo]) {
-        await expect(page.getByTestId('topic-queue-sealed')).toContainText('0 have voted');
+        await expect(page.getByTestId('topic-queue-sealed')).toContainText('Nobody has voted yet');
         await expect(page.getByTestId('topic-votes')).toHaveCount(0);
         await expect(page.locator('[data-testid="topic-card"][data-rank]')).toHaveCount(0);
       }
@@ -108,7 +108,7 @@ test.describe('democratic primitives in the browser', () => {
 
       // Ada dots Tooling budget; Bo sees only the sealed count, never the dots or counts.
       await topicCard(ada, 'Tooling budget').getByTestId('topic-dot').click();
-      await expect(bo.getByTestId('topic-queue-sealed')).toContainText('2 have voted');
+      await expect(bo.getByTestId('topic-queue-sealed')).toContainText('2 members have voted');
       await expect(bo.locator('[data-testid="topic-dot"][aria-pressed="true"]')).toHaveCount(0);
       await expect(bo.getByTestId('topic-votes')).toHaveCount(0);
 
@@ -699,7 +699,7 @@ test.describe('democratic primitives in the browser', () => {
         'every team will share one lesson every Friday so that [Why]',
       );
       // The second reading says what the rework changed, and is the same step again.
-      await expect(bo.getByTestId('statement-changes')).toContainText('What was “');
+      await expect(bo.getByTestId('statement-changes')).toContainText('What, before: “');
       await expect(bo.getByTestId('statement-changes').getByRole('listitem')).toHaveCount(1);
       await expect(bo.getByTestId('step-place')).toHaveText('step 3 of 3, again');
       await bo.screenshot({ path: test.info().outputPath('second-reading.png') });

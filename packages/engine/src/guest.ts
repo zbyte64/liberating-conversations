@@ -24,6 +24,7 @@ import {
   ANONYMOUS_SURVEY_MIN_RESPONSES,
   anonymousSurveyHiddenLine,
   formatSpread,
+  questionLine,
   summarizeScores,
   type ScoreCriterion,
   type ScoreQuestion,
@@ -265,11 +266,11 @@ function readBackLines(
           const spread = summary.answers[question.id];
           if (spread === undefined) continue;
           if (artifact.anonymous === true && spread.count < ANONYMOUS_SURVEY_MIN_RESPONSES) {
-            lines.push(`${question.label}: ${anonymousSurveyHiddenLine()}`);
+            lines.push(questionLine(question.label, anonymousSurveyHiddenLine()));
             continue;
           }
           if (spread.count === 0) continue;
-          lines.push(`${question.label}: ${formatSpread(artifact.scale, spread)}`);
+          lines.push(questionLine(question.label, formatSpread(artifact.scale, spread)));
         }
         return lines;
       }

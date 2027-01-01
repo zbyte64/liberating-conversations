@@ -8,6 +8,7 @@
   import {
     anonymousSurveyHiddenLine,
     build,
+    answersText,
     formatSpread,
     scoreLevels,
     scoreValueLabel,
@@ -119,7 +120,7 @@
 {/snippet}
 
 <!-- A read-only spread: on a named-level scale each tally carries its level's colour and glyph
-     ("◆ Amber×2, ▲ Green×4 (n=6)") so the counts read at a glance and never by hue alone. -->
+     ("◆ Amber×2, ▲ Green×4 (6 answers)") so the counts read at a glance and never by hue alone. -->
 {#snippet spreadCounts(spread: ScoreSpreadView)}
   {#if score.scale === 'rag'}
     <span class="score-spread-counts">
@@ -134,7 +135,7 @@
           </strong>{#if entryIndex < spread.distribution.length - 1},{/if}
         </span>
       {/each}
-      <span class="score-spread-n">(n={spread.count})</span>
+      <span class="score-spread-n">({answersText(spread.count)})</span>
     </span>
   {:else}
     <span class="tabular">{formatSpread(score.scale, spread)}</span>
@@ -179,7 +180,7 @@
 
   {#if !score.revealed && sealed !== undefined}
     <p class="text-sm opacity-75" role="status" data-testid="score-sealed">
-      {sealedSentence(sealed)}
+      {sealedSentence(sealed, 'answered')}
     </p>
   {/if}
 

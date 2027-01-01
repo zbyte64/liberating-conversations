@@ -514,8 +514,7 @@
               <ul class="statement-changes">
                 {#each view.statementChanges as change (change.slot)}
                   <li data-slot={change.slot}>
-                    {change.label}
-                    {change.was === '' ? 'was empty' : `was “${change.was}”`}
+                    {change.label}, before: {change.was === '' ? 'empty' : `“${change.was}”`}
                   </li>
                 {/each}
               </ul>

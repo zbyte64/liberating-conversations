@@ -14,11 +14,18 @@ export function revealOpenPhrase(
  * The line a held ballot shows while its tallies are hidden (ADR 0035 §3): how many people cast
  * something, never what they cast, and when the values open.
  */
-export function sealedSentence(entry: {
-  readonly cast: number;
-  readonly reveal: SealedView['reveal'] | 'gate';
-}): string {
-  const count = `${entry.cast} ${entry.cast === 1 ? 'has' : 'have'} voted`;
+export function sealedSentence(
+  entry: {
+    readonly cast: number;
+    readonly reveal: SealedView['reveal'] | 'gate';
+  },
+  did: 'voted' | 'answered' = 'voted',
+): string {
+  // "Member" holds for people and for the agents of an assembly.
+  const count =
+    entry.cast === 0
+      ? `Nobody has ${did} yet`
+      : `${entry.cast} ${entry.cast === 1 ? 'member has' : 'members have'} ${did}`;
   return `${count} · opens ${revealOpenPhrase(entry.reveal)}`;
 }
 

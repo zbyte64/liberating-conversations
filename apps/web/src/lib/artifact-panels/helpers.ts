@@ -140,7 +140,7 @@ export function artifactGroups(
   artifacts: readonly ArtifactView[],
   choiceTargets: ReadonlySet<string>,
   inline: ReadonlySet<string>,
-  own: { readonly peer: string; readonly name: string },
+  own: { readonly peer: string; readonly name: string; readonly writes?: boolean },
   keep: ReadonlySet<string> = new Set(),
 ): ArtifactGroup[] {
   const order: string[] = [];
@@ -188,9 +188,15 @@ export function artifactGroups(
     if (values.length === 0 && mine === undefined && !keep.has(artifactId)) continue;
     const owners = new Set(values.map((value) => value.artifact.owner));
     if (mine !== undefined) owners.add(mine.owner);
+    // "My next step" heads only my own card. Over somebody else's, and for a person who only
+    // watches, it is "Next step" on every screen.
+    const ownHead =
+      own.writes !== false &&
+      owners.size <= 1 &&
+      (owners.size === 0 || owners.has(own.peer) || !here.declarationLabel.startsWith('My '));
     groups.push({
       artifactId,
-      label: owners.size > 1 ? groupLabelOf(here.declarationLabel) : here.declarationLabel,
+      label: ownHead ? here.declarationLabel : groupLabelOf(here.declarationLabel),
       values,
       ...(mine !== undefined ? { own: mine } : {}),
       count:

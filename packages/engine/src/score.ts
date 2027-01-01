@@ -425,6 +425,16 @@ export function aggregateScoreText(
   return JSON.stringify({ aggregate });
 }
 
+/** "1 answer" or "4 answers": how many people a spread counts. */
+export function answersText(count: number): string {
+  return `${count} ${count === 1 ? 'answer' : 'answers'}`;
+}
+
+/** A survey question with what was answered: a label that ends in its own mark takes no colon. */
+export function questionLine(label: string, answer: string): string {
+  return /[?!.:]$/.test(label.trim()) ? `${label.trim()} ${answer}` : `${label}: ${answer}`;
+}
+
 /** A spread in plain words, never a mean: range (numeric) or named counts (RAG). */
 export function formatSpread(scale: ScoreScale, spread: ScoreSpread): string {
   if (spread.count === 0) return 'no answers';
@@ -432,9 +442,9 @@ export function formatSpread(scale: ScoreScale, spread: ScoreSpread): string {
     .map((entry) => `${entry.label}×${entry.count}`)
     .join(', ');
   if (scale === 'rag' || spread.min === null || spread.max === null) {
-    return `${distribution} (n=${spread.count})`;
+    return `${distribution} (${answersText(spread.count)})`;
   }
   const range =
     spread.min === spread.max ? `all at ${spread.min}` : `range ${spread.min}–${spread.max}`;
-  return `${range} (n=${spread.count}; ${distribution})`;
+  return `${range} (${answersText(spread.count)}: ${distribution})`;
 }

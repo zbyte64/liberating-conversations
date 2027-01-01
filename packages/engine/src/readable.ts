@@ -18,6 +18,7 @@ import {
   ANONYMOUS_SURVEY_MIN_RESPONSES,
   anonymousSurveyHiddenLine,
   formatSpread,
+  questionLine,
   parseScoreText,
   scoreValueLabel,
   summarizeScores,
@@ -395,11 +396,11 @@ function scoreLines(
       const spread = summary.answers[question.id];
       if (spread === undefined) continue;
       if (anonymousSurvey && spread.count < ANONYMOUS_SURVEY_MIN_RESPONSES) {
-        lines.push(`${question.label}: ${anonymousSurveyHiddenLine()}`);
+        lines.push(questionLine(question.label, anonymousSurveyHiddenLine()));
         continue;
       }
       if (spread.count === 0) continue;
-      lines.push(`${question.label}: ${formatSpread(scale, spread)}`);
+      lines.push(questionLine(question.label, formatSpread(scale, spread)));
     }
     return lines;
   }

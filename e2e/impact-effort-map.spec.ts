@@ -107,7 +107,9 @@ test.describe('Impact & Effort Map', () => {
       await advanceTo(room, 'See the spread');
       await advanceTo(room, 'Discuss and choose');
       await expect(room.page.getByTestId('placement-votes')).toBeVisible();
-      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText('0 have voted');
+      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText(
+        'Nobody has voted yet',
+      );
       const dot = room.page.getByTestId('placement-vote-dot').first();
       await expect(dot).toBeEnabled();
       await dot.click();
@@ -118,7 +120,9 @@ test.describe('Impact & Effort Map', () => {
       await expect(room.page.getByTestId('placement-votes-remaining')).toContainText(
         '2 dots remaining',
       );
-      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText('1 has voted');
+      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText(
+        '1 member has voted',
+      );
       await dot.click();
       await expect(room.page.getByTestId('placement-votes-remaining')).toContainText(
         '3 dots remaining',

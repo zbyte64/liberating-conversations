@@ -135,6 +135,7 @@
       canContribute ? inlineAnswerIds(artifacts, routing, choices) : new Set<string>(),
       {
         peer: ownPeerId,
+        writes: canContribute,
         name:
           artifacts.find((artifact) => artifact.owner === ownPeerId)?.ownerName ??
           roster?.find((member) => member.peer === ownPeerId)?.name ??
