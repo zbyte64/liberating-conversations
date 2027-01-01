@@ -663,6 +663,7 @@ describe('an agent-hosted room', () => {
           guest.state.roster.some((member) => member.peer === guest.peerId),
         );
         await host.chat('who has the keys?');
+        if (assembly === 'agents') await until(() => guest.chatLines.length === 1);
         await guest.chat('I do');
         const { resources } = await client.listResources();
         const offered = resources.some((resource) => resource.uri === 'libcon://chat');

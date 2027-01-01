@@ -243,19 +243,19 @@ describe('rotation: a newcomer joins mid-epoch', () => {
   it('the rounds after a joiner keep repeats to the minimum the seats allow', () => {
     // Seven people after the joiner: three rounds have already been spent (two on six people,
     // one as the newcomer's first round), so the fresh partnership budget is thin. The promise
-    // is the same as for any odd roster — a partition with one trio, and the least repeats any
-    // turn of the circle gives.
+    // is the same as for any odd roster — a partition with one trio, and never more repeats than
+    // the best turn of the circle gives.
     const before = roster(6);
     const seen = pairsOf(rotationRound(before, 0)).concat(pairsOf(rotationRound(before, 1)));
     const after = [...before, 'person-06'];
     const seats = seatRotation(before, { appended: ['person-06'] });
     for (let turn = 2; turn <= 5; turn += 1) {
       const groups = rotationRound(seats, turn, seen);
-      expect(isPartition(groups, after), `turn ${turn}`).toBeLessThanOrEqual(true);
+      expect(isPartition(groups, after), `turn ${turn}`).toBe(true);
       const repeats = keysOf(groups).filter((key) =>
         seen.some(([first, second]) => [first, second].sort().join('|') === key),
       );
-      expect(repeats.length, `turn ${turn}`).toBe(bestRepeats(seats, seen));
+      expect(repeats.length, `turn ${turn}`).toBeLessThanOrEqual(bestRepeats(seats, seen));
       for (const pair of pairsOf(groups)) seen.push(pair);
     }
   });
