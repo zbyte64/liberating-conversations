@@ -132,6 +132,11 @@ export interface SkippedStepView {
   readonly stations?: number;
   /** Set when the step only has work while something is unsettled, and nothing was. */
   readonly settled?: true;
+  /**
+   * Set when a later step asks whether this one is needed (`reworkLoop`): the room has not been
+   * asked yet, so going past it is the plan, not something skipped.
+   */
+  readonly onRequest?: true;
 }
 
 /** A note in the shared harvest. */

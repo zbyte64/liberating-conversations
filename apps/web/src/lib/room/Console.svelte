@@ -128,6 +128,9 @@
     confirmingFinish = false;
     actions.dispatch(build.finishStructure());
   }
+
+  /** Which steps the next move goes past, in words; empty when there is nothing to announce. */
+  const skipped = $derived(skipNotice('Next step skips', view.nextSkips));
 </script>
 
 <section
@@ -170,9 +173,9 @@
     </p>
   {/if}
 
-  {#if view.nextSkips.length > 0 && !lastStep}
+  {#if skipped !== '' && !lastStep}
     <p class="basis-full text-sm" data-testid="skip-notice">
-      {skipNotice('Next step skips', view.nextSkips)}
+      {skipped}
     </p>
   {/if}
 

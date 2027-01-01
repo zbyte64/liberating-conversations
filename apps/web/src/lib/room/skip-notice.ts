@@ -20,9 +20,11 @@ const ORDINALS = [
  * “Round 4 skipped: no group has a fourth person.”, once per round however many of its steps
  * were skipped. A stations round past the stations reads “Rounds 4 and 5 skipped: there are 3
  * stations, one round each.”, once for all of them. A step with nothing left to settle reads
- * “Next step skips “Resolve objections”: nothing is left open for it.”
+ * “Next step skips “Resolve objections”: nothing is left open for it.” A step a later one asks for
+ * (a rework round) is never announced: nobody has been asked about it yet.
  */
-export function skipNotice(lead: string, skips: readonly SkippedStepView[]): string {
+export function skipNotice(lead: string, allSkips: readonly SkippedStepView[]): string {
+  const skips = allSkips.filter((skip) => skip.onRequest !== true);
   const listOf = (picked: readonly SkippedStepView[]): string => {
     const titles = picked.map((skip) => `“${skip.title}”`);
     return titles.length > 1

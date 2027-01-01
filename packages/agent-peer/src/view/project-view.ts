@@ -565,8 +565,22 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         round: skip.round,
         stations: skip.stations,
         ...(skip.settled !== undefined ? { settled: true as const } : {}),
+        ...(skipped !== undefined &&
+        runStructure?.steps.some(
+          (later, index) => index > skip.stepIndex && later.reworkLoop?.back === skipped.id,
+        ) === true
+          ? { onRequest: true as const }
+          : {}),
       };
     });
+  // A step the room came back to has run after all: it is no longer one it went past.
+  const ranSince = (skip: SkippedStep): boolean =>
+    (state.stepVisits ?? []).some(
+      (visit) =>
+        visit.stringIndex === structureIndex &&
+        visit.structureId === runStructure?.id &&
+        visit.stepId === runStructure.steps[skip.stepIndex]?.id,
+    );
   const summaryContent = projectSummaryOutputs(state, {
     peer: ownPeer,
     meAgent: agentBounded,
@@ -1289,7 +1303,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     structureCount: state.string.steps.length,
     round: runningRound(state),
     rounds: state.timer?.rounds ?? step?.rounds ?? 1,
-    skippedSteps: skipViews(state.skipped),
+    skippedSteps: skipViews(state.skipped.filter((skip) => !ranSince(skip))),
     nextSkips: skipViews(skippedOnAdvance(state)),
     ...(() => {
       const back = reworkOnAdvance(state);

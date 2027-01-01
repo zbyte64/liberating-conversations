@@ -1,6 +1,7 @@
 /** Cohort spans and the groups a viewer sees: their node, what they wait for, every node. */
 import {
   clientOfGroup,
+  isAssemblyMember,
   type CohortNode,
   type CohortSpan,
   type SessionState,
@@ -153,13 +154,21 @@ export function projectGroups(
       client: step === undefined ? undefined : clientOfGroup(step, group.members),
     };
   };
+  // In an assembly the engine keeps each watcher and facilitator in a group of their own, so the
+  // groups stay a partition of the room. They are in no conversation, so no view lists them as one.
+  const seated = (group: { readonly members: readonly string[] }): boolean =>
+    state.assembly !== 'agents' ||
+    group.members.some((peer) => {
+      const member = state.roster.find((candidate) => candidate.peer === peer);
+      return member !== undefined && isAssemblyMember(state, member);
+    });
   // Inside a span a person sees only their own node's group; the overview sees none.
   const groups: GroupView[] =
     span !== null
       ? viewerNode !== undefined
         ? [groupViewOf(viewerNode)]
         : []
-      : state.groups.map(groupViewOf);
+      : state.groups.filter(seated).map(groupViewOf);
   const myGroup =
     ownGroup === undefined || overview
       ? undefined

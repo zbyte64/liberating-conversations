@@ -290,6 +290,9 @@ describe('libcon://tally (ADR 0073 agent reads)', () => {
         ],
       });
       // The rework step was passed over, so it is not what came before.
+      expect(peer.view.skippedSteps).toEqual([
+        expect.objectContaining({ stepId: 'rework', onRequest: true }),
+      ]);
       expect((await readNow('contract')).reentry).toContain('Before this: Vote in each slot.');
 
       await client.callTool({
@@ -317,6 +320,7 @@ describe('libcon://tally (ADR 0073 agent reads)', () => {
       expect((await readNow('contract')).reentry).toContain(
         'Before this: Rework the slots that did not fit.',
       );
+      expect(peer.view.skippedSteps).toEqual([]);
     } finally {
       peer.close();
     }

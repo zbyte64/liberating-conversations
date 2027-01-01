@@ -123,7 +123,12 @@
     NOTE_COLORS[colorIndexOf(peer, view.roster)] ?? NOTE_COLORS[0];
 
   /** The steps the room went past to land on this one. */
-  const skippedHere = $derived(view.skippedSteps.filter((skip) => skip.landedOn === view.stepId));
+  const skippedHere = $derived(
+    skipNotice(
+      'Skipped',
+      view.skippedSteps.filter((skip) => skip.landedOn === view.stepId),
+    ),
+  );
 
   /** "Ada asks this time", when askers rotate (ADR 0048). */
   const askerName = $derived.by(() => {
@@ -438,8 +443,8 @@
     {#if view.prompt}
       <p class="step-prompt" data-testid="step-prompt" bind:this={promptEl}>{view.prompt}</p>
     {/if}
-    {#if skippedHere.length > 0}
-      <p class="skipped" data-testid="skipped-note">{skipNotice('Skipped', skippedHere)}</p>
+    {#if skippedHere !== ''}
+      <p class="skipped" data-testid="skipped-note">{skippedHere}</p>
     {/if}
 
     <!-- "Read all of it" opens the clamped prompt from the row under it, so it costs no row of
