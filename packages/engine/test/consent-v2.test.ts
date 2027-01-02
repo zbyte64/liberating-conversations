@@ -1611,6 +1611,32 @@ describe('folding a duplicate card (ADR 0080)', () => {
     expect(late.accepted ? '' : late.detail).toContain('already agreed');
   });
 
+  it('moves what was asked about a folded card to the card that took its words', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const kept = postProposal(host, 'bob', 'We propose that we meet on Fridays');
+    const duplicate = postProposal(host, 'carol', 'We propose that Friday is our meeting day');
+    const third = postProposal(host, 'alice', 'We propose that Fridays are for meeting');
+    nextStep(host); // clarifying questions
+    accept(host, 'alice', {
+      type: 'postNote',
+      artifactId: 'questions',
+      text: 'Every Friday?',
+      attachedTo: duplicate,
+    });
+    const fold = (peer: string, noteId: string, into: string): void => {
+      accept(host, peer, { type: 'foldNote', artifactId: 'proposals', noteId, into });
+    };
+    fold('carol', duplicate, kept);
+    fold('bob', kept, third);
+    for (const values of [host.state.artifacts, host.state.outputs]) {
+      expect(values.filter((value) => value.artifactId === 'questions')).toMatchObject([
+        { text: 'Every Friday?', attachedTo: third, attachedFrom: duplicate },
+      ]);
+    }
+  });
+
   it('folds a duplicate proposal into the one it repeats, keeping its words and leaving the round', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });

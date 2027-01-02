@@ -19,6 +19,10 @@ host's own plan for the artifact declares `sources`.
   `yourPointsPlaced`, `yourPointsLeft`); `choose` takes `noteFor` as well as `noteId`; `fold_note`
   reads `artifactId` from the card; a call giving one thing under two names with different values
   is refused. `unknown-artifact` names the artifact of the step that does take what was sent.
+- **A question follows a folded card.** On `noteFolded`, cards of other artifacts attached to the
+  folded card are attached to the target instead, and `Artifact.attachedFrom` (optional) keeps the
+  first one. Before, a question asked about a proposal was lost when its author folded it.
+  `fold_note` takes `withFolded`, and refuses without it when the card carries others' words.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.

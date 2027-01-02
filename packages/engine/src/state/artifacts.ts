@@ -253,6 +253,19 @@ function reduceNoteFolded(
   reduceNoteDeleted(next, { type: 'noteDeleted', artifact: event.artifact }, at);
   next.artifacts = upsertArtifact(next.artifacts, event.into);
   next.outputs = upsertArtifact(next.outputs, recorded(event.into, next.stringIndex));
+  // What others hung on the folded card (a question and its answers, a reaction) was said about
+  // words that now sit on the target, so it moves there; left behind it would hang on nothing. A
+  // board whose cards hang on each other keeps its own links: moving those could close a circle.
+  const gone = event.artifact.noteId;
+  const moved = (value: Artifact): Artifact =>
+    gone !== undefined &&
+    value.attachedTo === gone &&
+    value.artifactId !== event.artifact.artifactId &&
+    event.into.noteId !== undefined
+      ? { ...value, attachedTo: event.into.noteId, attachedFrom: value.attachedFrom ?? gone }
+      : value;
+  next.artifacts = next.artifacts.map(moved);
+  next.outputs = next.outputs.map(moved);
 }
 
 /** Reduce `voted` / `rated` / `chose` / `placed` / `cellSet` / `scored`. */

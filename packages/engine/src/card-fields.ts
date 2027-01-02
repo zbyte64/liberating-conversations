@@ -91,6 +91,8 @@ export const CARD_FIELDS = {
   noteId: rule('copy', 'keep', 'keep', 'own', 'own', 'none', 'none', 'none', 'none'),
   // The card it hangs on keeps its place in the chain across the rung.
   attachedTo: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  // Where it hung before that card was folded into another (ADR 0080).
+  attachedFrom: rule('copy', 'blank', 'strip', 'none', 'none', 'none', 'none', 'none', 'none'),
   // The author's chosen ink travels with the card (ADR 0041); absent means their own.
   ink: rule('notes', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
   // A reply keeps its parent only when the parent is carried to the same target artifact.

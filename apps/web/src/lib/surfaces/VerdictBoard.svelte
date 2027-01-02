@@ -177,7 +177,15 @@
       artifactId={proposalCards[0]?.artifactId ?? ''}
       cards={proposalCards.flatMap((card) =>
         card.noteId !== undefined && card.withheld === undefined
-          ? [{ noteId: card.noteId, owner: card.owner, ownerName: card.ownerName, text: card.text }]
+          ? [
+              {
+                noteId: card.noteId,
+                owner: card.owner,
+                ownerName: card.ownerName,
+                text: card.text,
+                folded: card.folded,
+              },
+            ]
           : [],
       )}
       {ownPeerId}

@@ -31,7 +31,13 @@ the step.
   it takes no dots, placements or consent answers, and a folded proposal leaves the round.
 - Its words aren't lost. The target card gains a `folded` entry `{ owner, noteId, text,
   source? }`, shown on the card as "Also written by Bo: …" and carried, exported and blanked
-  with the card. Folding a card that holds earlier folds moves them along.
+  with the card. Folding a card that holds earlier folds moves them along, so whoever folds it
+  reads them first: the panel lists what is already on both cards, and `fold_note` refuses, quoting
+  the words, until it is called with `withFolded: true`. Otherwise one fold after another can put a
+  card under a point it never made.
+- What others hung on the folded card, such as a question and its answers, moves to the target
+  (`attachedTo`; `attachedFrom` keeps where it was first asked). An amendment that moves this way
+  does not count as an amendment of the target. Cards that hang on cards of their own board stay.
 - The target's text, version and answers don't change. Its author can still edit the text to
   take in the folded wording, which makes a new version where the card is versioned.
 

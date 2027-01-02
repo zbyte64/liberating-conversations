@@ -32,7 +32,7 @@ function withSentenceStart(prefix: string | undefined, text: string): string {
 }
 
 export function registerNotesTools(ctx: McpContext): void {
-  const { peer, server, run, ok } = ctx;
+  const { peer, server, run, ok, servedState } = ctx;
 
   /** `text` as the artifact keeps it: an agent's own free card gets the sentence start it lacks. */
   const asKept = (artifactId: string, text: string, own: boolean): string => {
@@ -1207,23 +1207,34 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Fold your card into the card it repeats',
       description:
-        'Fold one of your own cards into another card of the same artifact that says the same thing (contribute; ADR 0080). Your card leaves the board like a torn card, so it takes no more dots, placements or consent answers, and your words stay on the target as "also written by". Only between cards everyone can already read, never on a dealt card, and before counting: dots already on your card are not moved. Fold only your own card; with onBehalfOf, only the named author’s own fold (`relay`).',
+        'Fold one of your own cards into another card of the same artifact that says the same thing (contribute; ADR 0080). Your card leaves the board like a torn card, so it takes no more dots, placements or consent answers, and your words stay on the target as "also written by". Only between cards everyone can already read, never on a dealt card, and before counting: dots already on your card are not moved, while questions and answers on it are. When others already folded their cards into yours, their words go along, so the first call is refused and quotes them: fold again with `withFolded: true` only if they too say the same as the target. Fold only your own card; with onBehalfOf, only the named author’s own fold (`relay`).',
       inputSchema: {
         artifactId: commandFields.artifactId
           .optional()
           .describe('read from your card when you leave it out'),
         noteId: commandFields.noteId.describe('your card'),
         into: commandFields.noteId.describe('the card yours repeats'),
+        withFolded: z
+          .boolean()
+          .optional()
+          .describe('true once you have read the words already folded into your card'),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId: named, noteId, into, onBehalfOf }) => {
-      const artifactId =
-        named ??
-        peer.state.artifacts.find((value) => value.noteId === noteId && value.deleted !== true)
-          ?.artifactId;
+    async ({ artifactId: named, noteId, into, withFolded, onBehalfOf }) => {
+      const live = (id: string): Artifact | undefined =>
+        servedState().artifacts.find((value) => value.noteId === id && value.deleted !== true);
+      const card = live(noteId);
+      const artifactId = named ?? card?.artifactId;
       if (artifactId === undefined) {
         return refusal(`fold_note refused: unknown-note — no live card ${noteId} on this step`);
+      }
+      const target = live(into);
+      if (withFolded !== true && target !== undefined && (card?.folded ?? []).length > 0) {
+        const quoted = (card?.folded ?? []).map((entry) => `"${entry.text}"`).join('; ');
+        return refusal(
+          `fold_note refused: others folded their cards into yours, and their words would go along: ${quoted}. Do they say the same as "${target.text}"? If so, fold again with withFolded: true; if not, leave your card where it is`,
+        );
       }
       const result = await run({
         type: 'foldNote',

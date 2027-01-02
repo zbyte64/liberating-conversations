@@ -611,6 +611,8 @@ export function consentStateOf(
     if (!amendmentDeclKeys.has(`${value.stepId}\u0000${value.artifactId}`)) continue;
     if (value.noteId === undefined || value.deleted === true || value.attachedTo === undefined)
       continue;
+    // An amendment that came along with a folded duplicate amended that card, not this one.
+    if (value.attachedFrom !== undefined) continue;
     if (strategyByAmendment.get(`${value.noteId}\u0000${value.owner}`) === 'defer') {
       deferredProposals.add(value.attachedTo);
     }

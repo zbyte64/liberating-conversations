@@ -597,6 +597,11 @@ export interface Artifact {
    */
   readonly attachedTo?: string;
   /**
+   * The card this one was first hung on, when that card was folded into the one it hangs on now
+   * (ADR 0080): what was said about a duplicate stays with the card that took its words.
+   */
+  readonly attachedFrom?: string;
+  /**
    * The ink the author chose for this note card (0–5, an index of the participant palette),
    * kept by every edit, move, carry and rejoin. Absent means the card takes its author's own
    * roster ink. Colour is a preference, never state: every renderer reads what a card means

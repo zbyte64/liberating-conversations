@@ -265,6 +265,14 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
       expect(await call('fold_note', { noteId: second, into: first })).toMatchObject({
         refused: false,
       });
+      // Another author's words would go along with this card: they are read before they move.
+      const third = await post('Share every calendar');
+      const unread = await call('fold_note', { noteId: first, into: third });
+      expect(unread).toMatchObject({ refused: true });
+      expect(unread.text).toContain('One calendar for all of us');
+      expect(
+        await call('fold_note', { noteId: first, into: third, withFolded: true }),
+      ).toMatchObject({ refused: false });
     } finally {
       peer.close();
     }
