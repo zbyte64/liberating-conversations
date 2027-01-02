@@ -19,9 +19,11 @@
   import { inkOfCard, tiltOf } from './board';
   import type { VerdictCardModel } from './verdict-view';
   import DriverLine from './DriverLine.svelte';
+  import HeardBefore from './HeardBefore.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import { build } from '@libcon/engine';
+  import { isWatching } from '#lib/room/watching';
   import { useRoomActions } from '#lib/room-actions';
 
   interface Props {
@@ -33,6 +35,9 @@
   }
 
   let { view, ownPeerId, choice, card, strategyChoice }: Props = $props();
+
+  /** Someone watching reads the answers once they open; the engine takes none of theirs. */
+  const watching = $derived(isWatching(view));
 
   const actions = useRoomActions();
   const proposalArtifact = $derived(
@@ -130,6 +135,7 @@
         <FollowUpLine followUp={card.followUp} />
       {/if}
       <FoldedLines folded={card.folded} />
+      {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
       {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
         <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
           {#if card.showVersion}
@@ -185,40 +191,42 @@
         </form>
       {/if}
 
-      <div
-        class="flex flex-wrap gap-2"
-        role="group"
-        aria-label="Verdict for {card.text}"
-        data-participate={choice.readOnly === true ? undefined : ''}
-      >
-        {#each consentOptions(choice) as option (option.id)}
-          {@const Glyph = optionGlyph(option.id)}
-          <button
-            type="button"
-            class="note-choice verdict-option"
-            aria-pressed={card.mine === option.id}
-            disabled={choice.readOnly === true}
-            data-testid="verdict-option"
-            data-option={option.id}
-            data-note={card.noteId}
-            onclick={() =>
-              actions.dispatch(
-                build.choose(
-                  choice.artifactId,
-                  card.noteId,
-                  card.mine === option.id ? null : option.id,
-                ),
-              )}
-          >
-            <Glyph
-              size={15}
-              class={iconClass(option.id === 'agree' ? 'action' : 'negate')}
-              aria-hidden="true"
-            />
-            {option.label}
-          </button>
-        {/each}
-      </div>
+      {#if !watching}
+        <div
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Verdict for {card.text}"
+          data-participate={choice.readOnly === true ? undefined : ''}
+        >
+          {#each consentOptions(choice) as option (option.id)}
+            {@const Glyph = optionGlyph(option.id)}
+            <button
+              type="button"
+              class="note-choice verdict-option"
+              aria-pressed={card.mine === option.id}
+              disabled={choice.readOnly === true}
+              data-testid="verdict-option"
+              data-option={option.id}
+              data-note={card.noteId}
+              onclick={() =>
+                actions.dispatch(
+                  build.choose(
+                    choice.artifactId,
+                    card.noteId,
+                    card.mine === option.id ? null : option.id,
+                  ),
+                )}
+            >
+              <Glyph
+                size={15}
+                class={iconClass(option.id === 'agree' ? 'action' : 'negate')}
+                aria-hidden="true"
+              />
+              {option.label}
+            </button>
+          {/each}
+        </div>
+      {/if}
 
       {#if choice.readOnly !== true && (card.mine === 'not-yet' || card.mine === 'object')}
         <form
@@ -350,7 +358,7 @@
                             <RelayedBy name={note.relayedBy} />{/if}
                         </span>
                       </footer>
-                      {#if strategyChoice !== undefined}
+                      {#if strategyChoice !== undefined && !watching}
                         <div
                           class="note-strip"
                           role="group"
@@ -389,33 +397,35 @@
                 {/each}
               </ul>
             {/if}
-            <form
-              class="flex items-end gap-2"
-              data-testid="rework-form"
-              data-note={card.noteId}
-              onsubmit={(event) => addRework(event, rework)}
-            >
-              <label class="min-w-0 flex-1">
-                <span class="sr-only">{rework.label} for {card.text}</span>
-                <textarea
-                  class="textarea textarea-sm w-full"
-                  rows="2"
-                  maxlength="2000"
-                  placeholder="What would change it?"
-                  data-testid="rework-input"
-                  data-note={card.noteId}
-                  data-note-composer={rework.artifactId}
-                  bind:value={reworkDraft}></textarea>
-              </label>
-              <button
-                type="submit"
-                class="btn btn-primary btn-sm"
-                data-testid="rework-save"
-                disabled={reworkDraft.trim() === ''}
+            {#if !watching}
+              <form
+                class="flex items-end gap-2"
+                data-testid="rework-form"
+                data-note={card.noteId}
+                onsubmit={(event) => addRework(event, rework)}
               >
-                Add amendment note
-              </button>
-            </form>
+                <label class="min-w-0 flex-1">
+                  <span class="sr-only">{rework.label} for {card.text}</span>
+                  <textarea
+                    class="textarea textarea-sm w-full"
+                    rows="2"
+                    maxlength="2000"
+                    placeholder="What would change it?"
+                    data-testid="rework-input"
+                    data-note={card.noteId}
+                    data-note-composer={rework.artifactId}
+                    bind:value={reworkDraft}></textarea>
+                </label>
+                <button
+                  type="submit"
+                  class="btn btn-primary btn-sm"
+                  data-testid="rework-save"
+                  disabled={reworkDraft.trim() === ''}
+                >
+                  Add amendment note
+                </button>
+              </form>
+            {/if}
           {/if}
         </div>
       {/if}

@@ -1,26 +1,49 @@
 <script lang="ts">
   // The verdict board's record step: the round's agreed decisions read back from the tally,
   // each proposal marked recorded or unrecorded with its driver, review date and rule.
+  import { build } from '@libcon/engine';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
+  import { Check } from '@lucide/svelte';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import CardSource from '#lib/notes/CardSource.svelte';
+  import { canContribute } from '#lib/room/watching';
+  import { useRoomActions } from '#lib/room-actions';
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
+  import { openFollowUpsText } from './verdict-view';
   import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import PresenceLine from './PresenceLine.svelte';
 
   interface Props {
     readonly view: FlowView;
+    readonly ownPeerId: string;
     readonly proposalCards: readonly ArtifactView[];
     readonly isResolveStep: boolean;
     /** True in the column view, where each decision takes its own row. */
     readonly column: boolean;
   }
 
-  let { view, proposalCards, isResolveStep, column }: Props = $props();
+  let { view, ownPeerId, proposalCards, isResolveStep, column }: Props = $props();
+
+  const actions = useRoomActions();
+  /** Who may take a decision on here: a person who takes part, under their own name. */
+  const takerName = $derived(
+    !view.agent && canContribute(view)
+      ? view.roster.find((member) => member.peer === ownPeerId)?.name
+      : undefined,
+  );
+  const openFollowUps = $derived(view.openFollowUps);
+
+  /** The recorded decision's own follow-up: its board entry changes when somebody takes it on. */
+  function followUpOf(card: ArtifactView, decisionId: string | undefined): string | undefined {
+    const entry = view.boards
+      .flatMap((board) => board.notes)
+      .find((note) => decisionId !== undefined && note.noteId === decisionId);
+    return entry === undefined ? card.followUp : entry.followUp;
+  }
 
   function topicMetaOf(card: ArtifactView): string | undefined {
     return card.topic === true
@@ -41,6 +64,11 @@
       count={proposalCards.length}
       noun="proposal"
     />
+    {#if openFollowUps !== undefined}
+      <p class="open-follow-ups" role="status" data-testid="open-follow-ups">
+        {openFollowUpsText(openFollowUps)}
+      </p>
+    {/if}
     {#if proposalCards.length === 0}
       <p class="text-base-content/70">No proposals were written in this round.</p>
     {:else}
@@ -54,6 +82,8 @@
               artifact.text === card.text,
           )}
           {@const topicMeta = topicMetaOf(card)}
+          {@const followUp = followUpOf(card, decision?.noteId)}
+          {@const toTake = openFollowUps?.open.find((entry) => entry.proposal === card.noteId)}
           <li
             class="verdict-card"
             data-testid="decision-card"
@@ -89,8 +119,8 @@
                 {#if card.driver !== undefined}
                   <DriverLine driver={card.driver} testid="decision-driver" />
                 {/if}
-                {#if card.followUp !== undefined}
-                  <FollowUpLine followUp={card.followUp} testid="decision-follow-up" />
+                {#if followUp !== undefined}
+                  <FollowUpLine {followUp} testid="decision-follow-up" />
                 {/if}
                 {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
                   <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
@@ -126,6 +156,19 @@
                       <span class="opacity-75"> · agreed by consent.</span>
                     {/if}
                   </p>
+                  {#if toTake?.boardId !== undefined && takerName !== undefined}
+                    {@const boardId = toTake.boardId}
+                    <button
+                      type="button"
+                      class="note-choice"
+                      data-testid="decision-follow-up-take"
+                      onclick={() =>
+                        actions.dispatch(build.setBoardFollowUp(boardId, toTake.noteId, takerName))}
+                    >
+                      <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>I’ll follow it up</span>
+                    </button>
+                  {/if}
                   {#if decision.presence !== undefined}
                     <PresenceLine presence={decision.presence} />
                   {/if}
@@ -155,6 +198,10 @@
     gap: 0.75rem;
     min-width: 0;
   }
+  .open-follow-ups {
+    margin: 0;
+    font-weight: 600;
+  }
   .proposal-meta {
     margin: 0;
     font-size: 0.875rem;
@@ -164,6 +211,7 @@
     font-size: 0.75rem;
   }
   .verdict-outcome {
+    flex: 1 0 100%;
     margin: 0;
     font-size: 0.875rem;
   }

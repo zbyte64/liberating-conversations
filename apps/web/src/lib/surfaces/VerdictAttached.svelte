@@ -7,6 +7,7 @@
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import { untrack } from 'svelte';
 
+  import { isWatching } from '#lib/room/watching';
   import { useRoomActions } from '#lib/room-actions';
   import { viewPrefs } from '#lib/ui/view-prefs.svelte';
   import { submitOnEnter } from './interaction/keyboard';
@@ -33,6 +34,7 @@
 
   /** Whether this person may hang another note on one proposal. */
   function canPostOn(card: ArtifactView): boolean {
+    if (isWatching(view)) return false;
     if (isReactions || !attachedHeld) return true;
     return attachedNotesOf(view.artifacts, attachedId, card.noteId ?? '').some(
       (entry) => entry.note.owner === ownPeerId,
@@ -120,9 +122,15 @@
       </form>
     {/if}
     <p class="text-sm opacity-75" data-testid="attached-prompt">
-      {isReactions
-        ? 'Write a few sentences on how each proposal lands. Reactions open together when the step ends.'
-        : 'Hang your question on the proposal; the proposal’s author answers under it.'}
+      {#if isWatching(view)}
+        {isReactions
+          ? 'The agents write how each proposal lands. Reactions open together when the step ends.'
+          : 'The agents ask about each proposal; its author answers under the question.'}
+      {:else}
+        {isReactions
+          ? 'Write a few sentences on how each proposal lands. Reactions open together when the step ends.'
+          : 'Hang your question on the proposal; the proposal’s author answers under it.'}
+      {/if}
     </p>
     <ul class="verdict-list note-grid" class:column>
       {#each proposalCards as card (card.noteId)}

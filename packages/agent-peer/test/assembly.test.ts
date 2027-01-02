@@ -137,6 +137,9 @@ describe('agent assembly view (ADR 0073)', () => {
     // The watcher is told how many have written, and nobody else is.
     const writers = w1.view().writingAlone;
     expect(writers).toEqual({ written: 2, of: 2 });
+    // One that may no longer write is not waited for.
+    host.command({ type: 'revoke', peer: 'a2', capabilities: ['contribute'] });
+    expect(w1.view().writingAlone).toEqual({ written: 1, of: 1 });
     expect(a1.view().writingAlone).toBeUndefined();
     host.command({ type: 'advanceStep' });
     expect(read(w1)).toEqual(['A1 writes', 'A2 writes']);

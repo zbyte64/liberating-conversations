@@ -15,8 +15,10 @@
   import { effectiveTopicMeta } from './topics';
   import { attachedNotesOf } from './verdict-view';
   import DriverLine from './DriverLine.svelte';
+  import HeardBefore from './HeardBefore.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
+  import { isWatching } from '#lib/room/watching';
   import { useRoomActions } from '#lib/room-actions';
 
   interface Props {
@@ -105,6 +107,7 @@
           <FollowUpLine followUp={card.followUp} />
         {/if}
         <FoldedLines folded={card.folded} />
+        {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
         {#if card.review !== undefined || card.rule === 'lazy-consent'}
           <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
             {#if card.review !== undefined}
@@ -184,28 +187,30 @@
                   </footer>
                 </article>
               {/each}
-              <form
-                class="reply-form"
-                data-testid="reply-form"
-                data-note={entry.note.noteId}
-                onsubmit={(event) => addReply(event, entry.note.noteId ?? '')}
-              >
-                <label class="min-w-0 flex-1">
-                  <span class="sr-only">Answer {entry.note.text}</span>
-                  <input
-                    type="text"
-                    class="input input-sm w-full"
-                    placeholder="Answer the question…"
-                    maxlength="2000"
-                    data-testid="reply-input"
-                    data-note-composer={attachedId}
-                    bind:value={replyDrafts[entry.note.noteId ?? '']}
-                  />
-                </label>
-                <button type="submit" class="btn btn-primary btn-sm" data-testid="reply-save">
-                  Reply
-                </button>
-              </form>
+              {#if !isWatching(view)}
+                <form
+                  class="reply-form"
+                  data-testid="reply-form"
+                  data-note={entry.note.noteId}
+                  onsubmit={(event) => addReply(event, entry.note.noteId ?? '')}
+                >
+                  <label class="min-w-0 flex-1">
+                    <span class="sr-only">Answer {entry.note.text}</span>
+                    <input
+                      type="text"
+                      class="input input-sm w-full"
+                      placeholder="Answer the question…"
+                      maxlength="2000"
+                      data-testid="reply-input"
+                      data-note-composer={attachedId}
+                      bind:value={replyDrafts[entry.note.noteId ?? '']}
+                    />
+                  </label>
+                  <button type="submit" class="btn btn-primary btn-sm" data-testid="reply-save">
+                    Reply
+                  </button>
+                </form>
+              {/if}
             {/if}
           </li>
         {/each}

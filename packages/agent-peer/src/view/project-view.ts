@@ -9,6 +9,7 @@ import {
   charterOf,
   advanceWarning,
   artifactHeldIn,
+  BOARD_STEP_ID,
   consentStateOf,
   memberNoun,
   activeProcessChangesOf,
@@ -17,6 +18,7 @@ import {
   clientOfGroup,
   derivedSelectionOf,
   expansionConsentOf,
+  FOLLOW_UP_NONE_YET,
   formatRemaining,
   FRAME_STEP_ID,
   frameAnswerNames,
@@ -29,6 +31,7 @@ import {
   isAssemblyMember,
   isGuestMember,
   isProtectedRecordCard,
+  isVisibleTo,
   isWatcher,
   lazyConsentOfferOf,
   loopPassCountOf,
@@ -63,6 +66,7 @@ import {
   type SessionState,
   type SkippedStep,
   type StepPlan,
+  type StructurePlan,
   type ViewField,
 } from '@libcon/engine';
 
@@ -128,10 +132,12 @@ function writingAloneOf(
   state: SessionState,
   stepId: string,
 ): { readonly written: number; readonly of: number } {
-  // The groups of one seat everybody in the room; only those who take part are asked to write.
+  // The groups of one seat everybody in the room; only those who may write are asked to, so an
+  // agent that only facilitates is never waited for.
   const seated = new Set(
     state.roster.flatMap((member) =>
       isAssemblyMember(state, member) &&
+      holds(member, 'contribute') &&
       state.groups.some((group) => group.members.includes(member.peer))
         ? [member.peer]
         : [],
@@ -159,6 +165,122 @@ function writingAloneOf(
     ),
   );
   return { written: writers.size, of: seated.size };
+}
+
+/**
+ * The decisions this round recorded that nobody has taken on, for the step that records them
+ * (ADR 0079): said there because it is the last moment the whole room reads them together. The
+ * board's entry counts when there is one, since that is where somebody takes a decision on.
+ */
+function openFollowUpsOf(
+  state: SessionState,
+  proposals: ReadonlySet<string>,
+): FlowView['openFollowUps'] {
+  const recorded = new Map<string, Artifact>();
+  for (const value of state.artifacts) {
+    if (
+      value.decision === undefined ||
+      value.noteId === undefined ||
+      value.deleted === true ||
+      value.status === 'retired' ||
+      !proposals.has(value.decision.proposal)
+    ) {
+      continue;
+    }
+    if (value.stepId === BOARD_STEP_ID || !recorded.has(value.noteId)) {
+      recorded.set(value.noteId, value);
+    }
+  }
+  const open = [...recorded.values()].filter(
+    (value) => value.followUp === undefined || value.followUp === FOLLOW_UP_NONE_YET,
+  );
+  if (open.length === 0) return undefined;
+  return {
+    decisions: recorded.size,
+    open: open.map((value) => ({
+      noteId: value.noteId as string,
+      proposal: value.decision?.proposal ?? '',
+      ...(value.stepId === BOARD_STEP_ID ? { boardId: value.artifactId } : {}),
+    })),
+  };
+}
+
+/**
+ * What earlier steps of this structure hung on each card of `proposals`, gathered into `into` by
+ * card: the questions with their answers, and the reactions once open. The running step's own
+ * cards are on its board already, and what a viewer may not read is left out.
+ */
+function heardOn(
+  state: SessionState,
+  structure: StructurePlan,
+  proposals: string,
+  currentStepId: string | undefined,
+  ownPeer: string,
+  /** An agent in a people room reads only what a whole-room step showed. */
+  agentBounded: boolean,
+  nameOf: (owner: string) => string,
+  into: Map<string, NonNullable<ArtifactView['heard']>>,
+): void {
+  const closed = new Set(
+    agentBounded
+      ? structure.steps.flatMap((plan) => (plan.visibility === 'all' ? [] : [plan.id]))
+      : [],
+  );
+  const labels = new Map(
+    structure.steps.flatMap((plan) =>
+      plan.artifacts.flatMap((artifact) =>
+        artifact.kind === 'notes' && artifact.attachTo === proposals && artifact.id !== proposals
+          ? [[artifact.id, artifact.label ?? artifact.id] as const]
+          : [],
+      ),
+    ),
+  );
+  if (labels.size === 0) return;
+  const here = new Set(
+    state.artifacts.flatMap((value) =>
+      value.stepId === currentStepId && value.noteId !== undefined ? [value.noteId] : [],
+    ),
+  );
+  const said = new Map<string, Artifact>();
+  for (const value of state.outputs) {
+    if (
+      value.noteId === undefined ||
+      value.attachedTo === undefined ||
+      !labels.has(value.artifactId) ||
+      (value.entry !== undefined && value.entry !== (state.stringIndex ?? 0)) ||
+      value.deleted === true ||
+      value.withheld !== undefined ||
+      here.has(value.noteId) ||
+      closed.has(value.stepId) ||
+      value.text.trim() === '' ||
+      !isVisibleTo(state, value, ownPeer)
+    ) {
+      continue;
+    }
+    said.set(value.noteId, value);
+  }
+  const all = [...said.values()];
+  const entryOf = (
+    value: Artifact,
+    reply: boolean,
+  ): NonNullable<ArtifactView['heard']>[number] => ({
+    noteId: value.noteId as string,
+    label: labels.get(value.artifactId) ?? value.artifactId,
+    ownerName: nameOf(value.owner),
+    text: value.text,
+    ...(reply ? { reply: true as const } : {}),
+  });
+  for (const value of all) {
+    const target = value.attachedTo as string;
+    if (value.replyTo !== undefined && said.has(value.replyTo)) continue;
+    into.set(target, [
+      ...(into.get(target) ?? []),
+      entryOf(value, false),
+      ...all
+        .filter((answer) => answer.replyTo === value.noteId)
+        .map((answer) => entryOf(answer, true)),
+    ]);
+  }
 }
 
 function visibleArtifact(value: Artifact, ownPeer: string): Artifact {
@@ -706,8 +828,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   const artifacts: ArtifactView[] = [];
   // The decide step's proposals that were not recorded, keyed by card (noteId), with why.
   const openByNote = new Map<string, OpenBecauseView>();
+  let openFollowUps: FlowView['openFollowUps'];
   if (step?.recordDecisions !== undefined && structure !== undefined) {
     const decided = consentStateOf(state, structure, state.stringIndex ?? 0, step.recordDecisions);
+    openFollowUps = openFollowUpsOf(state, new Set(decided.cards.map((card) => card.noteId)));
     for (const card of decided.cards) {
       const open = openBecauseOf(card, (count) => memberNoun(state, count));
       if (open !== undefined) openByNote.set(card.noteId, open);
@@ -716,11 +840,12 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
   // The reasons given with the open consent answers, keyed by proposal card: shown on every
   // step of the round once the ballot is open, never while this step's consent ballot is held.
   const reasonsByNote = new Map<string, NonNullable<ArtifactView['consentReasons']>>();
+  const heardByNote = new Map<string, NonNullable<ArtifactView['heard']>>();
   const ballotHeldHere = declared.some(
     (artifact) =>
       artifact.kind === 'choice' && artifact.consent === true && artifactHeldIn(state, artifact),
   );
-  if (structure !== undefined && !ballotHeldHere) {
+  if (structure !== undefined) {
     const proposalIds = new Set(
       structure.steps.flatMap((plan) =>
         plan.artifacts.flatMap((artifact) =>
@@ -730,7 +855,23 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ),
       ),
     );
-    for (const proposals of declared) {
+    // Read on every step of the round, the sealed ballot's above all: it is what people weigh.
+    if (step?.recordDecisions === undefined) {
+      for (const proposals of declared) {
+        if (!proposalIds.has(proposals.id)) continue;
+        heardOn(
+          state,
+          structure,
+          proposals.id,
+          step?.id,
+          ownPeer,
+          agentBounded,
+          nameOfOwner,
+          heardByNote,
+        );
+      }
+    }
+    for (const proposals of ballotHeldHere ? [] : declared) {
       if (!proposalIds.has(proposals.id)) continue;
       const round = consentStateOf(state, structure, state.stringIndex ?? 0, proposals.id);
       for (const card of round.cards) {
@@ -810,6 +951,8 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           : undefined;
       const consentReasons =
         value?.noteId !== undefined && !placeholder ? reasonsByNote.get(value.noteId) : undefined;
+      const heard =
+        value?.noteId !== undefined && !placeholder ? heardByNote.get(value.noteId) : undefined;
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
@@ -897,6 +1040,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(open !== undefined ? { openBecause: open } : {}),
         ...(consentReasons !== undefined ? { consentReasons } : {}),
+        ...(heard !== undefined ? { heard } : {}),
         ...(artifact.topic === true ? { topic: true as const } : {}),
         ...(artifact.versioned === true ? { versioned: true } : {}),
         ...(artifact.review === true ? { reviewable: true } : {}),
@@ -1511,6 +1655,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     boards,
     dueForReview,
     openCommitments,
+    ...(openFollowUps !== undefined ? { openFollowUps } : {}),
     ...(openSeats !== undefined ? { openSeats } : {}),
     timerPolicy: {
       pausable: timer?.pausable ?? true,

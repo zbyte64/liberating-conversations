@@ -19,6 +19,7 @@
   import { inkOfCard, tiltOf } from './board';
   import type { SurfaceProps } from './props';
   import { revealOpenPhrase } from './sealed';
+  import { takingPart } from '#lib/room/watching';
   import StepComposer from '../room/StepComposer.svelte';
   import OwnCardEditor from '../room/OwnCardEditor.svelte';
   import ConsentReasons from './ConsentReasons.svelte';
@@ -116,7 +117,7 @@
     const who =
       cast === 0
         ? 'No one has responded yet.'
-        : `${cast} ${cast === 1 ? 'person has' : 'people have'} responded.`;
+        : `${takingPart(view, cast)} ${cast === 1 ? 'has' : 'have'} responded.`;
     return `${who} The tallies open ${revealOpenPhrase(reveal, 'them')}.`;
   }
 
@@ -185,7 +186,7 @@
   {/if}
   {#if consentChoices.length === 0 && isDecisionsStep}
     <!-- Record decisions step: agreed decisions are recorded from the tally. -->
-    <VerdictDecisions {view} {proposalCards} {isResolveStep} {column} />
+    <VerdictDecisions {view} {ownPeerId} {proposalCards} {isResolveStep} {column} />
   {:else if consentChoices.length === 0 && attachedId !== null}
     <!-- Clarifying questions / quick reactions: attached notes on each proposal. -->
     <VerdictAttached

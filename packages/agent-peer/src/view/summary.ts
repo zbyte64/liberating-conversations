@@ -47,6 +47,22 @@ function recordLines(card: Artifact): string[] {
 }
 
 /**
+ * A proposal with the follow-up its decision has now: somebody may have taken the decision on
+ * since (`setBoardFollowUp`), and a summary that still said "none yet" would contradict the board.
+ */
+function takenOn(state: SessionState, card: Artifact): Artifact {
+  const entry = state.outputs.find(
+    (value) =>
+      value.stepId === BOARD_STEP_ID &&
+      value.deleted !== true &&
+      value.decision?.proposal === card.noteId &&
+      value.decision?.version === proposalVersionOf(card),
+  );
+  if (entry?.followUp === undefined) return card;
+  return { ...card, followUp: entry.followUp };
+}
+
+/**
  * The harvest in the order people look for it. A note and its count are one card: two cards with
  * one id would show the same words twice, or push the counted one to the end. What the structure
  * set out to make comes first, then what was counted or agreed (strongest first), then the rest.
@@ -607,7 +623,7 @@ export function projectSummaryOutputs(
           const shown: SummaryArtifactView = {
             label: labelFor(declarationLabelOf(info), card.owner),
             ownerName: nameOfOwner(card.owner),
-            items: [visibleCardOf(noteId)?.text ?? 'a card', ...recordLines(card)],
+            items: [visibleCardOf(noteId)?.text ?? 'a card', ...recordLines(takenOn(state, card))],
             badge: verdict.label,
             ...(cardState?.status === 'agreed' ? { headline: true as const } : {}),
             ...fieldsOf(card),
@@ -768,7 +784,7 @@ export function projectSummaryOutputs(
                 ? `${name}: one placement at ${pct(low)}`
                 : low === high
                   ? `${name}: everyone at ${pct(low)} (${points.length})`
-                  : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} people`;
+                  : `${name}: range ${pct(low)}–${pct(high)} across ${points.length} ${state.assembly === 'agents' ? 'agents' : 'people'}`;
             items.push(`“${visibleCardOf(noteId)?.text ?? 'a card'}” — ${spread}`);
           }
         }

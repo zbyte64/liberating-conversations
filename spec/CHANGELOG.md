@@ -17,6 +17,16 @@ host's own plan for the artifact declares `sources`.
   (strongest first), then the rest. A card that hangs on another names it in `replyTo`. Questions
   and reactions on a proposal put to consent are in `notes`. The closing summary gives the
   session's decisions in `decided`, unless the structure it closes is the one that made them.
+- **What was said before consent is read at consent.** A proposal put to consent carries `heard` in
+  `ArtifactView`: the questions, answers and opened reactions earlier steps hung on it.
+- **Decisions nobody follows up.** `FlowView` and `libcon://step` carry `openFollowUps` on the step
+  that records decisions: how many were recorded, and which have a blank or `none yet` follow-up.
+- **Refusals that say what to do.** `unknown-note` for a folded card names the card it was folded
+  into; folding into a proposal already agreed says to take the card off instead.
+- **Agent note tools.** `post_note` takes `attachTo` as well as `attachedTo`, and `vote` takes
+  `noteId` as well as `noteFor`. `post_note` and `edit_note` put an artifact's sentence start
+  (`prefix`) before an agent's own words when they lack it and return the kept `text`; they return
+  a `note` when the text names cards by id, which people never see.
 - **Sources.** A `notes` artifact gains `sources: 'optional' | 'required'`. `postNote` and
   `editNote` gain `source: { url?, cite? }` (`CardSource`; `editNote` takes `null` to clear).
   At least one field is present; `url` parses with `URL`, uses `https:`, carries no

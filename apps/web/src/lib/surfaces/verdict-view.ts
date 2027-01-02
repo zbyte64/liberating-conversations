@@ -40,6 +40,8 @@ export interface VerdictCardModel {
   readonly followUp?: string;
   /** Proposals their authors folded into this one (ADR 0080). */
   readonly folded?: ArtifactView['folded'];
+  /** What earlier steps of the round asked and said about it. */
+  readonly heard?: ArtifactView['heard'];
   readonly review?: string;
   readonly rule?: 'lazy-consent';
   /** Effective outcome/time-box line for an agenda topic card, with agenda defaults applied. */
@@ -95,6 +97,7 @@ function proposalMeta(
   | 'driver'
   | 'followUp'
   | 'folded'
+  | 'heard'
   | 'review'
   | 'rule'
   | 'confirmed'
@@ -120,6 +123,7 @@ function proposalMeta(
     ...(card?.driver !== undefined ? { driver: card.driver } : {}),
     ...(card?.followUp !== undefined ? { followUp: card.followUp } : {}),
     ...(card?.folded !== undefined ? { folded: card.folded } : {}),
+    ...(card?.heard !== undefined ? { heard: card.heard } : {}),
     ...(card?.review !== undefined ? { review: card.review } : {}),
     ...(card?.rule !== undefined ? { rule: card.rule } : {}),
     ...(topicMeta !== undefined ? { topicMeta } : {}),
@@ -170,6 +174,7 @@ export function verdictCardModel(options: {
     ...(meta.driver !== undefined ? { driver: meta.driver } : {}),
     ...(meta.followUp !== undefined ? { followUp: meta.followUp } : {}),
     ...(meta.folded !== undefined ? { folded: meta.folded } : {}),
+    ...(meta.heard !== undefined ? { heard: meta.heard } : {}),
     ...(meta.review !== undefined ? { review: meta.review } : {}),
     ...(meta.rule !== undefined ? { rule: meta.rule } : {}),
     ...(meta.topicMeta !== undefined ? { topicMeta: meta.topicMeta } : {}),
@@ -256,4 +261,14 @@ export function attachedNotesOf(
     note,
     replies: notes.filter((reply) => reply.replyTo === note.noteId),
   }));
+}
+
+/** "2 of 3 decisions have nobody to follow them up yet.": said, never asked for (ADR 0079). */
+export function openFollowUpsText(state: NonNullable<FlowView['openFollowUps']>): string {
+  const open = state.open.length;
+  if (state.decisions === 1) return 'This decision has nobody to follow it up yet.';
+  if (open === state.decisions) return 'These decisions have nobody to follow them up yet.';
+  return `${open} of ${state.decisions} decisions ${
+    open === 1 ? 'has nobody to follow it up' : 'have nobody to follow them up'
+  } yet.`;
 }

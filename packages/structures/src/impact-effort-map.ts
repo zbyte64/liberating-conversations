@@ -110,9 +110,9 @@ export const impactEffortMap: StructureInput = {
       id: 'options',
       title: 'Write options',
       prompt:
-        'Read the options already on the table first. Write a new option on its own card only when no card already says it; keep it short enough to place on a map.',
+        'Start from the options you brought, if you have any. Write each new one on its own card, short enough to place on a map. Everyone’s options meet in the next step, where you can fold one that repeats another.',
       assemblyPrompt:
-        'Read the options already on the table before writing. Write a new option only when no card already says it; do not restate a card that is there.',
+        'Each of you writes alone here and sees only the options you brought. Write a new one only when none of yours says it. Everyone’s options meet in the next step: fold yours there if another card already says it.',
       facilitatorNote: 'Work alone first; every person’s new options go on the map.',
       say: 'Write each option the room could pursue on its own card. Keep it short enough to place on a map.',
       grouping: { kind: 'solo', source: 'own' },

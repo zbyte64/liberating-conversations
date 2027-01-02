@@ -429,6 +429,20 @@ export interface ArtifactView {
   /** The part each helper said they will carry, by helper peer id. */
   readonly helperParts?: Readonly<Record<string, string>>;
   /**
+   * On a proposal put to consent: what earlier steps of the round hung on it, oldest first, an
+   * answer after what it answers. Reactions open when their step ends, so this is where they
+   * are read before anyone consents, and where a second pass finds the questions of the first.
+   */
+  readonly heard?: readonly {
+    readonly noteId: string;
+    /** What it is, in the structure's words: "Reaction", "Clarifying question". */
+    readonly label: string;
+    readonly ownerName: string;
+    readonly text: string;
+    /** True for an answer to the entry it follows. */
+    readonly reply?: true;
+  }[];
+  /**
    * A proposal card's open not yet and object reasons at its current version, once the consent
    * ballot is open (never while the running step holds it), by name.
    */
@@ -842,6 +856,20 @@ export interface FlowView {
   readonly dueForReview: readonly DueReviewView[];
   /** Open commitments carried in from a ledger (ADR 0046), read-only until marked. */
   readonly openCommitments: readonly OpenCommitmentView[];
+  /**
+   * On the step that records decisions: how many this round recorded, and the ones whose
+   * follow-up is blank or `none yet` (ADR 0079). Absent when somebody follows up each of them.
+   */
+  readonly openFollowUps?: {
+    readonly decisions: number;
+    readonly open: readonly {
+      readonly noteId: string;
+      /** The proposal card it was recorded from. */
+      readonly proposal: string;
+      /** The board its entry is on, where `setBoardFollowUp` takes it on. */
+      readonly boardId?: string;
+    }[];
+  };
   /** The open-seat circle of the current step, when it declares `roles.pick: 'open'`. */
   readonly openSeats?: OpenSeatsView;
   /**

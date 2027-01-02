@@ -188,3 +188,87 @@ describe('consentReasons on proposal cards', () => {
     }
   });
 });
+
+describe('what was said about a proposal, read when it is put to consent', () => {
+  it('carries questions with their answers, and reactions only once they have opened', () => {
+    const sessions = room();
+    const host = sessions.get('host') as FlowSession;
+    const ada = sessions.get('ada') as FlowSession;
+    const bo = sessions.get('bo') as FlowSession;
+    const text = 'We propose that we publish on Friday';
+    host.command({ type: 'postNote', artifactId: 'proposals', text, relayFor: 'ada' });
+    host.command(build.advance()); // clarify
+    const publish =
+      host.state.artifacts.find((value) => value.artifactId === 'proposals')?.noteId ?? '';
+    bo.command({
+      type: 'postNote',
+      artifactId: 'questions',
+      text: 'Which Friday?',
+      attachedTo: publish,
+    });
+    const question =
+      host.state.artifacts.find((value) => value.artifactId === 'questions')?.noteId ?? '';
+    ada.command({
+      type: 'postNote',
+      artifactId: 'questions',
+      text: 'The first one.',
+      attachedTo: publish,
+      replyTo: question,
+    });
+    // The step that collects them shows them itself.
+    expect(cardOf(host.view(), text)?.heard).toBeUndefined();
+    host.command(build.advance()); // reactions
+    bo.command({
+      type: 'postNote',
+      artifactId: 'reactions',
+      text: 'I like a fixed day',
+      attachedTo: publish,
+    });
+    // Held: nobody else reads Bo's reaction while the step runs.
+    expect(JSON.stringify(cardOf(ada.view(), text)?.heard)).not.toContain('fixed day');
+    host.command(build.advance()); // consent
+    for (const session of [host, ada, bo]) {
+      expect(
+        cardOf(session.view(), text)?.heard?.map((entry) => [
+          entry.label,
+          entry.ownerName,
+          entry.text,
+          entry.reply ?? false,
+        ]),
+      ).toEqual([
+        ['Clarifying question', 'Bo', 'Which Friday?', false],
+        ['Clarifying question', 'Ada', 'The first one.', true],
+        ['Reaction', 'Bo', 'I like a fixed day', false],
+      ]);
+    }
+  });
+});
+
+describe('decisions nobody follows up', () => {
+  it('names them on the step that records decisions, and nowhere else', () => {
+    const sessions = room();
+    const host = sessions.get('host') as FlowSession;
+    const post = (text: string, relayFor: string, followUp: string): void => {
+      host.command({ type: 'postNote', artifactId: 'proposals', text, relayFor, followUp });
+    };
+    post('We propose that we publish on Friday', 'ada', 'none yet');
+    post('We propose that we keep a written agenda', 'bo', 'Bo');
+    for (let step = 0; step < 3; step += 1) host.command(build.advance());
+    const cards = host.state.artifacts.filter((value) => value.artifactId === 'proposals');
+    for (const session of sessions.values()) {
+      for (const card of cards) {
+        session.command(build.choose('verdict', card.noteId ?? '', 'agree'));
+      }
+    }
+    expect(host.view().openFollowUps).toBeUndefined();
+    for (let step = 0; step < 4 && host.view().stepId !== 'decide'; step += 1) {
+      host.command(build.advance());
+    }
+    expect(host.view().stepId).toBe('decide');
+    const open = host.view().openFollowUps;
+    expect(open?.decisions).toBe(2);
+    expect(open?.open.map((entry) => entry.proposal)).toEqual([
+      cards.find((card) => card.followUp === 'none yet')?.noteId,
+    ]);
+  });
+});

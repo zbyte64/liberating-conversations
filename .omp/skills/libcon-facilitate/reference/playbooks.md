@@ -1036,7 +1036,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
 
 **Steps:**
 - `options` · **Write options** · solo · 3 min · `group`
-  - **Prompt:** Read the options already on the table first. Write a new option on its own card only when no card already says it; keep it short enough to place on a map.
+  - **Prompt:** Start from the options you brought, if you have any. Write each new one on its own card, short enough to place on a map. Everyone’s options meet in the next step, where you can fold one that repeats another.
   - **Say:** Write each option the room could pursue on its own card. Keep it short enough to place on a map.
   - **Note:** Work alone first; every person’s new options go on the map.
 - `place` · **Place every option** · all · 5 min · `all`
@@ -1089,7 +1089,7 @@ frame includes it. In an async or cohort room the frame is an async gate with si
   - **Say:** Write each proposal as a full sentence starting with “We propose that”. Add the driver if it helps, and a review date if this decision should come back. One proposal per card.
   - **Note:** The starter is shown before the cursor so every proposal reads as a decision. Proposals stay with you until the questions step. A proposal that adopts the room’s lazy-consent rule can be tagged with that rule before consent.
 - `clarify` · **Clarifying questions** · all · 5 min · `all`
-  - **Prompt:** Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. If your proposal repeats another, fold yours into it. Hold opinions for the reactions round.
+  - **Prompt:** Ask what you need to know to understand each proposal: what it means, who does what, by when. Hang each question on the proposal. The proposal’s author answers with a reply under the question: hung on the same proposal, as a reply to the question. If your proposal repeats another, fold yours into it; if it repeats one already agreed, take yours off the board. Hold opinions for reactions.
   - **Say:** Ask only what you need to understand a proposal. Hang each question on the proposal; the author answers under it. Hold opinions for reactions.
   - **Note:** Questions clarify the what, never the why. Opinion questions wait for the reactions round; the proposal’s author answers with a reply (ADR 0041).
 - `reactions` · **Quick reactions** · all · 4 min · `all`

@@ -522,6 +522,7 @@ export function registerResources(ctx: McpContext): void {
         // only after its reveal, while the sealed view counts casts without showing them.
         boards: view.boards,
         openCommitments: view.openCommitments,
+        ...(view.openFollowUps !== undefined ? { openFollowUps: view.openFollowUps } : {}),
         sealed: view.sealed,
         placements: view.placements.filter((placement) => placement.revealed),
         choices: view.choices.filter((choice) => choice.revealed),
