@@ -1,6 +1,7 @@
 /**
  * Artifact writes: positions, choices, scores, placements, cells, votes and ratings.
  */
+import { noLiveCard } from './missing-card.js';
 import {
   gateClosedRefusal,
   ownerOf,
@@ -103,7 +104,7 @@ export function choose(
   if (refused) return refused;
   const of = declared.of ?? '';
   if (!liveCard(state, step.id, of, command.noteId)) {
-    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+    return reject('unknown-note', noLiveCard(state, step.id, of, command.noteId));
   }
   if (
     command.option !== null &&
@@ -236,7 +237,7 @@ export function score(
       return reject('invalid', 'a card score names one card and one criterion');
     }
     if (!liveCard(state, step.id, declared.of ?? '', command.noteId)) {
-      return reject('unknown-note', `no live card ${command.noteId} on ${declared.of ?? ''}`);
+      return reject('unknown-note', noLiveCard(state, step.id, declared.of ?? '', command.noteId));
     }
     if (!(declared.criteria ?? []).some((criterion) => criterion.id === command.criterion)) {
       return reject('invalid', `${command.criterion} is not a criterion of ${declared.id}`);
@@ -311,7 +312,7 @@ export function placeCard(
   if (refused) return refused;
   const of = declared.of ?? '';
   if (!liveCard(state, step.id, of, command.noteId)) {
-    return reject('unknown-note', `no live card ${command.noteId} on ${of}`);
+    return reject('unknown-note', noLiveCard(state, step.id, of, command.noteId));
   }
   const axes = declared.axes ?? [];
   let rounded: Record<string, number> | null = null;

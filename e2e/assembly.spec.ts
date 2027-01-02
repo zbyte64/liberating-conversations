@@ -26,9 +26,11 @@ interface SessionInfo {
   readonly state: { readonly roster: readonly { readonly agent: boolean }[] };
 }
 
-const FIRST = 'Meet every Friday to review the practice.';
-const SECOND = 'Meet weekly and rotate facilitation.';
-const AMENDMENT = 'Meet every Friday, rotating facilitation.';
+/** A proposal as the agents send it, and as the room keeps it: the whole sentence. */
+const FIRST_SENT = 'every Friday we review the practice.';
+const FIRST = `We propose that ${FIRST_SENT}`;
+const SECOND = 'We propose to meet weekly and rotate facilitation.';
+const AMENDMENT = 'We propose that we meet every Friday, rotating facilitation.';
 
 async function callOk<T>(
   agent: HttpAgent,
@@ -161,7 +163,7 @@ test('an agent assembly runs Proposal Forming into Consent Round over HTTP only'
       await waitForStep(host, 'proposal-forming', stepId);
     }
     await callOk(a1, 'take_seat');
-    await callOk(a1, 'post_note', { artifactId: 'proposals', text: FIRST });
+    await callOk(a1, 'post_note', { artifactId: 'proposals', text: FIRST_SENT });
     await callOk(host, 'advance_step', { action: 'advance' });
     await waitForStep(host, 'proposal-forming', 'consent');
     const firstNote = await waitForNote(

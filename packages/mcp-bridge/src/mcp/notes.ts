@@ -3,13 +3,46 @@
  */
 import { z } from 'zod';
 
-import { listOf, votesOf, type Artifact } from '@libcon/engine';
+import { listOf, votesOf, type Artifact, type SessionState } from '@libcon/engine';
 import { commandFields } from '@libcon/protocol';
 
 import { RELAY_RULE, type McpContext } from './shared.js';
 
+/** The cards `text` names by id. People see no ids, so a card naming one says nothing to them. */
+function idsNamed(state: SessionState, text: string): string[] {
+  const ids = new Set(text.match(/\bn\d+\b/g) ?? []);
+  return [...ids].filter((id) =>
+    [...state.outputs, ...state.artifacts].some((card) => card.noteId === id),
+  );
+}
+
+/** What the tool tells an author whose card names other cards by id. */
+function idsNote(ids: readonly string[]): string {
+  return `Your text names ${ids.join(', ')}. People see no card ids, and your words may be kept as a record: say what ${ids.length === 1 ? 'that card says' : 'those cards say'} instead (edit_note).`;
+}
+
+/**
+ * The sentence start an artifact gives its cards (“We propose that …”), put before words that
+ * leave it out, as the room's own composer does. Words that already open that way stay as they are.
+ */
+function withSentenceStart(prefix: string | undefined, text: string): string {
+  if (prefix === undefined || text.trim() === '') return text;
+  const opening = prefix.trim().split(/\s+/).slice(0, 2).join(' ').toLowerCase();
+  return text.trim().toLowerCase().startsWith(opening) ? text : `${prefix}${text.trim()}`;
+}
+
 export function registerNotesTools(ctx: McpContext): void {
   const { peer, server, run, ok } = ctx;
+
+  /** `text` as the artifact keeps it: an agent's own free card gets the sentence start it lacks. */
+  const asKept = (artifactId: string, text: string, own: boolean): string => {
+    const declared = peer.view.artifacts.find(
+      (entry) => entry.artifactId === artifactId && entry.kind === 'notes',
+    );
+    return !own || declared === undefined || (declared.slots?.length ?? 0) > 0
+      ? text
+      : withSentenceStart(declared.prefix, text);
+  };
 
   // Agents never take open seats in a people room; in an agent assembly they are the deciding
   // members who may sit (ADR 0073 §2), so only an assembly bridge exposes the seat tools.
@@ -107,7 +140,12 @@ export function registerNotesTools(ctx: McpContext): void {
             'only for a list artifact: several entries to add at once. They join the entries already there, yours and other people’s; nothing is replaced',
           ),
         forOwner: commandFields.forOwner.optional(),
-        attachedTo: commandFields.attachedTo.optional(),
+        attachedTo: commandFields.attachedTo
+          .optional()
+          .describe(
+            'the note id of the card this one hangs on, where the contract gives the artifact an `attachTo`: one of the cards in `attachOver` (in a build round, `routedToYou`)',
+          ),
+        attachTo: commandFields.attachedTo.optional().describe('the same as `attachedTo`'),
         slot: commandFields.slot
           .optional()
           .describe(
@@ -139,7 +177,8 @@ export function registerNotesTools(ctx: McpContext): void {
       text,
       list,
       forOwner,
-      attachedTo,
+      attachedTo: hungOn,
+      attachTo,
       slot,
       due,
       review,
@@ -153,6 +192,9 @@ export function registerNotesTools(ctx: McpContext): void {
       zone,
       onBehalfOf,
     }) => {
+      const attachedTo = hungOn ?? attachTo;
+      const kept =
+        text === undefined ? undefined : asKept(artifactId, text, onBehalfOf === undefined);
       // A value without a note id (a commitment) is one per person: posting again replaces it.
       const held = new Set(
         peer.state.artifacts.flatMap((value) =>
@@ -167,7 +209,7 @@ export function registerNotesTools(ctx: McpContext): void {
       const result = await run({
         type: 'postNote',
         artifactId,
-        ...(text !== undefined ? { text } : {}),
+        ...(kept !== undefined ? { text: kept } : {}),
         ...(list !== undefined ? { list } : {}),
         ...(forOwner !== undefined ? { forOwner } : {}),
         ...(attachedTo !== undefined ? { attachedTo } : {}),
@@ -196,9 +238,13 @@ export function registerNotesTools(ctx: McpContext): void {
       const isList = peer.view.artifacts.some(
         (entry) => entry.artifactId === artifactId && entry.kind === 'list',
       );
+      const named = onBehalfOf === undefined ? idsNamed(peer.state, kept ?? '') : [];
       return ok({
         posted: artifactId,
         ...(noteId !== undefined ? { noteId } : {}),
+        // The room keeps the whole sentence: say so when it put the start before the words.
+        ...(kept !== undefined && kept !== text ? { text: kept } : {}),
+        ...(named.length > 0 ? { note: idsNote(named) } : {}),
         ...(written !== undefined && isList ? { entries: listOf(written) } : {}),
         ...(written !== undefined && !isList && noteId === undefined && held.has(written.owner)
           ? { replaced: true }
@@ -272,11 +318,12 @@ export function registerNotesTools(ctx: McpContext): void {
       retires,
       onBehalfOf,
     }) => {
+      const kept = asKept(artifactId, text, onBehalfOf === undefined);
       const result = await run({
         type: 'editNote',
         artifactId,
         noteId,
-        text,
+        text: kept,
         ...(review !== undefined ? { review } : {}),
         ...(driver !== undefined ? { driver } : {}),
         ...(followUp !== undefined ? { followUp } : {}),
@@ -285,7 +332,13 @@ export function registerNotesTools(ctx: McpContext): void {
         ...(retires !== undefined ? { retires } : {}),
         ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
       });
-      return result.ok ? ok({ edited: noteId }) : result.result;
+      if (!result.ok) return result.result;
+      const named = onBehalfOf === undefined ? idsNamed(peer.state, kept) : [];
+      return ok({
+        edited: noteId,
+        ...(kept !== text ? { text: kept } : {}),
+        ...(named.length > 0 ? { note: idsNote(named) } : {}),
+      });
     },
   );
 
@@ -578,13 +631,25 @@ export function registerNotesTools(ctx: McpContext): void {
         forOwner: commandFields.forOwner.optional(),
         forId: commandFields.forId.optional(),
         noteFor: commandFields.noteFor.optional(),
+        noteId: commandFields.noteId.optional().describe('the same as `noteFor`'),
         side: commandFields.side.optional(),
         allocation: commandFields.allocation.int().positive().optional(),
         remove: commandFields.remove.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, forOwner, forId, noteFor, side, allocation, remove, onBehalfOf }) => {
+    async ({
+      artifactId,
+      forOwner,
+      forId,
+      noteFor: dotted,
+      noteId,
+      side,
+      allocation,
+      remove,
+      onBehalfOf,
+    }) => {
+      const noteFor = dotted ?? noteId;
       const refused = ownBallotRefusal('vote', onBehalfOf);
       if (refused) return refused;
       // A note id names exactly one card: its artifact and owner come from the card itself, so

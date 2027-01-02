@@ -171,6 +171,49 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
     }
   });
 
+  it('keeps the whole sentence, says when words name card ids, and takes attachTo', async () => {
+    const { peer, client } = await assemblyAt('consent-round', 'notetools-sentence', 'propose');
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError ?? false, textOf(result)).toBe(false);
+      return JSON.parse(textOf(result)) as { noteId?: string; text?: string; note?: string };
+    };
+    try {
+      const bare = await call('post_note', { artifactId: 'proposals', text: 'we meet on Fridays' });
+      expect(bare.text).toBe('We propose that we meet on Fridays');
+      expect(bare.note).toBeUndefined();
+      const whole = await call('post_note', {
+        artifactId: 'proposals',
+        text: `We propose to start with ${bare.noteId}`,
+      });
+      // Words that already open that way stay as written, so there is no changed text to report.
+      expect(whole.text).toBeUndefined();
+      expect(whole.note).toContain(`names ${bare.noteId}`);
+      const edited = await call('edit_note', {
+        artifactId: 'proposals',
+        noteId: whole.noteId,
+        text: 'the Friday meeting starts next week',
+      });
+      expect(edited).toMatchObject({
+        text: 'We propose that the Friday meeting starts next week',
+      });
+      expect(edited.note).toBeUndefined();
+
+      await client.callTool({ name: 'advance_step', arguments: {} });
+      await peer.waitFor(() => peer.view.stepId === 'clarify');
+      const asked = await call('post_note', {
+        artifactId: 'questions',
+        text: 'Which room?',
+        attachTo: bare.noteId,
+      });
+      expect(peer.state.artifacts.find((value) => value.noteId === asked.noteId)?.attachedTo).toBe(
+        bare.noteId,
+      );
+    } finally {
+      peer.close();
+    }
+  });
+
   it('says what was wrong when the engine refuses a post', async () => {
     const { peer, client } = await assemblyAt('statement-builder', 'notetools-detail', 'draft');
     try {

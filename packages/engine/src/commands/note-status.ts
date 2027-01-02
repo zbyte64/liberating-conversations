@@ -2,7 +2,9 @@
  * Marking and deleting notes, and the chain shape (depth, height, descendants) a chain card hangs in.
  */
 import { writerRefusal, writeStep } from './artifacts.js';
+import { noLiveCard } from './missing-card.js';
 import { ownCard } from './notes.js';
+import { consentStateOf } from '../consent.js';
 import { type CommandContext, currentStructure, reject } from './shared.js';
 import type {
   Artifact,
@@ -194,7 +196,19 @@ export function foldNote(
       value.noteId === command.into,
   );
   if (target === undefined) {
-    return reject('unknown-note', `no live card ${command.into} on ${command.artifactId}`);
+    // An agreed proposal has left the round: what everyone agreed to takes no more words.
+    const structure = currentStructure(state);
+    const agreed =
+      structure !== undefined &&
+      consentStateOf(state, structure, state.stringIndex ?? 0, command.artifactId).cards.some(
+        (value) => value.noteId === command.into && value.status === 'agreed',
+      );
+    return reject(
+      'unknown-note',
+      agreed
+        ? `${command.into} is already agreed, so nothing folds into it: if your card adds nothing to it, take your card off the board (deleteNote)`
+        : noLiveCard(state, step.id, command.artifactId, command.into),
+    );
   }
   if (!isVisibleTo(state, card, null) || !isVisibleTo(state, target, null)) {
     return reject(

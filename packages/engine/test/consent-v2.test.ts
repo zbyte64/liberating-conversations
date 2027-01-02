@@ -1505,6 +1505,62 @@ describe('who was there when a decision was recorded (ADR 0081)', () => {
 });
 
 describe('folding a duplicate card (ADR 0080)', () => {
+  it('says where a folded card went, and to take a card off when its twin is already agreed', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const kept = postProposal(host, 'bob', 'We propose that we meet on Fridays');
+    const duplicate = postProposal(host, 'carol', 'We propose that Friday is our meeting day');
+    const other = postProposal(host, 'alice', 'We propose that we keep a decision log');
+    nextStep(host); // clarifying questions
+    accept(host, 'carol', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: duplicate,
+      into: kept,
+    });
+    const asked = host.run('alice', {
+      type: 'postNote',
+      artifactId: 'questions',
+      text: 'Which Friday?',
+      attachedTo: duplicate,
+    });
+    expect(asked).toMatchObject({
+      accepted: false,
+      reason: 'unknown-note',
+      detail: `no live card ${duplicate} on proposals: it was folded into ${kept}, use that card`,
+    });
+    nextStep(host, 2); // consent
+    const verdict = host.run('bob', {
+      type: 'choose',
+      artifactId: 'verdict',
+      noteId: duplicate,
+      option: 'agree',
+    });
+    expect(verdict).toMatchObject({ accepted: false, reason: 'unknown-note' });
+    expect(verdict.accepted ? '' : verdict.detail).toContain(`folded into ${kept}`);
+
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, { type: 'choose', artifactId: 'verdict', noteId: kept, option: 'agree' });
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: other,
+        option: peer === 'bob' ? 'not-yet' : 'agree',
+        ...(peer === 'bob' ? { reason: 'Who keeps it?' } : {}),
+      });
+    }
+    nextStep(host); // not yet: back to questions, with the agreed proposal settled
+    const late = host.run('alice', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: other,
+      into: kept,
+    });
+    expect(late).toMatchObject({ accepted: false, reason: 'unknown-note' });
+    expect(late.accepted ? '' : late.detail).toContain('already agreed');
+  });
+
   it('folds a duplicate proposal into the one it repeats, keeping its words and leaving the round', () => {
     const { host } = hostFor();
     accept(host, 'alice', { type: 'start', string: consentString() });

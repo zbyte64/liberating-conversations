@@ -1,6 +1,7 @@
 /**
  * Posting and editing note cards: the card lifecycle, colour and moves.
  */
+import { noLiveCard } from './missing-card.js';
 import { listOf, liveNotes, ownerOf, writerRefusal, writeStep } from './artifacts.js';
 import { liveCard } from './links.js';
 import { chainDepth, chainRootOf, isDescendant, subtreeHeight } from './note-status.js';
@@ -361,7 +362,7 @@ export function postNote(
           'unknown-note',
           sibling?.attachedTo !== undefined
             ? `${command.attachedTo} is a card of ${declared.id}, not ${declared.attachTo}: to answer it, set attachedTo ${sibling.attachedTo} and replyTo ${command.attachedTo}`
-            : `no live card ${command.attachedTo} on ${declared.attachTo}`,
+            : noLiveCard(state, step.id, declared.attachTo ?? '', command.attachedTo),
         );
       }
       // A participant-scoped chain is private to the person whose root it grows from: nobody
@@ -413,7 +414,7 @@ export function postNote(
       !parent ||
       ((parent.held === true || parent.withheld !== undefined) && parent.owner !== from)
     ) {
-      return reject('unknown-note', `no live card ${command.replyTo} on ${declared.id}`);
+      return reject('unknown-note', noLiveCard(state, step.id, declared.id, command.replyTo));
     }
     // Stacks are one level deep: a reply to a reply stacks under the root card, and keeps the
     // card it answers, so a reader still sees whom it speaks to.
@@ -547,7 +548,15 @@ export function ownCard(
     return {
       ok: false,
       reason: 'unknown-note',
-      detail: `${noteId} is not your card on ${artifactId}`,
+      detail: state.artifacts.some(
+        (value) =>
+          value.stepId === step.id &&
+          value.artifactId === artifactId &&
+          value.noteId === noteId &&
+          value.deleted !== true,
+      )
+        ? `${noteId} is not your card on ${artifactId}`
+        : noLiveCard(state, step.id, artifactId, noteId),
     };
   }
   return { ok: true, artifact, step };
