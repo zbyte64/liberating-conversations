@@ -198,7 +198,7 @@ describe('what a summary leads with', () => {
       items: ['We agreed that we start on time'],
       details: [
         { label: 'Why', text: 'Half of us wait.' },
-        { label: 'Follow-up', text: 'Bo (set later by Bo)' },
+        { label: 'Follow-up', text: 'Bo, set later by Bo' },
         { label: 'Review', text: '2027-02-01' },
         {
           label: 'Raised before it was agreed',

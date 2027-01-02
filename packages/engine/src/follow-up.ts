@@ -35,5 +35,5 @@ export function readFollowUp(
 export function followUpText(followUp: string, setBy?: string): string {
   return setBy === undefined || followUp === FOLLOW_UP_NONE_YET
     ? followUp
-    : `${followUp} (set later by ${setBy})`;
+    : `${followUp}, set later by ${setBy}`;
 }

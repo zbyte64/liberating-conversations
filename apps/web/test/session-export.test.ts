@@ -1219,7 +1219,7 @@ describe('session export: what was decided comes first', () => {
         '   - Why: One person always runs the meeting.',
         '   - Agreed: Ada, Bo',
         '   - Raised before it was agreed: Bo objected: “Too often”. It was then agreed in the same words.',
-        '   - Follow-up: Bo (set later by Ada)',
+        '   - Follow-up: Bo, set later by Ada',
         '   - Review: 2027-02-01 (set by Ada)',
         '   - Proposed by: Ada',
         '   - In this decision, n7 is “Rotate the host every month”',
