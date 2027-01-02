@@ -2,6 +2,7 @@
  * The pure view projection: one `SessionState` plus the viewer's clock, identity, refusal and
  * event log become the `FlowView` the room page renders. No session object, no mutation.
  */
+import { earlierVotesOf, type EarlierVote } from './earlier-votes.js';
 import {
   activeCharterFieldsOf,
   activeRepliesMode,
@@ -884,6 +885,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
       }
     }
   }
+  const earlierVotes =
+    step !== undefined && !declared.some((artifact) => artifact.kind === 'votes')
+      ? earlierVotesOf(state, { entry: state.stringIndex ?? 0, stepId: step.id })
+      : new Map<string, EarlierVote>();
   for (const artifact of declared) {
     if (artifact.kind === 'none' || artifact.kind === 'score') continue;
     const between = artifact.between ?? '';
@@ -953,6 +958,10 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         value?.noteId !== undefined && !placeholder ? reasonsByNote.get(value.noteId) : undefined;
       const heard =
         value?.noteId !== undefined && !placeholder ? heardByNote.get(value.noteId) : undefined;
+      const earlierVote =
+        artifact.readOnly === true && value?.noteId !== undefined && !placeholder
+          ? earlierVotes.get(value.noteId)
+          : undefined;
       artifacts.push({
         artifactId: artifact.id,
         kind: artifact.kind,
@@ -1039,6 +1048,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         ...(open !== undefined ? { openBecause: open } : {}),
         ...(consentReasons !== undefined ? { consentReasons } : {}),
         ...(heard !== undefined ? { heard } : {}),
+        ...(earlierVote !== undefined ? { earlierVote } : {}),
         ...(artifact.topic === true ? { topic: true as const } : {}),
         ...(artifact.versioned === true ? { versioned: true } : {}),
         ...(artifact.review === true ? { reviewable: true } : {}),

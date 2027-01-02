@@ -2,6 +2,7 @@
  * The plain-object views the room page renders: `FlowView` and the pieces it is built from.
  * They are pure data, derived from a `SessionState` by `projectView`.
  */
+import type { EarlierVote } from './earlier-votes.js';
 import type {
   ActiveCharterField,
   ActiveRoomRule,
@@ -433,6 +434,11 @@ export interface ArtifactView {
   readonly joined?: boolean;
   /** The part each helper said they will carry, by helper peer id. */
   readonly helperParts?: Readonly<Record<string, string>>;
+  /**
+   * On a card a step carries in to read: what the newest earlier vote gave it, once that vote is
+   * open. Absent while the running step votes itself, so old dots never stand beside new ones.
+   */
+  readonly earlierVote?: EarlierVote;
   /**
    * On a proposal put to consent: what earlier steps of the round hung on it, oldest first, an
    * answer after what it answers. Reactions open when their step ends, so this is where they

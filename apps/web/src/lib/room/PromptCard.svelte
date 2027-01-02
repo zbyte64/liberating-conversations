@@ -359,7 +359,7 @@
           <CategoryGlyph id={category.id} size={22} />
           <span class="sr-only">{category.name}</span>
         </span>
-        <!-- On a phone the title keeps to two lines; cut, it carries its whole name as a tip (on
+        <!-- On a phone the title keeps to three lines; cut, it carries its whole name as a tip (on
              a wrapper, so the focus a step change gives the heading never opens it). -->
         <span
           class="title-tip"
@@ -375,12 +375,16 @@
         </span>
       </span>
 
-      {#if !folded && (view.rounds > 1 || askerName !== '' || isCustomStructureId(view.structureId))}
+      {#if !folded && (view.rounds > 1 || view.revisit !== undefined || askerName !== '' || isCustomStructureId(view.structureId))}
         <span class="step-meta">
           {#if view.rounds > 1}
             <span class="round label-caps" data-testid="round">
               round {view.round} of {view.rounds}
             </span>
+          {/if}
+          {#if view.revisit !== undefined}
+            <!-- A loop brought the room back: without it the step looks like a mistake. -->
+            <span class="round label-caps" data-testid="revisit">pass {view.revisit}</span>
           {/if}
           {#if askerName !== ''}
             <span class="asker label-caps" data-testid="asker">{askerName} asks this time</span>

@@ -6,6 +6,7 @@ import { createSession, type Artifact, type SessionState } from '@libcon/engine'
 import { structureDefinitionSchema, summarizeStructure } from '@libcon/structures';
 import { describe, expect, it } from 'vitest';
 
+import { earlierVotesOf } from '../src/view/earlier-votes.js';
 import { projectDecided, projectSummaryOutputs } from '../src/view/summary.js';
 
 const plan = summarizeStructure(
@@ -109,6 +110,30 @@ function stateWith(outputs: readonly Artifact[]): SessionState {
 }
 
 const names = (peer: string): string => (peer === 'ada' ? 'Ada' : 'Bo');
+
+describe('what an earlier vote gave a card', () => {
+  const ballot = (fields: Partial<Artifact>): Artifact =>
+    card({
+      stepId: 'build',
+      artifactId: 'dots',
+      text: JSON.stringify([{ for: 'ada', entry: 'ideas', note: 'n1', side: 'yes' }]),
+      ...fields,
+    });
+  const after = { entry: 0, stepId: 'later' };
+
+  it('counts the open ballots on it', () => {
+    const votes = earlierVotesOf(
+      stateWith([ballot({ owner: 'ada' }), ballot({ owner: 'bo' })]),
+      after,
+    );
+    expect([...votes]).toEqual([['n1', { dots: 2 }]]);
+  });
+
+  it('says nothing of a ballot still held, or of the running step', () => {
+    expect(earlierVotesOf(stateWith([ballot({ held: true })]), after).size).toBe(0);
+    expect(earlierVotesOf(stateWith([ballot({})]), { entry: 0, stepId: 'build' }).size).toBe(0);
+  });
+});
 
 describe('what a summary leads with', () => {
   it('puts the counted cards first, one card per note, and a build under its idea', () => {

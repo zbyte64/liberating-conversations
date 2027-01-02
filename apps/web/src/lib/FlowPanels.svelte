@@ -38,6 +38,7 @@
     declaredArtifacts,
     declaredOf,
   } from '#lib/room/step-composer-model.js';
+  import EarlierVote from '#lib/artifact-panels/EarlierVote.svelte';
   import VoteControl from '#lib/artifact-panels/VoteControl.svelte';
   import { artifactGroups, inlineAnswerIds, voteStateOf } from '#lib/artifact-panels/helpers';
   import { attachedNoun, attachedWords } from '#lib/room/attached-words';
@@ -688,7 +689,7 @@
                           roster={view.roster}
                           stepId={view.stepId}
                           readOnly
-                          cardStrip={attachedVotes.artifact === undefined ? undefined : cardVote}
+                          cardStrip={cardVote}
                           testId={`attached-target:${group.id}`}
                         />
                       {/if}
@@ -710,7 +711,7 @@
                         readOnly={attachedReadOnly}
                         testId={`attached-board:${group.id}`}
                         emptyText={attachedSays.empty}
-                        cardStrip={attachedVotes.artifact === undefined ? undefined : cardVote}
+                        cardStrip={cardVote}
                         stripReplies
                         onEdit={attachedReadOnly
                           ? undefined
@@ -791,6 +792,9 @@
 {/if}
 
 {#snippet cardVote(card: BoardCard)}
+  {#if card.earlierVote !== undefined}
+    <EarlierVote vote={card.earlierVote} />
+  {/if}
   <VoteControl votes={attachedVotes} {card} {ownPeerId} />
 {/snippet}
 

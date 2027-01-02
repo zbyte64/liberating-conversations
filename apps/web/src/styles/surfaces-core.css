@@ -444,7 +444,8 @@
   font-size: 0.75rem;
 }
 
-.note-strip:empty {
+.note-strip:empty,
+.sticky-note > .note-strip:not(:has(> *)) {
   display: none;
 }
 

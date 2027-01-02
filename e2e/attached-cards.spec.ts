@@ -52,6 +52,16 @@ const DEFINITION = {
         { id: 'picks', kind: { kind: 'votes', of: 'tests', allocation: 2 }, label: 'First' },
       ],
     },
+    {
+      ...STEP,
+      id: 'read',
+      title: 'Read',
+      prompt: 'Read the tests with the most dots.',
+      artifacts: [
+        { ...OPTIONS, carry: 'group', readOnly: true },
+        { ...TESTS, carry: 'group', readOnly: true },
+      ],
+    },
   ],
 };
 
@@ -106,6 +116,8 @@ test('cards hung on other cards can be voted on, and a date in a next step is of
   // Others' cards are kept back here, so an empty group says so and gives no count of them.
   await expect(groups.last()).toContainText('What others write here opens when this step ends.');
   await expect(groups.last().getByTestId('zone-prompt-count')).toHaveCount(0);
+  // A card nothing was voted on has no answer row, so no empty rule is drawn on it.
+  await expect(groups.first().locator('.note-strip')).toBeHidden();
   // The heading stands under the card it follows, however long the card is.
   const card = await groups.first().getByTestId('note-card').first().boundingBox();
   const heading = await groups.first().getByTestId('attached-label').boundingBox();
@@ -127,6 +139,10 @@ test('cards hung on other cards can be voted on, and a date in a next step is of
   await expect(page.getByTestId('attached-group').getByTestId('board-empty')).toHaveText(
     'Nobody wrote a first test here.',
   );
+
+  // A later step that reads the cards says what the vote gave each.
+  await next(page, 'Read');
+  await expect(page.getByTestId('earlier-vote')).toHaveText('1 dot in the last vote');
 
   await finishStructure(page);
   await page.getByTestId('next-structure').click();

@@ -11,6 +11,8 @@ export interface BoardCard {
   readonly owner: string;
   readonly ownerName: string;
   readonly text: string;
+  /** What the newest earlier vote gave a card carried in to read. */
+  readonly earlierVote?: { readonly dots: number; readonly points?: number };
   /** Where the card's claim comes from (ADR 0074 §1), when its board declared `sources`. */
   readonly source?: CardSource;
   readonly stepId: string;

@@ -23,6 +23,7 @@
   import NoteText from './NoteText.svelte';
   import OwnAnswerFace from './OwnAnswerFace.svelte';
   import type { NoteExpansion } from './note-expansion';
+  import EarlierVote from './EarlierVote.svelte';
   import VoteControl from './VoteControl.svelte';
 
   /**
@@ -84,7 +85,11 @@
   /** Whether this card has anything to put in its answer row (the strip is hidden when empty). */
   const hasAnswerRow = $derived.by(() => {
     if (artifact.kind === 'notes') {
-      return artifact.slot !== undefined || (votesArtifact !== undefined && canContribute);
+      return (
+        artifact.slot !== undefined ||
+        artifact.earlierVote !== undefined ||
+        (votesArtifact !== undefined && canContribute)
+      );
     }
     if (artifact.kind === 'commitment') {
       if (artifact.text === '') return false;
@@ -173,6 +178,9 @@
 {#snippet answerRow()}
   {#if artifact.kind === 'notes' && artifact.slot !== undefined}
     <p data-testid="artifact-slot">Slot: {artifact.slot}</p>
+  {/if}
+  {#if artifact.earlierVote !== undefined}
+    <EarlierVote vote={artifact.earlierVote} />
   {/if}
   {#if artifact.kind === 'commitment'}
     {#if artifact.dueDate !== undefined}
