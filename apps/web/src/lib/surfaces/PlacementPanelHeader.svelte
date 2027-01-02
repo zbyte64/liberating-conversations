@@ -3,6 +3,7 @@
   // ballot and how to place a card, above the plane or the column view.
   import type { FlowView, PlacementView, SealedView } from '@libcon/agent-peer';
 
+  import { isWatching, takingPart } from '#lib/room/watching';
   import type { BudgetState } from './budget';
   import { revealOpenPhrase, sealedSentence } from './sealed';
 
@@ -24,13 +25,27 @@
     )?.label ?? 'Placement',
   );
 
+  const watching = $derived(isWatching(view));
+  /** What to do here, or, for someone who only watches, how to read it. */
+  const help = $derived.by(() => {
+    if (watching) {
+      if (!placement.revealed) return 'Each agent places every card on its own.';
+      return column
+        ? 'Each card stands where most agents put it. The diagram stays on the board view.'
+        : 'A dot carries its card’s number, in the colour of the agent who placed it. The list names the cards.';
+    }
+    return column
+      ? 'Choose a place for each card, or move its sliders. The diagram stays on the board view.'
+      : "Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to move it (Shift moves further).";
+  });
+
   /** The title, help line and dot-vote status: what the board says about the ballot. */
   function sealedText(ballot: SealedView | undefined): string {
     const cast = ballot?.cast ?? 0;
     const who =
       cast === 0
         ? 'No one has placed yet.'
-        : `${cast} ${cast === 1 ? 'person has' : 'people have'} placed so far.`;
+        : `${takingPart(view, cast)} ${cast === 1 ? 'has' : 'have'} placed so far.`;
     return `${who} Everyone's dots open ${revealOpenPhrase(ballot?.reveal, 'them')}.`;
   }
 </script>
@@ -52,9 +67,7 @@
   </p>
 </header>
 <p class="placement-help text-sm opacity-75">
-  {column
-    ? 'Choose a place for each card, or move its sliders. The diagram stays on the board view.'
-    : "Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to move it (Shift moves further)."}
+  {help}
 </p>
 
 {#if votesId !== undefined}
@@ -70,11 +83,13 @@
         The room's dots are open.
       {/if}
     </p>
-    <p class="placement-vote-hint" data-testid="placement-votes-remaining">
-      {voteBudget.budget
-        ? `${voteBudget.spentLabel} · ${voteBudget.remainingLabel}`
-        : voteBudget.remainingLabel}. Dot the options the room should act on first.
-    </p>
+    {#if !watching}
+      <p class="placement-vote-hint" data-testid="placement-votes-remaining">
+        {voteBudget.budget
+          ? `${voteBudget.spentLabel} · ${voteBudget.remainingLabel}`
+          : voteBudget.remainingLabel}. Dot the options the room should act on first.
+      </p>
+    {/if}
   </div>
 {/if}
 

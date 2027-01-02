@@ -13,14 +13,27 @@
     readonly chipLabel: string;
     readonly revealed: boolean;
     readonly locked: boolean;
+    /** True for someone who watches: the count, once open, and no dot to give. */
+    readonly watching?: boolean;
     readonly onCast: (remove?: boolean) => void;
   }
 
-  let { card, vote, budget, chipLabel, revealed, locked, onCast }: Props = $props();
+  let {
+    card,
+    vote,
+    budget,
+    chipLabel,
+    revealed,
+    locked,
+    watching = false,
+    onCast,
+  }: Props = $props();
 </script>
 
 <div class="placement-vote-row" data-testid="placement-vote" data-note={card.noteId}>
-  {#if budget}
+  {#if watching}
+    <!-- Only the count below: someone watching has no dots. -->
+  {:else if budget}
     <button
       type="button"
       class="placement-vote-dot"

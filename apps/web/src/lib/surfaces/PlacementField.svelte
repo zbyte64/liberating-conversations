@@ -21,6 +21,8 @@
     readonly aspect: number | undefined;
     readonly zoomed: boolean;
     readonly onToggleZoom: () => void;
+    /** The plane's drawn size in CSS pixels, whenever it changes. */
+    readonly onSize: (size: { readonly width: number; readonly height: number }) => void;
     readonly ownOwner: string;
     readonly valuesOf: (
       placement: PlacementView,
@@ -46,6 +48,7 @@
     aspect,
     zoomed,
     onToggleZoom,
+    onSize,
     ownOwner,
     valuesOf,
     dotPlace,
@@ -58,6 +61,14 @@
   }: Props = $props();
 
   const axes = $derived(axisPairOf(placement.axes));
+
+  function measured(node: HTMLElement): () => void {
+    const report = (): void => onSize({ width: node.clientWidth, height: node.clientHeight });
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 </script>
 
 <div class="placement-field" class:zoomed>
@@ -77,6 +88,7 @@
     <div
       class="placement-frame"
       data-plane-frame={placement.artifactId}
+      {@attach measured}
       style:--board-aspect={aspect ?? 8 / 5}
     >
       <SvgBoard {board} zones={declaredZones} onapi={boardApi.onapi} onready={boardApi.onready}>

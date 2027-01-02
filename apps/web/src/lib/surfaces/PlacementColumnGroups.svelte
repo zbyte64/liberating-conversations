@@ -7,6 +7,7 @@
   import type { Zone } from '@libcon/protocol';
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
+  import { isWatching } from '#lib/room/watching';
   import PlacementCardRow from './PlacementCardRow.svelte';
   import type { AxisWords } from './placement';
   import type { PlacementColumns } from './placement-layout';
@@ -44,13 +45,25 @@
     reactions,
   }: Props = $props();
 
+  const watching = $derived(isWatching(view));
+  /** What the cards outside every zone are: waiting for a place, or placed without agreement. */
+  const rest = $derived.by(() => {
+    if (!watching) {
+      return { label: 'Not placed yet', prompt: 'Cards still waiting for a place on the map.' };
+    }
+    return placement.revealed
+      ? { label: 'The room is split', prompt: 'No place on the map has the most agents behind it.' }
+      : { label: 'On the table', prompt: 'Where each agent puts them opens to everyone at once.' };
+  });
+
   function markerOf(card: PlacementCardView): number {
     return placement.cards.findIndex((candidate) => candidate.noteId === card.noteId) + 1;
   }
 </script>
 
 <div class="placement-column zone-columns" data-testid="placement-column">
-  {#each groups.groups as group (group.id)}
+  <!-- Until the agents' places open, someone watching would read every empty zone as a result. -->
+  {#each watching && !placement.revealed ? [] : groups.groups as group (group.id)}
     <div class="prompt-stack" data-testid="placement-place" data-place={group.id}>
       <ZonePrompt
         structureId={view.structureId}
@@ -87,41 +100,43 @@
       {/if}
     </div>
   {/each}
-  <div class="prompt-stack" data-testid="placement-place" data-place="unplaced">
-    <ZonePrompt
-      structureId={view.structureId}
-      groupId={`${placement.artifactId}:unplaced`}
-      label="Not placed yet"
-      prompt="Cards still waiting for a place on the map."
-      count={groups.unplaced.length}
-      noun="card"
-    />
-    {#if groups.unplaced.length === 0}
-      <p class="text-sm text-base-content/70">Every card has a place.</p>
-    {:else}
-      <ol class="placement-legend placement-column-cards">
-        {#each groups.unplaced as card (card.noteId)}
-          <PlacementCardRow
-            {view}
-            {placement}
-            {card}
-            index={markerOf(card)}
-            inColumn
-            myValues={valuesOf(card)}
-            zoneId={zoneOf(card)}
-            {declaredZones}
-            {board}
-            {scope}
-            onClear={() => onClear(card)}
-            onMoveToZone={(zoneId) => onMoveToZone(card, zoneId)}
-            onMoveAxis={(axisId, value) => onMoveAxis(card, axisId, value)}
-            {vote}
-            {reactions}
-          />
-        {/each}
-      </ol>
-    {/if}
-  </div>
+  {#if !watching || groups.unplaced.length > 0}
+    <div class="prompt-stack" data-testid="placement-place" data-place="unplaced">
+      <ZonePrompt
+        structureId={view.structureId}
+        groupId={`${placement.artifactId}:unplaced`}
+        label={rest.label}
+        prompt={rest.prompt}
+        count={groups.unplaced.length}
+        noun="card"
+      />
+      {#if groups.unplaced.length === 0}
+        <p class="text-sm text-base-content/70">Every card has a place.</p>
+      {:else}
+        <ol class="placement-legend placement-column-cards">
+          {#each groups.unplaced as card (card.noteId)}
+            <PlacementCardRow
+              {view}
+              {placement}
+              {card}
+              index={markerOf(card)}
+              inColumn
+              myValues={valuesOf(card)}
+              zoneId={zoneOf(card)}
+              {declaredZones}
+              {board}
+              {scope}
+              onClear={() => onClear(card)}
+              onMoveToZone={(zoneId) => onMoveToZone(card, zoneId)}
+              onMoveAxis={(axisId, value) => onMoveAxis(card, axisId, value)}
+              {vote}
+              {reactions}
+            />
+          {/each}
+        </ol>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>

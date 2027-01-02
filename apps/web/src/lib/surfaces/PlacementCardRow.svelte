@@ -12,6 +12,7 @@
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget } from '#lib/prompt-answers';
+  import { isWatching, takingPart } from '#lib/room/watching';
   import { inkOfCard, tiltOf } from './board';
   import { axisName, axisPairOf, summarizeSpread, type AxisWords } from './placement';
   import { placementPointText, placementSpreadText } from './placement-layout';
@@ -63,6 +64,8 @@
       summary: summarizeSpread(card.spread[axis]),
     })),
   );
+  /** Someone watching places nothing: the card shows where the agents put it, and no controls. */
+  const watching = $derived(isWatching(view));
   const symbols = $derived(symbolsOf(card.text));
   const showed = $derived(inColumn || myValues !== undefined);
 
@@ -102,12 +105,12 @@
     >
       Take it off the plane
     </button>
-  {:else}
+  {:else if !watching}
     <p class="text-xs opacity-75" data-testid="placement-mine">
       {scope === 'group' ? 'Your group has not placed this yet.' : 'You have not placed this yet.'}
     </p>
   {/if}
-  {#if inColumn}
+  {#if inColumn && !watching}
     {#if myValues === undefined}
       <span class="sr-only" data-testid="placement-unplaced" data-note={card.noteId}>
         Not placed yet
@@ -171,7 +174,7 @@
   {#if placement.revealed}
     {#each summaries as { axis, summary } (axis)}
       <p class="placement-spread text-xs" data-testid="placement-spread" data-axis={axis}>
-        {placementSpreadText(summary, axis, board, ownerNameOf)}
+        {placementSpreadText(summary, axis, board, ownerNameOf, (count) => takingPart(view, count))}
       </p>
     {/each}
   {/if}

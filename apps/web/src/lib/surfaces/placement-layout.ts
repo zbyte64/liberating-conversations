@@ -10,6 +10,7 @@ import {
   axisName,
   axisPairOf,
   roundAxis,
+  spreadOffsets,
   stackOffsets,
   type AxisPair,
   type AxisWords,
@@ -70,6 +71,25 @@ export function placementColumns(
   };
 }
 
+/**
+ * Where a card stands for someone who placed nothing themselves (a watcher), once everyone's
+ * dots are open: the zone more people put it in than any other. Undefined when two zones are
+ * level, so a split room reads as split and never as an average nobody chose.
+ */
+export function zoneMostChose(
+  card: Pick<PlacementCardView, 'placements'>,
+  zoneAt: (values: Readonly<Record<string, number>>) => string | undefined,
+): string | undefined {
+  const counts = new Map<string, number>();
+  for (const entry of card.placements) {
+    const zone = zoneAt(entry.values);
+    if (zone !== undefined) counts.set(zone, (counts.get(zone) ?? 0) + 1);
+  }
+  const [first, second] = [...counts].sort((a, b) => b[1] - a[1]);
+  if (first === undefined || first[1] === second?.[1]) return undefined;
+  return first[0];
+}
+
 /** A stored fraction as the percentage a card's readout shows; an unset value is a dash. */
 export function placementPercent(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : `${Math.round(value * 100)}%`;
@@ -98,6 +118,7 @@ export function placementSpreadText(
   axis: string,
   board: AxisWords | undefined,
   nameOf: (owner: string) => string,
+  counted: (count: number) => string = (count) => `${count} ${count === 1 ? 'person' : 'people'}`,
 ): string {
   const name = axisName(board, axis);
   if (summary.count === 0) return `${name}: no placements yet.`;
@@ -111,9 +132,7 @@ export function placementSpreadText(
     .join(', ');
   return `${name}: range ${placementPercent(summary.low)}–${placementPercent(
     summary.high,
-  )} across ${summary.count} ${summary.count === 1 ? 'person' : 'people'}${
-    outliers === '' ? '' : `; outliers ${outliers}`
-  }.`;
+  )} across ${counted(summary.count)}${outliers === '' ? '' : `; outliers ${outliers}`}.`;
 }
 
 /** The grip a pointer press carries on a placement card: where it came from and its axes. */
@@ -146,6 +165,8 @@ export function dotPoints(options: {
     axes: AxisPair,
   ) => { readonly x: number; readonly y: number } | null;
 }): DottedPoint[] {
+  /** Mine come first: crowded dots are moved apart in order, and the one I hold stays put. */
+  const mine: DottedPoint[] = [];
   const points: DottedPoint[] = [];
   for (const placement of options.placements) {
     const axes = axisPairOf(placement.axes);
@@ -163,15 +184,20 @@ export function dotPoints(options: {
       if (values === undefined) continue;
       const point = options.pointOf(values, axes);
       if (point === null) continue;
-      points.push({ id: dotKey(placement.artifactId, card.noteId, own), ...point });
+      mine.push({ id: dotKey(placement.artifactId, card.noteId, own), ...point });
     }
   }
-  return points;
+  return [...mine, ...points];
 }
 
 /** The stack offsets of the dots `dotPoints` collects, so dots sharing a place stay countable. */
-export function dotStackOffsets(points: readonly DottedPoint[]): Map<string, DotOffset> {
-  return stackOffsets(points);
+export function dotStackOffsets(
+  points: readonly DottedPoint[],
+  frame?: { readonly width: number; readonly height: number },
+): Map<string, DotOffset> {
+  return frame === undefined || frame.width === 0 || frame.height === 0
+    ? stackOffsets(points)
+    : spreadOffsets(points, frame);
 }
 
 /**

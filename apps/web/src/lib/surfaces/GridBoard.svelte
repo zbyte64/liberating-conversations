@@ -4,6 +4,7 @@
   // artifact's live cards; the write rule says whose rows each person may fill. Every entry is
   // shown in its author's ink, so colour names the author, never the state. On a narrow screen
   // the table falls back to row-by-row cards; Arrow keys move between cells on the table.
+  import { takingPart } from '#lib/room/watching';
   import { Check } from '@lucide/svelte';
   import type { GridView } from '@libcon/agent-peer';
 
@@ -156,8 +157,8 @@
             {:else if grid.cast === undefined}
               Cells open {revealOpenPhrase(grid.reveal, 'them')}.
             {:else}
-              {grid.cast}
-              {grid.cast === 1 ? 'person has' : 'people have'} filled cells · opens {revealOpenPhrase(
+              {takingPart(view, grid.cast)}
+              {grid.cast === 1 ? 'has' : 'have'} filled cells · opens {revealOpenPhrase(
                 grid.reveal,
                 'it',
               )}

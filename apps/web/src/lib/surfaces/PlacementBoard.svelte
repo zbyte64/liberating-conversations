@@ -41,6 +41,7 @@
     dotStackOffsets,
     placementColumns,
     valuesOnAxis,
+    zoneMostChose,
     type PlacementDragGrip,
   } from './placement-layout';
   import { createBoardApi } from './interaction/board-api.svelte';
@@ -53,6 +54,7 @@
   import { createPointerDrag } from './interaction/pointer-drag.svelte';
   import { build } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import { isWatching } from '#lib/room/watching';
   import FoldPanel from '#lib/notes/FoldPanel.svelte';
 
   const actions = useRoomActions();
@@ -60,6 +62,7 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  const watching = $derived(isWatching(view));
   const board = $derived(view.surface?.board);
   const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
   /** The board's imperative API and its readiness tick. */
@@ -148,6 +151,8 @@
   });
   /** On a phone the plane fits the screen; zoomed, it keeps a readable size and scrolls. */
   let zoomed = $state(false);
+  /** The plane's drawn size, so crowded dots are moved apart by what the eye sees. */
+  let fieldSize = $state<{ readonly width: number; readonly height: number }>();
   /** The dot that has keyboard focus (or should get it after a move from the tray). */
   let focusedDot = $state<{ readonly artifactId: string; readonly noteId: string } | null>(null);
   /** True while a keyboard move from a tray chip still needs to land on its new dot. */
@@ -284,6 +289,7 @@
         valuesOf: (placement, card) => valuesOf(placement, card),
         pointOf: (values, axes) => dotPlace(values, axes),
       }),
+      fieldSize,
     );
   });
 
@@ -439,9 +445,16 @@
     card: PlacementCardView,
     axes: AxisPair,
   ): string | undefined {
+    return zoneOfValues(valuesOf(placement, card), axes);
+  }
+
+  /** The declared zone a place on the axes falls in, once the board can measure it. */
+  function zoneOfValues(
+    values: Readonly<Record<string, number>> | undefined,
+    axes: AxisPair,
+  ): string | undefined {
     if (declaredZones.length === 0) return undefined;
     void boardApi.epoch;
-    const values = valuesOf(placement, card);
     const svg = boardApi.api;
     if (values === undefined || svg === null) return undefined;
     const point = dotPoint(values, axes, (axis, value) => axisPointAtValue(svg, axis, value));
@@ -453,6 +466,17 @@
   /** The column view's groups for one placement: one per declared zone, then the unplaced. */
   function columnGroupsFor(placement: PlacementView) {
     const axes = axisPairOf(placement.axes);
+    if (watching) {
+      // Someone watching has no place of their own: a card stands where most agents put it.
+      const most = (card: PlacementCardView): string | undefined =>
+        zoneMostChose(card, (values) => zoneOfValues(values, axes));
+      return placementColumns(
+        placement.cards,
+        (card) => most(card) !== undefined,
+        declaredZones,
+        most,
+      );
+    }
     return placementColumns(
       placement.cards,
       (card) => valuesOf(placement, card) !== undefined,
@@ -463,15 +487,18 @@
 </script>
 
 {#snippet voteRow(placement: PlacementView, card: PlacementCardView)}
-  <PlacementVote
-    {card}
-    vote={voteFor(placement, card)}
-    budget={voteBudget.budget}
-    chipLabel={voteBudget.chipLabel}
-    revealed={votesRevealed}
-    locked={votesLocked}
-    onCast={(remove) => castVote(placement, card, remove)}
-  />
+  {#if votesId !== undefined}
+    <PlacementVote
+      {card}
+      vote={voteFor(placement, card)}
+      budget={voteBudget.budget}
+      chipLabel={voteBudget.chipLabel}
+      revealed={votesRevealed}
+      locked={votesLocked}
+      {watching}
+      onCast={(remove) => castVote(placement, card, remove)}
+    />
+  {/if}
 {/snippet}
 
 <section
@@ -540,7 +567,7 @@
         {:else}
           <div class="placement-layout">
             <div class="placement-main">
-              {#if unplaced.length > 0}
+              {#if unplaced.length > 0 && !watching}
                 <PlacementTray
                   {view}
                   {placement}
@@ -559,6 +586,7 @@
                 {aspect}
                 {zoomed}
                 onToggleZoom={() => (zoomed = !zoomed)}
+                onSize={(size) => (fieldSize = size)}
                 {ownOwner}
                 {valuesOf}
                 {dotPlace}
@@ -693,20 +721,20 @@
     padding: 0;
     list-style: none;
   }
+  /* The list view still asks the board which zone a place falls in. The unseen copy keeps the
+     board's own shape: in a square one the drawing is letterboxed, and a place near the top or
+     bottom edge falls in no zone at all. */
   .column-probe {
     position: fixed;
     top: 0;
     left: -1000px;
-    width: 10px;
-    height: 10px;
+    width: 400px;
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
   }
   .column-probe :global(.svg-board) {
-    width: 10px;
-    height: 10px;
-    aspect-ratio: auto;
+    width: 400px;
   }
   .placement-surface.column-view :global(.btn),
   .placement-surface.column-view :global(.placement-vote-dot) {

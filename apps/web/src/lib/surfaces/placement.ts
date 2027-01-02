@@ -448,3 +448,52 @@ export function stackOffsets(
   }
   return offsets;
 }
+
+/** How close two dots' centres may come, and how far a dot may move to keep its number readable. */
+const DOT_GAP = 15;
+const DOT_RINGS = [8, 15, 22];
+
+/**
+ * The same rule at the size the plane is drawn: a dot that would cover a neighbour's number moves
+ * to the nearest free spot around its own place, never further than the last ring. Dots are
+ * settled in order, so the first keeps its exact place. Where no spot is free, the one furthest
+ * from its neighbours is taken.
+ */
+export function spreadOffsets(
+  points: readonly DottedPoint[],
+  frame: { readonly width: number; readonly height: number },
+  gap = DOT_GAP,
+): Map<string, DotOffset> {
+  const settled: { readonly x: number; readonly y: number }[] = [];
+  const offsets = new Map<string, DotOffset>();
+  const candidates: DotOffset[] = [{ dx: 0, dy: 0 }];
+  for (const radius of DOT_RINGS) {
+    for (let step = 0; step < 12; step += 1) {
+      const angle = (step * Math.PI) / 6 - Math.PI / 2;
+      candidates.push({
+        dx: Math.round(Math.cos(angle) * radius),
+        dy: Math.round(Math.sin(angle) * radius),
+      });
+    }
+  }
+  for (const point of points) {
+    const x = point.x * frame.width;
+    const y = point.y * frame.height;
+    let best = candidates[0] as DotOffset;
+    let room = -1;
+    for (const candidate of candidates) {
+      const free = Math.min(
+        gap,
+        ...settled.map((dot) => Math.hypot(dot.x - x - candidate.dx, dot.y - y - candidate.dy)),
+      );
+      if (free > room) {
+        best = candidate;
+        room = free;
+      }
+      if (room >= gap) break;
+    }
+    settled.push({ x: x + best.dx, y: y + best.dy });
+    offsets.set(point.id, best);
+  }
+  return offsets;
+}

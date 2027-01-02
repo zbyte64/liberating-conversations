@@ -11,8 +11,14 @@ import {
   placementPointText,
   placementSpreadText,
   valuesOnAxis,
+  zoneMostChose,
 } from '#lib/surfaces/placement-layout';
-import { axisPairOf, summarizeSpread, type SpreadLike } from '#lib/surfaces/placement';
+import {
+  axisPairOf,
+  spreadOffsets,
+  summarizeSpread,
+  type SpreadLike,
+} from '#lib/surfaces/placement';
 
 const BOARD = {
   axes: [
@@ -171,8 +177,9 @@ describe('placement dots', () => {
       pointOf: (values) => ({ x: values['effort'] ?? 0.5, y: values['impact'] ?? 0.5 }),
     });
     expect(points).toEqual([
-      { id: dotKey('place', 'a', 'bo'), x: 0.5, y: 0.5 },
+      // Mine first: when dots are moved apart, the one I hold keeps its place.
       { id: dotKey('place', 'a', 'ada'), x: 0.5, y: 0.5 },
+      { id: dotKey('place', 'a', 'bo'), x: 0.5, y: 0.5 },
     ]);
   });
 
@@ -198,5 +205,67 @@ describe('placement dots', () => {
       pointOf: (values) => ({ x: values['effort'] ?? 0.5, y: values['impact'] ?? 0.5 }),
     });
     expect(points).toHaveLength(25);
+  });
+});
+
+describe('a crowded map someone watches', () => {
+  const place = (owner: string, effort: number) => ({
+    owner,
+    ownerName: owner,
+    values: { effort, impact: 0.5 },
+  });
+  const zoneAt = (values: Readonly<Record<string, number>>): string =>
+    (values['effort'] ?? 0) < 0.5 ? 'easy' : 'hard';
+
+  it('stands a card where most put it, and calls a level room split', () => {
+    const at = (...efforts: readonly number[]) =>
+      zoneMostChose({ placements: efforts.map((effort, i) => place(`p${i}`, effort)) }, zoneAt);
+    expect(at(0.1, 0.2, 0.9)).toBe('easy');
+    expect(at(0.1, 0.9)).toBeUndefined();
+    expect(at()).toBeUndefined();
+  });
+
+  it('moves a dot off a neighbour’s number, a little, and leaves the first and the far ones', () => {
+    const frame = { width: 600, height: 400 };
+    const points = [
+      { id: 'mine', x: 0.5, y: 0.5 },
+      { id: 'near', x: 0.505, y: 0.505 },
+      { id: 'same', x: 0.5, y: 0.5 },
+      { id: 'far', x: 0.9, y: 0.1 },
+    ];
+    const offsets = spreadOffsets(points, frame);
+    expect(offsets.get('mine')).toEqual({ dx: 0, dy: 0 });
+    expect(offsets.get('far')).toEqual({ dx: 0, dy: 0 });
+    const drawn = points.map((point) => {
+      const offset = offsets.get(point.id) ?? { dx: 0, dy: 0 };
+      expect(Math.hypot(offset.dx, offset.dy)).toBeLessThanOrEqual(23);
+      return { x: point.x * frame.width + offset.dx, y: point.y * frame.height + offset.dy };
+    });
+    for (const [index, dot] of drawn.entries()) {
+      for (const other of drawn.slice(index + 1)) {
+        expect(Math.hypot(dot.x - other.x, dot.y - other.y)).toBeGreaterThanOrEqual(14);
+      }
+    }
+  });
+
+  it('counts agents as agents', () => {
+    expect(
+      placementSpreadText(
+        summarizeSpread(spread([0.5, 0.5])),
+        'effort',
+        BOARD,
+        () => 'Seat A',
+        (count) => `${count} agents`,
+      ),
+    ).toBe('Effort: everyone at 50% (2).');
+    expect(
+      placementSpreadText(
+        summarizeSpread(spread([0.1, 0.9])),
+        'effort',
+        BOARD,
+        () => 'Seat A',
+        (count) => `${count} agents`,
+      ),
+    ).toContain('across 2 agents');
   });
 });

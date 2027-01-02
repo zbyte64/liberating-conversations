@@ -77,3 +77,10 @@ export function watchedGroups(
     ),
   }));
 }
+
+/** What those who take part are called, counted: "1 agent", "5 agents"; people everywhere else. */
+export function takingPart(view: Pick<FlowView, 'assembly'>, count: number): string {
+  const one = view.assembly === 'agents' ? 'agent' : 'person';
+  const many = view.assembly === 'agents' ? 'agents' : 'people';
+  return `${count} ${count === 1 ? one : many}`;
+}
