@@ -105,6 +105,21 @@ test.describe('Impact & Effort Map', () => {
       // "Discuss and choose" declares priority dots: toggles on cards, sealed count, remaining.
       await room.page.setViewportSize({ width: 1440, height: 900 });
       await advanceTo(room, 'See the spread');
+      // The key names each number; a card pressed in it keeps its dots and dims the rest.
+      const key = room.page.getByTestId('placement-key-card');
+      await expect(key).toHaveCount(15);
+      // The key stands beside the plane and never squeezes it out.
+      const drawn = await room.page.locator('.placement-frame').boundingBox();
+      expect(drawn?.width ?? 0).toBeGreaterThan(400);
+      expect(drawn?.height ?? 0).toBeGreaterThan(250);
+      const placed = room.page.getByTestId('placement-dot-mine').first();
+      const note = (await placed.getAttribute('data-note')) ?? '';
+      const other = key.locator(`xpath=self::*[@data-note!="${note}"]`).first();
+      await other.click();
+      await expect(other).toHaveAttribute('aria-pressed', 'true');
+      await expect(placed).toHaveClass(/dim/);
+      await room.page.locator(`[data-testid="placement-key-card"][data-note="${note}"]`).click();
+      await expect(placed).toHaveClass(/picked/);
       await advanceTo(room, 'Discuss and choose');
       await expect(room.page.getByTestId('placement-votes')).toBeVisible();
       await expect(room.page.getByTestId('placement-votes-sealed')).toContainText(

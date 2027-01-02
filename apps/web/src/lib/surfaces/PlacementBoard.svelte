@@ -16,6 +16,7 @@
   import PlacementCardRow from './PlacementCardRow.svelte';
   import PlacementColumnGroups from './PlacementColumnGroups.svelte';
   import PlacementField from './PlacementField.svelte';
+  import PlacementKey from './PlacementKey.svelte';
   import PlacementPanelHeader from './PlacementPanelHeader.svelte';
   import PlacementPicks from './PlacementPicks.svelte';
   import PlacementTray from './PlacementTray.svelte';
@@ -62,6 +63,19 @@
   let { view, ownPeerId }: SurfaceProps = $props();
 
   const column = $derived(viewPrefs.column);
+  /** The card the key points at: pressed until pressed again, or under the pointer for now. */
+  let heldCard = $state<string | null>(null);
+  let hoveredCard = $state<string | null>(null);
+  const pickedCard = $derived(hoveredCard ?? heldCard);
+  function pick(noteId: string | null, held: boolean): void {
+    if (!held) {
+      hoveredCard = noteId;
+      return;
+    }
+    heldCard = heldCard === noteId ? null : noteId;
+    // The pointer still rests on the card: letting go of it must show.
+    if (heldCard === null) hoveredCard = null;
+  }
   const watching = $derived(isWatching(view));
   const board = $derived(view.surface?.board);
   const aspect = $derived(board === undefined ? undefined : boardAspect(board.svg));
@@ -578,28 +592,34 @@
                 />
               {/if}
 
-              <PlacementField
-                {view}
-                {placement}
-                {board}
-                {declaredZones}
-                {aspect}
-                {zoomed}
-                onToggleZoom={() => (zoomed = !zoomed)}
-                onSize={(size) => (fieldSize = size)}
-                {ownOwner}
-                {valuesOf}
-                {dotPlace}
-                {dotOffsets}
-                {boardApi}
-                {drag}
-                onFocus={(card) => {
-                  focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
-                  focusPending = false;
-                }}
-                onBlur={(event, card) => blurMove(event, placement, card)}
-                onKey={(event, card) => keyOn(event, placement, card, axes)}
-              />
+              <div class="placement-plane" class:with-key={placement.revealed}>
+                <PlacementField
+                  {view}
+                  {placement}
+                  {board}
+                  {declaredZones}
+                  {aspect}
+                  {zoomed}
+                  onToggleZoom={() => (zoomed = !zoomed)}
+                  onSize={(size) => (fieldSize = size)}
+                  {ownOwner}
+                  {valuesOf}
+                  {dotPlace}
+                  picked={placement.revealed ? pickedCard : null}
+                  {dotOffsets}
+                  {boardApi}
+                  {drag}
+                  onFocus={(card) => {
+                    focusedDot = { artifactId: placement.artifactId, noteId: card.noteId };
+                    focusPending = false;
+                  }}
+                  onBlur={(event, card) => blurMove(event, placement, card)}
+                  onKey={(event, card) => keyOn(event, placement, card, axes)}
+                />
+                {#if placement.revealed}
+                  <PlacementKey {view} {placement} picked={pickedCard} onPick={pick} />
+                {/if}
+              </div>
             </div>
 
             <aside class="placement-cards" aria-label="Cards on the plane">
@@ -699,6 +719,27 @@
     gap: 0.5rem;
     min-width: 0;
     min-height: 0;
+  }
+  .placement-plane {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  /* The plane is as wide as its height allows: the key stands in the room beside it. */
+  @media (min-width: 64rem) {
+    .placement-plane.with-key {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(12rem, 17rem);
+      gap: 1rem;
+    }
+    /* The plane sets the height (it sizes to its stretched cell); a long key scrolls in it. */
+    .placement-plane.with-key > :global(.placement-key) {
+      height: 0;
+      min-height: 100%;
+      overflow-y: auto;
+    }
   }
   /* On a phone the plane belongs to the board's single scroll region; the field and tray keep
      their own order and sticky rules beside this surface. */

@@ -31,11 +31,11 @@
     if (watching) {
       if (!placement.revealed) return 'Each agent places every card on its own.';
       return column
-        ? 'Each card stands where most agents put it. The diagram stays on the board view.'
-        : 'A dot carries its card’s number, in the colour of the agent who placed it. The list names the cards.';
+        ? 'Each card stands where most agents put it. For the diagram, turn Simple view off under View.'
+        : 'A dot carries its card’s number, in the colour of the agent who placed it.';
     }
     return column
-      ? 'Choose a place for each card, or move its sliders. The diagram stays on the board view.'
+      ? 'Choose a place for each card, or move its sliders. For the diagram, turn Simple view off under View.'
       : "Drag a card's dot to where it sits on the plane. Focus a dot and use the arrow keys to move it (Shift moves further).";
   });
 

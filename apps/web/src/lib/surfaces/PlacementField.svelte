@@ -32,6 +32,8 @@
       values: Readonly<Record<string, number>>,
       axes: AxisPair,
     ) => { readonly x: number; readonly y: number } | null;
+    /** The card picked in the key: its dots stand out and the others dim. */
+    readonly picked?: string | null;
     readonly dotOffsets: ReadonlyMap<string, DotOffset>;
     readonly boardApi: BoardApiHandle;
     readonly drag: PointerDrag<PlacementDragGrip, PlacementDragGrip>;
@@ -52,6 +54,7 @@
     ownOwner,
     valuesOf,
     dotPlace,
+    picked = null,
     dotOffsets,
     boardApi,
     drag,
@@ -102,6 +105,8 @@
               {#if point !== null}
                 <div
                   class="placement-dot other"
+                  class:dim={picked !== null && picked !== card.noteId}
+                  class:picked={picked === card.noteId}
                   role="img"
                   aria-label={`${entry.ownerName}: ${card.text}, ${placementPointText(
                     entry.values,
@@ -134,6 +139,8 @@
             {#if point !== null}
               <div
                 class="placement-dot mine"
+                class:dim={picked !== null && picked !== card.noteId}
+                class:picked={picked === card.noteId}
                 class:dragging={drag.dragging?.placement.artifactId === placement.artifactId &&
                   drag.dragging.card.noteId === card.noteId}
                 role="slider"
@@ -240,6 +247,14 @@
   .placement-dot.mine:focus-visible {
     outline: 3px solid var(--color-base-content);
     outline-offset: 3px;
+  }
+  .placement-dot.dim {
+    opacity: 0.18;
+  }
+  .placement-dot.picked {
+    z-index: 7;
+    opacity: 1;
+    box-shadow: 0 0 0 2px var(--color-base-content);
   }
   .placement-dot-mark {
     color: var(--color-ink-text);

@@ -63,7 +63,11 @@
       : '',
   );
 
-  /** The prompt line is clamped to one line; it opens when the person asks for the rest. */
+  /** A prompt of a sentence shows whole: a "More" over its last words costs more than it saves. */
+  const SHORT = 80;
+  const short = $derived(promptText.length <= SHORT);
+
+  /** A longer prompt is clamped to one line; it opens when the person asks for the rest. */
   let open = $state(false);
   /** Whether the clamped line hides any of the prompt (only then the toggle shows). */
   let clipped = $state(false);
@@ -105,13 +109,13 @@
     <div class="prompt-card-line">
       <p
         class="prompt-card-text"
-        data-open={open ? '' : undefined}
-        title={open ? undefined : promptText}
+        data-open={open || short ? '' : undefined}
+        title={open || short ? undefined : promptText}
         {@attach measureClip}
       >
         {promptText}
       </p>
-      {#if clipped || open}
+      {#if !short && (clipped || open)}
         <button
           type="button"
           class="prompt-card-more"
