@@ -31,6 +31,8 @@ const FIRST_SENT = 'every Friday we review the practice.';
 const FIRST = `We propose that ${FIRST_SENT}`;
 const SECOND = 'We propose to meet weekly and rotate facilitation.';
 const AMENDMENT = 'We propose that we meet every Friday, rotating facilitation.';
+/** The same words once recorded: a decision is no longer a proposal. */
+const DECIDED = 'We agreed that we meet every Friday, rotating facilitation.';
 
 async function callOk<T>(
   agent: HttpAgent,
@@ -259,7 +261,7 @@ test('an agent assembly runs Proposal Forming into Consent Round over HTTP only'
     await waitForNote(
       host,
       'decisions',
-      (entry) => entry.text?.includes(AMENDMENT) === true,
+      (entry) => entry.text?.includes(DECIDED) === true,
       'amended decision',
     );
   } finally {

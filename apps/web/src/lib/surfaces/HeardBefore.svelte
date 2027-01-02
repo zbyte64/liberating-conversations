@@ -11,18 +11,22 @@
 
   /** "3 questions" would need the structure's plural: the count and the words stand apart. */
   const kinds = $derived.by(() => {
-    const byLabel = new Map<string, { entries: (typeof heard)[number][]; count: number }>();
-    let current: { entries: (typeof heard)[number][]; count: number } | undefined;
+    type Entry = (typeof heard)[number];
+    const found: { readonly label: string; readonly entries: Entry[]; count: number }[] = [];
+    let current: (typeof found)[number] | undefined;
     for (const entry of heard) {
       // An answer stands under the question it follows.
       if (entry.reply !== true) {
-        current = byLabel.get(entry.label) ?? { entries: [], count: 0 };
-        byLabel.set(entry.label, current);
+        current = found.find((kind) => kind.label === entry.label);
+        if (current === undefined) {
+          current = { label: entry.label, entries: [], count: 0 };
+          found.push(current);
+        }
         current.count += 1;
       }
       current?.entries.push(entry);
     }
-    return [...byLabel].map(([label, kind]) => ({ label, ...kind }));
+    return found;
   });
 </script>
 
