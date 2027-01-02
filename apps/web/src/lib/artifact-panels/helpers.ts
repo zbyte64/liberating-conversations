@@ -3,6 +3,7 @@ import type { ArtifactView, ChoiceView, DotCount, FlowView } from '@libcon/agent
 import { composerCardsFor, proposalHasExtras } from '#lib/room/composer';
 
 import {
+  budgetState,
   pointsOn,
   sameTarget,
   type BudgetDot,
@@ -227,8 +228,30 @@ export function artifactLabelOf(artifacts: readonly ArtifactView[], artifactId: 
   );
 }
 
+/** What a vote reads of a card: a step's own value, or a card of a note board. */
+export type VoteCard = Pick<ArtifactView, 'artifactId' | 'owner' | 'noteId' | 'zone'>;
+
+/** The dot state of a step's votes declaration, as this person may see it. */
+export function voteStateOf(
+  artifacts: readonly ArtifactView[],
+  sealed: FlowView['sealed'],
+  dots: readonly DotCount[],
+  myDots: readonly BudgetDot[],
+): ArtifactVoteState {
+  const artifact = artifacts.find((candidate) => candidate.kind === 'votes');
+  const held = sealed.some((entry) => entry.kind === 'votes');
+  return {
+    artifact,
+    sealed: held,
+    takeBackLocked: !held && artifact?.reveal !== undefined,
+    budget: budgetState(artifact, myDots),
+    dots,
+    myDots,
+  };
+}
+
 /** The target of a dot on one entry: a note card also names its note. */
-export function voteTargetOf(candidate: ArtifactView): BudgetTarget {
+export function voteTargetOf(candidate: VoteCard): BudgetTarget {
   return {
     forOwner: candidate.owner,
     forId: candidate.artifactId,
@@ -237,7 +260,7 @@ export function voteTargetOf(candidate: ArtifactView): BudgetTarget {
 }
 
 /** This person's own dots on one artifact value. */
-export function myDotsOn(myDots: readonly BudgetDot[], candidate: ArtifactView): number {
+export function myDotsOn(myDots: readonly BudgetDot[], candidate: VoteCard): number {
   const target = voteTargetOf(candidate);
   return myDots.filter((dot) => sameTarget(dot, target)).length;
 }
@@ -246,7 +269,7 @@ export function myDotsOn(myDots: readonly BudgetDot[], candidate: ArtifactView):
 export function dotsOn(
   dots: readonly DotCount[],
   myDots: readonly BudgetDot[],
-  candidate: ArtifactView,
+  candidate: VoteCard,
   sealed: boolean,
 ): number {
   if (sealed) return myDotsOn(myDots, candidate);
@@ -260,7 +283,7 @@ export function dotsOn(
 export function pointsOnEntry(
   dots: readonly DotCount[],
   myDots: readonly BudgetDot[],
-  candidate: ArtifactView,
+  candidate: VoteCard,
   sealed: boolean,
 ): number {
   const target = voteTargetOf(candidate);
@@ -271,17 +294,26 @@ export function pointsOnEntry(
  * Whether a vote's declaration lets a dot go on this card (`of` and `ofZone`, ADR 0073 run),
  * and an others-only vote on a card that is not the viewer's own.
  */
-export function takesDot(votes: ArtifactView, card: ArtifactView, ownPeerId: string): boolean {
-  if (votes.of !== undefined && card.artifactId !== votes.of) return false;
+export function takesDot(votes: ArtifactView, card: VoteCard, ownPeerId: string): boolean {
   if (votes.othersOnly === true && card.owner === ownPeerId) return false;
+  return onBallot(votes, card);
+}
+
+/** Whether a vote is about this card at all, whoever asks. */
+export function onBallot(votes: ArtifactView, card: VoteCard): boolean {
+  if (votes.of !== undefined && card.artifactId !== votes.of) return false;
   return votes.ofZone === undefined || card.zone === votes.ofZone;
 }
 
-/** The entries a voting step offers: every list or note value of the step. */
-export function votables(artifacts: readonly ArtifactView[]): readonly ArtifactView[] {
+/** The entries a voting step offers: every list or note value of the step its vote is about. */
+export function votables(
+  artifacts: readonly ArtifactView[],
+  votes?: ArtifactView,
+): readonly ArtifactView[] {
   return artifacts.filter(
     (artifact) =>
-      artifact.kind === 'list' || artifact.kind === 'notes' || artifact.kind === 'commitment',
+      (artifact.kind === 'list' || artifact.kind === 'notes' || artifact.kind === 'commitment') &&
+      (votes === undefined || onBallot(votes, artifact)),
   );
 }
 

@@ -38,7 +38,9 @@
     declaredArtifacts,
     declaredOf,
   } from '#lib/room/step-composer-model.js';
-  import { artifactGroups, inlineAnswerIds } from '#lib/artifact-panels/helpers';
+  import VoteControl from '#lib/artifact-panels/VoteControl.svelte';
+  import { artifactGroups, inlineAnswerIds, voteStateOf } from '#lib/artifact-panels/helpers';
+  import { attachedNoun, attachedWords } from '#lib/room/attached-words';
   import { surfaceFor } from '#lib/surfaces/index';
 
   const actions = useRoomActions();
@@ -264,13 +266,11 @@
       ? [...groups, { id: 'loose', label: attachedNotes.label, target: undefined, cards: loose }]
       : groups;
   });
-  const attachedNoun = $derived.by(() => {
-    if (attachedNotes === undefined) return 'note';
-    const raw = (attachedNotes.declarationLabel ?? attachedNotes.label ?? 'note')
-      .trim()
-      .toLowerCase();
-    return raw.endsWith('s') ? raw.slice(0, -1) : raw;
-  });
+  const attachedSays = $derived(attachedWords(attachedNotes));
+  /** The step's vote, for the hung cards and the cards they hang on. */
+  const attachedVotes = $derived(
+    voteStateOf(genericArtifacts, view.sealed, view.dots, view.myDots),
+  );
   /** A later step can carry the attached notes read-only (a drafting step). */
   const attachedReadOnly = $derived(attachedNotes?.readOnly === true);
   /** What ArtifactPanels renders once the attached groups take their target and cards. */
@@ -654,6 +654,7 @@
                   : panelArtifacts}
                 composer={composerGroup !== undefined ? foot : undefined}
                 composerTarget={composerGroup}
+                ballot={genericArtifacts}
                 structureId={view.structureId}
                 dots={view.dots}
                 placements={view.placements}
@@ -687,6 +688,7 @@
                           roster={view.roster}
                           stepId={view.stepId}
                           readOnly
+                          cardStrip={attachedVotes.artifact === undefined ? undefined : cardVote}
                           testId={`attached-target:${group.id}`}
                         />
                       {/if}
@@ -694,8 +696,10 @@
                         structureId={view.structureId}
                         groupId={`${attachedNotes?.artifactId ?? 'attached'}:${group.id}`}
                         label={attachedNotes?.label ?? group.label}
-                        count={group.cards.length}
-                        noun={attachedNoun}
+                        count={attachedSays.partial && group.cards.length === 0
+                          ? undefined
+                          : group.cards.length}
+                        noun={attachedNoun(attachedNotes)}
                         testId="attached-label"
                       />
                       <NoteBoard
@@ -705,7 +709,9 @@
                         stepId={view.stepId}
                         readOnly={attachedReadOnly}
                         testId={`attached-board:${group.id}`}
-                        emptyText="No ideas here yet."
+                        emptyText={attachedSays.empty}
+                        cardStrip={attachedVotes.artifact === undefined ? undefined : cardVote}
+                        stripReplies
                         onEdit={attachedReadOnly
                           ? undefined
                           : (card, text) =>
@@ -784,7 +790,20 @@
   </section>
 {/if}
 
+{#snippet cardVote(card: BoardCard)}
+  <VoteControl votes={attachedVotes} {card} {ownPeerId} />
+{/snippet}
+
 <style>
+  /* A hung group's boards take the height of their cards: as shares of the cell they let a long
+     card run under the heading that follows it. */
+  .attached-groups > .prompt-stack > :global(.board-frame) {
+    flex: none;
+    height: auto;
+  }
+  .attached-groups > .prompt-stack > :global(.board-frame) :global(.board-wrap) {
+    flex: none;
+  }
   .writing-alone {
     flex: none;
     margin: 0;

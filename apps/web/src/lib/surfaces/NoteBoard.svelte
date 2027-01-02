@@ -101,6 +101,8 @@
     readonly cardAttachments?: Snippet<[BoardCard]>;
     /** Step-specific answer controls, shown inside the card face as its `.note-strip`. */
     readonly cardStrip?: Snippet<[BoardCard]>;
+    /** Answers stacked under a card take the strip too (a vote that takes every card). */
+    readonly stripReplies?: boolean;
     /** A diagram drawn under the cards: the board becomes a fixed template. */
     readonly backdrop?: Snippet;
     /** The tray's line while cards wait for a place on the diagram. */
@@ -143,6 +145,7 @@
     cardExtras,
     cardAttachments,
     cardStrip,
+    stripReplies = false,
     backdrop,
     trayHint = 'Drag each card onto the board.',
     readOnly: readOnlyBoard = false,
@@ -613,7 +616,7 @@
     >
       {@render unit(root, false)}
       {#each replies as reply (reply.noteId)}
-        {@render noteCard(reply, true, false)}
+        {@render noteCard(reply, true, false, false, stripReplies)}
       {/each}
     </div>
   {/if}

@@ -26,6 +26,7 @@
   let { votes, sealedVotes, artifacts, slotTallies }: Props = $props();
 
   const sealed = $derived(sealedVotes !== undefined);
+  const offered = $derived(votables(artifacts, votes.artifact));
 </script>
 
 {#if votes.artifact}
@@ -42,11 +43,11 @@
         {sealedSentence(sealedVotes ?? { cast: 0, reveal: 'step-end' })}
       </p>
     {/if}
-    {#if votables(artifacts).length === 0}
+    {#if offered.every((candidate) => dotEntriesOf(candidate).length === 0)}
       <p class="text-base-content/70" data-testid="dots-empty">Nothing to vote for yet.</p>
     {:else}
       <ul class="flex flex-col gap-2" data-testid="dots">
-        {#each votables(artifacts) as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
+        {#each offered as candidate (candidate.owner + ':' + candidate.artifactId + ':' + (candidate.noteId ?? ''))}
           {#each dotEntriesOf(candidate) as entry, entryIndex (entryIndex)}
             <!-- A tally line, not a second copy of the card: the card and its vote control
                  already live in the artifact strip above. -->

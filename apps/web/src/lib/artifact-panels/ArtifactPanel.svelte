@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CalendarClock, Check, CircleSlash, Dot, Minus, RotateCcw, Users } from '@lucide/svelte';
+  import { CalendarClock, Check, CircleSlash, RotateCcw, Users } from '@lucide/svelte';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
 
   import { build } from '@libcon/engine';
@@ -8,28 +8,22 @@
   import RelayedBy from '#lib/RelayedBy.svelte';
   import CardSource from '#lib/notes/CardSource.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
+  import WholeDates from '#lib/notes/WholeDates.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
   import { noteTarget, valueNoteId } from '#lib/prompt-answers';
   import AudienceTag from '#lib/surfaces/AudienceTag.svelte';
   import { inkOfCard, tiltOf, type InkMember } from '#lib/surfaces/board';
-  import { canAddOn, formatPoints } from '#lib/surfaces/budget';
   import OwnCardEditor from '#lib/room/OwnCardEditor.svelte';
   import { canEditOwnCard } from '#lib/room/composer';
   import { useRoomActions } from '#lib/room-actions';
   import { longPressTip } from '#lib/ui/tip';
 
-  import {
-    dotsOn,
-    myDotsOn,
-    pointsOnEntry,
-    takesDot,
-    voteTargetOf,
-    type ArtifactVoteState,
-  } from './helpers';
+  import { takesDot, type ArtifactVoteState } from './helpers';
   import NoteText from './NoteText.svelte';
   import OwnAnswerFace from './OwnAnswerFace.svelte';
   import type { NoteExpansion } from './note-expansion';
+  import VoteControl from './VoteControl.svelte';
 
   /**
    * One value of the step: a note, a commitment or a list, each a sticky with its author in the
@@ -143,7 +137,7 @@
       data-testid="artifact-value"
       {@attach expansion.clipWatch(groupId)}
     >
-      {artifact.text}
+      <WholeDates text={artifact.text} />
     </span>
   {/if}
 {/snippet}
@@ -195,17 +189,24 @@
         </span>
       {/if}
       {#if (artifact.helpers?.length ?? 0) > 0}
-        <span class="note-fact" data-testid="commitment-helpers">
+        <div class="note-fact helpers" data-testid="commitment-helpers">
           <Users size={14} class={iconClass('people')} aria-hidden="true" />
-          {artifact.helpers?.length}
-          {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}:
-          {(artifact.helpers ?? [])
-            .map((peer) => {
-              const part = artifact.helperParts?.[peer];
-              return part === undefined ? nameOf(peer) : `${nameOf(peer)} (${part})`;
-            })
-            .join(', ')}
-        </span>
+          <div>
+            {artifact.helpers?.length}
+            {artifact.helpers?.length === 1 ? 'helper' : 'helpers'}:
+            <!-- A helper to a line: run together, several parts read as one promise. -->
+            <ul>
+              {#each artifact.helpers ?? [] as peer (peer)}
+                {@const part = artifact.helperParts?.[peer]}
+                <li data-testid="commitment-helper">
+                  <strong>{nameOf(peer)}</strong>{#if part !== undefined}: <WholeDates
+                      text={part}
+                    />{/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        </div>
       {/if}
       {#if artifact.joined === true && artifact.owner !== ownPeerId}
         <form
@@ -307,62 +308,8 @@
       {/if}
     {/if}
   {/if}
-  {#if votesArtifact && canContribute && (artifact.kind === 'notes' || artifact.kind === 'commitment') && takesDot(votesArtifact, artifact, ownPeerId)}
-    {@const target = voteTargetOf(artifact)}
-    {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
-    {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}
-    <button
-      type="button"
-      class="note-choice artifact-vote"
-      aria-pressed={dotted}
-      data-testid="artifact-vote"
-      data-artifact={artifact.artifactId}
-      disabled={(votes.budget.budget && !canAddOn(votes.budget, votes.myDots, target)) ||
-        (votes.takeBackLocked && dotted)}
-      onclick={() => {
-        if (votes.takeBackLocked && dotted) return;
-        actions.dispatch(
-          build.vote({
-            artifactId: votesArtifact.artifactId,
-            forOwner: target.forOwner,
-            forId: target.forId,
-            ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-          }),
-        );
-      }}
-    >
-      <Dot size={14} class={iconClass('action')} aria-hidden="true" />
-      {votes.budget.budget
-        ? votes.budget.chipLabel
-        : `Dot (${dotsOn(votes.dots, votes.myDots, artifact, votes.sealed)})`}
-      {#if votes.budget.budget && mine > 0}
-        <span data-testid="entry-points">· {formatPoints(mine)} on this card</span>
-      {/if}
-    </button>
-    {#if votes.budget.budget && dotted}
-      <button
-        type="button"
-        class="note-choice"
-        data-testid="artifact-unvote"
-        data-artifact={artifact.artifactId}
-        disabled={votes.takeBackLocked}
-        onclick={() => {
-          if (votes.takeBackLocked) return;
-          actions.dispatch(
-            build.vote({
-              artifactId: votesArtifact.artifactId,
-              forOwner: target.forOwner,
-              forId: target.forId,
-              ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-              remove: true,
-            }),
-          );
-        }}
-      >
-        <Minus size={14} class={iconClass('negate')} aria-hidden="true" />
-        Take back one chip
-      </button>
-    {/if}
+  {#if artifact.kind === 'notes' || artifact.kind === 'commitment'}
+    <VoteControl {votes} card={artifact} {ownPeerId} />
   {/if}
 {/snippet}
 
@@ -464,7 +411,7 @@
               data-testid="artifact-value"
               {@attach expansion.clipWatch(groupId)}
             >
-              {artifact.text}
+              <WholeDates text={artifact.text} />
             </p>
           {/if}
           {@render faceMore()}
@@ -509,63 +456,9 @@
     {/if}
   {/if}
 
-  {#if votesArtifact && canContribute && artifact.kind === 'list' && takesDot(votesArtifact, artifact, ownPeerId)}
-    {@const target = voteTargetOf(artifact)}
-    {@const dotted = myDotsOn(votes.myDots, artifact) > 0}
-    {@const mine = pointsOnEntry(votes.dots, votes.myDots, artifact, votes.sealed)}
+  {#if artifact.kind === 'list' && votesArtifact && canContribute && takesDot(votesArtifact, artifact, ownPeerId)}
     <p class="flex flex-wrap items-center gap-2">
-      <button
-        type="button"
-        class="note-choice artifact-vote"
-        aria-pressed={dotted}
-        data-testid="artifact-vote"
-        data-artifact={artifact.artifactId}
-        disabled={(votes.budget.budget && !canAddOn(votes.budget, votes.myDots, target)) ||
-          (votes.takeBackLocked && dotted)}
-        onclick={() => {
-          if (votes.takeBackLocked && dotted) return;
-          actions.dispatch(
-            build.vote({
-              artifactId: votesArtifact.artifactId,
-              forOwner: target.forOwner,
-              forId: target.forId,
-              ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-            }),
-          );
-        }}
-      >
-        <Dot size={14} class={iconClass('action')} aria-hidden="true" />
-        {votes.budget.budget
-          ? votes.budget.chipLabel
-          : `Dot (${dotsOn(votes.dots, votes.myDots, artifact, votes.sealed)})`}
-        {#if votes.budget.budget && mine > 0}
-          <span data-testid="entry-points">· {formatPoints(mine)} on this card</span>
-        {/if}
-      </button>
-      {#if votes.budget.budget && dotted}
-        <button
-          type="button"
-          class="note-choice"
-          data-testid="artifact-unvote"
-          data-artifact={artifact.artifactId}
-          disabled={votes.takeBackLocked}
-          onclick={() => {
-            if (votes.takeBackLocked) return;
-            actions.dispatch(
-              build.vote({
-                artifactId: votesArtifact.artifactId,
-                forOwner: target.forOwner,
-                forId: target.forId,
-                ...(target.forNote !== undefined ? { noteFor: target.forNote } : {}),
-                remove: true,
-              }),
-            );
-          }}
-        >
-          <Minus size={14} class={iconClass('negate')} aria-hidden="true" />
-          Take back one chip
-        </button>
-      {/if}
+      <VoteControl {votes} card={artifact} {ownPeerId} />
     </p>
   {/if}
 </section>
@@ -592,15 +485,23 @@
     align-items: start;
     gap: 0.75rem;
   }
+  .helpers {
+    align-items: flex-start;
+  }
+  .helpers ul {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0.2rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .helpers li {
+    overflow-wrap: anywhere;
+  }
   /* The owner list shrinks to what fits the foot and never wraps it. */
   .owner-tip {
     display: flex;
     flex: 1 1 0;
     min-width: 0;
-  }
-  .artifact-vote {
-    max-width: 100%;
-    white-space: normal;
-    text-align: left;
   }
 </style>

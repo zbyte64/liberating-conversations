@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dateNamedIn } from '@libcon/engine';
   import { Plus } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { composerPlaceholder, type ArtifactView } from '@libcon/agent-peer';
@@ -58,6 +59,13 @@
     onPatchSource,
     lead,
   }: Props = $props();
+
+  /** A date written in the promise is offered as its due date: only the field is reminded of. */
+  const namedDate = $derived.by(() => {
+    if (artifact.kind !== 'commitment' || artifact.due !== true) return undefined;
+    const named = dateNamedIn(draft ?? '', Date.now());
+    return named === dueDraft ? undefined : named;
+  });
 
   const isNote = $derived(artifact.kind === 'notes');
   /** A review date is today or later (UTC); the engine refuses an earlier one. */
@@ -161,6 +169,16 @@
             }}
           />
         </label>
+        {#if namedDate !== undefined}
+          <button
+            type="button"
+            class="btn btn-sm btn-outline self-end"
+            data-testid="commitment-due-offer"
+            onclick={() => (dueDraft = namedDate)}
+          >
+            Due {namedDate}?
+          </button>
+        {/if}
       {/if}
       <button
         type="submit"

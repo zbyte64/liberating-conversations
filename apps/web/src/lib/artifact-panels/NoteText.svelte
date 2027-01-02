@@ -1,5 +1,6 @@
 <script lang="ts">
   import { symbolsOf } from '#lib/notes/symbol';
+  import WholeDates from '#lib/notes/WholeDates.svelte';
   import type { NoteExpansion } from './note-expansion';
 
   /** One card's text: symbol glyphs when it is drawn in symbols, else the clamped text and its toggle. */
@@ -32,7 +33,7 @@
     data-testid={testId}
     {@attach expansion.clipWatch(expandKey)}
   >
-    {text}
+    <WholeDates {text} />
   </p>
 {/if}
 {#if symbols === null && (expansion.clipped.has(expandKey) || expansion.expanded.has(expandKey))}

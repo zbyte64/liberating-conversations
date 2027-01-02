@@ -13,7 +13,7 @@
 
   import ZonePrompt from '#lib/ZonePrompt.svelte';
   import ScorePanel from '#lib/surfaces/ScorePanel.svelte';
-  import { budgetState, type BudgetDot } from '#lib/surfaces/budget';
+  import type { BudgetDot } from '#lib/surfaces/budget';
   import type { InkMember } from '#lib/surfaces/board';
   import { getRoomActions } from '#lib/room-actions';
 
@@ -27,6 +27,7 @@
     artifactGroups,
     artifactLabelOf,
     inlineAnswerIds,
+    voteStateOf,
     type ArtifactVoteState,
     type ClusterGrouping,
   } from './artifact-panels/helpers';
@@ -81,6 +82,8 @@
     readonly composer?: Snippet | undefined;
     /** The artifact id whose group holds the composer (when the composer is in the board). */
     readonly composerTarget?: string | undefined;
+    /** What the step's vote may be about, when more is on the board than these panels draw. */
+    readonly ballot?: readonly ArtifactView[];
   }
 
   let {
@@ -104,6 +107,7 @@
     stepKey,
     composer,
     composerTarget,
+    ballot,
   }: Props = $props();
 
   /** A person who may not contribute has no answer of their own to write here. */
@@ -111,9 +115,6 @@
 
   /** The shared clamp state of every card in the strip. */
   const expansion = new NoteExpansion();
-
-  /** The votes artifact of this step, when it declares one. */
-  const votesArtifact = $derived(artifacts.find((artifact) => artifact.kind === 'votes'));
 
   /** Notes artifacts whose cards a choice panel already draws once, with their options. */
   const choiceTargets = $derived(new Set(choices.map((choice) => choice.of)));
@@ -150,14 +151,7 @@
   const sealedVotes = $derived(sealed.find((entry) => entry.kind === 'votes'));
 
   /** The dot state shared by the artifact strip and the dots panel. */
-  const votes: ArtifactVoteState = $derived({
-    artifact: votesArtifact,
-    sealed: sealedVotes !== undefined,
-    takeBackLocked: sealedVotes === undefined && votesArtifact?.reveal !== undefined,
-    budget: budgetState(votesArtifact, myDots),
-    dots,
-    myDots,
-  });
+  const votes: ArtifactVoteState = $derived(voteStateOf(artifacts, sealed, dots, myDots));
 </script>
 
 {#if groups.length > 0}
@@ -260,7 +254,7 @@
   <ClusterPanel {grouping} {roster} {expansion} />
 {/each}
 
-<DotsPanel {votes} {sealedVotes} {artifacts} {slotTallies} />
+<DotsPanel {votes} {sealedVotes} artifacts={ballot ?? artifacts} {slotTallies} />
 
 <style>
   /* A declaration's stickies take the board's whole row under their head and wrap side by
