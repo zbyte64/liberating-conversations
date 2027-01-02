@@ -31,6 +31,8 @@ host's own plan for the artifact declares `sources`.
 - **Summary cards keep facts apart from words.** `SummaryArtifactView.details` holds `{ label, text
   }` entries for why, follow-up, review, what was raised and each folded card's author; `items` is
   the card's own words. A counted card no longer loses the authors folded into it.
+- **Names that say what they mean to a reader.** A card view's `flagBlocked: true` is now
+  `canFlag: false`. In `heard`, a reply's `label` is "Answer", not the label of the question.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.

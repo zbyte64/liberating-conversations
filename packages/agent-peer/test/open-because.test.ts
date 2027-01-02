@@ -238,7 +238,7 @@ describe('what was said about a proposal, read when it is put to consent', () =>
         ]),
       ).toEqual([
         ['Clarifying question', 'Bo', 'Which Friday?', false],
-        ['Clarifying question', 'Ada', 'The first one.', true],
+        ['Answer', 'Ada', 'The first one.', true],
         ['Reaction', 'Bo', 'I like a fixed day', false],
       ]);
     }

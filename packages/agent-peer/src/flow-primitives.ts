@@ -319,7 +319,7 @@ export interface BoardNoteView {
   /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
-  readonly flagBlocked?: true;
+  readonly canFlag?: false;
   /** The zone the note sits in on its board, when the board declares zones (ADR 0051). */
   readonly zone?: string;
   /** A group-consented rule this note states (`lazy-consent`, ADR 0049). */
@@ -1385,7 +1385,7 @@ export function boardViews(
           ...(!placeholder && reviewByName !== undefined ? { reviewByName } : {}),
           ...(!placeholder && followUpByName !== undefined ? { followUpByName } : {}),
           ...(withheld !== undefined ? { withheld } : {}),
-          ...(isProtectedRecordCard(card) ? { flagBlocked: true as const } : {}),
+          ...(isProtectedRecordCard(card) ? { canFlag: false as const } : {}),
           ...(!placeholder && options.ownPeerId !== undefined
             ? (() => {
                 const own = (state.flags ?? []).find(

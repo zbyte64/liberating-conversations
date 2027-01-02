@@ -106,10 +106,8 @@
         {#if card.followUp !== undefined}
           <FollowUpLine followUp={card.followUp} />
         {/if}
-        <FoldedLines folded={card.folded} />
-        {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
         {#if card.review !== undefined || card.rule === 'lazy-consent'}
-          <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
+          <p class="flex basis-full flex-wrap gap-x-2 text-xs opacity-80">
             {#if card.review !== undefined}
               <span class="note-meta" data-testid="proposal-review-line">review {card.review}</span>
             {/if}
@@ -118,6 +116,8 @@
             {/if}
           </p>
         {/if}
+        <FoldedLines folded={card.folded} />
+        {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
         {#if card.consentReasons !== undefined}
           <ConsentReasons reasons={card.consentReasons} />
         {/if}

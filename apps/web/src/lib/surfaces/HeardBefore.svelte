@@ -10,15 +10,20 @@
   let { heard }: Props = $props();
 
   /** "3 questions" would need the structure's plural: the count and the words stand apart. */
-  const kinds = $derived(
-    [...new Set(heard.filter((entry) => entry.reply !== true).map((entry) => entry.label))].map(
-      (label) => ({
-        label,
-        entries: heard.filter((entry) => entry.label === label),
-        count: heard.filter((entry) => entry.label === label && entry.reply !== true).length,
-      }),
-    ),
-  );
+  const kinds = $derived.by(() => {
+    const byLabel = new Map<string, { entries: (typeof heard)[number][]; count: number }>();
+    let current: { entries: (typeof heard)[number][]; count: number } | undefined;
+    for (const entry of heard) {
+      // An answer stands under the question it follows.
+      if (entry.reply !== true) {
+        current = byLabel.get(entry.label) ?? { entries: [], count: 0 };
+        byLabel.set(entry.label, current);
+        current.count += 1;
+      }
+      current?.entries.push(entry);
+    }
+    return [...byLabel].map(([label, kind]) => ({ label, ...kind }));
+  });
 </script>
 
 {#each kinds as kind (kind.label)}

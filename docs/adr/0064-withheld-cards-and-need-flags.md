@@ -22,7 +22,7 @@ empty `owner` beside the blank name, text and ink.
   (`invalid`) and cards the sender cannot see (`unknown-note`) are refused. Recorded decisions
   and ledger-carried rule/charter cards are refused too (`invalid`), so flags can never
   withhold a room's record out of the next ledger; if an older state already withheld one,
-  `ledgerOf` still includes it. The flow view marks those cards `flagBlocked` and the web hides
+  `ledgerOf` still includes it. The flow view marks those cards `canFlag: false` and the web hides
   the flag control on them. One flag per person per card; `null` withdraws; a relay carries
   `relayedBy` (ADR 0062). The same-need threshold
   comes from the active `flags` room rule (`min`, default 2) and emits `noteWithheld { need }`;

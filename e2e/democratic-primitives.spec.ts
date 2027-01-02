@@ -108,7 +108,7 @@ test.describe('democratic primitives in the browser', () => {
 
       // Ada dots Tooling budget; Bo sees only the sealed count, never the dots or counts.
       await topicCard(ada, 'Tooling budget').getByTestId('topic-dot').click();
-      await expect(bo.getByTestId('topic-queue-sealed')).toContainText('2 members have voted');
+      await expect(bo.getByTestId('topic-queue-sealed')).toContainText('2 have voted');
       await expect(bo.locator('[data-testid="topic-dot"][aria-pressed="true"]')).toHaveCount(0);
       await expect(bo.getByTestId('topic-votes')).toHaveCount(0);
 

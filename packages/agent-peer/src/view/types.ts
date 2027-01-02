@@ -209,7 +209,7 @@ export interface NoteCardView {
   /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
-  readonly flagBlocked?: true;
+  readonly canFlag?: false;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
@@ -325,7 +325,7 @@ export interface ArtifactView {
   /** This viewer's own need flag on the card, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */
-  readonly flagBlocked?: true;
+  readonly canFlag?: false;
   /** True on a reply written under a `replies: 'reflect'` room rule (ADR 0063 §1). */
   readonly reflection?: true;
   /** A proposal card's version (ADR 0049). */
@@ -440,7 +440,7 @@ export interface ArtifactView {
    */
   readonly heard?: readonly {
     readonly noteId: string;
-    /** What it is, in the structure's words: "Reaction", "Clarifying question". */
+    /** What it is, in the structure's words: "Reaction", "Clarifying question"; "Answer" for a reply. */
     readonly label: string;
     readonly ownerName: string;
     readonly text: string;

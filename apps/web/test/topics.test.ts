@@ -428,19 +428,19 @@ describe('topic lane grouping', () => {
 describe('the sealed ballot sentence', () => {
   it('names the vote count and when the ballot opens, never a tally', () => {
     expect(sealedSentence({ cast: 2, reveal: 'step-end' })).toBe(
-      '2 members have voted · opens when this step ends',
+      '2 have voted · opens when this step ends',
     );
     expect(sealedSentence({ cast: 1, reveal: 'step-end' })).toBe(
-      '1 member has voted · opens when this step ends',
+      '1 has voted · opens when this step ends',
     );
     expect(sealedSentence({ cast: 0, reveal: 'step-end' }, 'answered')).toBe(
       'Nobody has answered yet · opens when this step ends',
     );
     expect(sealedSentence({ cast: 3, reveal: 'release' })).toBe(
-      '3 members have voted · opens when the facilitator releases it',
+      '3 have voted · opens when the facilitator releases it',
     );
     expect(sealedSentence({ cast: 3, reveal: 'gate' })).toBe(
-      '3 members have voted · opens when the gate closes',
+      '3 have voted · opens when the gate closes',
     );
     expect(sealedOf([], 'votes')).toBeUndefined();
     expect(

@@ -265,7 +265,7 @@ function heardOn(
     reply: boolean,
   ): NonNullable<ArtifactView['heard']>[number] => ({
     noteId: value.noteId as string,
-    label: labels.get(value.artifactId) ?? value.artifactId,
+    label: reply ? 'Answer' : (labels.get(value.artifactId) ?? value.artifactId),
     ownerName: nameOf(value.owner),
     text: value.text,
     ...(reply ? { reply: true as const } : {}),
@@ -681,7 +681,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
         : {}),
       ...(value.withheld !== undefined ? { withheld: withheldViewFor(state, value, ownPeer) } : {}),
       ...ownFlag,
-      ...(isProtectedRecordCard(value) ? { flagBlocked: true as const } : {}),
+      ...(isProtectedRecordCard(value) ? { canFlag: false as const } : {}),
       ...(value.reflection === true ? { reflection: true as const } : {}),
       ...(value.relayedBy !== undefined ? { relayedBy: nameOfOwner(value.relayedBy) } : {}),
     };
@@ -1034,9 +1034,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
           : {}),
         ...(withheld !== undefined ? { withheld } : {}),
         ...(placeholder ? {} : ownFlagOf(value)),
-        ...(value !== undefined && isProtectedRecordCard(value)
-          ? { flagBlocked: true as const }
-          : {}),
+        ...(value !== undefined && isProtectedRecordCard(value) ? { canFlag: false as const } : {}),
         ...(value?.reflection === true && !placeholder ? { reflection: true as const } : {}),
         ...(open !== undefined ? { openBecause: open } : {}),
         ...(consentReasons !== undefined ? { consentReasons } : {}),

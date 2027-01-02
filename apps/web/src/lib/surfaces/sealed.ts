@@ -21,11 +21,11 @@ export function sealedSentence(
   },
   did: 'voted' | 'answered' = 'voted',
 ): string {
-  // "Member" holds for people and for the agents of an assembly.
+  // No noun: it holds for people and for the agents of an assembly, beside either word.
   const count =
     entry.cast === 0
       ? `Nobody has ${did} yet`
-      : `${entry.cast} ${entry.cast === 1 ? 'member has' : 'members have'} ${did}`;
+      : `${entry.cast} ${entry.cast === 1 ? 'has' : 'have'} ${did}`;
   return `${count} · opens ${revealOpenPhrase(entry.reveal)}`;
 }
 

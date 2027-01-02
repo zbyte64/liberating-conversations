@@ -206,6 +206,17 @@ describe('pictogramsOf', () => {
     );
   });
 
+  it('the step that records decisions asks for reading, not writing', () => {
+    const pictograms = pictogramsOfPlanStep({
+      grouping: { kind: 'all' },
+      visibility: 'all',
+      artifacts: [{ kind: 'notes' }, { kind: 'notes' }],
+      recordDecisions: 'proposals',
+    });
+    expect(ids(pictograms)).toContain('read');
+    expect(ids(pictograms)).not.toContain('write');
+  });
+
   it('a private pad beside a shared pad does not mark the step "Only you"', () => {
     const pictograms = pictogramsOfPlanStep({
       grouping: { kind: 'groupsOf' },

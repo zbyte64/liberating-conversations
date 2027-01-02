@@ -131,9 +131,7 @@ describe('need flags in the flow view (ADR 0064)', () => {
       refusal: { reason: '', id: 0, command: null },
       log: [],
     });
-    expect(view.artifacts.find((candidate) => candidate.noteId === 'dec-1')?.flagBlocked).toBe(
-      true,
-    );
+    expect(view.artifacts.find((candidate) => candidate.noteId === 'dec-1')?.canFlag).toBe(false);
 
     const posted = applyEvent(
       host.state,
@@ -177,8 +175,8 @@ describe('need flags in the flow view (ADR 0064)', () => {
     expect(
       boardView.boards
         .find((board) => board.id === 'decisions')
-        ?.notes.find((note) => note.noteId === 'ledger-1')?.flagBlocked,
-    ).toBe(true);
+        ?.notes.find((note) => note.noteId === 'ledger-1')?.canFlag,
+    ).toBe(false);
   });
 
   it('reflects replies-off in the reply mode for the rest of the step', () => {

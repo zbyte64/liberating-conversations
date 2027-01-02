@@ -16,7 +16,7 @@
       readonly noteId: string;
       readonly owner: string;
       readonly myFlag?: FlagNeed;
-      readonly flagBlocked?: true;
+      readonly canFlag?: false;
     };
     readonly ownPeerId: string;
     readonly readonly?: boolean;
@@ -26,7 +26,7 @@
 
   const actions = getRoomActions();
   const canFlag = $derived(
-    actions !== undefined && !readonly && card.owner !== ownPeerId && card.flagBlocked !== true,
+    actions !== undefined && !readonly && card.owner !== ownPeerId && card.canFlag !== false,
   );
 
   let open = $state(false);

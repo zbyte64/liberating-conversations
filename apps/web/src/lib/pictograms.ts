@@ -65,6 +65,8 @@ export interface PictogramPlanStep {
   readonly visibility?: string;
   readonly artifacts?: readonly PictogramArtifact[];
   readonly surface?: { readonly component?: string; readonly readOnly?: boolean };
+  /** Set on the step that records what the room agreed: the app writes there, nobody else. */
+  readonly recordDecisions?: string;
 }
 
 const LABELS: Readonly<Record<PictogramId, string>> = {
@@ -222,6 +224,7 @@ interface Facts {
   readonly readOnlySurface: boolean;
   readonly visibility: string | undefined;
   readonly listening: boolean;
+  readonly recording: boolean;
   readonly durationMs: number | undefined;
 }
 
@@ -231,7 +234,8 @@ function build(facts: Facts): Pictogram[] {
   const actions: Pictogram[] = [];
   for (const artifact of facts.artifacts) {
     // A read-only record or a facilitator's own artifact asks nothing of this person.
-    if (artifact.readOnly === true || artifact.writer === 'facilitator') continue;
+    if (facts.recording || artifact.readOnly === true || artifact.writer === 'facilitator')
+      continue;
     const id = ACTION_OF_KIND[kindOf(artifact)];
     if (id !== undefined && !actions.some((pictogram) => pictogram.id === id)) {
       actions.push(pic(id));
@@ -255,7 +259,8 @@ function build(facts: Facts): Pictogram[] {
       (artifact) => artifact.readOnly === true || artifact.writer === 'facilitator',
     );
   if (actions.length === 0) {
-    if (!solo) actions.push(pic('talk'));
+    if (facts.recording) actions.push(pic('read'));
+    else if (!solo) actions.push(pic('talk'));
     else if (readOnly) actions.push(pic('read'));
   }
   // A step that both writes and votes should never lose "Vote" to the cap.
@@ -312,6 +317,7 @@ export function pictogramsOf(view: FlowView, planStep?: PictogramPlanStep): Pict
     readOnlySurface,
     visibility,
     listening,
+    recording: planStep?.recordDecisions !== undefined,
     durationMs: planStep?.durationMs ?? timerDuration,
   });
   return watching ? asWatched(pictograms) : pictograms;
@@ -352,6 +358,7 @@ export function pictogramsOfPlanStep(
     readOnlySurface: planStep.surface?.readOnly === true,
     visibility: planStep.visibility,
     listening: false,
+    recording: planStep.recordDecisions !== undefined,
     durationMs: planStep.durationMs,
   });
   return watching ? asWatched(pictograms) : pictograms;

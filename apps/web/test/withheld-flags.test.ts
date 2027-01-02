@@ -88,7 +88,7 @@ describe('flag-blocked cards in the web view (ADR 0064 §2)', () => {
     });
     const artifact = view.artifacts.find((candidate) => candidate.noteId === 'dec-1');
     if (artifact === undefined) throw new Error('no decision artifact in view');
-    expect(asCard(artifact)?.flagBlocked).toBe(true);
+    expect(asCard(artifact)?.canFlag).toBe(false);
   });
 });
 

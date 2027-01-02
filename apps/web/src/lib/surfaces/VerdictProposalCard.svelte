@@ -134,10 +134,8 @@
       {#if card.followUp !== undefined}
         <FollowUpLine followUp={card.followUp} />
       {/if}
-      <FoldedLines folded={card.folded} />
-      {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
       {#if card.showVersion || card.review !== undefined || card.rule === 'lazy-consent' || card.confirmed}
-        <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
+        <p class="flex basis-full flex-wrap gap-x-2 text-xs opacity-80">
           {#if card.showVersion}
             <span class="note-meta" data-testid="proposal-version">version {card.version}</span>
           {/if}
@@ -152,6 +150,8 @@
           {/if}
         </p>
       {/if}
+      <FoldedLines folded={card.folded} />
+      {#if card.heard !== undefined}<HeardBefore heard={card.heard} />{/if}
 
       {#if proposalArtifact !== undefined && card.owner === ownPeerId && choice.revealed}
         <form
