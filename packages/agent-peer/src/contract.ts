@@ -245,6 +245,22 @@ function stepBefore(
   return undefined;
 }
 
+/**
+ * The steps the room went past because nothing was left open for them, in words. Without it a
+ * member who planned to act in one of them sees the step numbers jump and no reason.
+ */
+function settledSkips(view: FlowView): string {
+  const titles = view.skippedSteps
+    .filter(
+      (skip) => skip.settled === true && skip.onRequest !== true && skip.landedOn === view.stepId,
+    )
+    .map((skip) => `“${skip.title}”`);
+  if (titles.length === 0) return '';
+  const listed =
+    titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}` : titles[0];
+  return ` Skipped ${listed}: nothing was left open for ${titles.length > 1 ? 'them' : 'it'}.`;
+}
+
 /** Two or three lines: where we are, what came before. */
 function reentryOf(state: SessionState, view: FlowView): string[] {
   const lines: string[] = [];
@@ -261,7 +277,7 @@ function reentryOf(state: SessionState, view: FlowView): string[] {
     lines.push(
       before.returned
         ? `Before this: ${before.title}, whose answers brought the room back here.`
-        : `Before this: ${before.title}.`,
+        : `Before this: ${before.title}.${settledSkips(view)}`,
     );
   } else if (view.structureIndex > 0) {
     const previousEntry = state.string.steps[view.structureIndex - 1];

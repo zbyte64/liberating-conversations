@@ -304,7 +304,8 @@ with no presentation; agents-excluded steps keep the ask but empty `over` lists)
 `libcon://artifacts`, `libcon://board` (the current step’s SVG board markup and declared
 zones and axes), `libcon://activity`, `libcon://progress`, `libcon://catalog`,
 `libcon://schema`, `libcon://tally` (the revealed dots and choices per card, most first, with
-earlier entries under `earlier`), and `libcon://trace` (the bridge's own diagnostics).
+the newest earlier entry under `earlier` and the ones before it named in `older`, each read with
+`structureId`), and `libcon://trace` (the bridge's own diagnostics).
 `read_resource { name }` returns any of these as compact JSON for clients that cannot read
 resources; it filters and pages `artifacts` and never cuts a document mid-text.
 

@@ -5,6 +5,7 @@
  * carries its reason once the consent ballot opens.
  */
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { placementsOf } from '@libcon/engine';
 import { describe, expect, it } from 'vitest';
 
 import { connectInProcess } from '../src/client.js';
@@ -64,6 +65,8 @@ describe('assembly run fixes over the bridge', () => {
     try {
       const open = await status();
       expect(open.next).toContain('You have not answered');
+      // The word for the answer is `option`, so the line gives the whole call.
+      expect(open.next).toContain('answer_frame { option: "agree" }');
       expect(open.next).toContain('Ada');
       // The id of the rule says "human", and here the agents decide.
       expect(open.frame).not.toHaveProperty('decisionRule');
@@ -125,6 +128,12 @@ describe('assembly run fixes over the bridge', () => {
         posted: 'my-next-step',
         replaced: true,
       });
+      // A date in the words is not the card's due date, so the reply offers it.
+      expect(await post('I write the guide by 2099-03-01')).toMatchObject({
+        due: null,
+        note: expect.stringContaining('due: "2099-03-01"'),
+      });
+      expect(await post('I write it on 2099-03-01 or 2099-03-02')).not.toHaveProperty('due');
     } finally {
       peer.close();
     }
@@ -256,6 +265,192 @@ describe('assembly run fixes over the bridge', () => {
       const state = (await readJson(client, 'libcon://session')).state as Record<string, unknown>;
       expect(state).toHaveProperty('string');
       expect(state).not.toHaveProperty('plannedString');
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('follows a card folded meanwhile, and keeps the drawing and repeated zones out of reads', async () => {
+    const { peer, client } = await startRoom('followfold', 'impact-effort-map');
+    const call = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError ?? false, textOf(result)).toBe(false);
+      return JSON.parse(textOf(result)) as unknown;
+    };
+    const noteOf = (text: string): string =>
+      peer.state.artifacts.find((value) => value.text === text)?.noteId ?? '';
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'options');
+      for (const text of ['fix the alert', 'mend the alert', 'write a guide']) {
+        await call('post_note', { artifactId: 'options', text });
+      }
+      for (const text of ['repair the alert', 'a short guide']) {
+        asAda(peer, { type: 'postNote', artifactId: 'options', text });
+      }
+      await peer.waitFor(() => peer.state.artifacts.length === 5);
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'place');
+      const fix = noteOf('fix the alert');
+      const mend = noteOf('mend the alert');
+      const guide = noteOf('write a guide');
+      const repair = noteOf('repair the alert');
+      const short = noteOf('a short guide');
+      asAda(peer, { type: 'foldNote', artifactId: 'options', noteId: repair, into: fix });
+      asAda(peer, { type: 'foldNote', artifactId: 'options', noteId: short, into: guide });
+      await peer.waitFor(() => noteOf('a short guide') === '');
+
+      // Folding into a card that is already inside yours asks for what has just happened.
+      expect(
+        await call('fold_note', { artifactId: 'options', noteId: fix, into: repair }),
+      ).toMatchObject({ folded: repair, into: fix });
+
+      const at = (effort: number): { effort: number; impact: number } => ({ effort, impact: 0.8 });
+      const placed = (await call('place_cards', {
+        artifactId: 'placements',
+        placements: [
+          { noteId: repair, values: at(0.1) },
+          { noteId: fix, values: at(0.2) },
+          { noteId: short, values: at(0.3) },
+          { noteId: mend, values: at(0.4) },
+        ],
+      })) as { placed: string[]; refused: unknown[]; followed: Record<string, unknown>[] };
+      expect(placed.placed).toEqual([fix, mend]);
+      expect(placed.refused).toEqual([]);
+      // The member placed `fix` in the same call, so that stands; the guide had no placement yet.
+      expect(placed.followed).toEqual([
+        expect.objectContaining({ noteId: repair, foldedInto: fix, text: 'fix the alert' }),
+        expect.objectContaining({ noteId: short, foldedInto: guide, text: 'write a guide' }),
+      ]);
+      const mine = peer.state.artifacts.find(
+        (value) => value.artifactId === 'placements' && value.owner === peer.peerId,
+      );
+      expect(mine === undefined ? {} : placementsOf(mine)).toEqual({
+        [fix]: at(0.2),
+        [guide]: at(0.3),
+        [mend]: at(0.4),
+      });
+
+      const step = JSON.stringify(await readJson(client, 'libcon://step'));
+      expect(step).not.toContain('<svg');
+      expect(step).toContain('libcon://board');
+      expect(JSON.stringify(await readJson(client, 'libcon://session'))).not.toContain('<svg');
+      expect(JSON.stringify(await readJson(client, 'libcon://board'))).toContain('<svg');
+      const cards = await readJson(client, 'libcon://artifacts');
+      expect(JSON.stringify(cards.artifacts)).not.toContain('zones');
+      expect((cards.zones as Record<string, unknown[]>)['options']?.length).toBeGreaterThan(0);
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('says which steps were passed over because nothing was left open', async () => {
+    const { peer, client } = await startRoom('skipline', 'consent-round');
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'propose');
+      asAda(peer, { type: 'postNote', artifactId: 'proposals', text: 'we meet on Fridays' });
+      await peer.waitFor(() => peer.state.artifacts.length === 1);
+      const noteId = peer.state.artifacts[0]?.noteId ?? '';
+      for (const stepId of ['clarify', 'reactions', 'consent']) {
+        expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+        await peer.waitFor(() => peer.view.stepId === stepId);
+      }
+      asAda(peer, { type: 'choose', artifactId: 'verdict', noteId, option: 'agree' });
+      await client.callTool({
+        name: 'choose',
+        arguments: { artifactId: 'verdict', noteId, option: 'agree' },
+      });
+      await peer.waitFor(
+        () => peer.state.artifacts.filter((v) => v.artifactId === 'verdict').length === 2,
+      );
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'decide');
+      const { reentry } = (await readJson(client, 'libcon://contract')) as { reentry: string[] };
+      expect(reentry.join(' ')).toContain(
+        'Skipped “Resolve objections” and “Re-consent amended proposals”: nothing was left open for them.',
+      );
+    } finally {
+      peer.close();
+    }
+  }, 20_000);
+
+  it('asks whether the reason still fits an edited proposal, and tallies consent by structure', async () => {
+    const { peer, client } = await startRoom('editwhy', 'consent-round');
+    try {
+      await client.callTool({ name: 'answer_frame', arguments: { option: 'agree' } });
+      asAda(peer, { type: 'answerFrame', option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'propose');
+      const posted = JSON.parse(
+        textOf(
+          await client.callTool({
+            name: 'post_note',
+            arguments: {
+              artifactId: 'proposals',
+              text: 'we mend the alert and the mute',
+              driver: 'Dead heaters go unseen, and heaters run after hours.',
+            },
+          }),
+        ),
+      ) as { noteId: string };
+      const edit = async (args: Record<string, unknown>): Promise<Record<string, unknown>> =>
+        JSON.parse(
+          textOf(
+            await client.callTool({
+              name: 'edit_note',
+              arguments: { artifactId: 'proposals', noteId: posted.noteId, ...args },
+            }),
+          ),
+        ) as Record<string, unknown>;
+      const narrowed = await edit({ text: 'We propose that we mend the mute' });
+      expect(narrowed['stillSays']).toEqual({
+        driver: 'Dead heaters go unseen, and heaters run after hours.',
+      });
+      expect(narrowed['note']).toContain('still fits');
+      const both = await edit({
+        text: 'We propose that we mend the mute this week',
+        driver: 'Heaters run after hours.',
+      });
+      expect(both).not.toHaveProperty('stillSays');
+
+      const tallyOf = async (): Promise<Record<string, unknown>> => {
+        const result = await client.callTool({
+          name: 'read_resource',
+          arguments: { name: 'tally', structureId: 'consent-round' },
+        });
+        const { entries } = JSON.parse(textOf(result)) as { entries: Record<string, unknown>[] };
+        return entries[0] ?? {};
+      };
+      for (const stepId of ['clarify', 'reactions', 'consent']) {
+        expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+        await peer.waitFor(() => peer.view.stepId === stepId);
+      }
+      expect(await tallyOf()).toMatchObject({
+        consent: [],
+        stillOwed: [expect.objectContaining({ noteId: posted.noteId })],
+      });
+      asAda(peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: posted.noteId,
+        option: 'not-yet',
+        reason: 'Which week?',
+      });
+      await client.callTool({
+        name: 'choose',
+        arguments: { artifactId: 'verdict', noteId: posted.noteId, option: 'agree' },
+      });
+      expect((await peer.command({ type: 'advanceStep' })).accepted).toBe(true);
+      await peer.waitFor(() => peer.view.stepId === 'clarify');
+      expect((await tallyOf())['consent']).toEqual([
+        expect.objectContaining({
+          noteId: posted.noteId,
+          status: 'clarify',
+          reasons: [{ from: 'Ada', option: 'not-yet', reason: 'Which week?' }],
+        }),
+      ]);
     } finally {
       peer.close();
     }

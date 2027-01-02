@@ -97,7 +97,9 @@ export function frameNext(frame: FrameView): string | undefined {
   const { noAnswer, notYet, objects } = frame.answers;
   const parts: string[] = [];
   if (frame.canAnswer && frame.mine === null) {
-    parts.push('You have not answered: read the plan in frame_status, then use answer_frame.');
+    parts.push(
+      'You have not answered: read the plan in frame_status, then call answer_frame { option: "agree" } (or "not-yet" or "object").',
+    );
   }
   if (noAnswer.length > 0) parts.push(`No answer yet from ${noAnswer.join(', ')}.`);
   const against = [...objects, ...notYet];

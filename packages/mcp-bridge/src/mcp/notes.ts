@@ -3,10 +3,18 @@
  */
 import { z } from 'zod';
 
-import { listOf, votesOf, type Artifact, type SessionState } from '@libcon/engine';
+import {
+  dateNamedIn,
+  foldedInto,
+  listOf,
+  placementsOf,
+  votesOf,
+  type Artifact,
+  type SessionState,
+} from '@libcon/engine';
 import { commandFields } from '@libcon/protocol';
 
-import { RELAY_RULE, refusal, twoNames, type McpContext } from './shared.js';
+import { RELAY_RULE, refusal, twoNames, type McpContext, type ToolError } from './shared.js';
 
 /** The cards `text` names by id. People see no ids, so a card naming one says nothing to them. */
 function idsNamed(state: SessionState, text: string): string[] {
@@ -43,6 +51,20 @@ export function registerNotesTools(ctx: McpContext): void {
       ? text
       : withSentenceStart(declared.prefix, text);
   };
+
+  /** The card `noteId` of `artifactId` on the running step, while it is on the board. */
+  const live = (artifactId: string, noteId: string): Artifact | undefined =>
+    servedState().artifacts.find(
+      (value) =>
+        value.artifactId === artifactId &&
+        value.noteId === noteId &&
+        value.stepId === peer.view.stepId &&
+        value.deleted !== true,
+    );
+
+  /** The card on the running step that took the words of `noteId`, when that card was folded. */
+  const tookWordsOf = (artifactId: string, noteId: string): Artifact | undefined =>
+    foldedInto(servedState(), peer.view.stepId, artifactId, noteId);
 
   // Agents never take open seats in a people room; in an agent assembly they are the deciding
   // members who may sit (ADR 0073 §2), so only an assembly bridge exposes the seat tools.
@@ -241,15 +263,38 @@ export function registerNotesTools(ctx: McpContext): void {
         (entry) => entry.artifactId === artifactId && entry.kind === 'list',
       );
       const named = onBehalfOf === undefined ? idsNamed(peer.state, kept ?? '') : [];
+      // A date in the words is not the card's date: nothing reminds anyone of it.
+      const undated =
+        due === undefined &&
+        written?.noteId === undefined &&
+        peer.view.artifacts.some(
+          (entry) =>
+            entry.artifactId === artifactId && entry.kind === 'commitment' && entry.due === true,
+        )
+          ? dateNamedIn(kept ?? '', Date.now())
+          : undefined;
       return ok({
         posted: artifactId,
         ...(noteId !== undefined ? { noteId } : {}),
         // The room keeps the whole sentence: say so when it put the start before the words.
         ...(kept !== undefined && kept !== text ? { text: kept } : {}),
         ...(named.length > 0 ? { note: idsNote(named) } : {}),
+        ...(undated !== undefined
+          ? {
+              due: null,
+              note: `Your words name ${undated}, but the card has no due date: if that is when it is due, post the same text again with due: "${undated}" (it replaces this one).`,
+            }
+          : {}),
         ...(written !== undefined && isList ? { entries: listOf(written) } : {}),
         ...(written !== undefined && !isList && noteId === undefined && held.has(written.owner)
           ? { replaced: true }
+          : {}),
+        // The card it was hung on was folded meanwhile: say which card it hangs on now.
+        ...(written?.attachedFrom !== undefined
+          ? {
+              attachedTo: written.attachedTo,
+              note: `${written.attachedFrom} was folded into ${written.attachedTo}, so your card hangs there.`,
+            }
           : {}),
         // Stacks are one level deep (ADR 0041): say where an answer to an answer landed.
         ...(written?.replyTo !== undefined ? { replyTo: written.replyTo } : {}),
@@ -321,6 +366,7 @@ export function registerNotesTools(ctx: McpContext): void {
       onBehalfOf,
     }) => {
       const kept = asKept(artifactId, text, onBehalfOf === undefined);
+      const before = live(artifactId, noteId);
       const result = await run({
         type: 'editNote',
         artifactId,
@@ -336,10 +382,36 @@ export function registerNotesTools(ctx: McpContext): void {
       });
       if (!result.ok) return result.result;
       const named = onBehalfOf === undefined ? idsNamed(peer.state, kept) : [];
+      // What stands beside the words was written for the old ones. It goes into the decision as
+      // it is, so the author sees it again and says whether it still holds.
+      const after = live(artifactId, noteId);
+      const beside =
+        before === undefined || after === undefined || before.text === after.text
+          ? {}
+          : {
+              ...(driver === undefined && after.driver !== undefined
+                ? { driver: after.driver }
+                : {}),
+              ...(followUp === undefined && after.followUp !== undefined
+                ? { followUp: after.followUp }
+                : {}),
+              ...(review === undefined && after.review !== undefined
+                ? { review: after.review }
+                : {}),
+            };
+      const notes = [
+        ...(named.length > 0 ? [idsNote(named)] : []),
+        ...(Object.keys(beside).length > 0
+          ? [
+              'The text changed and `stillSays` did not. Check that each line still fits the new words; if one does not, call edit_note again with it.',
+            ]
+          : []),
+      ];
       return ok({
         edited: noteId,
         ...(kept !== text ? { text: kept } : {}),
-        ...(named.length > 0 ? { note: idsNote(named) } : {}),
+        ...(Object.keys(beside).length > 0 ? { stillSays: beside } : {}),
+        ...(notes.length > 0 ? { note: notes.join(' ') } : {}),
       });
     },
   );
@@ -965,6 +1037,65 @@ export function registerNotesTools(ctx: McpContext): void {
     },
   );
 
+  /**
+   * Where one member's placement of `noteId` goes. A card folded a moment ago is gone from the
+   * board, and the card that took its words is the one to place: the placement follows, and the
+   * reply shows that card's words so the member can move it. A placement they already made
+   * there, or make in this same call, stands.
+   */
+  const placeFollowing = async (
+    artifactId: string,
+    noteId: string,
+    values: Readonly<Record<string, number>> | null,
+    onBehalfOf: string | undefined,
+    spoken: ReadonlySet<string>,
+  ): Promise<
+    | { readonly ok: true; readonly followed?: { into: string; text: string; placed: boolean } }
+    | { readonly ok: false; readonly result: ToolError }
+  > => {
+    const of = peer.view.placements.find((entry) => entry.artifactId === artifactId)?.of;
+    const took =
+      values === null || of === undefined || live(of, noteId) !== undefined
+        ? undefined
+        : tookWordsOf(of, noteId);
+    const into = took?.noteId;
+    if (took !== undefined && into !== undefined) {
+      const mine = peer.state.artifacts.find(
+        (value) =>
+          value.artifactId === artifactId &&
+          value.stepId === peer.view.stepId &&
+          value.owner === (onBehalfOf ?? peer.peerId),
+      );
+      if (spoken.has(into) || (mine !== undefined && placementsOf(mine)[into] !== undefined)) {
+        return { ok: true, followed: { into, text: took.text, placed: false } };
+      }
+    }
+    const result = await run({
+      type: 'placeCard',
+      artifactId,
+      noteId: into ?? noteId,
+      values: values === null ? null : { ...values },
+      ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
+    });
+    if (!result.ok) return { ok: false, result: result.result };
+    return took !== undefined && into !== undefined
+      ? { ok: true, followed: { into, text: took.text, placed: true } }
+      : { ok: true };
+  };
+
+  /** What a placement that followed a fold says: the card it stands on, and its words. */
+  const followedRow = (
+    noteId: string,
+    followed: { into: string; text: string; placed: boolean },
+  ) => ({
+    noteId,
+    foldedInto: followed.into,
+    text: followed.text,
+    note: followed.placed
+      ? `placed on ${followed.into}, which took this card’s words; place ${followed.into} again if it belongs elsewhere`
+      : `nothing to do: your placement of ${followed.into}, which took this card’s words, stands`,
+  });
+
   server.registerTool(
     'place_card',
     {
@@ -982,14 +1113,13 @@ export function registerNotesTools(ctx: McpContext): void {
     async ({ artifactId, noteId, values, onBehalfOf }) => {
       const refused = ownBallotRefusal('place_card', onBehalfOf);
       if (refused) return refused;
-      const result = await run({
-        type: 'placeCard',
-        artifactId,
-        noteId,
-        values: values === null ? null : { ...values },
-        ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
-      });
-      return result.ok ? ok({ placed: noteId }) : result.result;
+      const result = await placeFollowing(artifactId, noteId, values, onBehalfOf, new Set());
+      if (!result.ok) return result.result;
+      return ok(
+        result.followed === undefined
+          ? { placed: noteId }
+          : { placed: result.followed.into, followed: followedRow(noteId, result.followed) },
+      );
     },
   );
 
@@ -998,7 +1128,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Place or relay several placements at once',
       description:
-        'Place several cards of one placement artifact in one call (the same as `place_card` once per entry, run in order). `values: null` lifts that card. Each axis value is a fraction 0–1 of the axis. The same rules as `place_card` apply to the whole call: with onBehalfOf this relays one member’s own placements (`relay`); in an agent assembly (ADR 0073) an agent places for itself with no onBehalfOf. Each refused entry reports its reason in `refused`; the call is an error only when every entry was refused. ' +
+        'Place several cards of one placement artifact in one call (the same as `place_card` once per entry, run in order). `values: null` lifts that card. Each axis value is a fraction 0–1 of the axis. The same rules as `place_card` apply to the whole call: with onBehalfOf this relays one member’s own placements (`relay`); in an agent assembly (ADR 0073) an agent places for itself with no onBehalfOf. A card folded into another meanwhile is not refused: its placement goes to the card that took its words, unless you placed that one yourself, and `followed` shows those words. Each refused entry reports its reason in `refused`; the call is an error only when every entry was refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -1019,21 +1149,19 @@ export function registerNotesTools(ctx: McpContext): void {
       if (refused) return refused;
       const placed: string[] = [];
       const failed: Array<{ noteId: string; reason: string }> = [];
+      const followed: ReturnType<typeof followedRow>[] = [];
+      const spoken = new Set(placements.map((entry) => entry.noteId));
       for (const { noteId, values } of placements) {
-        const result = await run({
-          type: 'placeCard',
-          artifactId,
-          noteId,
-          values: values === null ? null : { ...values },
-          ...(onBehalfOf !== undefined ? { relayFor: onBehalfOf } : {}),
-        });
-        if (result.ok) placed.push(noteId);
+        const result = await placeFollowing(artifactId, noteId, values, onBehalfOf, spoken);
+        if (result.ok && result.followed !== undefined) {
+          followed.push(followedRow(noteId, result.followed));
+        } else if (result.ok) placed.push(noteId);
         else {
           const reason = result.result.content.map((part) => part.text).join('\n');
           failed.push({ noteId, reason });
         }
       }
-      const body = ok({ placed, refused: failed });
+      const body = ok({ placed, ...(followed.length > 0 ? { followed } : {}), refused: failed });
       return failed.length === placements.length ? { ...body, isError: true as const } : body;
     },
   );
@@ -1222,14 +1350,22 @@ export function registerNotesTools(ctx: McpContext): void {
       },
     },
     async ({ artifactId: named, noteId, into, withFolded, onBehalfOf }) => {
-      const live = (id: string): Artifact | undefined =>
+      const onBoard = (id: string): Artifact | undefined =>
         servedState().artifacts.find((value) => value.noteId === id && value.deleted !== true);
-      const card = live(noteId);
+      const card = onBoard(noteId);
       const artifactId = named ?? card?.artifactId;
       if (artifactId === undefined) {
         return refusal(`fold_note refused: unknown-note — no live card ${noteId} on this step`);
       }
-      const target = live(into);
+      const target = onBoard(into);
+      // Both authors folded at once: the other card is already inside this one.
+      if (card?.folded?.some((entry) => entry.noteId === into) === true) {
+        return ok({
+          folded: into,
+          into: noteId,
+          note: `${into} was folded into your card first, so the two are already one: your card stays, and there is nothing left to do.`,
+        });
+      }
       if (withFolded !== true && target !== undefined && (card?.folded ?? []).length > 0) {
         const quoted = (card?.folded ?? []).map((entry) => `"${entry.text}"`).join('; ');
         return refusal(

@@ -4,6 +4,7 @@
 import {
   ACTIVITY_LIMIT,
   type ArtifactView,
+  type FlowView,
   activityOf,
   progressOf,
   statementReading,
@@ -53,11 +54,26 @@ export interface ArtifactsQuery {
   readonly limit?: number;
 }
 
-/** The plan as first agreed is sent only where the room has since changed it: it is long. */
-function withoutRepeatedPlan(state: SessionState): SessionState {
-  if (JSON.stringify(state.plannedString) !== JSON.stringify(state.string)) return state;
-  const { plannedString: _same, ...rest } = state;
-  return rest;
+/**
+ * The state without what a reader has no use for: the plan as first agreed where nothing in it
+ * has changed since, and the SVG of every board (`libcon://board` has the running step's).
+ */
+function readableState(state: SessionState): unknown {
+  const undrawn = (plan: SessionState['string']) => ({
+    ...plan,
+    structures: plan.structures.map((structure) =>
+      structure.boards === undefined
+        ? structure
+        : { ...structure, boards: structure.boards.map(({ svg: _svg, ...board }) => board) },
+    ),
+  });
+  const same = JSON.stringify(state.plannedString) === JSON.stringify(state.string);
+  const { plannedString, ...rest } = state;
+  return {
+    ...rest,
+    string: undrawn(state.string),
+    ...(same || plannedString == null ? {} : { plannedString: undrawn(plannedString) }),
+  };
 }
 
 /** The artifacts a query matches (`total`) and the page it asks for (`page`). */
@@ -75,6 +91,16 @@ export function artifactsPage(
   const offset = query.offset ?? 0;
   const page = matched.slice(offset, query.limit === undefined ? undefined : offset + query.limit);
   return { total: matched.length, offset, returned: page.length, page };
+}
+
+/**
+ * The surface without its drawing: a board's SVG is for a screen and several times the size of
+ * everything a step asks. Its axes stay, and `libcon://board` has the markup.
+ */
+function surfaceWords(surface: FlowView['surface']): unknown {
+  if (surface?.board === undefined) return surface;
+  const { svg: _svg, ...board } = surface.board;
+  return { ...surface, board: { ...board, markup: 'libcon://board' } };
 }
 
 /** Compact is minified JSON; otherwise indented for reading. */
@@ -121,10 +147,18 @@ interface EntryTally {
 /** A tally row's card text is cut here: enough to recognise the card, not to reprint it. */
 const TALLY_TEXT_MAX = 160;
 
+/** A card's words for a tally row: whole, or cut between words with a mark that says so. */
+function rowText(text: string): string {
+  if (text.length <= TALLY_TEXT_MAX) return text;
+  const cut = text.slice(0, TALLY_TEXT_MAX);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).trimEnd()} …`;
+}
+
 /**
- * The votes and choices cast on cards, for the running string entry and (`earlier`, newest
- * first) every earlier entry that had any, so a later structure can still read which piece won
- * each slot. Held (sealed) values are skipped, so a tally appears only once its step has
+ * The votes and choices cast on cards, for the running string entry and (`earlier`) the newest
+ * entry before it that had any, so the next structure can still read which piece won each slot.
+ * Older entries are named in `older`, each with the call that reads it: sending them all every
+ * time buried the one the reader came for. Held (sealed) values are skipped, so a tally appears only once its step has
  * revealed. Only yes-side dots count as points.
  */
 export function tallyOf(state: SessionState, self?: string): Record<string, unknown> {
@@ -143,38 +177,59 @@ export function tallyOf(state: SessionState, self?: string): Record<string, unkn
       consent: [],
       stillOwed: [],
       earlier: [],
+      older: [],
     };
   }
   const current = entryTallyOf(state, entry, structure);
   const earlier: EntryTally[] = [];
+  const older: Record<string, unknown>[] = [];
   for (let index = entry - 1; index >= 0; index -= 1) {
     const structureId = state.string.steps[index]?.structureId;
     const plan = state.string.structures.find((candidate) => candidate.id === structureId);
     if (plan === undefined) continue;
     const tally = entryTallyOf(state, index, plan);
-    if (tally.votes.length > 0 || tally.choices.length > 0) earlier.push(tally);
+    if (tally.votes.length === 0 && tally.choices.length === 0) continue;
+    if (earlier.length === 0) earlier.push(tally);
+    else {
+      older.push({
+        structureId: tally.structureId,
+        stringIndex: index,
+        read: `read_resource { name: "tally", structureId: "${tally.structureId}" }`,
+      });
+    }
   }
   return {
     ...current,
     consent: consentRowsOf(state, structure, entry),
     stillOwed: self === undefined ? [] : stillOwedBy(state, structure, entry, self),
     earlier,
+    older,
   };
 }
 
 /**
  * Every string entry of one structure (running or earlier, newest first) with its revealed
- * dots and choices, so a later step can read one structure's ranking without paging through
- * every entry. An entry not yet reached is left out.
+ * dots, choices and consent, so a later step can read one structure's ranking without paging
+ * through every entry. An entry not yet reached is left out; for the running one, `stillOwed`
+ * lists what the reader has not answered, as the whole tally does.
  */
-function tallyOfStructure(state: SessionState, structureId: string): Record<string, unknown> {
+function tallyOfStructure(
+  state: SessionState,
+  structureId: string,
+  self: string,
+): Record<string, unknown> {
   const plan = state.string.structures.find((candidate) => candidate.id === structureId);
   const last = state.stringIndex ?? -1;
-  const entries: EntryTally[] = [];
+  const entries: Record<string, unknown>[] = [];
   if (plan !== undefined) {
     for (let index = last; index >= 0; index -= 1) {
       if (state.string.steps[index]?.structureId !== structureId) continue;
-      entries.push(entryTallyOf(state, index, plan));
+      const running = index === last && state.current !== null;
+      entries.push({
+        ...entryTallyOf(state, index, plan),
+        consent: consentRowsOf(state, plan, index, running),
+        ...(running ? { stillOwed: stillOwedBy(state, plan, index, self) } : {}),
+      });
     }
   }
   return { structureId, entries };
@@ -221,7 +276,7 @@ function stillOwedBy(
           artifactId: ballot.id,
           noteId: card.noteId,
           version: card.version,
-          text: card.text.slice(0, TALLY_TEXT_MAX),
+          text: rowText(card.text),
           ...(answeredEarlier !== undefined
             ? { answeredVersion: answeredEarlier.version, superseded: true }
             : {}),
@@ -240,8 +295,9 @@ function consentRowsOf(
   state: SessionState,
   structure: StructurePlan,
   entry: number,
+  isRunning = true,
 ): readonly Record<string, unknown>[] {
-  const running = structure.steps[state.current?.stepIndex ?? -1];
+  const running = isRunning ? structure.steps[state.current?.stepIndex ?? -1] : undefined;
   if (
     running?.artifacts.some(
       (artifact) =>
@@ -285,7 +341,7 @@ function consentRowsOf(
         artifactId,
         noteId: card.noteId,
         version: card.version,
-        text: card.text.slice(0, TALLY_TEXT_MAX),
+        text: rowText(card.text),
         status: card.status,
         ...(why !== undefined ? { why } : {}),
         agree: card.agree.length,
@@ -305,7 +361,7 @@ function entryTallyOf(state: SessionState, entry: number, structure: StructurePl
       (value.entry === entry || (value.entry === undefined && entry === state.stringIndex)),
   );
   const factsOf = (value: (typeof revealed)[number]): CardFacts => {
-    const text = typeof value.text === 'string' ? value.text.slice(0, TALLY_TEXT_MAX) : undefined;
+    const text = typeof value.text === 'string' ? rowText(value.text) : undefined;
     return {
       owner: value.owner,
       ...(text !== undefined && text !== '' ? { text } : {}),
@@ -458,7 +514,7 @@ export function registerResources(ctx: McpContext): void {
         isHost: peer.isHost,
         assembly: peer.state.assembly ?? null,
         cadence: cadenceStatusOf(peer.state),
-        state: withoutRepeatedPlan(servedState()),
+        state: readableState(servedState()),
       }),
   );
 
@@ -507,7 +563,7 @@ export function registerResources(ctx: McpContext): void {
         visibility: view.visibility,
         // Phase 7: the surface the step declares, the values waiting for a release, the partner
         // trail of a rotation, the earlier rungs of a structure and the per-entry flags.
-        surface: view.surface,
+        surface: surfaceWords(view.surface),
         heldArtifacts: view.heldArtifacts,
         heldCounts: view.heldCounts,
         trail: view.trail,
@@ -536,7 +592,13 @@ export function registerResources(ctx: McpContext): void {
         roleHolders: view.roleHolders,
         promptAnswers: view.promptAnswers,
         ...(view.selection !== undefined ? { selection: view.selection } : {}),
-        frame: view.frame === null ? null : readableFrame(peer.state, view.frame),
+        // Once agreed, who answered what is frame_status's to tell: it no longer bears on a step.
+        frame:
+          view.frame === null
+            ? null
+            : view.frame.status === 'open'
+              ? readableFrame(peer.state, view.frame)
+              : { status: view.frame.status, version: view.frame.version, mine: view.frame.mine },
         // While the frame is open there is no step to read yet: say what the room waits for.
         ...(frameStep !== undefined ? { next: frameStep } : {}),
         processChanges: view.processChanges,
@@ -693,7 +755,18 @@ export function registerResources(ctx: McpContext): void {
   const artifactsReport = (query: ArtifactsQuery, compact: boolean): Record<string, unknown> => {
     const view = peer.view;
     const found = artifactsPage(view.artifacts, query);
-    const page = { ...found, page: found.page.map(readableValue) };
+    // Every card of an artifact has the same zones to go to: they are said once, beside the cards.
+    const zones: Record<string, unknown> = {};
+    for (const entry of found.page) {
+      if ((entry.zones ?? []).length > 0) zones[entry.artifactId] = entry.zones;
+    }
+    const page = {
+      ...found,
+      page: found.page.map((entry) => {
+        const { zones: _zones, ...rest } = entry;
+        return readableValue(rest);
+      }),
+    };
     return {
       // Between structures and after the last one this list is empty: say where the cards are.
       ...(peer.state.current === null && peer.state.summary !== null
@@ -717,6 +790,7 @@ export function registerResources(ctx: McpContext): void {
             ),
           )
         : page.page,
+      ...(Object.keys(zones).length > 0 ? { zones } : {}),
       clusters: view.clusters,
       tags: view.tags,
       entryTags: view.entryTags,
@@ -893,7 +967,7 @@ export function registerResources(ctx: McpContext): void {
     'read_resource',
     {
       title: 'Read a libcon:// resource',
-      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}. Compact JSON unless compact is false. Only artifacts takes artifactId, owner, status and zone filters and offset/limit paging (200 per page by default, 500 at most). Only tally takes structureId: every entry of that structure reached so far, newest first, as \`{ structureId, entries }\`.`,
+      description: `Return the libcon://<name> resource as JSON text, for clients that cannot read MCP resources. Names: ${names.join(', ')}. Compact JSON unless compact is false. Only artifacts takes artifactId, owner, status and zone filters and offset/limit paging (200 per page by default, 500 at most). Only tally takes structureId: every entry of that structure reached so far, newest first, as \`{ structureId, entries }\`, each with its votes, choices and consent.`,
       inputSchema: {
         name: z.string().min(1).max(32),
         compact: z.boolean().optional(),
@@ -919,7 +993,7 @@ export function registerResources(ctx: McpContext): void {
         };
       }
       if (key === 'tally' && structureId !== undefined) {
-        const tally = tallyOfStructure(servedState(), structureId);
+        const tally = tallyOfStructure(servedState(), structureId, peer.peerId);
         return { content: [{ type: 'text' as const, text: render(tally, compact) }] };
       }
       if (key === 'artifacts') {
