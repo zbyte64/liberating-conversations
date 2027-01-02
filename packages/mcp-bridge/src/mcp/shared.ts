@@ -18,7 +18,11 @@ import {
   type SessionState,
 } from '@libcon/engine';
 
+import { commandSchema } from '@libcon/protocol';
+import type { ZodRawShape } from 'zod';
+
 import { REMOVED_MESSAGE, type BridgePeer, type CommandOutcome } from '../peer.js';
+import { strictInput, strictSchema } from './strict-input.js';
 
 export type ToolTextContent = { content: Array<{ type: 'text'; text: string }> };
 
@@ -46,14 +50,35 @@ export interface McpContext {
   servedState(): SessionState;
 }
 
+/** A refusal the tool itself makes, before any command is sent. */
+export function refusal(text: string): ToolError {
+  return { isError: true, content: [{ type: 'text', text }] };
+}
+
+/**
+ * Refuse a call that gives one thing under two names with different values: taking either would
+ * ignore the other.
+ */
+export function twoNames(
+  tool: string,
+  names: Readonly<Record<string, string | undefined>>,
+): ToolError | undefined {
+  const given = Object.entries(names).filter(([, value]) => value !== undefined);
+  if (new Set(given.map(([, value]) => value)).size < 2) return undefined;
+  return refusal(
+    `${tool} refused: ${given.map(([name]) => name).join(' and ')} are two names for one thing; give one of them`,
+  );
+}
+
 /** The verbatim rule every relayable tool description carries (ADR 0037). */
 export const RELAY_RULE =
   'Verbatim only: relay exactly what the member wrote — no paraphrase, no summarising, no edits — and never answer for someone who did not answer.';
 
 /**
- * Wrap every registered tool and resource once, so none can run after the room has removed
- * this peer. A tool that bypasses `run` (ask_group, wait_for_instruction,
- * reply_to_facilitator) or a static resource obeys the same boundary.
+ * Wrap every registered tool and resource once. None can run after the room has removed this
+ * peer: a tool that bypasses `run` (ask_group, wait_for_instruction, reply_to_facilitator) or a
+ * static resource obeys the same boundary. And every tool refuses a field it does not take
+ * (strict-input.ts), including one that takes none.
  */
 export function wrapRegistrations(peer: BridgePeer, server: McpServer): void {
   const addTool = server.registerTool.bind(server) as unknown as (...args: unknown[]) => unknown;
@@ -66,7 +91,11 @@ export function wrapRegistrations(peer: BridgePeer, server: McpServer): void {
   };
   registrar.registerTool = (...args: unknown[]) => {
     const handler = args.pop() as (...inner: unknown[]) => unknown;
-    return addTool(...args, async (...inner: unknown[]) => {
+    const [name, config] = args as [string, { readonly inputSchema?: ZodRawShape }];
+    const takesInput = config.inputSchema !== undefined;
+    const strict = { ...config, inputSchema: strictInput(config.inputSchema) };
+    return addTool(name, strict, async (input: unknown, extra: unknown) => {
+      const inner = takesInput ? [input, extra] : [extra];
       if (peer.removed) {
         return {
           isError: true as const,
@@ -84,6 +113,9 @@ export function wrapRegistrations(peer: BridgePeer, server: McpServer): void {
     });
   };
 }
+
+/** Every command, closed: a field that is not the command's own fails the parse. */
+const strictCommand = strictSchema(commandSchema);
 
 /** Build the helpers/resources shared by every MCP resource and tool module. */
 export function createMcpContext(peer: BridgePeer, server: McpServer): McpContext {
@@ -131,6 +163,14 @@ export function createMcpContext(peer: BridgePeer, server: McpServer): McpContex
 
   /** Run a command and turn a refusal into a tool error. */
   async function run(command: Parameters<BridgePeer['command']>[0]): Promise<RunResult> {
+    // The host ignores a field it does not know, so one a tool puts on the wrong command would
+    // be lost on the way: the command is checked against its own closed schema first.
+    const shape = strictCommand.safeParse(command);
+    const lost = shape.error?.issues.find((issue) => issue.message.startsWith('unknown field'));
+    if (lost !== undefined) {
+      const text = `${command.type} refused: invalid — ${lost.message}`;
+      return { ok: false, result: { isError: true, content: [{ type: 'text', text }] } };
+    }
     const outcome = await peer.command(command);
     if (!outcome.accepted) return { ok: false, result: failure(outcome, command.type) };
     return { ok: true, text: `${command.type} accepted`, events: outcome.events };

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { listOf, votesOf, type Artifact, type SessionState } from '@libcon/engine';
 import { commandFields } from '@libcon/protocol';
 
-import { RELAY_RULE, type McpContext } from './shared.js';
+import { RELAY_RULE, refusal, twoNames, type McpContext } from './shared.js';
 
 /** The cards `text` names by id. People see no ids, so a card naming one says nothing to them. */
 function idsNamed(state: SessionState, text: string): string[] {
@@ -192,6 +192,8 @@ export function registerNotesTools(ctx: McpContext): void {
       zone,
       onBehalfOf,
     }) => {
+      const twice = twoNames('post_note', { attachedTo: hungOn, attachTo });
+      if (twice) return twice;
       const attachedTo = hungOn ?? attachTo;
       const kept =
         text === undefined ? undefined : asKept(artifactId, text, onBehalfOf === undefined);
@@ -624,7 +626,7 @@ export function registerNotesTools(ctx: McpContext): void {
     {
       title: 'Cast or relay a dot',
       description:
-        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget. A vote without chips takes at most one dot on a card: leave `allocation` out, and a second call on the same card takes your dot back. The result says how many of your dots stand on the card (`yourDotsOnCard`), in the whole vote (`yourDotsPlaced`) and, where each slot has its own allowance, in that slot (`yourDotsInSlot`). In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
+        'Spend a dot in the current step’s vote artifact (`artifactId`). The dot goes on one card: `noteFor` is its note id; `forId` (the card’s notes artifact id, not the note id) and `forOwner` (its owner) are read from the card when `noteFor` names one on this step, so you may leave them out; a value without a note id needs both; `allocation` spends that many points on the card in one call on a chip budget (a multiple of the chip value; default one dot); it never changes your budget. A vote without chips takes at most one dot on a card: leave `allocation` out, and a second call on the same card takes your dot back. The result says how many of your dots stand on the card (`yourDotsOnCard`), in the whole vote (`yourDotsPlaced`) and, where each slot has its own allowance, in that slot (`yourDotsInSlot`); on a chip budget it counts points as well (`yourPointsOnCard`, `yourPointsPlaced`, `yourPointsLeft`). In a people room, relay one member’s own dot (`relay`): onBehalfOf is that member’s peer id, and the dot is stored owned by them with relayedBy; agents never vote for themselves there. In an agent assembly (ADR 0073), an agent member casts its own dot with no onBehalfOf; relay is refused. ' +
         RELAY_RULE,
       inputSchema: {
         artifactId: commandFields.artifactId,
@@ -649,9 +651,10 @@ export function registerNotesTools(ctx: McpContext): void {
       remove,
       onBehalfOf,
     }) => {
-      const noteFor = dotted ?? noteId;
-      const refused = ownBallotRefusal('vote', onBehalfOf);
+      const refused =
+        ownBallotRefusal('vote', onBehalfOf) ?? twoNames('vote', { noteFor: dotted, noteId });
       if (refused) return refused;
+      const noteFor = dotted ?? noteId;
       // A note id names exactly one card: its artifact and owner come from the card itself, so
       // a misread owner or artifact cannot misdirect the dot.
       // Carried copies of a card keep its note id, artifact and owner, so any live copy will do.
@@ -710,18 +713,28 @@ export function registerNotesTools(ctx: McpContext): void {
           ? undefined
           : peer.state.artifacts.find((value) => value.noteId === note)?.slot;
       const slot = slotOf(noteFor);
+      const onCard = dots.filter(
+        (dot) => dot.entry === target.forId && dot.for === target.forOwner && dot.note === noteFor,
+      ).length;
+      const inSlot = dots.filter((dot) => slotOf(dot.note) === slot).length;
+      // On a budget the amount spent is what the member chose, so the answer counts points too.
+      const plan = peer.view.artifacts.find((entry) => entry.artifactId === artifactId);
+      const chip = plan?.step ?? 1;
+      const budget = plan?.jar ?? 3;
       return ok({
         voted: artifactId,
         forId: target.forId,
         forOwner: target.forOwner,
         ...(noteFor !== undefined ? { noteFor } : {}),
-        yourDotsOnCard: dots.filter(
-          (dot) =>
-            dot.entry === target.forId && dot.for === target.forOwner && dot.note === noteFor,
-        ).length,
+        yourDotsOnCard: onCard,
         yourDotsPlaced: dots.length,
-        ...(perSlot && slot !== undefined
-          ? { slot, yourDotsInSlot: dots.filter((dot) => slotOf(dot.note) === slot).length }
+        ...(perSlot && slot !== undefined ? { slot, yourDotsInSlot: inSlot } : {}),
+        ...(chip > 1
+          ? {
+              yourPointsOnCard: onCard * chip,
+              yourPointsPlaced: dots.length * chip,
+              yourPointsLeft: budget - (perSlot ? inSlot : dots.length) * chip,
+            }
           : {}),
       });
     },
@@ -760,13 +773,18 @@ export function registerNotesTools(ctx: McpContext): void {
         ' Never consent, object or choose for someone who gave no answer. With a consent `not-yet` or `object`, give `reason`: one or two sentences on what would let you agree. It opens with the tally so the proposer can act on it.',
       inputSchema: {
         artifactId: commandFields.artifactId,
-        noteId: commandFields.noteId,
+        noteId: commandFields.noteId.optional().describe('the card you answer'),
+        noteFor: commandFields.noteFor.optional().describe('the same as `noteId`'),
         option: commandFields.option.nullable(),
         reason: commandFields.text.optional(),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, noteId, option, reason, onBehalfOf }) => {
+    async ({ artifactId, noteId: named, noteFor, option, reason, onBehalfOf }) => {
+      const twice = twoNames('choose', { noteId: named, noteFor });
+      if (twice) return twice;
+      const noteId = named ?? noteFor;
+      if (noteId === undefined) return refusal('choose refused: name the card with noteId');
       if (onBehalfOf === undefined && peer.state.assembly !== 'agents') {
         return {
           isError: true,
@@ -1191,13 +1209,22 @@ export function registerNotesTools(ctx: McpContext): void {
       description:
         'Fold one of your own cards into another card of the same artifact that says the same thing (contribute; ADR 0080). Your card leaves the board like a torn card, so it takes no more dots, placements or consent answers, and your words stay on the target as "also written by". Only between cards everyone can already read, never on a dealt card, and before counting: dots already on your card are not moved. Fold only your own card; with onBehalfOf, only the named author’s own fold (`relay`).',
       inputSchema: {
-        artifactId: commandFields.artifactId,
-        noteId: commandFields.noteId,
+        artifactId: commandFields.artifactId
+          .optional()
+          .describe('read from your card when you leave it out'),
+        noteId: commandFields.noteId.describe('your card'),
         into: commandFields.noteId.describe('the card yours repeats'),
         onBehalfOf: commandFields.relayFor.optional(),
       },
     },
-    async ({ artifactId, noteId, into, onBehalfOf }) => {
+    async ({ artifactId: named, noteId, into, onBehalfOf }) => {
+      const artifactId =
+        named ??
+        peer.state.artifacts.find((value) => value.noteId === noteId && value.deleted !== true)
+          ?.artifactId;
+      if (artifactId === undefined) {
+        return refusal(`fold_note refused: unknown-note — no live card ${noteId} on this step`);
+      }
       const result = await run({
         type: 'foldNote',
         artifactId,

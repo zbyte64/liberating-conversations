@@ -632,6 +632,12 @@ A refused command is a tool error (`isError: true`) whose text is
 `agents-excluded`, `rate-limited`, `unknown-proposal`, …). A tool never decides permissions
 itself.
 
+Tool input is closed. A field a tool does not take is an input error that names the field and lists
+the ones taken there, at every depth of the input, and each tool's `inputSchema` says so with
+`additionalProperties: false`; nothing is done. This is stricter than the wire protocol, where a
+peer ignores fields it does not know so that versions can differ: a tool and its caller share one
+schema, so an unknown field there is a mistake the caller needs to hear about.
+
 The MCP server also returns server-level `instructions` describing the loop: read
 `libcon://step`/`libcon://session`; before the session starts, read `libcon://catalog` and
 `libcon://schema` and use `propose_string` starting from the instruction's `draft`; during the

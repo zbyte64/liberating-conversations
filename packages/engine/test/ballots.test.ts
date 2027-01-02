@@ -935,7 +935,7 @@ describe('a vote’s allocation spends points in one call, never the budget', ()
     // Three more chips would pass the 30-point budget: nothing is placed.
     expect(spend('chips', second, 30)).toMatchObject({
       accepted: false,
-      detail: 'all 3 dots are already placed',
+      detail: 'you have 10 of 30 points left',
     });
     expect(chipsOf()).toBe(2);
     expect(spend('chips', second, 15)).toMatchObject({
@@ -947,7 +947,7 @@ describe('a vote’s allocation spends points in one call, never the budget', ()
     expect(spend('chips', second, 10)).toMatchObject({ accepted: true });
     expect(spend('chips', second, 10)).toMatchObject({
       accepted: false,
-      detail: 'all 3 dots are already placed',
+      detail: 'you have 0 of 30 points left',
     });
   });
 

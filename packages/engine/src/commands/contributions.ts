@@ -18,7 +18,15 @@ import { routedFor } from './seating.js';
 import { type CommandContext, reject } from './shared.js';
 import { encodeChoiceValue, proposalVersionOf, recordChoice } from '../consent.js';
 import { cellsOf, type GridCellValue } from '../grid.js';
-import type { Artifact, Command, CommandResult, SessionMember, SessionState } from '../model.js';
+import type {
+  Artifact,
+  ArtifactPlan,
+  Command,
+  CommandResult,
+  SessionMember,
+  SessionState,
+  StepPlan,
+} from '../model.js';
 import { isScoreValue, parseScoreText, type ScoreValue } from '../score.js';
 import { isAssemblyMember } from '../assembly.js';
 import { isGuestMember, memberOf, releasedAt } from '../state/index.js';
@@ -37,7 +45,7 @@ export function setPosition(
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'position') {
-    return reject('unknown-artifact', `this step collects no position under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'position', 'position', command.artifactId));
   }
   const sender = memberOf(state, from) as SessionMember;
   // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
@@ -93,7 +101,7 @@ export function choose(
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'choice') {
-    return reject('unknown-artifact', `this step collects no choice under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'choice', 'choice', command.artifactId));
   }
   const sender = memberOf(state, from) as SessionMember;
   // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
@@ -190,7 +198,7 @@ export function score(
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'score') {
-    return reject('unknown-artifact', `this step collects no scores under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'scores', 'score', command.artifactId));
   }
   // An anonymous survey stops taking answers once it is open (released), and a later step
   // that redeclares it unheld is read-only: a late answer would arrive already attributed.
@@ -300,7 +308,7 @@ export function placeCard(
   if (!declared || declared.kind !== 'placement') {
     return reject(
       'unknown-artifact',
-      `this step collects no placement under ${command.artifactId}`,
+      collectsNo(step, 'placement', 'placement', command.artifactId),
     );
   }
   const sender = memberOf(state, from) as SessionMember;
@@ -381,7 +389,7 @@ export function setCell(
   if (!step) return reject('no-session', 'the session has not started');
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'grid' || declared.grid === undefined) {
-    return reject('unknown-artifact', `this step collects no grid under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'grid', 'grid', command.artifactId));
   }
   const sender = memberOf(state, from) as SessionMember;
   // Safety boundary (ADR 0073 §2): agents-excluded stays keyed on the agent flag.
@@ -494,6 +502,25 @@ export function setCell(
 }
 
 /**
+ * Why an artifact id does not take what was sent, naming the artifact of this step that does: a
+ * map's cards and the placements made on them are two artifacts, and the cards' id is the one a
+ * member has just read.
+ */
+function collectsNo(
+  step: StepPlan,
+  noun: string,
+  kind: ArtifactPlan['kind'],
+  artifactId: string,
+): string {
+  const takers = step.artifacts.filter((artifact) => artifact.kind === kind);
+  const where =
+    takers.length === 0
+      ? ''
+      : `; give ${takers.map((artifact) => artifact.id).join(' or ')} as the artifact id`;
+  return `this step collects no ${noun} under ${artifactId}${where}`;
+}
+
+/**
  * Why a vote's target was not found, naming the field that does not match when the card itself
  * is on the step (another artifact or another owner), so the caller can correct the one field.
  */
@@ -549,7 +576,7 @@ export function vote(
   if (closed) return closed;
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   if (!declared || declared.kind !== 'votes') {
-    return reject('unknown-artifact', `this step collects no votes under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'votes', 'votes', command.artifactId));
   }
   const target = state.artifacts.find(
     (artifact) =>
@@ -602,6 +629,9 @@ export function vote(
   const pointsPerDot = declared.step ?? 1;
   const budget = pointsPerDot > 1;
   const maxDots = Math.floor((declared.jar ?? 3) / pointsPerDot);
+  /** So many dots in the unit the voter spends: points on a budget, dots otherwise. */
+  const amount = (count: number): string =>
+    budget ? `${count * pointsPerDot} points` : `${count} ${count === 1 ? 'dot' : 'dots'}`;
   // The dots this call places: `allocation` points at `step` each (one dot by default).
   const spend = command.allocation ?? pointsPerDot;
   if (!Number.isInteger(spend / pointsPerDot) || spend < pointsPerDot) {
@@ -635,7 +665,12 @@ export function vote(
     next = [...dots];
     for (let placed = 0; placed < placing; placed += 1) {
       if (declared.perSlot !== true && next.length >= maxDots) {
-        return reject('invalid', `all ${maxDots} dots are already placed`);
+        return reject(
+          'invalid',
+          budget
+            ? `you have ${(maxDots - dots.length) * pointsPerDot} of ${maxDots * pointsPerDot} points left`
+            : `all ${maxDots} dots are already placed`,
+        );
       }
       if (declared.maxPerEntry !== undefined) {
         const maxOnEntry = Math.floor(declared.maxPerEntry / pointsPerDot);
@@ -646,10 +681,7 @@ export function vote(
             dot.note === command.noteFor,
         ).length;
         if (onEntry >= maxOnEntry) {
-          return reject(
-            'invalid',
-            `at most ${maxOnEntry} ${maxOnEntry === 1 ? 'dot' : 'dots'} on one entry`,
-          );
+          return reject('invalid', `at most ${amount(maxOnEntry)} on one entry`);
         }
       }
       if (declared.perSlot === true) {
@@ -670,7 +702,7 @@ export function vote(
           return card?.slot === slot;
         }).length;
         if (used >= maxDots) {
-          return reject('invalid', `all ${maxDots} dots for slot ${slot} are already placed`);
+          return reject('invalid', `all ${amount(maxDots)} for slot ${slot} are already placed`);
         }
       }
       next.push({
@@ -728,7 +760,7 @@ export function rate(
   const declared = step.artifacts.find((artifact) => artifact.id === command.artifactId);
   const routing = step.routing;
   if (!declared || declared.kind !== 'rating' || routing === undefined) {
-    return reject('unknown-artifact', `this step collects no ratings under ${command.artifactId}`);
+    return reject('unknown-artifact', collectsNo(step, 'ratings', 'rating', command.artifactId));
   }
   if (routing.action === 'build') {
     return reject('invalid', 'this step routes cards to build, not to rate');

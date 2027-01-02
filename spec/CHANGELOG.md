@@ -13,6 +13,12 @@ host's own plan for the artifact declares `sources`.
   that step's `releases`: held answers and reactions written on the new pass stay with their author
   until they open together. Before, one release left the step open for every later pass, so each
   answer could be read before the next was given.
+- **A tool refuses what it does not take.** Every MCP tool's input is closed, at every depth: an
+  unknown field is an error naming it and the fields taken, where it used to be dropped while the
+  call went through. `vote` also answers in points on a chip budget (`yourPointsOnCard`,
+  `yourPointsPlaced`, `yourPointsLeft`); `choose` takes `noteFor` as well as `noteId`; `fold_note`
+  reads `artifactId` from the card; a call giving one thing under two names with different values
+  is refused. `unknown-artifact` names the artifact of the step that does take what was sent.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.

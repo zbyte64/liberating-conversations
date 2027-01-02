@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { placementsOf } from '@libcon/engine';
+import { build, placementsOf } from '@libcon/engine';
 import type { LsStringPlan } from '@libcon/engine';
 
 import { connectInProcess } from '../src/client.js';
@@ -146,6 +146,124 @@ describe('note tools (post_note noteId and zone, delete_note, choose_many, guard
       expect(placementsOf(stored)).toEqual({
         [first]: { x: 0.25, y: 0.75 },
         [second]: { x: 1, y: 0 },
+      });
+    } finally {
+      peer.close();
+    }
+  });
+
+  it('counts a budget in points, takes either name for a card and finds a folded card’s artifact', async () => {
+    const plan: LsStringPlan = {
+      id: 'notetools-budget',
+      title: 'Budget',
+      summary: 'Write ideas and fund them.',
+      invitation: 'What would you fund?',
+      steps: [{ structureId: 'x-notetools-budget', run: 'full', carryOver: [] }],
+      structures: [
+        {
+          id: 'x-notetools-budget',
+          title: 'Budget',
+          summary: 'Write ideas and fund them.',
+          invitation: 'What would you fund?',
+          attribution: { authors: 'Test', url: 'https://example.test' },
+          steps: [
+            {
+              id: 'fund',
+              title: 'Fund',
+              prompt: 'Write an idea, then fund what you like.',
+              grouping: { kind: 'all' },
+              durationMs: 60_000,
+              rounds: 1,
+              artifacts: [
+                {
+                  id: 'ideas',
+                  kind: 'notes',
+                  label: 'Ideas',
+                  scope: 'participant',
+                  carry: 'none',
+                  multiple: true,
+                },
+                {
+                  id: 'chips',
+                  kind: 'votes',
+                  of: 'ideas',
+                  jar: 100,
+                  step: 10,
+                  label: 'Chips',
+                  scope: 'participant',
+                  carry: 'none',
+                },
+                {
+                  id: 'fit',
+                  kind: 'choice',
+                  of: 'ideas',
+                  options: [
+                    { id: 'fits', label: 'Fits' },
+                    { id: 'misses', label: 'Misses' },
+                  ],
+                  label: 'Fit',
+                  scope: 'participant',
+                  carry: 'none',
+                },
+              ],
+              visibility: 'all',
+            },
+          ],
+        },
+      ],
+    };
+    const peer = await BridgePeer.start({
+      headless: true,
+      invite: inviteOf('notetools-budget', 'agents'),
+      name: 'Member',
+      scope: [],
+      assembly: 'agents',
+      model: 'member-model',
+    });
+    try {
+      const client = await connectInProcess(peer, 'member-client');
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: args });
+        return { refused: result.isError === true, text: textOf(result) };
+      };
+      expect(await peer.command(build.startString(plan))).toMatchObject({ accepted: true });
+      await call('answer_frame', { option: 'agree' });
+      await peer.waitFor(() => peer.view.stepId === 'fund');
+      const post = async (text: string): Promise<string> =>
+        (
+          JSON.parse((await call('post_note', { artifactId: 'ideas', text })).text) as {
+            noteId: string;
+          }
+        ).noteId;
+      const first = await post('A shared calendar');
+      const second = await post('One calendar for all of us');
+
+      const funded = await call('vote', { artifactId: 'chips', noteFor: first, allocation: 30 });
+      expect(JSON.parse(funded.text)).toMatchObject({
+        yourPointsOnCard: 30,
+        yourPointsPlaced: 30,
+        yourPointsLeft: 70,
+      });
+      const over = await call('vote', { artifactId: 'chips', noteFor: first, allocation: 80 });
+      expect(over).toMatchObject({ refused: true });
+      expect(over.text).toContain('you have 70 of 100 points left');
+
+      expect(
+        await call('choose', { artifactId: 'fit', noteFor: first, option: 'fits' }),
+      ).toMatchObject({ refused: false });
+      const both = await call('choose', {
+        artifactId: 'fit',
+        noteId: first,
+        noteFor: second,
+        option: 'fits',
+      });
+      expect(both.text).toContain('two names for one thing');
+      // The cards' own artifact is not the one answers go into: the refusal names that one.
+      const wrong = await call('choose', { artifactId: 'ideas', noteId: first, option: 'fits' });
+      expect(wrong.text).toContain('give fit as the artifact id');
+
+      expect(await call('fold_note', { noteId: second, into: first })).toMatchObject({
+        refused: false,
       });
     } finally {
       peer.close();
