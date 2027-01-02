@@ -24,6 +24,121 @@
         }
       } catch (_) {}
     </script>
+    <script>
+      // A page whose own files did not arrive (the network changed while it loaded, or a new
+      // version was deployed) loads again, a few times, and then says so. It stands here because
+      // nothing else runs yet. SvelteKit cannot do it: its error page is one more file to fetch,
+      // and its fallback, going to the same address, does nothing when the address has a #key.
+      // The root layout calls `ready` once the app runs, and `again` for a page opened later.
+      (function () {
+        var KEY = 'libcon.reloads';
+        var WAITS = [500, 1500, 4000];
+        var ready = false;
+        var pending = false;
+
+        /** Loads tried again in the last minute; undefined when this browser cannot count them. */
+        function count() {
+          try {
+            var kept = JSON.parse(sessionStorage.getItem(KEY) || '{"times":0,"at":0}');
+            return Date.now() - kept.at < 60000 ? kept.times : 0;
+          } catch (_) {
+            return undefined;
+          }
+        }
+
+        function go(url) {
+          if (url === undefined || url === location.href) location.reload();
+          else location.assign(url);
+        }
+
+        function say(words, url) {
+          function show() {
+            var notice = document.getElementById('load-notice') || document.createElement('div');
+            notice.id = 'load-notice';
+            notice.setAttribute('role', 'alert');
+            notice.setAttribute('data-testid', 'load-notice');
+            notice.style.cssText =
+              'position:fixed;z-index:1000;top:1rem;left:50%;transform:translateX(-50%);' +
+              'box-sizing:border-box;width:min(28rem,calc(100vw - 2rem));padding:1rem;' +
+              'display:flex;flex-direction:column;gap:0.75rem;align-items:flex-start;' +
+              'border:1px solid currentColor;border-radius:0.75rem;' +
+              'background:var(--color-base-100,Canvas);color:var(--color-base-content,CanvasText);';
+            notice.textContent = words;
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-primary';
+            button.textContent = 'Try again now';
+            button.onclick = function () {
+              go(url);
+            };
+            notice.appendChild(button);
+            document.body.appendChild(notice);
+          }
+          if (document.body) show();
+          else document.addEventListener('DOMContentLoaded', show);
+        }
+
+        function again(url) {
+          if (pending) return;
+          pending = true;
+          var times = count();
+          if (times === undefined || times >= WAITS.length) {
+            say('This page did not finish loading. Check your connection, then try again.', url);
+            return;
+          }
+          say('The connection dropped while this page was loading. Trying again…', url);
+          function retry() {
+            setTimeout(function () {
+              try {
+                sessionStorage.setItem(KEY, JSON.stringify({ times: times + 1, at: Date.now() }));
+              } catch (_) {
+                return;
+              }
+              go(url);
+            }, WAITS[times]);
+          }
+          if (navigator.onLine === false) addEventListener('online', retry, { once: true });
+          else retry();
+        }
+
+        addEventListener('vite:preloadError', function () {
+          if (!ready) again();
+        });
+        addEventListener('unhandledrejection', function (event) {
+          var words = String((event.reason && event.reason.message) || event.reason);
+          if (!ready && /dynamically imported module|importing a module script/i.test(words))
+            again();
+        });
+        // Lost styles are fetched again in place. Loading the page again would be wrong here: the
+        // app may run by then, and it has taken a personal link's secret out of the address.
+        addEventListener(
+          'error',
+          function (event) {
+            var lost = event.target;
+            if (!lost || lost.tagName !== 'LINK' || lost.rel !== 'stylesheet') return;
+            var times = Number(lost.getAttribute('data-tries') || 0);
+            if (times >= WAITS.length) return;
+            setTimeout(function () {
+              var next = lost.cloneNode();
+              next.setAttribute('data-tries', String(times + 1));
+              lost.replaceWith(next);
+            }, WAITS[times]);
+          },
+          true,
+        );
+
+        window.libconLoad = {
+          again: again,
+          ready: function () {
+            ready = true;
+            if (pending) return;
+            try {
+              sessionStorage.removeItem(KEY);
+            } catch (_) {}
+          },
+        };
+      })();
+    </script>
     %sveltekit.head%
   </head>
   <body class="bg-base-100 text-base-content" data-sveltekit-preload-data="hover">
