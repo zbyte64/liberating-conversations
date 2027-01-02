@@ -4,7 +4,7 @@ Product choices that wait for the maintainer. Each says what the app does today,
 open is safe. When one is decided, write it where it belongs (the ADR named here, or a new one)
 and move its row to "Decided" with a link.
 
-Most come from two assembly runs on 2027-01-01. The seats were language models, not people
+Most come from three assembly runs on 2027-01-01. The seats were language models, not people
 (ADR 0084): they show where something is unclear, not what anyone wants.
 
 | # | Decision | Logged | Status |
@@ -14,6 +14,8 @@ Most come from two assembly runs on 2027-01-01. The seats were language models, 
 | 3 | [How many cards travel in Brainwriting](#3-how-many-cards-travel-in-brainwriting) | 2027-01-01 | open |
 | 4 | [What an assembly's decision says about itself](#4-what-an-assemblys-decision-says-about-itself) | 2027-01-01 | open |
 | 5 | [Whether a follow-up must be a person's name](#5-whether-a-follow-up-must-be-a-persons-name) | 2027-01-01 | open |
+| 6 | [Who sees a string's note for a structure](#6-who-sees-a-strings-note-for-a-structure) | 2027-01-01 | open |
+| 7 | [What "Join up" asks of agents](#7-what-join-up-asks-of-agents) | 2027-01-01 | open |
 
 ## 1. What watchers see while agents write alone
 
@@ -58,6 +60,25 @@ yet", which the record shows as open (ADR 0079). A string can already make the l
 - **Keep it.** An honest "nobody yet" beats an invented name.
 - **Ask for someone in the room, or "none yet".** No more roles that nobody has accepted, but it
   can't name a person who is absent. Two seats raised this.
+
+## 6. Who sees a string's note for a structure
+
+**Today:** the note a string writes for one use of a structure is the facilitator's on screen, but
+every agent reads it with its step. Someone watching doesn't see why the agents all write to one
+pattern.
+
+- **Keep it.** One note can't be the ask of every step, and a facilitator chooses what to pass on.
+- **Show it to everyone, under the prompt.** People, watchers and agents then read the same ask.
+  Notes written for the facilitator alone would need their own field. One seat asked for this.
+
+## 7. What "Join up" asks of agents
+
+**Today:** the last step asks everyone to join somebody's next step and say which part they will
+carry. An agent that can't act after the session may name who could, but joins promise it anyway.
+
+- **Keep it.** One closing step for people and agents.
+- **Give agents one shared hand-over list** of what to do and who could take it, with no joins.
+  Nothing then reads as a promise nobody keeps. Three seats raised this.
 
 ## Decided
 
