@@ -122,12 +122,12 @@ test.describe('outputs and local history in the browser', () => {
     const guests: Joiner[] = [];
     try {
       await host.context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      const guest = await knock(browser, host.invite, 'Ada');
+      const guest = await knock(browser, host.invite, 'Ada-zebra-731');
       guests.push(guest);
       await guest.context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await expect(host.page.getByTestId('knock')).toHaveCount(1);
-      await admit(host.page, 'Ada');
-      await expect(guest.page.getByTestId('own-name')).toHaveText('Ada');
+      await admit(host.page, 'Ada-zebra-731');
+      await expect(guest.page.getByTestId('own-name')).toHaveText('Ada-zebra-731');
 
       const key = new URL(host.invite).hash.replace(/^#k=/, '');
       expect(key.length).toBeGreaterThan(10);
@@ -201,7 +201,8 @@ test.describe('outputs and local history in the browser', () => {
       // --- Nothing sent after the string ended repeats what the session said.
       const later = [...trace.requests.slice(mark.requests), ...trace.frames.slice(mark.frames)];
       expect(later.length).toBeGreaterThan(0);
-      for (const forbidden of ['zebra-note-731', 'harvest idea', 'Ada', key]) {
+      // A name long enough never to turn up by chance in the encrypted frames ("Ada" did).
+      for (const forbidden of ['zebra-note-731', 'harvest idea', 'Ada-zebra-731', key]) {
         const found = later.filter((entry) => entry.includes(forbidden));
         expect(found, `${forbidden} appeared on the wire after the session ended`).toEqual([]);
       }
