@@ -2,22 +2,20 @@
   // Cards their authors folded into this one (ADR 0080): each author's own words stay on the
   // card they joined, so a merge never drops what anyone wrote.
   import type { FoldedCardView } from '@libcon/agent-peer';
+  import { foldedIsLong } from './folded-long';
 
   interface Props {
     readonly folded: readonly FoldedCardView[] | undefined;
   }
 
   let { folded }: Props = $props();
-
-  /** A folded card says much the same as the one it joined: past a line or two, it opens on a tap. */
-  const LONG = 90;
 </script>
 
 {#if folded !== undefined && folded.length > 0}
   <ul class="folded-lines" data-testid="folded-lines">
     {#each folded as entry (entry.noteId)}
       <li data-testid="folded-line" data-note={entry.noteId}>
-        {#if entry.text.length > LONG}
+        {#if foldedIsLong(entry.text)}
           <details>
             <summary class="font-semibold">Also written by {entry.ownerName}</summary>
             {entry.text}

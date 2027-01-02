@@ -16,6 +16,7 @@
   import NoteFlagControl from '#lib/notes/NoteFlagControl.svelte';
   import NoteReactions from '#lib/notes/NoteReactions.svelte';
   import { symbolsOf } from '#lib/notes/symbol';
+  import WholeDates from '#lib/notes/WholeDates.svelte';
   import { noteTarget } from '#lib/prompt-answers';
   import { longPressTip } from '#lib/ui/tip';
 
@@ -384,7 +385,7 @@
             data-testid="note-text"
             {@attach clipWatch(card.noteId)}
           >
-            {card.text}
+            <WholeDates text={card.text} />
           </span>
         {/if}<span class="sr-only"> Enter edits, Delete removes.</span>
       </button>
@@ -403,7 +404,7 @@
           data-testid="note-text"
           {@attach clipWatch(card.noteId)}
         >
-          {card.text}
+          <WholeDates text={card.text} />
         </p>
       {/if}
     {/if}

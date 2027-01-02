@@ -75,11 +75,15 @@ export interface StageNextUp {
   readonly title: string;
   readonly structureId: string;
   readonly planStep: StepPlan | undefined;
+  /** The step is passed over when nothing is left open for it, and that is not settled yet. */
+  readonly ifNeeded?: true;
 }
 
 export interface StageGuideStep {
   readonly kind: 'step';
   readonly title: string;
+  /** See `StageNextUp.ifNeeded`. */
+  readonly ifNeeded?: true;
   readonly say?: string;
   readonly note?: string;
 }
@@ -166,6 +170,11 @@ function firstSentence(text: string): string {
   const trimmed = text.trim();
   const stop = trimmed.search(/[.!?](?:\s|$)/);
   return stop === -1 ? trimmed : trimmed.slice(0, stop + 1);
+}
+
+/** Whether the step to come runs only if this one leaves something open for it. */
+function mayBePassed(next: StepPlan | undefined, view: FlowView): boolean {
+  return next?.skipWhenSettled !== undefined && view.nextDetour === undefined;
 }
 
 /**
@@ -289,6 +298,7 @@ export function stageModel(input: StageModelInput): StageModel {
         title,
         structureId: active.structureId,
         planStep: nextPlan,
+        ...(mayBePassed(nextPlan, active) ? { ifNeeded: true as const } : {}),
       };
     }
     if (at >= 0 ? at + 1 >= steps.length : active.stepIndex + 1 >= active.stepCount) {
@@ -329,6 +339,7 @@ export function stageModel(input: StageModelInput): StageModel {
       guide.comingUp = {
         kind: 'step',
         title,
+        ...(mayBePassed(nextPlan, active) ? { ifNeeded: true as const } : {}),
         ...(nextPlan?.say ? { say: nextPlan.say } : {}),
         ...(nextPlan?.facilitatorNote ? { note: nextPlan.facilitatorNote } : {}),
       };

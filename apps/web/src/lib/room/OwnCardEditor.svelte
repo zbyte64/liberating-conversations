@@ -88,6 +88,14 @@
     void tick().then(() => fieldEl?.focus());
   }
 
+  /** The words changed and the reason did not: a decision would carry a reason for other words. */
+  const reasonKept = $derived(
+    editing &&
+      card.driver !== undefined &&
+      extra.driver.trim() === card.driver &&
+      slotFullText(draft, slotPrefix(artifact, card.slot ?? '')) !== card.text,
+  );
+
   function cancelEditing(): void {
     editing = false;
     draft = '';
@@ -215,6 +223,11 @@
                 oninput={(event) =>
                   (extra = { ...extra, driver: (event.currentTarget as HTMLInputElement).value })}
               />
+              {#if reasonKept}
+                <span class="text-sm" role="status" data-testid="proposal-edit-driver-check">
+                  You changed the words. Does this reason still fit?
+                </span>
+              {/if}
             </label>
           {/if}
           {#if artifact.followUpLine !== undefined}

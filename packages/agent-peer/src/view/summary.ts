@@ -71,6 +71,7 @@ function foldedDetails(
   return (card.folded ?? []).map((entry) => ({
     label: `Also written by ${nameOfOwner(entry.owner)}`,
     text: entry.text,
+    folded: true,
   }));
 }
 
@@ -783,7 +784,7 @@ export function projectSummaryOutputs(
           const badge =
             pointsPerDot === 1
               ? `${candidate.count} ${candidate.count === 1 ? 'dot' : 'dots'}`
-              : `${candidate.count} ${candidate.count === 1 ? 'point' : 'points'}`;
+              : `$${candidate.count} of the budget`;
           const shown: SummaryArtifactView = {
             label: labelFor(declarationLabelOf(info), labelOwner),
             ownerName,

@@ -293,6 +293,7 @@ test.describe('democratic primitives in the browser', () => {
       await advanceTo(room, 'Clarifying questions');
       await advanceTo(room, 'Quick reactions');
       await advanceTo(room, 'Consent round');
+      await expect(room.page.getByTestId('next-up')).toContainText('if needed');
       await expect(room.page.getByTestId('verdict-card')).toHaveCount(2);
       await expect(room.page.getByTestId('verdict-board')).toContainText(
         'We propose that we meet every Friday',
@@ -365,6 +366,21 @@ test.describe('democratic primitives in the browser', () => {
         'We meet every other Friday instead.',
       );
       await expect(friday(ada).getByTestId('rework-note')).toContainText('Bo');
+
+      // New words ask after the reason, which goes on the record with the decision.
+      const edit = friday(room.page).getByTestId('proposal-edit-input');
+      const why = friday(room.page).getByTestId('proposal-edit-driver');
+      await expect(why).toHaveCount(0);
+      await edit.fill('We propose that we meet every Friday at ten');
+      await why.fill('mornings are free');
+      await friday(room.page).getByTestId('proposal-edit-save').click();
+      await expect(friday(ada)).toContainText('mornings are free');
+      await expect(why).toHaveCount(0);
+      await edit.fill('We propose that we meet every Friday at noon');
+      await expect(friday(room.page).getByTestId('proposal-edit-form')).toContainText(
+        'Does this reason still fit?',
+      );
+      await expect(why).toHaveValue('mornings are free');
     } finally {
       await room.close();
     }

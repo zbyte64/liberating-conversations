@@ -142,6 +142,25 @@ describe('stageModel', () => {
     expect(narrow.flags.showAnchor).toBe(false);
   });
 
+  it('says a next step is only for what this one leaves open', () => {
+    const view = viewOf(hostOf({ started: true }));
+    const passable: FlowView = {
+      ...view,
+      stringPlan: {
+        ...view.stringPlan,
+        structures: view.stringPlan.structures.map((structure) => ({
+          ...structure,
+          steps: structure.steps.map((step) => ({ ...step, skipWhenSettled: 'notes' })),
+        })),
+      },
+    };
+    const of = (shown: FlowView) =>
+      stageModel({ view: shown, room: roomOf({}), now: 1_000, wide: true, ui: ui({}) });
+    expect(of(view).nextUp?.ifNeeded).toBeUndefined();
+    expect(of(passable).nextUp?.ifNeeded).toBe(true);
+    expect(of(passable).facilitatorGuide?.comingUp).toMatchObject({ ifNeeded: true });
+  });
+
   it('derives the running step chrome, guide, next-up line, rail badges and live clock', () => {
     const view = viewOf(hostOf({ started: true }));
     const room = roomOf({

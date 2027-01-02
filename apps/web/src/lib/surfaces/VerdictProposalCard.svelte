@@ -22,6 +22,7 @@
   import HeardBefore from './HeardBefore.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
+  import WholeDates from '#lib/notes/WholeDates.svelte';
   import { build } from '@libcon/engine';
   import { isWatching } from '#lib/room/watching';
   import { useRoomActions } from '#lib/room-actions';
@@ -61,11 +62,15 @@
   let reworkDraft = $state('');
   let reasonDraft = $state('');
   const editValue = $derived(editDraft ?? card.text);
+  let driverDraft = $state<string | null>(null);
+  const driverValue = $derived(driverDraft ?? card.driver ?? '');
+  const takesDriver = $derived(proposalArtifact?.driverLine === true);
   let previousStep = untrack(() => view.stepId);
   $effect(() => {
     if (view.stepId === previousStep) return;
     previousStep = view.stepId;
     editDraft = null;
+    driverDraft = null;
     reworkDraft = '';
   });
 
@@ -114,7 +119,7 @@
           <span class="note-symbol" aria-hidden="true">{symbolsOf(card.text)?.join(' ')}</span>
           <span class="sr-only">{card.text}</span>
         {:else}
-          {card.text}
+          <WholeDates text={card.text} />
         {/if}
       </p>
       {#if card.source !== undefined}
@@ -140,7 +145,9 @@
             <span class="note-meta" data-testid="proposal-version">version {card.version}</span>
           {/if}
           {#if card.review !== undefined}
-            <span class="note-meta" data-testid="proposal-review-line">review {card.review}</span>
+            <span class="note-meta whitespace-nowrap" data-testid="proposal-review-line">
+              review {card.review}
+            </span>
           {/if}
           {#if card.rule === 'lazy-consent'}
             <span class="note-meta" data-testid="proposal-rule-line">lazy-consent rule</span>
@@ -161,9 +168,21 @@
           onsubmit={(event) => {
             event.preventDefault();
             const text = editValue.trim();
-            if (text === '' || text === card.text) return;
-            actions.dispatch(build.editNote(proposalArtifact.artifactId, card.noteId, text));
+            const driver = driverValue.trim();
+            const reworded = text !== card.text;
+            const reasoned = takesDriver && driver !== (card.driver ?? '');
+            if (text === '' || (!reworded && !reasoned)) return;
+            actions.dispatch(
+              build.editNote(
+                proposalArtifact.artifactId,
+                card.noteId,
+                text,
+                undefined,
+                reasoned ? { driver: driver === '' ? null : driver } : {},
+              ),
+            );
             editDraft = text;
+            driverDraft = null;
           }}
         >
           <label class="min-w-0">
@@ -180,6 +199,25 @@
                 editDraft = event.currentTarget.value;
               }}></textarea>
           </label>
+          {#if takesDriver && editValue.trim() !== card.text}
+            <!-- The reason goes on the record with the decision, so new words ask after it. -->
+            <label class="flex min-w-0 flex-col gap-1 text-sm">
+              {card.driver === undefined
+                ? 'Why (optional)'
+                : 'You changed the words. Does this reason still fit?'}
+              <input
+                type="text"
+                class="input input-sm w-full"
+                maxlength="280"
+                data-testid="proposal-edit-driver"
+                data-note={card.noteId}
+                value={driverValue}
+                oninput={(event) => {
+                  driverDraft = event.currentTarget.value;
+                }}
+              />
+            </label>
+          {/if}
           <button
             type="submit"
             class="btn btn-sm btn-outline"

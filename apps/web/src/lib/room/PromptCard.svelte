@@ -24,6 +24,8 @@
     readonly title: string;
     readonly structureId: string;
     readonly planStep?: PictogramPlanStep | undefined;
+    /** Passed over when this step leaves nothing open for it. */
+    readonly ifNeeded?: true;
   }
 
   /**
@@ -85,7 +87,9 @@
       .join(' · '),
   );
   const nextTip = $derived(
-    next === undefined ? '' : `Next: ${next.title}${nextFacts !== '' ? ` (${nextFacts})` : ''}`,
+    next === undefined
+      ? ''
+      : `Next: ${next.title}${next.ifNeeded === true ? ', if needed' : ''}${nextFacts !== '' ? ` (${nextFacts})` : ''}`,
   );
 
   const watching = $derived(isWatching(view));
@@ -407,6 +411,7 @@
             </span>
           {/if}
           <span class="next-title">{next.title}</span>
+          {#if next.ifNeeded === true}<span class="next-label">if needed</span>{/if}
           {#if nextFacts !== ''}
             <span class="sr-only">({nextFacts})</span>
           {/if}
@@ -842,8 +847,8 @@
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
-      line-clamp: 2;
-      -webkit-line-clamp: 2;
+      line-clamp: 3;
+      -webkit-line-clamp: 3;
     }
     .fold-toggle {
       width: 2.75rem;

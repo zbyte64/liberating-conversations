@@ -547,6 +547,8 @@ export interface SummaryArtifactView {
 export interface SummaryDetailView {
   readonly label: string;
   readonly text: string;
+  /** Another author's words folded into the card: much the same again, so a screen may close them. */
+  readonly folded?: true;
 }
 
 /** The summary screen between two structures. */

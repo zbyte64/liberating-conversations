@@ -151,7 +151,7 @@ describe('what a summary leads with', () => {
     // Counting a card keeps its co-authors, and names them apart from its own words.
     expect(artifacts[0]).toMatchObject({
       items: ['Picked twice'],
-      details: [{ label: 'Also written by Bo', text: 'The same, in my words' }],
+      details: [{ label: 'Also written by Bo', text: 'The same, in my words', folded: true }],
     });
     expect(artifacts[1]?.details).toBeUndefined();
     expect(artifacts.slice(2).map((entry) => entry.items[0])).toEqual(

@@ -1455,13 +1455,13 @@ describe('democratic primitives in the agent-peer view', () => {
     if (summary === null) throw new Error('the structure summary is up');
     const items = summary.artifacts.flatMap((artifact) => artifact.items);
     const budgetCards = summary.artifacts.filter(
-      (artifact) => artifact.badge?.includes('point') && artifact.badge !== undefined,
+      (artifact) => artifact.badge?.includes('of the budget') === true,
     );
     expect(budgetCards.map((artifact) => [artifact.items[0], artifact.badge])).toEqual(
       expect.arrayContaining([
         // One card per note: a card that was counted and asked about says both.
-        ['First idea', 'Objected · 10 points'],
-        ['Second idea', 'Back to questions · 5 points'],
+        ['First idea', 'Objected · $10 of the budget'],
+        ['Second idea', 'Back to questions · $5 of the budget'],
       ]),
     );
     expect(

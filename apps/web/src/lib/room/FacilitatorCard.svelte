@@ -13,6 +13,7 @@
       | {
           readonly kind: 'step';
           readonly title: string;
+          readonly ifNeeded?: true;
           readonly say?: string;
           readonly note?: string;
         }
@@ -114,7 +115,7 @@
         <span class="label-caps guide-label">Coming up</span>
         {#if guide.comingUp.kind === 'step'}
           <span class="guide-next-title" data-testid="coming-up-title">
-            {guide.comingUp.title}
+            {guide.comingUp.title}{guide.comingUp.ifNeeded === true ? ', if needed' : ''}
           </span>
         {:else}
           <span class="guide-next-title with-glyph" data-testid="coming-up-title">

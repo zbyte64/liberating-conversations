@@ -1,4 +1,6 @@
 <script lang="ts">
+  import WholeDates from '#lib/notes/WholeDates.svelte';
+  import { foldedIsLong } from '#lib/notes/folded-long';
   import { onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { FlowView, SummaryArtifactView, SummaryView } from '@libcon/agent-peer';
@@ -236,17 +238,29 @@
               data-testid="{prefix}-text"
               {@attach clipWatch(itemKey)}
             >
-              {item}
+              <WholeDates text={item} />
             </li>
           {/each}
         </ul>
         {#if artifact.details !== undefined}
           <dl class="summary-details" data-testid="{prefix}-details">
             {#each artifact.details as detail, detailIndex (detailIndex)}
-              <div>
-                <dt>{detail.label}:</dt>
-                <dd>{detail.text}</dd>
-              </div>
+              {#if detail.folded === true && foldedIsLong(detail.text)}
+                <div>
+                  <dt class="sr-only">{detail.label}:</dt>
+                  <dd>
+                    <details data-testid="{prefix}-folded">
+                      <summary class="summary-folded">{detail.label}</summary>
+                      {detail.text}
+                    </details>
+                  </dd>
+                </div>
+              {:else}
+                <div>
+                  <dt>{detail.label}:</dt>
+                  <dd><WholeDates text={detail.text} /></dd>
+                </div>
+              {/if}
             {/each}
           </dl>
         {/if}
@@ -591,6 +605,12 @@
   .summary-details dd {
     display: inline;
     margin: 0;
+  }
+  .summary-folded {
+    min-height: 2rem;
+    align-content: center;
+    font-weight: 600;
+    cursor: pointer;
   }
   .summary-label {
     color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
