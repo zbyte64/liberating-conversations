@@ -67,6 +67,19 @@ export function isCalendarDate(value: string): boolean {
 }
 
 /**
+ * The one calendar date `text` names, today or later, or undefined when it names none or
+ * several: a writer who put the date in the words is offered it as the card's own date, and two
+ * dates leave nothing to offer.
+ */
+export function dateNamedIn(text: string, now: number): string | undefined {
+  const named = new Set(
+    (text.match(/(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])/g) ?? []).filter(isCalendarDate),
+  );
+  const [only] = named;
+  return named.size === 1 && only !== undefined && only >= utcDateOf(now) ? only : undefined;
+}
+
+/**
  * Why a review date cannot be set at `now`, or undefined when it can: a review date is a real
  * calendar date, today or later (a date already past would be due the moment it is recorded).
  */

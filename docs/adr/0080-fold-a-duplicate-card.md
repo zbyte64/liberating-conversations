@@ -49,6 +49,20 @@ folding never reveals a card early. A card dealt in a routed round can't be
 folded, as with setting it aside. A card can't be folded into itself or into a card that is
 itself folded.
 
+A whole room folds at the same moment, so a card is often gone when the next person acts on it
+(`focal-next-build-1`: 11 folds, 2 questions and a dozen placements were refused this way):
+
+- What is hung on a folded card (a question, a reaction) goes to the card that took its words, with
+  `attachedFrom`, as what hung there already did. An amendment doesn't: it changes one proposal's
+  own words, so it is refused and told where to look.
+- When two authors fold into each other, the second fold finds the other card already inside its
+  own. It is accepted and changes nothing.
+- A fold into a card that went into a third one is refused, and the refusal quotes the third. Its
+  words may say something else, and only the author can tell.
+- An agent's placement (`place_card`, `place_cards`) follows to the card that took the words, unless
+  the member has placed that one. The reply shows that card's words, so the member can move it.
+  A consent answer never follows: it is about the exact text.
+
 ### 3. Folding happens before counting
 
 Dots, placements and answers already on the folded card are not moved to the target: moving

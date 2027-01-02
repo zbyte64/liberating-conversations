@@ -87,14 +87,16 @@ export function decisionCardId(noteId: string, version: number): string {
 /**
  * An agreed proposal's words as the decision they are now: the sentence start its board gave it
  * ("We propose that ") gives way to the one the decisions artifact declares ("We agreed that ").
+ * Only the words count: whatever follows them ("We propose that, from May, …") stays as written.
  * Words that don't start that way are the author's own, and stay.
  */
 function decisionWords(text: string, proposed: string | undefined, decided: string | undefined) {
   if (proposed === undefined || decided === undefined) return text;
-  const opening = text.slice(0, proposed.length);
-  return opening.toLowerCase() === proposed.toLowerCase()
-    ? `${decided}${text.slice(proposed.length)}`
-    : text;
+  const words = proposed.trim();
+  const rest = text.trimStart().slice(words.length);
+  const opens = text.trimStart().slice(0, words.length).toLowerCase() === words.toLowerCase();
+  // "We propose thatched roofs" opens with the same letters, not with the same words.
+  return opens && !/^[\p{L}\p{N}]/u.test(rest) ? `${decided.trimEnd()}${rest}` : text;
 }
 
 /** Whether a decision for this proposal version is already in the session record. */

@@ -1,7 +1,7 @@
 /**
  * Artifact writes: positions, choices, scores, placements, cells, votes and ratings.
  */
-import { noLiveCard } from './missing-card.js';
+import { foldedInto, noLiveCard } from './missing-card.js';
 import {
   gateClosedRefusal,
   ownerOf,
@@ -512,6 +512,18 @@ export function setCell(
   return { ok: true, events: [{ type: 'cellSet', artifact }] };
 }
 
+/** The command that writes each kind another command is likely to be tried on. */
+const WRITTEN_WITH: Partial<Record<ArtifactPlan['kind'], string>> = {
+  notes: 'postNote',
+  list: 'postNote',
+  commitment: 'postNote',
+  votes: 'vote',
+  choice: 'choose',
+  placement: 'placeCard',
+  score: 'score',
+  grid: 'setCell',
+};
+
 /**
  * Why an artifact id does not take what was sent, naming the artifact of this step that does: a
  * map's cards and the placements made on them are two artifacts, and the cards' id is the one a
@@ -524,9 +536,13 @@ function collectsNo(
   artifactId: string,
 ): string {
   const takers = step.artifacts.filter((artifact) => artifact.kind === kind);
+  const named = step.artifacts.find((artifact) => artifact.id === artifactId);
+  const how = named === undefined ? undefined : WRITTEN_WITH[named.kind];
   const where =
     takers.length === 0
-      ? ''
+      ? how === undefined
+        ? ''
+        : `: ${artifactId} is written with ${how}`
       : `; give ${takers.map((artifact) => artifact.id).join(' or ')} as the artifact id`;
   return `this step collects no ${noun} under ${artifactId}${where}`;
 }
@@ -547,7 +563,11 @@ function voteTargetMiss(
       artifact.noteId === command.noteFor &&
       artifact.deleted !== true,
   );
-  if (card === undefined) return `no card ${command.noteFor} on ${command.forId} in this step`;
+  if (card === undefined) {
+    return foldedInto(state, stepId, command.forId, command.noteFor) === undefined
+      ? `no card ${command.noteFor} on ${command.forId} in this step`
+      : noLiveCard(state, stepId, command.forId, command.noteFor);
+  }
   if (card.artifactId !== command.forId) {
     return `${command.noteFor} is a card of ${card.artifactId}, not ${command.forId}`;
   }

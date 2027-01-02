@@ -196,6 +196,11 @@ export function foldNote(
       value.noteId === command.into,
   );
   if (target === undefined) {
+    // Two authors folding into each other at once: the other card is already in this one, which
+    // is all the fold asked for.
+    if (card.folded?.some((entry) => entry.noteId === command.into) === true) {
+      return { ok: true, events: [] };
+    }
     // An agreed proposal has left the round: what everyone agreed to takes no more words.
     const structure = currentStructure(state);
     const agreed =

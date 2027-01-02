@@ -1604,6 +1604,33 @@ describe('who was there when a decision was recorded (ADR 0081)', () => {
   });
 });
 
+describe('the words of a recorded decision', () => {
+  it.each([
+    ['We propose that, from May, we meet weekly', 'We agreed that, from May, we meet weekly'],
+    ['we propose that we meet weekly', 'We agreed that we meet weekly'],
+    ['We propose that: one host each week', 'We agreed that: one host each week'],
+    ['We propose thatched roofs', 'We propose thatched roofs'],
+    ['Meet weekly', 'Meet weekly'],
+  ])('reads “%s” as “%s”', (proposed, decided) => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', proposed);
+    nextStep(host, 3); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', { type: 'finishStructure' });
+    const decisions = host.state.outputs.filter((value) => value.decision !== undefined);
+    expect(decisions.map((value) => value.text)).toContain(decided);
+  });
+});
+
 describe('folding a duplicate card (ADR 0080)', () => {
   it('says where a folded card went, and to take a card off when its twin is already agreed', () => {
     const { host } = hostFor();
@@ -1619,16 +1646,46 @@ describe('folding a duplicate card (ADR 0080)', () => {
       noteId: duplicate,
       into: kept,
     });
-    const asked = host.run('alice', {
+    // A question asked of the duplicate goes where its words went, as one already on it would.
+    accept(host, 'alice', {
       type: 'postNote',
       artifactId: 'questions',
       text: 'Which Friday?',
       attachedTo: duplicate,
     });
-    expect(asked).toMatchObject({
+    const asked = host.state.artifacts.find((value) => value.text === 'Which Friday?');
+    expect(asked).toMatchObject({ attachedTo: kept, attachedFrom: duplicate });
+    // An answer names only the question: it hangs where the question hangs.
+    accept(host, 'bob', {
+      type: 'postNote',
+      artifactId: 'questions',
+      text: 'Every Friday.',
+      replyTo: asked?.noteId ?? '',
+    });
+    expect(host.state.artifacts.find((value) => value.text === 'Every Friday.')).toMatchObject({
+      attachedTo: kept,
+      replyTo: asked?.noteId,
+    });
+    // Two authors folding into each other at once: the second fold has nothing left to do.
+    const before = host.state.artifacts.length;
+    accept(host, 'bob', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: kept,
+      into: duplicate,
+    });
+    expect(host.state.artifacts).toHaveLength(before);
+    // Folding into a card that went elsewhere quotes the card that took it.
+    const third = host.run('alice', {
+      type: 'foldNote',
+      artifactId: 'proposals',
+      noteId: other,
+      into: duplicate,
+    });
+    expect(third).toMatchObject({
       accepted: false,
       reason: 'unknown-note',
-      detail: `no live card ${duplicate} on proposals: it was folded into ${kept}, use that card`,
+      detail: `no live card ${duplicate} on proposals: it was folded into ${kept} (“We propose that we meet on Fridays”), use that card`,
     });
     nextStep(host, 2); // consent
     const verdict = host.run('bob', {

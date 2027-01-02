@@ -277,6 +277,7 @@ export {
   type VoteDot,
   type VotePoint,
 } from './commands/index.js';
+export { foldedInto } from './commands/missing-card.js';
 export {
   build,
   type CommandBuilder,
@@ -452,6 +453,7 @@ export {
   charterRetirementEvents,
   commitmentIsOpen,
   dueForReviewOf,
+  dateNamedIn,
   isCalendarDate,
   keptEntryCount,
   ledgerOf,

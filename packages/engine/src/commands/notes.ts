@@ -1,13 +1,13 @@
 /**
  * Posting and editing note cards: the card lifecycle, colour and moves.
  */
-import { noLiveCard } from './missing-card.js';
+import { foldedInto, noLiveCard } from './missing-card.js';
 import { listOf, liveNotes, ownerOf, writerRefusal, writeStep } from './artifacts.js';
 import { liveCard } from './links.js';
 import { chainDepth, chainRootOf, isDescendant, subtreeHeight } from './note-status.js';
 import { externalFlag, heldFlag, watcherFlag } from './organize.js';
 import { routedFor } from './seating.js';
-import { type CommandContext, reject } from './shared.js';
+import { type CommandContext, currentStructure, reject } from './shared.js';
 import { holds } from '../capabilities.js';
 import { readCardSource, SOURCE_REQUIRED_DETAIL } from '../card-source.js';
 import { openNodeOf } from '../cohort.js';
@@ -92,6 +92,21 @@ function readRetires(raw: readonly { readonly boardId?: string; readonly noteId:
     targets.push({ ...(boardId !== undefined ? { boardId } : {}), noteId });
   }
   return { ok: true, ...(targets.length > 0 ? { value: targets } : {}) };
+}
+
+/**
+ * True when cards of `artifactId` are amendments: the proposer answers each with a choice that can
+ * defer it, and until then it bears on that proposal's own outcome.
+ */
+function amends(state: SessionState, artifactId: string): boolean {
+  return (currentStructure(state)?.steps ?? []).some((step) =>
+    step.artifacts.some(
+      (artifact) =>
+        artifact.kind === 'choice' &&
+        artifact.of === artifactId &&
+        (artifact.options ?? []).some((option) => option.id === 'defer'),
+    ),
+  );
 }
 
 export function postNote(
@@ -332,8 +347,25 @@ export function postNote(
     return reject('invalid', `only a note card can be brought up into ${declared.id}`);
   }
   const selfAttach = declared.kind === 'notes' && declared.attachTo === declared.id;
+  // An answer hangs where the card it answers hangs: naming that card is enough.
+  const answeredCard =
+    command.replyTo === undefined || selfAttach
+      ? undefined
+      : liveNotes(state, step.id, declared.id).find((value) => value.noteId === command.replyTo);
+  const hungOn = command.attachedTo ?? answeredCard?.attachedTo;
+  // What is said about a card folded a moment ago goes to the card that took its words, as what
+  // already hung on it did (ADR 0080). An amendment changes one proposal's own words, so it stays
+  // refused and says where to look.
+  const tookIt =
+    declared.attachTo === undefined ||
+    hungOn === undefined ||
+    selfAttach ||
+    amends(state, declared.id)
+      ? undefined
+      : foldedInto(state, step.id, declared.attachTo, hungOn);
+  const attachedTo = tookIt?.noteId ?? hungOn;
   if (declared.attachTo !== undefined) {
-    if (command.attachedTo === undefined) {
+    if (attachedTo === undefined) {
       // A self-attaching board takes roots too (ADR 0035 §4); another artifact's cards all hang.
       if (!selfAttach) {
         return reject(
@@ -347,7 +379,7 @@ export function postNote(
         (value) =>
           value.stepId === step.id &&
           value.artifactId === declared.attachTo &&
-          value.noteId === command.attachedTo &&
+          value.noteId === attachedTo &&
           value.deleted !== true,
       );
       if (!target) {
@@ -355,27 +387,27 @@ export function postNote(
           (value) =>
             value.stepId === step.id &&
             value.artifactId === declared.id &&
-            value.noteId === command.attachedTo &&
+            value.noteId === attachedTo &&
             value.deleted !== true,
         );
         return reject(
           'unknown-note',
           sibling?.attachedTo !== undefined
-            ? `${command.attachedTo} is a card of ${declared.id}, not ${declared.attachTo}: to answer it, set attachedTo ${sibling.attachedTo} and replyTo ${command.attachedTo}`
-            : noLiveCard(state, step.id, declared.attachTo ?? '', command.attachedTo),
+            ? `${attachedTo} is a card of ${declared.id}, not ${declared.attachTo}: to answer it, set attachedTo ${sibling.attachedTo} and replyTo ${attachedTo}`
+            : noLiveCard(state, step.id, declared.attachTo ?? '', attachedTo),
         );
       }
       // A participant-scoped chain is private to the person whose root it grows from: nobody
       // may attach into somebody else's chain (ADR 0035 D4/D6). Structure-agnostic: driven by
       // the declaration (`attachTo` itself, participant scope), never by a structure's id.
       if (selfAttach && declared.scope === 'participant') {
-        const root = chainRootOf(liveNotes(state, step.id, declared.id), command.attachedTo);
+        const root = chainRootOf(liveNotes(state, step.id, declared.id), attachedTo);
         if (root !== undefined && root.owner !== from) {
           return reject('invalid', 'a card must hang on your own chain');
         }
       }
       if (selfAttach && declared.depth !== undefined) {
-        const parentDepth = chainDepth(liveNotes(state, step.id, declared.id), command.attachedTo);
+        const parentDepth = chainDepth(liveNotes(state, step.id, declared.id), attachedTo);
         if (parentDepth + 1 > declared.depth) {
           return reject('invalid', `this chain is already at its depth (${declared.depth})`);
         }
@@ -397,7 +429,7 @@ export function postNote(
   ) {
     const assigned = routedFor(state, step, from);
     if (assigned === null) return reject('invalid', 'no card is routed to you in this round');
-    if (command.attachedTo !== assigned.noteId) {
+    if (attachedTo !== assigned.noteId) {
       return reject(
         'invalid',
         `a note built in this round must hang on the card routed to you (${assigned.noteId})`,
@@ -445,7 +477,8 @@ export function postNote(
     owner,
     scope: declared.scope,
     text: value,
-    ...(command.attachedTo !== undefined ? { attachedTo: command.attachedTo } : {}),
+    ...(attachedTo !== undefined ? { attachedTo } : {}),
+    ...(tookIt !== undefined && hungOn !== undefined ? { attachedFrom: hungOn } : {}),
     ...(replyRoot !== undefined ? { replyTo: replyRoot } : {}),
     ...(answered !== undefined ? { answers: answered } : {}),
     ...(command.ink !== undefined ? { ink: command.ink } : {}),
