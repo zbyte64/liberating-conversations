@@ -12,6 +12,11 @@ host's own plan for the artifact declares `sources`.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.
+- **A summary leads with its result.** `SummaryView.artifacts` holds one card per note, with every
+  count on it, in this order: what the structure set out to make, what was counted or agreed
+  (strongest first), then the rest. A card that hangs on another names it in `replyTo`. Questions
+  and reactions on a proposal put to consent are in `notes`. The closing summary gives the
+  session's decisions in `decided`, unless the structure it closes is the one that made them.
 - **Sources.** A `notes` artifact gains `sources: 'optional' | 'required'`. `postNote` and
   `editNote` gain `source: { url?, cite? }` (`CardSource`; `editNote` takes `null` to clear).
   At least one field is present; `url` parses with `URL`, uses `https:`, carries no

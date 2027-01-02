@@ -3,6 +3,7 @@
  * this structure instance's own outputs through its own declarations.
  */
 import {
+  BOARD_STEP_ID,
   chainGroups,
   commitmentText,
   consentStateOf,
@@ -34,6 +35,109 @@ export interface SummaryViewer {
     artifactId: string,
   ) => 'all' | 'group' | 'agents-excluded';
   readonly nameOfOwner: (owner: string) => string;
+}
+
+/** What a proposal or decision says beside its words: why, who follows it up, when it returns. */
+function recordLines(card: Artifact): string[] {
+  return [
+    ...(card.driver !== undefined ? [`Why: ${card.driver}`] : []),
+    ...(card.followUp !== undefined ? [`Follow-up: ${card.followUp}`] : []),
+    ...(card.review !== undefined ? [`Review: ${card.review}`] : []),
+  ];
+}
+
+/**
+ * The harvest in the order people look for it. A note and its count are one card: two cards with
+ * one id would show the same words twice, or push the counted one to the end. What the structure
+ * set out to make comes first, then what was counted or agreed (strongest first), then the rest.
+ * A card something hangs on comes out of the raw notes with it, so a build never stands alone.
+ */
+function resultsFirst(
+  curated: readonly SummaryArtifactView[],
+  raw: readonly SummaryArtifactView[],
+  results: ReadonlySet<SummaryArtifactView>,
+): Pick<SummaryView, 'artifacts' | 'notes'> {
+  const leads: SummaryArtifactView[] = [];
+  const settled: SummaryArtifactView[] = [];
+  const rest: SummaryArtifactView[] = [];
+  /** Where each counted card stands in `settled`, by note id. */
+  const merged = new Map<string, number>();
+  const note = new Map<string, SummaryArtifactView>();
+  for (const card of [...curated, ...raw]) {
+    if (!results.has(card) && card.noteId !== undefined && !note.has(card.noteId)) {
+      note.set(card.noteId, card);
+    }
+  }
+  for (const card of curated) {
+    if (!results.has(card)) continue;
+    const at = card.noteId === undefined ? undefined : merged.get(card.noteId);
+    if (at !== undefined) {
+      // Counted twice (a consent and its second pass, two ballots): one card says both.
+      const before = settled[at] as SummaryArtifactView;
+      const badges = [before.badge, card.badge].filter(
+        (badge, index, all) => badge !== undefined && all.indexOf(badge) === index,
+      );
+      settled[at] = {
+        ...before,
+        ...card,
+        label: before.label,
+        badge: badges.join(' · '),
+      };
+      continue;
+    }
+    const own = card.noteId === undefined ? undefined : note.get(card.noteId);
+    settled.push(own === undefined ? card : { ...own, ...card, label: own.label });
+    if (card.noteId !== undefined) merged.set(card.noteId, settled.length - 1);
+  }
+  for (const card of curated) {
+    if (results.has(card)) continue;
+    if (card.noteId !== undefined && merged.has(card.noteId)) continue;
+    (card.headline === true ? leads : rest).push(card);
+  }
+  // Agreed before open, whatever order they were written in; otherwise the order they came in.
+  settled.sort((a, b) => Number(b.headline === true) - Number(a.headline === true));
+
+  const shown = new Set([...leads, ...settled, ...rest].map((card) => card.noteId));
+  const wanted = new Set(
+    rest.flatMap((card) =>
+      card.replyTo !== undefined && !shown.has(card.replyTo) ? [card.replyTo] : [],
+    ),
+  );
+  const promoted = raw.filter((card) => card.noteId !== undefined && wanted.has(card.noteId));
+  const left = raw.filter(
+    (card) => !promoted.includes(card) && (card.noteId === undefined || !merged.has(card.noteId)),
+  );
+  return { artifacts: [...leads, ...settled, ...promoted, ...rest], notes: left };
+}
+
+/**
+ * What the session decided, for its closing screen: the live entries this run recorded on the
+ * Decisions board, as this viewer may read them. Earlier runs' entries are on the board itself.
+ */
+export function projectDecided(
+  state: SessionState,
+  peer: string,
+  nameOfOwner: (owner: string) => string,
+): SummaryArtifactView[] {
+  return state.outputs
+    .filter(
+      (card) =>
+        card.stepId === BOARD_STEP_ID &&
+        card.decision !== undefined &&
+        card.ledger === undefined &&
+        card.deleted !== true &&
+        card.withheld === undefined &&
+        card.status !== 'retired' &&
+        isVisibleTo(state, card, peer),
+    )
+    .map((card) => ({
+      label: 'Decision',
+      ownerName: nameOfOwner(card.owner),
+      items: [card.text, ...recordLines(card)],
+      owner: card.owner,
+      headline: true as const,
+      ...(card.noteId !== undefined ? { noteId: card.noteId } : {}),
+    }));
 }
 
 /** What the structure that just ended produced, as this viewer sees it. */
@@ -219,6 +323,15 @@ export function projectSummaryOutputs(
           value.owner === peer),
     );
 
+  /** True when consent was asked on `target`: cards hanging on it are talk about the answer. */
+  const talkOf = (target: string): boolean =>
+    reachedSteps.some((candidate) =>
+      candidate.artifacts.some(
+        (artifact) =>
+          artifact.kind === 'choice' && artifact.consent === true && artifact.of === target,
+      ),
+    );
+
   const ratedNotes = new Set<string>();
   for (const candidate of reachedSteps) {
     if (candidate.routing !== undefined) ratedNotes.add(candidate.routing.of);
@@ -265,6 +378,8 @@ export function projectSummaryOutputs(
 
   const curated: SummaryArtifactView[] = [];
   const raw: SummaryArtifactView[] = [];
+  /** The cards a count or a consent settled: what the structure came to, strongest first. */
+  const results = new Set<SummaryArtifactView>();
   for (const info of declarations.values()) {
     // A facilitator's framing statement (purpose, worst result, challenge) is pinned
     // above the board, not a harvest output.
@@ -316,7 +431,10 @@ export function projectSummaryOutputs(
         ...(value.scope === 'participant' ? { owner: value.owner } : {}),
         ...(value.ink !== undefined ? { ink: value.ink } : {}),
         ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
-        ...(value.replyTo !== undefined ? { replyTo: value.replyTo } : {}),
+        // A build, a question or a reaction stacks under the card it hangs on, like a reply.
+        ...((value.replyTo ?? value.attachedTo) !== undefined
+          ? { replyTo: value.replyTo ?? (value.attachedTo as string) }
+          : {}),
         ...(value.source !== undefined ? { source: { ...value.source } } : {}),
       });
       /**
@@ -486,14 +604,17 @@ export function projectSummaryOutputs(
             },
             true,
           );
-          curated.push({
+          const shown: SummaryArtifactView = {
             label: labelFor(declarationLabelOf(info), card.owner),
             ownerName: nameOfOwner(card.owner),
-            items: [visibleCardOf(noteId)?.text ?? 'a card'],
+            items: [visibleCardOf(noteId)?.text ?? 'a card', ...recordLines(card)],
             badge: verdict.label,
+            ...(cardState?.status === 'agreed' ? { headline: true as const } : {}),
             ...fieldsOf(card),
             ...(onlyYou ? { onlyYou: true } : {}),
-          });
+          };
+          curated.push(shown);
+          results.add(shown);
         }
         return;
       }
@@ -594,14 +715,16 @@ export function projectSummaryOutputs(
             pointsPerDot === 1
               ? `${candidate.count} ${candidate.count === 1 ? 'dot' : 'dots'}`
               : `${candidate.count} ${candidate.count === 1 ? 'point' : 'points'}`;
-          curated.push({
+          const shown: SummaryArtifactView = {
             label: labelFor(declarationLabelOf(info), labelOwner),
             ownerName,
             items: [item],
             badge,
             ...fields,
             ...(onlyYou ? { onlyYou: true } : {}),
-          });
+          };
+          curated.push(shown);
+          results.add(shown);
         }
         return;
       }
@@ -753,6 +876,10 @@ export function projectSummaryOutputs(
       } else {
         isCurated = false;
       }
+      // What was said on the way to an answer stays behind it, in the raw notes.
+      if (isCurated && info.last.attachTo !== undefined && talkOf(info.last.attachTo)) {
+        isCurated = false;
+      }
       if (isCurated) addCards(curated, artifactValues);
       else if (kind === 'notes') addCards(raw, artifactValues);
     };
@@ -760,7 +887,8 @@ export function projectSummaryOutputs(
     emit(privateValues, true);
   }
 
+  const ordered = resultsFirst(curated, raw, results);
   return curated.length > 0
-    ? { artifacts: curated, notes: raw, roomHasItems }
+    ? { ...ordered, roomHasItems }
     : { artifacts: raw, notes: [], roomHasItems };
 }

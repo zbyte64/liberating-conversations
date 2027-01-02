@@ -302,6 +302,12 @@
     </ul>
   {/snippet}
 
+  {#if summary.decided !== undefined}
+    <section aria-labelledby="summary-decided-heading" class="flex flex-col gap-3">
+      <h2 id="summary-decided-heading" class="label-caps opacity-75">What was decided</h2>
+      {@render artifactCards(summary.decided, 'summary-decision')}
+    </section>
+  {/if}
   {#if summary.artifacts.length > 0 || summary.notes.length > 0}
     {#if summary.artifacts.length > 0}
       <section aria-labelledby="summary-artifacts-heading" class="flex flex-col gap-3">

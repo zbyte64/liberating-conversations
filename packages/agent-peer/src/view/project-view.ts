@@ -101,7 +101,7 @@ import {
   ratedIdsOf,
 } from './helpers.js';
 import { projectScores } from './scores.js';
-import { projectSummaryOutputs } from './summary.js';
+import { projectDecided, projectSummaryOutputs } from './summary.js';
 import type {
   ArtifactView,
   CohortView,
@@ -658,6 +658,12 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
     visibilityOf,
     nameOfOwner,
   });
+  // The closing screen says what was decided, unless the structure it closes just said so.
+  const decided = state.summary?.last === true ? projectDecided(state, ownPeer, nameOfOwner) : [];
+  const decidedHere = summaryContent.artifacts.some(
+    (card) =>
+      card.headline === true && decided.some((decision) => decision.items[0] === card.items[0]),
+  );
   const nextEntry = state.summary ? state.string.steps[state.summary.stringIndex + 1] : undefined;
   const summary = state.summary
     ? {
@@ -678,6 +684,7 @@ export function projectView(sourceState: SessionState, viewer: ViewInput): FlowV
                     (candidate) => candidate.id === nextEntry.structureId,
                   )?.title ?? nextEntry.structureId,
               },
+        ...(decided.length > 0 && !decidedHere ? { decided } : {}),
         artifacts: summaryContent.artifacts,
         notes: summaryContent.notes,
         roomHasItems: summaryContent.roomHasItems,

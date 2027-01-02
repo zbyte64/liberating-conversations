@@ -531,7 +531,12 @@ export interface SummaryView {
   readonly next: { readonly structureId: string; readonly title: string } | null;
   /** Why the summary's Next is blocked (an open agenda expansion), when it is. */
   readonly nextBlocked?: string;
-  /** The structure's curated harvest outputs, named for the screen, in plain words. */
+  /** On the closing screen: what this session decided, whichever structure decided it. */
+  readonly decided?: readonly SummaryArtifactView[];
+  /**
+   * The structure's curated harvest outputs, named for the screen, in plain words: its result
+   * first, then what was counted or agreed (strongest first), then the rest. One card per note.
+   */
   readonly artifacts: readonly SummaryArtifactView[];
   /**
    * The raw personal notes behind those outputs, when the structure has any. The screen keeps
