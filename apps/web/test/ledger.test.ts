@@ -209,9 +209,8 @@ describe('room ledger files on the web', () => {
       state: host.state,
       exportedAt: EXPORTED_AT,
     });
-    expect(markdown).toContain('review 2026-12-22');
-    expect(markdown).toContain('review set by Ada');
-    expect(markdown).toContain('kept, retired by Ada');
+    expect(markdown).toContain('Review: 2026-12-22 (set by Ada)');
+    expect(markdown).toContain('Status: retired by Ada');
   });
 
   it('caps exportedAt at the Date range and never throws while summarizing the maximum', () => {

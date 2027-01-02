@@ -309,6 +309,8 @@ export interface BoardNoteView {
   readonly followUp?: string;
   /** The display name of whoever last set `followUp` on the board (ADR 0079 §2). */
   readonly followUpByName?: string;
+  /** The situation the decision answers: its proposal's driver line (ADR 0049). */
+  readonly driver?: string;
   /** Who was there when this decision was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
   /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */

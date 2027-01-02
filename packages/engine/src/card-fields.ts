@@ -110,7 +110,8 @@ export const CARD_FIELDS = {
   review: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'copy', 'none', 'tag'),
   // A decision's review is set by its proposer, stamped when it is recorded.
   reviewBy: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'person', 'none', 'tag'),
-  driver: rule('copy', 'blank', 'strip', 'copy', 'none', 'none', 'none', 'none', 'none'),
+  // Why a decision was made stays with it: on the board, in the ledger and in exports.
+  driver: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'copy', 'none', 'own'),
   // Who follows it up travels with the proposal and its decision (ADR 0079).
   followUp: rule('copy', 'blank', 'strip', 'copy', 'copy', 'copy', 'copy', 'none', 'tag'),
   // Board notes show the name of whoever took the follow-up (ADR 0079 §2).

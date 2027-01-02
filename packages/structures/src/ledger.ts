@@ -72,6 +72,8 @@ export const ledgerEntrySchema = z
       .optional(),
     /** Who last set `followUp` on the board (ADR 0079 §2). */
     followUpBy: ledgerPersonSchema.optional(),
+    /** The situation the decision answers: its proposal's driver line (ADR 0049). */
+    driver: z.string().min(1).max(280).optional(),
     /** Who was there when the decision was recorded, by name (ADR 0081). */
     presence: z
       .object({

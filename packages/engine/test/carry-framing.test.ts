@@ -503,7 +503,7 @@ describe('a carry-over reads the previous entry’s record and respects slots', 
       step.artifacts,
       host.state.outputs,
     );
-    expect(mapLines).toEqual(['“Carried label” — effort: 20%', '“Carried label” — impact: 80%']);
+    expect(mapLines).toEqual(['“Carried label” — effort: 20%, impact: 80%']);
     expect(pickLines.some((line) => line.includes('“Carried label”'))).toBe(true);
     expect([...mapLines, ...pickLines].join('\n')).not.toContain('a card');
   });

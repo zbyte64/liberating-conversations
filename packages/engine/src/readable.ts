@@ -240,12 +240,15 @@ export function linesOf(
     }
     case 'placement':
       return live.flatMap((artifact) =>
-        Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) =>
-          Object.entries(values).map(
-            ([axis, value]) =>
-              `“${cardText(instance, outputs, noteId)}” — ${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
-          ),
-        ),
+        // One line to a card, both axes on it: its words are said once.
+        Object.entries(placementsOf(artifact)).flatMap(([noteId, values]) => {
+          const places = Object.entries(values).map(
+            ([axis, value]) => `${labelOf(artifacts, axis)}: ${Math.round(value * 100)}%`,
+          );
+          return places.length === 0
+            ? []
+            : [`“${cardText(instance, outputs, noteId)}” — ${places.join(', ')}`];
+        }),
       );
     case 'links':
       return live.flatMap((artifact) => {
@@ -592,7 +595,8 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   const mark = tags.length > 0 ? ` (${tags.join(', ')})` : '';
   // Who was there when it was decided travels with the record (ADR 0081).
   const presence = note.presence !== undefined ? ` [${presenceLine(note.presence)}]` : '';
-  return `${who}${mark}: ${note.text}${presence}`;
+  const driver = note.driver !== undefined ? ` [Why: ${note.driver}]` : '';
+  return `${who}${mark}: ${note.text}${driver}${presence}`;
 }
 
 /** What a commitment says: its text, then its by-when date when it has one. */

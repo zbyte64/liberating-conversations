@@ -10,7 +10,7 @@ import { type CommandContext, reject } from './shared.js';
 import { holds } from '../capabilities.js';
 import { readCardSource, SOURCE_REQUIRED_DETAIL } from '../card-source.js';
 import { openNodeOf } from '../cohort.js';
-import { FOLLOW_UP_REQUIRED_DETAIL, readFollowUp } from '../follow-up.js';
+import { DRIVER_MAX, FOLLOW_UP_REQUIRED_DETAIL, readFollowUp } from '../follow-up.js';
 import { proposalVersionOf } from '../consent.js';
 import { isCalendarDate, reviewDateIssue } from '../ledger.js';
 import type {
@@ -182,8 +182,8 @@ export function postNote(
     if (declared.driver !== true) {
       return reject('invalid', `${declared.id} does not take a driver line`);
     }
-    if (driver === undefined || driver.length < 1 || driver.length > 280) {
-      return reject('invalid', 'a driver line is 1 to 280 characters');
+    if (driver === undefined || driver.length < 1 || driver.length > DRIVER_MAX) {
+      return reject('invalid', `a driver line is 1 to ${DRIVER_MAX} characters`);
     }
   }
   let followUp: string | undefined;
@@ -606,8 +606,8 @@ export function editNote(
       return reject('invalid', `${command.artifactId} does not take a driver line`);
     }
     const driver = command.driver.trim();
-    if (driver.length < 1 || driver.length > 280) {
-      return reject('invalid', 'a driver line is 1 to 280 characters');
+    if (driver.length < 1 || driver.length > DRIVER_MAX) {
+      return reject('invalid', `a driver line is 1 to ${DRIVER_MAX} characters`);
     }
   }
   let followUpEdit: string | undefined;

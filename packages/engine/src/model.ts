@@ -341,6 +341,8 @@ export interface LedgerEntry {
   readonly followUp?: string;
   /** Who last set `followUp` on the board (ADR 0079 §2). */
   readonly followUpBy?: LedgerPerson;
+  /** The situation the decision answers: its proposal's driver line (ADR 0049). */
+  readonly driver?: string;
   /** Who was there when the decision was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
   readonly zone?: string;

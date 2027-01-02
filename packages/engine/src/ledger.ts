@@ -19,7 +19,7 @@ import {
   type LedgerRule,
 } from './card-fields.js';
 import { charterCardActive } from './charter.js';
-import { FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
+import { DRIVER_MAX, FOLLOW_UP_MAX, readFollowUp } from './follow-up.js';
 import { isProtectedRecordCard } from './commands/flags.js';
 import type { CatalogueKeypair } from '@libcon/protocol';
 import type {
@@ -317,6 +317,10 @@ const ENTRY_FIELD_ISSUES = {
       ? undefined
       : `${where} is one line of 1 to ${FOLLOW_UP_MAX} characters`,
   followUpBy: personFieldIssue,
+  driver: (value, where) =>
+    typeof value === 'string' && value.trim() !== '' && value.length <= DRIVER_MAX
+      ? undefined
+      : `${where} is 1 to ${DRIVER_MAX} characters`,
   presence: (value, where) => presenceIssueOf(value, where),
   zone: (value, where, zones, boardId) => {
     if (typeof value !== 'string' || !ZONE_ID.test(value))

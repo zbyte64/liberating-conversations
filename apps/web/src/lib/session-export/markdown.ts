@@ -3,6 +3,7 @@
  */
 import {
   BOARD_STEP_ID,
+  DECISIONS_BOARD_ID,
   boardNoteLine,
   charterLines,
   commitmentLine,
@@ -19,7 +20,11 @@ import { isCustomStructureId } from '@libcon/structures';
 
 import { commitmentsOf } from './commitments.js';
 import { declaredBlock } from './declared-block.js';
+import { decisionList } from './decisions.js';
 import { entriesOf, stepAxes, valuesForStep } from './values.js';
+
+/** The longest block said again, word for word, on a later step that only carried it. */
+const REPEAT_MAX_LINES = 8;
 
 /** The session as Markdown: the review document people can keep or paste. */
 export function exportSessionMarkdown(options: {
@@ -60,6 +65,48 @@ export function exportSessionMarkdown(options: {
       `- Local saving: ${state.settings.disableLocalSaving ? 'disabled by the host' : 'allowed'}`,
     ].join('\n'),
   );
+
+  // What came of the session opens the document: someone who missed it looks for what was decided
+  // and who does what, not for every card that led there.
+  const decided = decisionList(state, viewer);
+  if (decided !== undefined) {
+    blocks.push('## Decisions');
+    blocks.push(decided);
+  }
+  blocks.push('## Commitments');
+  const commitments = commitmentsOf(state, viewer);
+  const carried = state.outputs.filter(
+    (output) =>
+      output.stepId === BOARD_STEP_ID &&
+      output.ledger?.kind === 'commitment' &&
+      output.deleted !== true &&
+      isVisibleTo(state, output, viewer),
+  );
+  if (commitments.length === 0 && carried.length === 0) {
+    blocks.push('- None recorded.');
+  } else {
+    blocks.push(
+      [
+        ...commitments.map((commitment) => {
+          const relayed =
+            commitment.relayedBy === undefined
+              ? ''
+              : ` (relayed by ${ownerLabel(state, commitment.relayedBy)})`;
+          return `- ${ownerLabel(state, commitment.owner)}${relayed}: ${commitmentLine(state, commitment)}`;
+        }),
+        ...carried.map((commitment) => {
+          const tags: string[] = ['earlier'];
+          if (commitment.status !== undefined) tags.push(commitment.status);
+          const due = commitment.due !== undefined ? ` — by ${commitment.due}` : '';
+          const helpers =
+            (commitment.ledger?.helpers?.length ?? 0) > 0
+              ? ` · helpers: ${(commitment.ledger?.helpers ?? []).join(', ')}`
+              : '';
+          return `- ${commitment.ledger?.by.name ?? ownerLabel(state, commitment.owner)} (${tags.join(', ')}): ${commitment.text}${due}${helpers}`;
+        }),
+      ].join('\n'),
+    );
+  }
 
   // The agenda is the whole string, reached or not: a mid-session export still says what the
   // string was going to do.
@@ -119,6 +166,8 @@ export function exportSessionMarkdown(options: {
         isVisibleTo(state, output, viewer),
     );
     const outputs = state.outputs.filter((output) => isVisibleTo(state, output, viewer));
+    // What an artifact last read as, and where: a step that only carried it says so once.
+    const printed = new Map<string, { readonly block: string; readonly step: string }>();
     for (const [stepIndex, step] of structure.steps.entries()) {
       blocks.push(`### ${step.title}`);
       blocks.push(step.prompt);
@@ -148,7 +197,14 @@ export function exportSessionMarkdown(options: {
           declared,
           values,
         );
-        if (block) blocks.push(block);
+        if (!block) continue;
+        const before = printed.get(declared.id);
+        if (before?.block === block && block.split('\n').length > REPEAT_MAX_LINES) {
+          blocks.push(`#### ${declared.label ?? declared.id}\n\nUnchanged since “${before.step}”.`);
+          continue;
+        }
+        printed.set(declared.id, { block, step: step.title });
+        blocks.push(block);
       }
     }
   }
@@ -158,6 +214,8 @@ export function exportSessionMarkdown(options: {
   if (boards.length > 0) {
     blocks.push('## Boards');
     for (const board of boards) {
+      // The decisions open the document; here they would only be said again.
+      if (board.id === DECISIONS_BOARD_ID && decided !== undefined) continue;
       blocks.push(`### ${board.label}`);
       if (board.prompt !== undefined) blocks.push(board.prompt);
       const notes = state.outputs.filter(
@@ -185,41 +243,6 @@ export function exportSessionMarkdown(options: {
   if (processLines.length > 0) {
     blocks.push('## Process changes');
     blocks.push(processLines.join('\n'));
-  }
-
-  blocks.push('## Commitments');
-  const commitments = commitmentsOf(state, viewer);
-  const carried = state.outputs.filter(
-    (output) =>
-      output.stepId === BOARD_STEP_ID &&
-      output.ledger?.kind === 'commitment' &&
-      output.deleted !== true &&
-      isVisibleTo(state, output, viewer),
-  );
-  if (commitments.length === 0 && carried.length === 0) {
-    blocks.push('- None recorded.');
-  } else {
-    blocks.push(
-      [
-        ...commitments.map((commitment) => {
-          const relayed =
-            commitment.relayedBy === undefined
-              ? ''
-              : ` (relayed by ${ownerLabel(state, commitment.relayedBy)})`;
-          return `- ${ownerLabel(state, commitment.owner)}${relayed}: ${commitmentLine(state, commitment)}`;
-        }),
-        ...carried.map((commitment) => {
-          const tags: string[] = ['earlier'];
-          if (commitment.status !== undefined) tags.push(commitment.status);
-          const due = commitment.due !== undefined ? ` — by ${commitment.due}` : '';
-          const helpers =
-            (commitment.ledger?.helpers?.length ?? 0) > 0
-              ? ` · helpers: ${(commitment.ledger?.helpers ?? []).join(', ')}`
-              : '';
-          return `- ${commitment.ledger?.by.name ?? ownerLabel(state, commitment.owner)} (${tags.join(', ')}): ${commitment.text}${due}${helpers}`;
-        }),
-      ].join('\n'),
-    );
   }
 
   return `${blocks.join('\n\n')}\n`;

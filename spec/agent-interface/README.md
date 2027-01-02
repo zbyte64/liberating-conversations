@@ -426,7 +426,8 @@ declare `followUp: 'optional' | 'required'` (ADR 0079): `postNote`/`editNote` ta
 (who carries the decision forward, one line of 1–120 characters; `none yet` in any case is
 stored as `none yet`; `editNote` takes `null` to clear), a `required` artifact refuses a card
 without one or a clear, and a changed follow-up is a new version. An agreed proposal's
-`followUp` is copied onto its decision and into the ledger (`followUp`, `followUpBy`);
+`followUp` is copied onto its decision and into the ledger (`followUp`, `followUpBy`), and so
+is its `driver`, the situation the decision answers;
 `setBoardFollowUp { boardId, noteId, followUp: string | null, relayFor? }` (`contribute`,
 recorded decisions and kept entries only, the agent rule of `setBoardReview`) sets it afterwards
 and records `followUpBy`.

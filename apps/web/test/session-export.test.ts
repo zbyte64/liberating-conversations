@@ -912,10 +912,7 @@ describe('session export: the assembled statement', () => {
       exportedAt: EXPORTED_AT,
     });
     expect(markdown.split('#### Assembled statement')).toHaveLength(2);
-    const readSection = markdown.slice(
-      markdown.indexOf('### Read the statement'),
-      markdown.indexOf('## Commitments'),
-    );
+    const readSection = markdown.slice(markdown.indexOf('### Read the statement'));
     expect(readSection).toContain(
       '#### Assembled statement\n\nevery team will ship a weekly changelog so that customers stay informed',
     );
@@ -1140,6 +1137,105 @@ describe('session export: SVG board zones come from the stored zone and declarat
     expect(markdown).toContain('- Ada: Weekly report — Rigidity trap');
     const revisit = markdown.slice(markdown.indexOf('### Revisit'));
     expect(revisit).toContain('- Ada: Weekly report — Rigidity trap');
+  });
+});
+
+describe('session export: what was decided comes first', () => {
+  const card = (fields: Record<string, unknown>) => ({
+    stepId: 'write',
+    artifactId: 'cards',
+    owner: 'p1',
+    scope: 'participant',
+    updatedAt: 1,
+    entry: 0,
+    ...fields,
+  });
+  const plan = summarizeStructure(
+    structureDefinitionSchema.parse({
+      id: 'two-looks',
+      title: 'Two looks',
+      summary: 'Write, then look again.',
+      invitation: 'What do we see?',
+      attribution: { authors: 'Tests', url: 'https://example.test/two-looks' },
+      steps: ['write', 'again'].map((id) => ({
+        id,
+        title: id === 'write' ? 'Write' : 'Look again',
+        prompt: 'Read the cards.',
+        durationMs: 60_000,
+        grouping: { kind: 'all' },
+        artifacts: [
+          {
+            id: 'cards',
+            kind: { kind: 'notes' },
+            scope: 'participant',
+            carry: 'own',
+            label: 'Cards',
+          },
+        ],
+        visibility: 'all',
+      })),
+    }),
+  );
+  const state = (outputs: readonly unknown[]): SessionState =>
+    ({
+      ...createSession({ sessionId: 'room-decided', stateHost: 'p0' }),
+      roster: [{ peer: 'p1', name: 'Ada', capabilities: [], agent: false, joinedAt: 1 }],
+      string: {
+        id: 'decided',
+        title: 'Decided',
+        summary: '',
+        invitation: '',
+        steps: [{ structureId: 'two-looks', run: 'full', carryOver: [] }],
+        structures: [plan],
+        boards: [{ id: 'decisions', label: 'Decisions', keep: true }],
+      },
+      outputs,
+    }) as unknown as SessionState;
+  const exported = (outputs: readonly unknown[]): string =>
+    exportSessionMarkdown({ roomId: 'room-decided', state: state(outputs), exportedAt: 1_000 });
+
+  it('opens with each decision, why it was made and what its card names by id, and says it once', () => {
+    const markdown = exported([
+      card({ noteId: 'n7', text: 'Rotate the host every month' }),
+      card({
+        stepId: '@board',
+        artifactId: 'decisions',
+        noteId: 'decision-n9-v1',
+        text: 'We propose that we try n7 twice',
+        driver: 'One person always runs the meeting.',
+        followUp: 'none yet',
+        review: '2027-02-01',
+        reviewBy: 'p1',
+        presence: { agreed: ['Ada', 'Bo'] },
+      }),
+    ]);
+    expect(markdown).toContain(
+      [
+        '## Decisions',
+        '',
+        '1. We propose that we try n7 twice',
+        '   - Why: One person always runs the meeting.',
+        '   - Agreed: Ada, Bo',
+        '   - Follow-up: none yet',
+        '   - Review: 2027-02-01 (set by Ada)',
+        '   - Proposed by: Ada',
+        '   - In this decision, n7 is “Rotate the host every month”',
+      ].join('\n'),
+    );
+    expect(markdown.indexOf('## Decisions')).toBeLessThan(markdown.indexOf('## Commitments'));
+    expect(markdown.indexOf('## Commitments')).toBeLessThan(markdown.indexOf('## Agenda'));
+    expect(markdown.split('We propose that we try n7 twice')).toHaveLength(2);
+  });
+
+  it('says a long list once when a later step only carried it', () => {
+    const many = Array.from({ length: 12 }, (_, index) => index + 1);
+    const markdown = exported(
+      ['write', 'again'].flatMap((stepId) =>
+        many.map((index) => card({ stepId, noteId: `n${index}`, text: `Card number ${index}.` })),
+      ),
+    );
+    expect(markdown.split('Card number 3.')).toHaveLength(2);
+    expect(markdown).toContain('Unchanged since “Write”.');
   });
 });
 

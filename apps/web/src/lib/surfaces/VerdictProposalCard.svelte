@@ -18,6 +18,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import type { VerdictCardModel } from './verdict-view';
+  import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
   import { build } from '@libcon/engine';
@@ -123,7 +124,7 @@
         <p class="proposal-meta" data-testid="proposal-topic-meta">{card.topicMeta}</p>
       {/if}
       {#if card.driver !== undefined}
-        <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+        <DriverLine driver={card.driver} />
       {/if}
       {#if card.followUp !== undefined}
         <FollowUpLine followUp={card.followUp} />

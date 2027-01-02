@@ -27,6 +27,7 @@
   import { boardZoneColumns, orderBoardNotes, openBoardCount, retiredBoardNotes } from './boards';
   import { build, FOLLOW_UP_NONE_YET } from '@libcon/engine';
   import { useRoomActions } from '#lib/room-actions';
+  import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import PresenceLine from './PresenceLine.svelte';
 
@@ -209,6 +210,9 @@
           {/if}
           {#if note.kept}
             <span class="note-tag" data-testid="board-note-kept">kept</span>
+          {/if}
+          {#if note.driver !== undefined}
+            <DriverLine driver={note.driver} testid="board-note-driver" />
           {/if}
           {#if note.followUp !== undefined}
             <FollowUpLine followUp={note.followUp} testid="board-note-follow-up" />

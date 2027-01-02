@@ -13,6 +13,7 @@ import {
   FOLLOW_UP_REQUIRED_DETAIL,
   boardNoteLine,
   ledgerOf,
+  ledgerSeedIssue,
   HOST_CAPABILITIES,
   lazyConsentOfferOf,
   lazyConsentRuleOf,
@@ -1415,6 +1416,56 @@ describe('who follows a decision up (ADR 0079)', () => {
       followUp: 'Dee\nand Eli',
     });
     expect(multiline.accepted).toBe(false);
+  });
+});
+
+describe('why a decision was made (ADR 0049)', () => {
+  it('keeps the driver on the decision, in its line, in the ledger and in the run after', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time');
+    const driver = 'Half of us wait ten minutes every week.';
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we start on time',
+      driver,
+    });
+    nextStep(host, 3); // consent
+    for (const peer of ['alice', 'bob', 'carol']) {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option: 'agree',
+      });
+    }
+    accept(host, 'alice', { type: 'finishStructure' });
+    const decision = host.state.artifacts.find(
+      (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
+    );
+    expect(decision?.driver).toBe(driver);
+    expect(
+      host.state.outputs.find(
+        (artifact) => artifact.stepId === 'decide' && artifact.artifactId === 'decisions',
+      )?.driver,
+    ).toBe(driver);
+    expect(boardNoteLine(host.state, decision!)).toContain(`[Why: ${driver}]`);
+    const ledger = ledgerOf(host.state);
+    expect(ledger.boards.find((board) => board.id === 'decisions')?.entries[0]?.driver).toBe(
+      driver,
+    );
+    expect(ledgerSeedIssue(ledger)).toBeUndefined();
+    const long = {
+      ...ledger,
+      boards: ledger.boards.map((board) => ({
+        ...board,
+        entries: board.entries.map((entry) => ({ ...entry, driver: 'x'.repeat(281) })),
+      })),
+    };
+    expect(ledgerSeedIssue(long)).toContain('driver is 1 to 280 characters');
   });
 });
 

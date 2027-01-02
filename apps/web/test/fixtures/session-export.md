@@ -10,6 +10,17 @@ A scripted session for export golden files.
 - Participants: Hosty, Ada, Bo, Cy, Dee, Eve, Fay, Gus
 - Local saving: allowed
 
+## Commitments
+
+- Hosty: next-Hosty
+- Ada: next-Ada
+- Bo: next-Bo
+- Cy: next-Cy
+- Dee: next-Dee
+- Eve: next-Eve
+- Fay: next-Fay
+- Gus: next-Gus
+
 ## Frame
 
 - Plan: Golden session (2 entries, version 1).
@@ -120,14 +131,3 @@ What the room has agreed to keep.
 What the room has decided, and why.
 
 - None recorded.
-
-## Commitments
-
-- Hosty: next-Hosty
-- Ada: next-Ada
-- Bo: next-Bo
-- Cy: next-Cy
-- Dee: next-Dee
-- Eve: next-Eve
-- Fay: next-Fay
-- Gus: next-Gus

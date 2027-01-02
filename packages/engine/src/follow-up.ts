@@ -6,6 +6,9 @@
 /** The stored open answer: nobody carries this yet, and the record says so. */
 export const FOLLOW_UP_NONE_YET = 'none yet';
 
+/** The longest driver line: the situation a proposal and its decision answer (ADR 0049). */
+export const DRIVER_MAX = 280;
+
 /** The longest follow-up line. */
 export const FOLLOW_UP_MAX = 120;
 

@@ -8,6 +8,7 @@
   import { symbolsOf } from '#lib/notes/symbol';
   import { inkOfCard, tiltOf } from './board';
   import { effectiveTopicMeta } from './topics';
+  import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import PresenceLine from './PresenceLine.svelte';
 
@@ -86,7 +87,7 @@
                   <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
                 {/if}
                 {#if card.driver !== undefined}
-                  <p class="proposal-meta" data-testid="decision-driver">{card.driver}</p>
+                  <DriverLine driver={card.driver} testid="decision-driver" />
                 {/if}
                 {#if card.followUp !== undefined}
                   <FollowUpLine followUp={card.followUp} testid="decision-follow-up" />

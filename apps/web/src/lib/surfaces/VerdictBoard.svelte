@@ -24,6 +24,7 @@
   import ConsentReasons from './ConsentReasons.svelte';
   import VerdictAttached from './VerdictAttached.svelte';
   import VerdictDecisions from './VerdictDecisions.svelte';
+  import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import FoldPanel from '#lib/notes/FoldPanel.svelte';
   import FoldedLines from '#lib/notes/FoldedLines.svelte';
@@ -259,7 +260,7 @@
                   <p class="proposal-meta" data-testid="proposal-topic-meta">{topicMeta}</p>
                 {/if}
                 {#if card.driver !== undefined}
-                  <p class="proposal-meta" data-testid="proposal-driver-line">{card.driver}</p>
+                  <DriverLine driver={card.driver} />
                 {/if}
                 {#if card.followUp !== undefined}
                   <FollowUpLine followUp={card.followUp} />

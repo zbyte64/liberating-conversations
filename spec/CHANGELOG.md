@@ -9,6 +9,9 @@ Minor version bump (ADR 0074, ADR 0014). `postNote` is a non-strict object, so a
 older than this version silently drops `source`; a client offers the field only when the
 host's own plan for the artifact declares `sources`.
 
+- **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
+  decision: the Decisions board's note, the step's decision card and the ledger entry
+  (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.
 - **Sources.** A `notes` artifact gains `sources: 'optional' | 'required'`. `postNote` and
   `editNote` gain `source: { url?, cite? }` (`CardSource`; `editNote` takes `null` to clear).
   At least one field is present; `url` parses with `URL`, uses `https:`, carries no
