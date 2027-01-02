@@ -28,6 +28,7 @@ import type {
   BoardPlan,
   Charter,
   DecisionPresence,
+  DecisionRaised,
   DueReview,
   Event,
   Ledger,
@@ -480,6 +481,8 @@ export interface AgreedDecisionInput extends Pick<Artifact, DecisionField> {
   readonly noteId?: string;
   /** Who was there when the decision was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
+  /** What was raised before it was agreed (ADR 0081 §4). */
+  readonly raised?: DecisionRaised;
   /** The catalogue keypair a `visibility: 'listed'` decision carries (ADR 0072 §2). */
   readonly catalogueKey?: CatalogueKeypair;
   /** Earlier entries this agreed decision retires, kept in the ledger as record. */
@@ -669,6 +672,7 @@ export function recordAgreedDecision(
     ...decisionFieldsOf(input),
     ...(input.review !== undefined ? { reviewBy: input.by } : {}),
     ...(input.presence !== undefined ? { presence: clonePresence(input.presence) } : {}),
+    ...(input.raised !== undefined ? { raised: input.raised } : {}),
     ...(input.agreedBy !== undefined ? { agreedBy: [...input.agreedBy] } : {}),
     updatedAt: input.at,
   };

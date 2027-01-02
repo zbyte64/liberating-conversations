@@ -1,7 +1,7 @@
 <script lang="ts">
   // The verdict board's record step: the round's agreed decisions read back from the tally,
   // each proposal marked recorded or unrecorded with its driver, review date and rule.
-  import { build } from '@libcon/engine';
+  import { build, decisionCardId } from '@libcon/engine';
   import type { ArtifactView, FlowView } from '@libcon/agent-peer';
   import { Check } from '@lucide/svelte';
 
@@ -16,6 +16,7 @@
   import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import PresenceLine from './PresenceLine.svelte';
+  import RaisedLine from './RaisedLine.svelte';
 
   interface Props {
     readonly view: FlowView;
@@ -37,13 +38,23 @@
   );
   const openFollowUps = $derived(view.openFollowUps);
 
-  /** The recorded decision's own follow-up: its board entry changes when somebody takes it on. */
-  function followUpOf(card: ArtifactView, decisionId: string | undefined): string | undefined {
-    const entry = view.boards
-      .flatMap((board) => board.notes)
-      .find((note) => decisionId !== undefined && note.noteId === decisionId);
-    return entry === undefined ? card.followUp : entry.followUp;
+  /** The board entry of a recorded decision: its follow-up changes when somebody takes it on. */
+  function entryOf(decisionId: string | undefined) {
+    if (decisionId === undefined) return undefined;
+    return view.boards.flatMap((board) => board.notes).find((note) => note.noteId === decisionId);
   }
+
+  /** The decision recorded from a proposal, in the words it was recorded with. */
+  function decisionOf(card: ArtifactView): ArtifactView | undefined {
+    if (card.noteId === undefined) return undefined;
+    const id = decisionCardId(card.noteId, card.version ?? 1);
+    return view.artifacts.find(
+      (artifact) =>
+        artifact.kind === 'notes' && artifact.artifactId === 'decisions' && artifact.noteId === id,
+    );
+  }
+
+  const recorded = $derived(proposalCards.filter((card) => decisionOf(card) !== undefined).length);
 
   function topicMetaOf(card: ArtifactView): string | undefined {
     return card.topic === true
@@ -61,8 +72,8 @@
       structureId={view.structureId}
       groupId="decisions"
       label="Decisions"
-      count={proposalCards.length}
-      noun="proposal"
+      count={recorded}
+      noun="decision"
     />
     {#if openFollowUps !== undefined}
       <p class="open-follow-ups" role="status" data-testid="open-follow-ups">
@@ -74,15 +85,12 @@
     {:else}
       <ul class="verdict-list note-grid" class:column>
         {#each proposalCards as card (card.noteId)}
-          {@const decisionSymbols = symbolsOf(card.text)}
-          {@const decision = view.artifacts.find(
-            (artifact) =>
-              artifact.kind === 'notes' &&
-              artifact.artifactId === 'decisions' &&
-              artifact.text === card.text,
-          )}
+          {@const decision = decisionOf(card)}
+          {@const entry = entryOf(decision?.noteId)}
+          {@const words = decision?.text ?? card.text}
+          {@const decisionSymbols = symbolsOf(words)}
           {@const topicMeta = topicMetaOf(card)}
-          {@const followUp = followUpOf(card, decision?.noteId)}
+          {@const followUp = entry === undefined ? card.followUp : entry.followUp}
           {@const toTake = openFollowUps?.open.find((entry) => entry.proposal === card.noteId)}
           <li
             class="verdict-card"
@@ -101,9 +109,9 @@
                   <span class="note-symbol" aria-hidden="true">
                     {decisionSymbols.join(' ')}
                   </span>
-                  <span class="sr-only">{card.text}</span>
+                  <span class="sr-only">{words}</span>
                 {:else}
-                  {card.text}
+                  {words}
                 {/if}
               </p>
               {#if card.source !== undefined}
@@ -120,7 +128,11 @@
                   <DriverLine driver={card.driver} testid="decision-driver" />
                 {/if}
                 {#if followUp !== undefined}
-                  <FollowUpLine {followUp} testid="decision-follow-up" />
+                  <FollowUpLine
+                    {followUp}
+                    setBy={entry?.followUpByName}
+                    testid="decision-follow-up"
+                  />
                 {/if}
                 {#if (isResolveStep && card.version !== undefined && card.version > 1) || card.review !== undefined || card.rule === 'lazy-consent'}
                   <p class="flex flex-wrap gap-x-2 text-xs opacity-80">
@@ -171,6 +183,9 @@
                   {/if}
                   {#if decision.presence !== undefined}
                     <PresenceLine presence={decision.presence} />
+                  {/if}
+                  {#if decision.raised !== undefined}
+                    <RaisedLine raised={decision.raised} />
                   {/if}
                 {/if}
               </div>

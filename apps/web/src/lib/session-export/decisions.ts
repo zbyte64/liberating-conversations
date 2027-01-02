@@ -5,9 +5,11 @@
 import {
   BOARD_STEP_ID,
   DECISIONS_BOARD_ID,
+  followUpText,
   isVisibleTo,
   ownerLabel,
   presenceLine,
+  raisedLine,
   type Artifact,
   type SessionState,
 } from '@libcon/engine';
@@ -64,7 +66,12 @@ function decisionBlock(state: SessionState, card: Artifact, viewer: string | nul
       : []),
     ...(card.driver !== undefined ? [`Why: ${card.driver}`] : []),
     ...(card.presence !== undefined ? [presenceLine(card.presence)] : []),
-    ...(card.followUp !== undefined ? [`Follow-up: ${card.followUp}`] : []),
+    ...(card.raised !== undefined ? [raisedLine(card.raised)] : []),
+    ...(card.followUp !== undefined
+      ? [
+          `Follow-up: ${followUpText(card.followUp, card.followUpBy === undefined ? undefined : ownerLabel(state, card.followUpBy))}`,
+        ]
+      : []),
     ...(card.review !== undefined
       ? [
           `Review: ${card.review}${card.reviewBy !== undefined ? ` (set by ${ownerLabel(state, card.reviewBy)})` : ''}`,

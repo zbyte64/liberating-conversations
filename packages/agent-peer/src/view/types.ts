@@ -25,6 +25,7 @@ import type {
   StepRole,
   SvgBoardPlan,
   DecisionPresence,
+  DecisionRaised,
 } from '@libcon/engine';
 
 import type { ActivityEntry } from '../activity.js';
@@ -193,6 +194,8 @@ export interface NoteCardView {
   readonly folded?: readonly FoldedCardView[];
   /** On a decision card: who was there when it was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
+  /** What was raised against it before it was agreed (ADR 0081 §4). */
+  readonly raised?: DecisionRaised;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -307,6 +310,8 @@ export interface ArtifactView {
   readonly folded?: readonly FoldedCardView[];
   /** On a decision card: who was there when it was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
+  /** What was raised against it before it was agreed (ADR 0081 §4). */
+  readonly raised?: DecisionRaised;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
   readonly source?: CardSource;
   /** A group-consented rule this card states (`lazy-consent`, ADR 0049). */
@@ -515,6 +520,11 @@ export interface SummaryArtifactView {
   readonly label: string;
   readonly ownerName: string;
   readonly items: readonly string[];
+  /**
+   * What the card says beside its own words, each under its name: why, who follows it up, when it
+   * comes back, what was raised before it was agreed, and the words of cards folded into it.
+   */
+  readonly details?: readonly SummaryDetailView[];
   /** The card's author (peer id); absent for a group- or room-owned card. */
   readonly owner?: string;
   /** The card's source as stored (ADR 0074 §1); never fetched, only linked. */
@@ -531,6 +541,12 @@ export interface SummaryArtifactView {
   readonly headline?: true;
   /** True for the viewer's own unshared cards: shown to them, marked "Only you see this". */
   readonly onlyYou?: boolean;
+}
+
+/** One named fact on a summary card ("Why", "Also written by Bo"), and what it says. */
+export interface SummaryDetailView {
+  readonly label: string;
+  readonly text: string;
 }
 
 /** The summary screen between two structures. */

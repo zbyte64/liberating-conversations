@@ -325,6 +325,7 @@ export type {
   Artifact,
   CardSource,
   DecisionPresence,
+  DecisionRaised,
   Departure,
   FoldedCard,
   FlagNeed,
@@ -555,6 +556,8 @@ export {
   SOURCE_URL_MAX,
 } from './card-source.js';
 export { decisionPresenceOf, presenceLine } from './presence.js';
+export { decisionRaisedOf, raisedEntryText, raisedLine, raisedOutcomeText } from './raised.js';
+export { decisionCardId } from './commands/decisions.js';
 export {
   CARD_FIELDS,
   boardFieldsOf,
@@ -572,6 +575,7 @@ export {
 export {
   FOLLOW_UP_MAX,
   FOLLOW_UP_NONE_YET,
+  followUpText,
   FOLLOW_UP_REQUIRED_DETAIL,
   readFollowUp,
 } from './follow-up.js';

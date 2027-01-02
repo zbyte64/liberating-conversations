@@ -101,6 +101,7 @@ export type {
   SpotlightView,
   StepSpeakingOrderView,
   SummaryArtifactView,
+  SummaryDetailView,
   SummaryView,
   TimerPolicyView,
   TurnView,

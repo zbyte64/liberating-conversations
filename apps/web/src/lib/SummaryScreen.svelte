@@ -240,6 +240,16 @@
             </li>
           {/each}
         </ul>
+        {#if artifact.details !== undefined}
+          <dl class="summary-details" data-testid="{prefix}-details">
+            {#each artifact.details as detail, detailIndex (detailIndex)}
+              <div>
+                <dt>{detail.label}:</dt>
+                <dd>{detail.text}</dd>
+              </div>
+            {/each}
+          </dl>
+        {/if}
         {#if artifact.headline !== true && (expandedCards.has(key) || artifact.items.some( (_, itemIndex) => clippedItems.has(`${key}:${itemIndex}`) ))}
           <button
             type="button"
@@ -564,6 +574,24 @@
     list-style: none;
   }
   /* The card's ink, softened (a neutral card's ink is the page's). */
+  /* What the card says beside its own words stands apart from them, each fact under its name. */
+  .summary-details {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0.5rem 0 0;
+    padding-top: 0.5rem;
+    border-top: 1px solid color-mix(in oklab, currentcolor 25%, transparent);
+    font-size: 0.875rem;
+  }
+  .summary-details dt {
+    display: inline;
+    font-weight: 600;
+  }
+  .summary-details dd {
+    display: inline;
+    margin: 0;
+  }
   .summary-label {
     color: color-mix(in oklab, var(--color-ink-text) 75%, transparent);
     font-size: 0.75rem;

@@ -169,7 +169,18 @@ export function choose(
         )
       : undefined;
   const version = targetCard === undefined ? 1 : proposalVersionOf(targetCard);
-  const next = recordChoice(current, command.noteId, command.option, version, context.now, reason);
+  const pass = (state.stepVisits ?? []).find(
+    (visit) => visit.stringIndex === (state.stringIndex ?? 0) && visit.stepId === step.id,
+  )?.count;
+  const next = recordChoice(
+    current,
+    command.noteId,
+    command.option,
+    version,
+    context.now,
+    reason,
+    pass,
+  );
   const artifact: Artifact = {
     stepId: step.id,
     artifactId: declared.id,

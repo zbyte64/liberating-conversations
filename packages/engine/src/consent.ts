@@ -48,6 +48,20 @@ export interface ChoiceRecord {
   readonly at: number;
   /** Why the member said not yet or objected, when they gave a reason. */
   readonly reason?: string;
+  /**
+   * Which visit to the step it was cast on; absent on the first. Only a pass's last answer was
+   * ever open to the room: one changed before the ballot opened stays private.
+   */
+  readonly pass?: number;
+}
+
+/** A not yet or an objection the room saw on the way to a proposal's current answers. */
+export interface RaisedConcern {
+  readonly peer: string;
+  readonly option: 'not-yet' | 'object';
+  readonly version: number;
+  readonly at: number;
+  readonly reason?: string;
 }
 
 /** One owner's current choice entry in a `choice` artifact. */
@@ -115,6 +129,7 @@ export function parseChoiceValue(text: string): ParsedChoice {
           version: typeof row['version'] === 'number' ? row['version'] : 1,
           at: typeof row['at'] === 'number' ? row['at'] : 0,
           ...(typeof row['reason'] === 'string' ? { reason: row['reason'] } : {}),
+          ...(typeof row['pass'] === 'number' ? { pass: row['pass'] } : {}),
         });
       }
     }
@@ -159,6 +174,7 @@ export function recordChoice(
   version: number,
   at: number,
   reason?: string,
+  pass = 1,
 ): ParsedChoice {
   const parsed =
     existing === undefined ? { current: {}, history: [] } : parseChoiceValue(existing.text);
@@ -170,7 +186,11 @@ export function recordChoice(
   const why = reason !== undefined ? { reason } : {};
   if (option === null) delete current[noteId];
   else current[noteId] = { option, version, at, ...why };
-  const history: ChoiceRecord[] = [...parsed.history, { noteId, option, version, at, ...why }];
+  const visit = pass > 1 ? { pass } : {};
+  const history: ChoiceRecord[] = [
+    ...parsed.history,
+    { noteId, option, version, at, ...why, ...visit },
+  ];
   return { current, history };
 }
 
@@ -399,6 +419,8 @@ export interface ConsentCardState extends Pick<Artifact, DecisionField> {
   readonly retires?: readonly { readonly boardId?: string; readonly noteId: string }[];
   /** Tallies of earlier versions, newest first, kept in the trail. */
   readonly superseded: readonly VersionTally[];
+  /** Every not yet and objection that opened to the room, oldest first. */
+  readonly raised: readonly RaisedConcern[];
 }
 
 /** The consent state of all proposals of one consent round. */
@@ -528,6 +550,9 @@ export function consentStateOf(
     readonly order: number;
   }
   const casts: CastRecord[] = [];
+  // What each ballot says when it opens: a person's last answer on each pass over a card. Read
+  // once the round's ballots are open (decisions are recorded as the last one opens).
+  const openedOn = new Map<string, CastRecord>();
   let castOrder = 0;
   for (const value of values) {
     if (!stepIds.has(value.stepId)) continue;
@@ -535,7 +560,19 @@ export function consentStateOf(
     if (decl === undefined) continue;
     const parsed = parseChoiceValue(value.text);
     for (const record of parsed.history) {
-      casts.push({ ...record, owner: value.owner, updatedAt: value.updatedAt, order: castOrder });
+      const cast = {
+        ...record,
+        owner: value.owner,
+        updatedAt: value.updatedAt,
+        order: castOrder,
+      };
+      casts.push(cast);
+      openedOn.set(
+        [value.stepId, value.artifactId, value.owner, record.noteId, record.pass ?? 1].join(
+          '\u0000',
+        ),
+        cast,
+      );
       castOrder += 1;
     }
   }
@@ -704,6 +741,21 @@ export function consentStateOf(
       .sort((first, second) => second - first)
       .map((atVersion) => tallyAt(atVersion));
 
+    const raised = [...openedOn.values()].flatMap((cast): RaisedConcern[] =>
+      cast.noteId === noteId && (cast.option === 'not-yet' || cast.option === 'object')
+        ? [
+            {
+              peer: cast.owner,
+              option: cast.option,
+              version: cast.version,
+              at: cast.at,
+              ...(cast.reason !== undefined ? { reason: cast.reason } : {}),
+            },
+          ]
+        : [],
+    );
+    raised.sort((first, second) => first.at - second.at);
+
     return {
       noteId,
       owner: card.owner,
@@ -724,6 +776,7 @@ export function consentStateOf(
         ? { retires: card.retires.map((target) => ({ ...target })) }
         : {}),
       superseded,
+      raised,
     };
   });
 

@@ -125,7 +125,11 @@ describe('what a summary leads with', () => {
       stateWith([
         card({ noteId: 'n1', text: 'Nobody picked this' }),
         card({ noteId: 'n2', text: 'Picked once' }),
-        card({ noteId: 'n3', text: 'Picked twice' }),
+        card({
+          noteId: 'n3',
+          text: 'Picked twice',
+          folded: [{ owner: 'bo', noteId: 'n0', text: 'The same, in my words' }],
+        }),
         card({
           stepId: 'build',
           artifactId: 'builds',
@@ -144,6 +148,12 @@ describe('what a summary leads with', () => {
       ['Idea', 'Picked once', '1 dot'],
       ...artifacts.slice(2).map((entry) => [entry.label, entry.items[0], undefined]),
     ]);
+    // Counting a card keeps its co-authors, and names them apart from its own words.
+    expect(artifacts[0]).toMatchObject({
+      items: ['Picked twice'],
+      details: [{ label: 'Also written by Bo', text: 'The same, in my words' }],
+    });
+    expect(artifacts[1]?.details).toBeUndefined();
     expect(artifacts.slice(2).map((entry) => entry.items[0])).toEqual(
       expect.arrayContaining(['Nobody picked this', 'A way to make it smaller']),
     );
@@ -164,9 +174,14 @@ describe('what a summary leads with', () => {
       stateWith([
         decision({
           noteId: 'd1',
-          text: 'We propose that we start on time',
+          text: 'We agreed that we start on time',
           driver: 'Half of us wait.',
-          followUp: 'none yet',
+          followUp: 'Bo',
+          followUpBy: 'bo',
+          raised: {
+            by: [{ name: 'Cy', option: 'not-yet', reason: 'When is on time?' }],
+            changed: true,
+          },
           review: '2027-02-01',
         }),
         decision({ noteId: 'd2', text: 'Retired', status: 'retired' }),
@@ -180,11 +195,15 @@ describe('what a summary leads with', () => {
     expect(decided[0]).toMatchObject({
       ownerName: 'Ada',
       headline: true,
-      items: [
-        'We propose that we start on time',
-        'Why: Half of us wait.',
-        'Follow-up: none yet',
-        'Review: 2027-02-01',
+      items: ['We agreed that we start on time'],
+      details: [
+        { label: 'Why', text: 'Half of us wait.' },
+        { label: 'Follow-up', text: 'Bo (set later by Bo)' },
+        { label: 'Review', text: '2027-02-01' },
+        {
+          label: 'Raised before it was agreed',
+          text: 'Cy said not yet: “When is on time?”. The proposal was changed, then agreed.',
+        },
       ],
     });
   });

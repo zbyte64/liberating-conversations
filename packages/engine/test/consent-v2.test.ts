@@ -465,8 +465,8 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
     );
     expect(boardDecisions.map((card) => card.text).sort()).toEqual(
       [
-        'We propose that we start on time',
-        'We propose that we rotate the chair every month, chosen by lot',
+        'We agreed that we start on time',
+        'We agreed that we rotate the chair every month, chosen by lot',
       ].sort(),
     );
     expect(boardDecisions.every((card) => card.decision !== undefined && card.kept === true)).toBe(
@@ -542,7 +542,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
       (card) =>
         card.stepId === '@board' &&
         card.artifactId === 'decisions' &&
-        card.text === 'We propose that we meet weekly',
+        card.text === 'We agreed that we meet weekly',
     );
     expect(boardDecision).toMatchObject({
       review: '2027-01-01',
@@ -553,7 +553,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
       (card) =>
         card.stepId === 'decide' &&
         card.artifactId === 'decisions' &&
-        card.text === 'We propose that we meet weekly',
+        card.text === 'We agreed that we meet weekly',
     );
     expect(stepDecision).toMatchObject({ review: '2027-01-01', reviewBy: 'bob' });
     // A recorded decision is the group's record: its author can no longer rewrite or delete it.
@@ -573,7 +573,7 @@ describe('the re-consent loop and decision recording (ADR 0049)', () => {
     expect(deleteDecision.accepted).toBe(false);
     if (!deleteDecision.accepted) expect(deleteDecision.reason).toBe('invalid');
     expect(host.state.artifacts.find((card) => card.noteId === boardDecision?.noteId)?.text).toBe(
-      'We propose that we meet weekly',
+      'We agreed that we meet weekly',
     );
   });
 
@@ -1176,13 +1176,13 @@ describe('consent review regressions (ADR 0049)', () => {
     const decisions = host.state.artifacts.filter(
       (artifact) => artifact.stepId === '@board' && artifact.artifactId === 'decisions',
     );
-    expect(decisions.map((card) => card.text)).toEqual(['We propose that we start on time']);
+    expect(decisions.map((card) => card.text)).toEqual(['We agreed that we start on time']);
     expect(
       host.state.outputs.some(
         (artifact) =>
           artifact.stepId === 'decide' &&
           artifact.artifactId === 'decisions' &&
-          artifact.text === 'We propose that we start on time',
+          artifact.text === 'We agreed that we start on time',
       ),
     ).toBe(true);
   });
@@ -1419,7 +1419,7 @@ describe('who follows a decision up (ADR 0079)', () => {
     });
     const taken = host.state.artifacts.find((artifact) => artifact.noteId === decision?.noteId);
     expect(taken).toMatchObject({ followUp: 'Carol', followUpBy: 'carol' });
-    expect(taken?.text).toBe('We propose that we start on time');
+    expect(taken?.text).toBe('We agreed that we start on time');
     const entry = ledgerOf(host.state).boards.find((board) => board.id === 'decisions')?.entries[0];
     expect(entry).toMatchObject({ followUp: 'Carol', followUpBy: { name: 'Carol' } });
   });
@@ -1520,6 +1520,56 @@ describe('why a decision was made (ADR 0049)', () => {
 });
 
 describe('who was there when a decision was recorded (ADR 0081)', () => {
+  it('keeps what was raised on the way and whether the words changed, never a private second thought', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString({ ledger: true }) });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we start on time');
+    const answer = (peer: string, option: string, reason?: string): void => {
+      accept(host, peer, {
+        type: 'choose',
+        artifactId: 'verdict',
+        noteId: proposal,
+        option,
+        ...(reason !== undefined ? { reason } : {}),
+      });
+    };
+    nextStep(host, 3); // consent
+    // Alice changes her mind before the ballot opens: nobody saw it, so the record says nothing.
+    answer('alice', 'object', 'Only thinking aloud');
+    for (const peer of ['alice', 'bob']) answer(peer, 'agree');
+    answer('carol', 'not-yet', 'When is on time?');
+    nextStep(host); // back to questions
+    accept(host, 'bob', {
+      type: 'editNote',
+      artifactId: 'proposals',
+      noteId: proposal,
+      text: 'We propose that we start at nine',
+    });
+    nextStep(host, 2); // consent, second pass
+    for (const peer of ['alice', 'bob', 'carol']) answer(peer, 'agree');
+    for (let guard = 0; guard < 4 && host.state.summary === null; guard += 1) {
+      const moved = host.run('alice', { type: 'advanceStep' });
+      if (!moved.accepted) break;
+    }
+    const decisions = host.state.artifacts.filter((card) => card.decision !== undefined);
+    expect(decisions.length).toBeGreaterThan(0);
+    for (const decision of decisions) {
+      expect(decision).toMatchObject({
+        text: 'We agreed that we start at nine',
+        raised: {
+          by: [{ name: 'Carol', option: 'not-yet', reason: 'When is on time?' }],
+          changed: true,
+        },
+      });
+      expect(JSON.stringify(decision)).not.toContain('thinking aloud');
+    }
+    const board = decisions.find((card) => card.stepId === '@board');
+    expect(board === undefined ? '' : boardNoteLine(host.state, board)).toContain(
+      'Raised before it was agreed: Carol said not yet: “When is on time?”. The proposal was changed, then agreed.',
+    );
+  });
+
   it('names who agreed and who left before the decision on the record and in its line', () => {
     const { host } = hostFor();
     host.knock({ peer: 'dee', name: 'Dee' });

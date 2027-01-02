@@ -6,6 +6,7 @@ import { type CommandContext, currentStep, currentStructure, reject } from './sh
 import { consentStateOf, proposalVersionOf } from '../consent.js';
 import { decisionFieldsOf } from '../card-fields.js';
 import { decisionPresenceOf } from '../presence.js';
+import { decisionRaisedOf } from '../raised.js';
 import {
   charterRetirementEvents,
   DECISIONS_BOARD_ID,
@@ -79,8 +80,21 @@ export function confirmProposal(
 }
 
 /** The card id a recorded decision gets for one agreed proposal version (deterministic). */
-function decisionCardId(noteId: string, version: number): string {
+export function decisionCardId(noteId: string, version: number): string {
   return `decision-${noteId}-v${version}`;
+}
+
+/**
+ * An agreed proposal's words as the decision they are now: the sentence start its board gave it
+ * ("We propose that ") gives way to the one the decisions artifact declares ("We agreed that ").
+ * Words that don't start that way are the author's own, and stay.
+ */
+function decisionWords(text: string, proposed: string | undefined, decided: string | undefined) {
+  if (proposed === undefined || decided === undefined) return text;
+  const opening = text.slice(0, proposed.length);
+  return opening.toLowerCase() === proposed.toLowerCase()
+    ? `${decided}${text.slice(proposed.length)}`
+    : text;
 }
 
 /** Whether a decision for this proposal version is already in the session record. */
@@ -159,7 +173,12 @@ export function decisionEventsFor(
     };
   }
   const events: Event[] = [];
+  const proposed = structure.steps
+    .flatMap((step) => step.artifacts)
+    .find((artifact) => artifact.id === proposalsId && artifact.prefix !== undefined)?.prefix;
   for (const card of newAgreed) {
+    const text = decisionWords(card.text, proposed, decisionsDeclared?.prefix);
+    const raised = decisionRaisedOf(state, card);
     const noteId = decisionCardId(card.noteId, card.version);
     // Who was there, fixed at recording (ADR 0081).
     const presence = decisionPresenceOf(state, card);
@@ -169,7 +188,7 @@ export function decisionEventsFor(
         : undefined;
     if (board !== undefined) {
       const outcome = recordAgreedDecision(state, {
-        text: card.text,
+        text,
         by: card.owner,
         at: context.now,
         boardId: board.id,
@@ -177,6 +196,7 @@ export function decisionEventsFor(
         // What the proposal hands its decision, by CARD_FIELDS' `decision` rule (ADR 0085).
         ...decisionFieldsOf(card),
         presence,
+        ...(raised !== undefined ? { raised } : {}),
         ...(catalogueKey !== undefined ? { catalogueKey } : {}),
         ...(card.retires !== undefined ? { retires: card.retires } : {}),
         agreedBy: [...card.agree],
@@ -214,11 +234,12 @@ export function decisionEventsFor(
           artifactId: decisionsDeclared.id,
           owner: card.owner,
           scope: decisionsDeclared.scope,
-          text: card.text,
+          text,
           noteId,
           ...decisionFieldsOf(card),
           ...(card.review !== undefined ? { reviewBy: card.owner } : {}),
           presence,
+          ...(raised !== undefined ? { raised } : {}),
           agreedBy: [...card.agree],
           decision: {
             proposal: card.noteId,

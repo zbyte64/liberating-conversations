@@ -30,6 +30,7 @@
   import DriverLine from './DriverLine.svelte';
   import FollowUpLine from './FollowUpLine.svelte';
   import PresenceLine from './PresenceLine.svelte';
+  import RaisedLine from './RaisedLine.svelte';
 
   const actions = useRoomActions();
 
@@ -215,15 +216,17 @@
             <DriverLine driver={note.driver} testid="board-note-driver" />
           {/if}
           {#if note.followUp !== undefined}
-            <FollowUpLine followUp={note.followUp} testid="board-note-follow-up" />
+            <FollowUpLine
+              followUp={note.followUp}
+              setBy={note.followUpByName}
+              testid="board-note-follow-up"
+            />
           {/if}
           {#if note.presence !== undefined}
             <PresenceLine presence={note.presence} testid="board-note-presence" />
           {/if}
-          {#if note.followUp !== undefined && note.followUpByName}
-            <span class="note-tag" data-testid="board-note-follow-up-by">
-              follow-up set by {note.followUpByName}
-            </span>
+          {#if note.raised !== undefined}
+            <RaisedLine raised={note.raised} testid="board-note-raised" />
           {/if}
           {#if note.followUp === FOLLOW_UP_NONE_YET && !retired && myName !== undefined}
             <button

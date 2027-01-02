@@ -122,6 +122,7 @@ describe('openBecauseOf', () => {
       agree: [],
       notYet: [],
       objects: [],
+      raised: [],
       lazyConsent: [],
       noAnswer: [],
       reasons: {},

@@ -721,6 +721,7 @@ describe('simulated headless Consent Round', () => {
       expect(strategyArtifacts[0]?.relayedBy).toBe(peer.peerId);
 
       const newProposalTwoText = 'We propose that we keep a written agenda every week';
+      const decidedTwoText = 'We agreed that we keep a written agenda every week';
       await writeContribution(members[1]!.peer, 'proposalEdits', {
         [proposalTwo]: newProposalTwoText,
       });
@@ -895,7 +896,7 @@ describe('simulated headless Consent Round', () => {
           artifact.deleted !== true,
       );
       expect(decisions.map((decision) => decision.text).sort()).toEqual(
-        ['We propose that we publish on Friday', newProposalTwoText].sort(),
+        ['We agreed that we publish on Friday', decidedTwoText].sort(),
       );
       const recordedAgain = await callTool(client, 'record_decisions', {
         proposals: 'proposals',
@@ -959,7 +960,7 @@ describe('simulated headless Consent Round', () => {
       };
       expect(decideRound.phase).toBe('decide');
       expect(decideRound.decisions.map((decision) => decision.text).sort()).toEqual(
-        ['We propose that we publish on Friday', newProposalTwoText].sort(),
+        ['We agreed that we publish on Friday', decidedTwoText].sort(),
       );
       await steward.set(
         'round',

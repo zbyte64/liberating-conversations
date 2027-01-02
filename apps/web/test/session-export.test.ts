@@ -1201,22 +1201,25 @@ describe('session export: what was decided comes first', () => {
         stepId: '@board',
         artifactId: 'decisions',
         noteId: 'decision-n9-v1',
-        text: 'We propose that we try n7 twice',
+        text: 'We agreed that we try n7 twice',
         driver: 'One person always runs the meeting.',
-        followUp: 'none yet',
+        followUp: 'Bo',
+        followUpBy: 'p1',
         review: '2027-02-01',
         reviewBy: 'p1',
         presence: { agreed: ['Ada', 'Bo'] },
+        raised: { by: [{ name: 'Bo', option: 'object', reason: 'Too often' }], changed: false },
       }),
     ]);
     expect(markdown).toContain(
       [
         '## Decisions',
         '',
-        '1. We propose that we try n7 twice',
+        '1. We agreed that we try n7 twice',
         '   - Why: One person always runs the meeting.',
         '   - Agreed: Ada, Bo',
-        '   - Follow-up: none yet',
+        '   - Raised before it was agreed: Bo objected: “Too often”. It was then agreed in the same words.',
+        '   - Follow-up: Bo (set later by Ada)',
         '   - Review: 2027-02-01 (set by Ada)',
         '   - Proposed by: Ada',
         '   - In this decision, n7 is “Rotate the host every month”',
@@ -1224,7 +1227,7 @@ describe('session export: what was decided comes first', () => {
     );
     expect(markdown.indexOf('## Decisions')).toBeLessThan(markdown.indexOf('## Commitments'));
     expect(markdown.indexOf('## Commitments')).toBeLessThan(markdown.indexOf('## Agenda'));
-    expect(markdown.split('We propose that we try n7 twice')).toHaveLength(2);
+    expect(markdown.split('We agreed that we try n7 twice')).toHaveLength(2);
   });
 
   it('says a long list once when a later step only carried it', () => {

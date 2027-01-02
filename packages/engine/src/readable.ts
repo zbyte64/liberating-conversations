@@ -9,7 +9,9 @@
  */
 import type { ReadableTagField } from './card-fields.js';
 import { sourceLabel } from './card-source.js';
+import { followUpText } from './follow-up.js';
 import { presenceLine } from './presence.js';
+import { raisedLine } from './raised.js';
 import { cellsOf, listOf, placementsOf, votesOf } from './commands/index.js';
 import { consentStateOf, lazyConsentRuleOf, parseChoiceValue } from './consent.js';
 import type { Artifact, ArtifactPlan, SessionState, StructurePlan } from './model.js';
@@ -571,7 +573,11 @@ const BOARD_NOTE_TAGS = {
     note.agreedBy !== undefined && state.assembly === 'agents'
       ? `agreed by ${note.agreedBy.length} agents`
       : undefined,
-  followUp: (note) => (note.followUp !== undefined ? `follow-up: ${note.followUp}` : undefined),
+  // Set on the board after the decision: nobody agreed to this name as part of the proposal.
+  followUp: (note, _state, attribution) =>
+    note.followUp === undefined
+      ? undefined
+      : `follow-up: ${followUpText(note.followUp, note.followUpBy === undefined ? undefined : attribution(note.followUpBy))}`,
 } satisfies { readonly [K in ReadableTagField]: BoardNoteTag };
 
 const BOARD_NOTE_TAG_LIST: readonly BoardNoteTag[] = Object.values(BOARD_NOTE_TAGS);
@@ -596,7 +602,8 @@ export function boardNoteLine(state: SessionState, note: Artifact): string {
   // Who was there when it was decided travels with the record (ADR 0081).
   const presence = note.presence !== undefined ? ` [${presenceLine(note.presence)}]` : '';
   const driver = note.driver !== undefined ? ` [Why: ${note.driver}]` : '';
-  return `${who}${mark}: ${note.text}${driver}${presence}`;
+  const raised = note.raised !== undefined ? ` [${raisedLine(note.raised)}]` : '';
+  return `${who}${mark}: ${note.text}${driver}${presence}${raised}`;
 }
 
 /** What a commitment says: its text, then its by-when date when it has one. */

@@ -523,6 +523,18 @@ export interface DecisionPresence {
   readonly notDeciding?: readonly string[];
 }
 
+/** What was said against a proposal on the way to its decision (ADR 0081 §4), by display name. */
+export interface DecisionRaised {
+  /** Each not yet or objection that was open to the room, in the order given. */
+  readonly by: readonly {
+    readonly name: string;
+    readonly option: 'not-yet' | 'object';
+    readonly reason?: string;
+  }[];
+  /** Whether the proposal's words changed after the first of them. */
+  readonly changed: boolean;
+}
+
 /** A deciding member who left or was removed while a structure ran (ADR 0081 §1). */
 export interface Departure {
   readonly peer: string;
@@ -670,6 +682,8 @@ export interface Artifact {
   readonly folded?: readonly FoldedCard[];
   /** Who was there when this decision was recorded (ADR 0081): on decision cards only. */
   readonly presence?: DecisionPresence;
+  /** What was raised against this decision before it was agreed (ADR 0081 §4). */
+  readonly raised?: DecisionRaised;
   /**
    * Earlier board entries this proposal's agreed decision retires (ADR 0049, ADR 0051),
    * declared on the proposal card and versioned with it.

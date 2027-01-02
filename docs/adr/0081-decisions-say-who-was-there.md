@@ -47,6 +47,18 @@ The decide step's recorded decisions and the Decisions board show the snapshot (
 Bo · Silent under the lazy-consent rule: Cy · Left before the decision: Dee · In the room
 without a say: Claude"), and readable lines carry it.
 
+### 4. And what was raised on the way
+
+A decision agreed on a second pass also carries `raised`: who had said not yet or objected, with
+the reason they gave, by display name, and whether the proposal's words changed after. Only answers
+the room saw count: a ballot is sealed until it opens, so an answer somebody changed before then
+stays theirs (`ChoiceRecord.pass` tells the passes apart). It's shown beside the presence line and
+in exports. The ledger leaves it out: the next run inherits the decision, not its debate.
+
+The recorded words say that it was decided: the decisions artifact declares `prefix: 'We agreed
+that '`, which takes the place of the proposals' own `prefix`. Words that don't start with the
+proposals' prefix are kept as they are.
+
 ## Consequences
 
 - A decision that passed with people missing says so wherever it goes.

@@ -7,11 +7,14 @@ import {
   chainGroups,
   commitmentText,
   consentStateOf,
+  followUpText,
   isVisibleTo,
   linesOf,
   parseChoiceValue,
   placementsOf,
   proposalVersionOf,
+  raisedEntryText,
+  raisedOutcomeText,
   ratingOf,
   recordedHelpersOf,
   valueOwnerLabel,
@@ -24,7 +27,7 @@ import {
 import { rankCards, type RatedCard, type ReleasedScore } from '../ratings.js';
 import { assembleStatement, slotDotCounts, type StatementCardInput } from '../statement.js';
 import { verdictOf } from '../verdict.js';
-import type { SummaryArtifactView, SummaryView } from './types.js';
+import type { SummaryArtifactView, SummaryDetailView, SummaryView } from './types.js';
 
 /** Everything the summary projection reads besides the state. */
 export interface SummaryViewer {
@@ -38,28 +41,65 @@ export interface SummaryViewer {
 }
 
 /** What a proposal or decision says beside its words: why, who follows it up, when it returns. */
-function recordLines(card: Artifact): string[] {
+function recordDetails(
+  card: Artifact,
+  nameOfOwner: (owner: string) => string,
+): SummaryDetailView[] {
+  const setBy = card.followUpBy === undefined ? undefined : nameOfOwner(card.followUpBy);
   return [
-    ...(card.driver !== undefined ? [`Why: ${card.driver}`] : []),
-    ...(card.followUp !== undefined ? [`Follow-up: ${card.followUp}`] : []),
-    ...(card.review !== undefined ? [`Review: ${card.review}`] : []),
+    ...(card.driver !== undefined ? [{ label: 'Why', text: card.driver }] : []),
+    ...(card.followUp !== undefined
+      ? [{ label: 'Follow-up', text: followUpText(card.followUp, setBy) }]
+      : []),
+    ...(card.review !== undefined ? [{ label: 'Review', text: card.review }] : []),
+    ...(card.raised !== undefined
+      ? [
+          {
+            label: 'Raised before it was agreed',
+            text: `${card.raised.by.map(raisedEntryText).join('; ')}. ${raisedOutcomeText(card.raised)}`,
+          },
+        ]
+      : []),
   ];
 }
 
+/** The words of the cards folded into this one (ADR 0080), each under its author. */
+function foldedDetails(
+  card: Artifact,
+  nameOfOwner: (owner: string) => string,
+): SummaryDetailView[] {
+  return (card.folded ?? []).map((entry) => ({
+    label: `Also written by ${nameOfOwner(entry.owner)}`,
+    text: entry.text,
+  }));
+}
+
+/** `details` only when there is something to say. */
+function withDetails(details: readonly SummaryDetailView[]): Pick<SummaryArtifactView, 'details'> {
+  return details.length > 0 ? { details } : {};
+}
+
 /**
- * A proposal with the follow-up its decision has now: somebody may have taken the decision on
- * since (`setBoardFollowUp`), and a summary that still said "none yet" would contradict the board.
+ * A proposal as its decision reads now: recorded in its own words ("We agreed that …"), and with
+ * the follow-up somebody may have taken on since (`setBoardFollowUp`). A summary that still showed
+ * the proposal would contradict the board.
  */
-function takenOn(state: SessionState, card: Artifact): Artifact {
-  const entry = state.outputs.find(
+function asDecided(state: SessionState, card: Artifact): Artifact {
+  const recorded = state.outputs.filter(
     (value) =>
-      value.stepId === BOARD_STEP_ID &&
       value.deleted !== true &&
       value.decision?.proposal === card.noteId &&
       value.decision?.version === proposalVersionOf(card),
   );
-  if (entry?.followUp === undefined) return card;
-  return { ...card, followUp: entry.followUp };
+  const entry = recorded.find((value) => value.stepId === BOARD_STEP_ID) ?? recorded[0];
+  if (entry === undefined) return card;
+  return {
+    ...card,
+    text: entry.text,
+    ...(entry.followUp !== undefined ? { followUp: entry.followUp } : {}),
+    ...(entry.followUpBy !== undefined ? { followUpBy: entry.followUpBy } : {}),
+    ...(entry.raised !== undefined ? { raised: entry.raised } : {}),
+  };
 }
 
 /**
@@ -149,7 +189,8 @@ export function projectDecided(
     .map((card) => ({
       label: 'Decision',
       ownerName: nameOfOwner(card.owner),
-      items: [card.text, ...recordLines(card)],
+      items: [card.text],
+      ...withDetails(recordDetails(card, nameOfOwner)),
       owner: card.owner,
       headline: true as const,
       ...(card.noteId !== undefined ? { noteId: card.noteId } : {}),
@@ -425,7 +466,8 @@ export function projectSummaryOutputs(
         const step = stepById(info.lastStepId);
         const declared = declarationAt(info.lastStepId, info.id) ?? info.last;
         return valuesOfArtifact
-          .flatMap((value) =>
+          .flatMap(({ folded: _folded, ...value }) =>
+            // Folded-in words are named apart, in `details`, not run on as this card's own.
             linesOf(state, declared, [value], scopeValues, step?.artifacts ?? [], lookup),
           )
           .filter((line) => line !== '');
@@ -443,7 +485,11 @@ export function projectSummaryOutputs(
       };
       const fieldsOf = (
         value: Artifact,
-      ): Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo' | 'source'> => ({
+      ): Pick<
+        SummaryArtifactView,
+        'owner' | 'ink' | 'noteId' | 'replyTo' | 'source' | 'details'
+      > => ({
+        ...withDetails(foldedDetails(value, nameOfOwner)),
         ...(value.scope === 'participant' ? { owner: value.owner } : {}),
         ...(value.ink !== undefined ? { ink: value.ink } : {}),
         ...(value.noteId !== undefined ? { noteId: value.noteId } : {}),
@@ -620,13 +666,20 @@ export function projectSummaryOutputs(
             },
             true,
           );
+          const agreed = cardState?.status === 'agreed';
+          const readable = visibleCardOf(noteId);
+          const now = agreed && readable !== undefined ? asDecided(state, readable) : readable;
           const shown: SummaryArtifactView = {
             label: labelFor(declarationLabelOf(info), card.owner),
             ownerName: nameOfOwner(card.owner),
-            items: [visibleCardOf(noteId)?.text ?? 'a card', ...recordLines(takenOn(state, card))],
+            items: [now?.text ?? 'a card'],
             badge: verdict.label,
-            ...(cardState?.status === 'agreed' ? { headline: true as const } : {}),
+            ...(agreed ? { headline: true as const } : {}),
             ...fieldsOf(card),
+            ...withDetails([
+              ...recordDetails(now ?? card, nameOfOwner),
+              ...(readable === undefined ? [] : foldedDetails(readable, nameOfOwner)),
+            ]),
             ...(onlyYou ? { onlyYou: true } : {}),
           };
           curated.push(shown);
@@ -709,7 +762,7 @@ export function projectSummaryOutputs(
           let item: string;
           let ownerName: string;
           let labelOwner: string;
-          let fields: Pick<SummaryArtifactView, 'owner' | 'ink' | 'noteId' | 'replyTo' | 'source'>;
+          let fields: ReturnType<typeof fieldsOf> | Pick<SummaryArtifactView, 'owner'>;
           if (candidate.note !== undefined) {
             const card = visibleCardOf(candidate.note);
             const owner = card?.owner ?? candidate.forOwner;

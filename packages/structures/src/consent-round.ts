@@ -126,7 +126,13 @@ const RECONSENT: ArtifactInput = {
 
 const DECISIONS: ArtifactInput = {
   id: 'decisions',
-  kind: { kind: 'notes', review: true, rules: ['lazy-consent'] },
+  kind: {
+    kind: 'notes',
+    review: true,
+    rules: ['lazy-consent'],
+    // A recorded decision reads as one: this takes the place of the proposals' own start.
+    prefix: 'We agreed that ',
+  },
   scope: 'participant',
   carry: 'none',
   multiple: true,

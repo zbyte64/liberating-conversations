@@ -27,3 +27,13 @@ export function readFollowUp(
   if (value.toLowerCase() === FOLLOW_UP_NONE_YET) return { ok: true, value: FOLLOW_UP_NONE_YET };
   return { ok: true, value };
 }
+
+/**
+ * A follow-up as a reader sees it. One set on the board after the decision says by whom: the
+ * people who agreed to the decision did not agree to that name.
+ */
+export function followUpText(followUp: string, setBy?: string): string {
+  return setBy === undefined || followUp === FOLLOW_UP_NONE_YET
+    ? followUp
+    : `${followUp} (set later by ${setBy})`;
+}

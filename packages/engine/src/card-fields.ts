@@ -122,6 +122,8 @@ export const CARD_FIELDS = {
   source: rule('object', 'blank', 'strip', 'object', 'object', 'none', 'none', 'none', 'own'),
   // A decision keeps who was there when it was recorded (ADR 0081); it is computed then.
   presence: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'presence', 'none', 'own'),
+  // So does what was raised on the way to it; the ledger carries the decision, not its debate.
+  raised: rule('copy', 'blank', 'strip', 'copy', 'copy', 'none', 'none', 'none', 'own'),
   // Folded-in cards ride with the card they joined (ADR 0080); views name their authors.
   folded: rule('list', 'blank', 'strip', 'own', 'none', 'none', 'none', 'none', 'own'),
   // A rule, charter field or room rule is exported only from a decision (ADR 0063, 0071).

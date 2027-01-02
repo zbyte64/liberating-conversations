@@ -37,6 +37,7 @@ import {
   type CardSource,
   type Charter,
   type DecisionPresence,
+  type DecisionRaised,
   type FlagNeed,
   type GridCellValue,
   type RoomRule,
@@ -313,6 +314,8 @@ export interface BoardNoteView {
   readonly driver?: string;
   /** Who was there when this decision was recorded (ADR 0081). */
   readonly presence?: DecisionPresence;
+  /** What was raised against it before it was agreed (ADR 0081 §4). */
+  readonly raised?: DecisionRaised;
   /** This viewer's own need flag on the note, if they raised one (ADR 0064 §2). */
   readonly myFlag?: FlagNeed;
   /** True for a recorded decision or carried rule/charter card, which cannot be flagged. */

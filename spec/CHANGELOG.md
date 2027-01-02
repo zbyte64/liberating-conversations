@@ -23,6 +23,14 @@ host's own plan for the artifact declares `sources`.
   folded card are attached to the target instead, and `Artifact.attachedFrom` (optional) keeps the
   first one. Before, a question asked about a proposal was lost when its author folded it.
   `fold_note` takes `withFolded`, and refuses without it when the card carries others' words.
+- **A decision reads as one and says how it got there.** A recorded decision swaps the proposals'
+  `prefix` for the one its `decisions` artifact declares ("We agreed that "). `Artifact.raised`
+  (optional, decisions only) keeps each not yet and objection the room saw, with its reason, and
+  whether the words changed after; a choice record gains `pass`. A follow-up set on the board later
+  names who set it wherever it is shown.
+- **Summary cards keep facts apart from words.** `SummaryArtifactView.details` holds `{ label, text
+  }` entries for why, follow-up, review, what was raised and each folded card's author; `items` is
+  the card's own words. A counted card no longer loses the authors folded into it.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.
