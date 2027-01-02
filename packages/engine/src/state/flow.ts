@@ -283,6 +283,10 @@ function reduceStepStarted(
   markReached(next, event.stringIndex, event.stepIndex);
   if (event.from !== 'round' && event.from !== 'repeat') {
     const stepId = stepIdAt(next.string, event.structureId, event.stepIndex);
+    // A release lasts for one visit to its step. Entering the step again (a consent loop's next
+    // pass, or a later structure with the same step) asks afresh, so its held answers are sealed
+    // again until they open together.
+    next.releases = next.releases.filter((entry) => entry.stepId !== stepId);
     if (event.from === 'start' || event.from === 'next') {
       next.stepVisits = [
         { stringIndex: event.stringIndex, structureId: event.structureId, stepId, count: 1 },

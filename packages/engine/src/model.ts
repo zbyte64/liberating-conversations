@@ -1131,7 +1131,8 @@ export interface SessionState {
   /**
    * Held artifacts of a step a facilitator released (ADR 0035 §3), keyed by (step, artifact).
    * A release that revealed a value makes later writes to that artifact in the same step post
-   * unheld, so a ballot's tallies cannot silently shrink after they become public.
+   * unheld, so a ballot's tallies cannot silently shrink after they become public. A release
+   * ends with the visit to its step: entering the step again holds new answers again.
    */
   readonly releases: readonly {
     readonly stepId: string;

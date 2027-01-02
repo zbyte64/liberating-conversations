@@ -325,7 +325,9 @@ on read.
   `finishStructure` emit one `released` per held artifact of the step being left), and a
   running step-end ballot refuses `release` (`invalid`); `never` is author-only and refuses
   `release` (`invalid`). A release that reveals a value records `{ stepId, artifactId }` in the
-  state list `releases`, so later writes to that artifact in the step post unheld. Absent,
+  state list `releases`, so later writes to that artifact in the step post unheld until the step
+  is left: entering it again (`stepStarted` with `from` other than `round` or `repeat`) drops the
+  step's `releases`, and its held artifacts are sealed again. Absent,
   `reveal` resolves to `step-end` for ballot kinds and `release` otherwise. The resolved values
   are written into the plan (`held: true`, `reveal: 'step-end' | 'never'`), so the engine
   applies no default of its own. Votes carry `held` like every other kind; a non-ballot sign-up

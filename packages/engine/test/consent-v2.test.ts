@@ -19,6 +19,7 @@ import {
   lazyConsentRuleOf,
   linesOf,
   parseChoiceValue,
+  redactStateForViewer,
   SessionHost,
   skippedOnAdvance,
   type Command,
@@ -653,6 +654,55 @@ describe('consent reasons, focused loop passes and review dates', () => {
       (candidate) => candidate.noteId === proposal,
     );
     expect(card?.reasons).toEqual({ carol: 'Say how often: monthly or quarterly?' });
+  });
+
+  it('seals the answers and reactions of a second pass until they open together', () => {
+    const { host } = hostFor();
+    accept(host, 'alice', { type: 'start', string: consentString() });
+    agreeFrame(host);
+    const proposal = postProposal(host, 'bob', 'We propose that we meet less often');
+    const react = (peer: string, text: string): void => {
+      accept(host, peer, {
+        type: 'postNote',
+        artifactId: 'reactions',
+        text,
+        attachedTo: proposal,
+      });
+    };
+    const answer = (peer: string, option: string): void => {
+      accept(host, peer, { type: 'choose', artifactId: 'verdict', noteId: proposal, option });
+    };
+    /** What Alice's own copy of the session's record holds of somebody else's words. */
+    const readByAlice = (artifactId: string, owner: string): string[] =>
+      redactStateForViewer(host.state, 'alice')
+        .outputs.filter((value) => value.artifactId === artifactId && value.owner === owner)
+        .map((value) => value.text);
+    nextStep(host, 2); // reactions
+    react('carol', 'First pass: how often?');
+    nextStep(host); // consent
+    for (const peer of ['alice', 'bob']) answer(peer, 'agree');
+    answer('carol', 'not-yet');
+    nextStep(host, 2); // the loop: clarify, reactions
+    expect(host.state.current?.stepIndex).toBe(2);
+    // What opened on the first pass stays open; what is written now is sealed again.
+    react('carol', 'Second pass: monthly works');
+    expect(readByAlice('reactions', 'carol')).toEqual(['First pass: how often?']);
+    nextStep(host); // consent, second pass
+    expect(readByAlice('reactions', 'carol')).toEqual([
+      'First pass: how often?',
+      'Second pass: monthly works',
+    ]);
+    answer('carol', 'agree');
+    expect(readByAlice('verdict', 'carol')).toEqual([]);
+    for (const peer of ['alice', 'bob']) answer(peer, 'agree');
+    const left = host.run('alice', { type: 'advanceStep' });
+    expect(left.accepted && left.events.map(({ event }) => event)).toContainEqual(
+      expect.objectContaining({ type: 'released', stepId: 'consent', artifactId: 'verdict' }),
+    );
+    const card = consentStateOf(host.state, consentPlan(), host.state.stringIndex ?? 0, 'proposals')
+      .cards[0];
+    expect(card?.status).toBe('agreed');
+    expect(readByAlice('verdict', 'carol')).toHaveLength(1);
   });
 
   it('brings back only proposals not yet agreed when a not yet loops to questions', () => {

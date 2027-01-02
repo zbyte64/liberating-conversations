@@ -9,6 +9,10 @@ Minor version bump (ADR 0074, ADR 0014). `postNote` is a non-strict object, so a
 older than this version silently drops `source`; a client offers the field only when the
 host's own plan for the artifact declares `sources`.
 
+- **A second pass is sealed like the first.** Entering a step again, as a consent loop does, drops
+  that step's `releases`: held answers and reactions written on the new pass stay with their author
+  until they open together. Before, one release left the step open for every later pass, so each
+  answer could be read before the next was given.
 - **Why a decision was made stays with it.** A proposal's `driver` is copied onto its recorded
   decision: the Decisions board's note, the step's decision card and the ledger entry
   (`LedgerEntry.driver`, 1–280 characters, optional). Before, it stopped at the proposal card.
