@@ -3,7 +3,7 @@
   // ballot and how to place a card, above the plane or the column view.
   import type { FlowView, PlacementView, SealedView } from '@libcon/agent-peer';
 
-  import { isWatching, takingPart } from '#lib/room/watching';
+  import { isWatching, takingPart, watchedLabel } from '#lib/room/watching';
   import type { BudgetState } from './budget';
   import { revealOpenPhrase, sealedSentence } from './sealed';
 
@@ -52,7 +52,7 @@
 
 <header class="placement-head">
   <h3 id="placement-{placement.artifactId}-heading" class="label-caps opacity-80">
-    {label}
+    {watchedLabel(view, label)}
   </h3>
   <p
     class="text-sm opacity-75"
@@ -60,7 +60,7 @@
     data-testid={placement.revealed ? 'placement-open' : 'placement-sealed'}
   >
     {#if placement.revealed}
-      Everyone's dots are open. Each card shows its range and outliers on every axis.
+      Everyone's dots are open. In the list, each card shows its range and outliers on every axis.
     {:else}
       {sealedText(sealed)}
     {/if}

@@ -48,8 +48,8 @@ test.describe('Impact & Effort Map', () => {
       await room.page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
       await room.page.mouse.down();
       await room.page.mouse.move(
-        frame.x + frame.width * ((36 + 928 * 0.25) / 1000),
-        frame.y + frame.height * ((593 - 561 * 0.75) / 625),
+        frame.x + frame.width * ((56 + 912 * 0.25) / 1000),
+        frame.y + frame.height * ((616 - 560 * 0.75) / 690),
         { steps: 8 },
       );
       await room.page.mouse.up();
@@ -120,9 +120,7 @@ test.describe('Impact & Effort Map', () => {
       await expect(room.page.getByTestId('placement-votes-remaining')).toContainText(
         '2 dots remaining',
       );
-      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText(
-        '1 member has voted',
-      );
+      await expect(room.page.getByTestId('placement-votes-sealed')).toContainText('1 has voted');
       await dot.click();
       await expect(room.page.getByTestId('placement-votes-remaining')).toContainText(
         '3 dots remaining',

@@ -78,6 +78,13 @@ export function watchedGroups(
   }));
 }
 
+/** A declared label as a watcher reads it: "My placement" belongs to nobody who only watches. */
+export function watchedLabel(view: Parameters<typeof isWatching>[0], label: string): string {
+  if (!isWatching(view) || !label.startsWith('My ')) return label;
+  const rest = label.slice(3);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** What those who take part are called, counted: "1 agent", "5 agents"; people everywhere else. */
 export function takingPart(view: Pick<FlowView, 'assembly'>, count: number): string {
   const one = view.assembly === 'agents' ? 'agent' : 'person';

@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest';
 import type { ArtifactView, FlowView } from '@libcon/agent-peer';
 
 import { pictogramsOf, pictogramsOfPlanStep } from '#lib/pictograms';
-import { isWatching, seatBound, watchedGroups, writingAloneText } from '#lib/room/watching';
+import {
+  isWatching,
+  seatBound,
+  watchedGroups,
+  watchedLabel,
+  writingAloneText,
+} from '#lib/room/watching';
 import { stepAudience } from '#lib/surfaces/audience';
 
 const artifact = (owner: string, text: string): ArtifactView =>
@@ -20,6 +26,13 @@ describe('watching', () => {
     expect(isWatching({ ...view, capabilities: ['observe', 'contribute'] })).toBe(false);
     expect(isWatching({ ...view, agent: true })).toBe(false);
     expect(isWatching({ ...view, assembly: null })).toBe(false);
+  });
+
+  it('reads a label without its “My”, which belongs to whoever takes part', () => {
+    const view = { assembly: 'agents', agent: false, capabilities: ['observe'] } as const;
+    expect(watchedLabel(view, 'My placement')).toBe('Placement');
+    expect(watchedLabel(view, 'Priority dots')).toBe('Priority dots');
+    expect(watchedLabel({ ...view, agent: true }, 'My placement')).toBe('My placement');
   });
 
   it('gathers each conversation’s cards under the names of its members', () => {

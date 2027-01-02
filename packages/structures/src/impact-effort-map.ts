@@ -128,6 +128,8 @@ export const impactEffortMap: StructureInput = {
       title: 'Place every option',
       prompt:
         'If your option repeats a card already there, fold yours into it first. Then place every option yourself: effort on the horizontal axis (easy to hard) and impact on the vertical axis (low to high). There is no group answer here; each person’s placement matters.',
+      assemblyPrompt:
+        'If your option repeats a card already there, fold yours into it first. Then place every option yourself on “My placement”: effort from easy (0) to hard (1), impact from low (0) to high (1). There is no group answer here; each of you places alone.',
       facilitatorNote:
         'Every person places every card independently; the placements stay held until the step ends. Explain the axes once: effort grows to the right, impact grows upward.',
       say: 'Place every option yourself: effort across, impact up. There is no group answer here; each person’s placement matters.',
